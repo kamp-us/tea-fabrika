@@ -28,6 +28,7 @@
     "@kalfa/ci": "workspace:*",
     "@kalfa/codehost": "workspace:*",
     "@kalfa/config": "workspace:*",
+    "@kalfa/container": "workspace:*",
     "@kalfa/fabrika": "workspace:*",
     "@kalfa/git": "workspace:*",
     "@kalfa/github": "workspace:*",

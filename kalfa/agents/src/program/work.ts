@@ -9,7 +9,7 @@ import { NoSession, RequestId, SessionId, StopReason, TurnId } from "../values.t
 import { Work } from "./agent.ts";
 import { HandOff, Prompt } from "./turn.ts";
 
-const Request = Schema.TaggedUnion({
+export const PrivateRequest = Schema.TaggedUnion({
   prompt: {
     text: Schema.String,
     script: Schema.optionalKey(
@@ -24,10 +24,14 @@ const Request = Schema.TaggedUnion({
   answer: { turn: TurnId, request: RequestId, reply: Schema.Literals(["allow", "reject"]) },
   cancel: { turn: TurnId },
 });
-export type PrivateRequest = typeof Request.Type;
-const Origin = Schema.Struct({ start: Process.Id, work: Work, caller: Schema.NonEmptyString });
+export type PrivateRequest = typeof PrivateRequest.Type;
+export const Origin = Schema.Struct({
+  start: Process.Id,
+  work: Work,
+  caller: Schema.NonEmptyString,
+});
 export type Origin = typeof Origin.Type;
-const Issued = Schema.Struct({ ...Origin.fields, request: Request });
+const Issued = Schema.Struct({ ...Origin.fields, request: PrivateRequest });
 const Link = Schema.Struct({
   traceId: Schema.String,
   spanId: Schema.String,

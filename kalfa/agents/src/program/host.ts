@@ -67,7 +67,7 @@ export interface Ask {
   readonly turn: TurnId;
   readonly attempt: string;
 }
-const Decision = Schema.TaggedUnion({ yes: {}, no: {}, wait: { after: After } });
+export const Decision = Schema.TaggedUnion({ yes: {}, no: {}, wait: { after: After } });
 export type Decision = typeof Decision.Type;
 /** How a prompt that never started is checked. A queued one asks only who may. A starting one gets
  * the full check, and can be asked for again. */

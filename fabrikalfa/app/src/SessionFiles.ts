@@ -23,7 +23,7 @@ const Files = { commit: CommitId, edits: Schema.Boolean };
 /** The commit of the target branch that a job took the first time it needed the code. */
 const Pinned = Schema.TaggedStruct("pinned", { job: Process.Id, ...Target, commit: CommitId });
 /** One session, by every part of what names its home, and the outermost job it works for. */
-const Session = Schema.TaggedStruct("session", {
+export const Session = Schema.TaggedStruct("session", {
   job: Process.Id,
   start: Process.Id,
   work: Agent.Work,

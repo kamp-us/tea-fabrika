@@ -118,6 +118,7 @@
         "kalfa-os",
         "kalfa-codehost",
         "kalfa-config",
+        "kalfa-container",
         "kalfa-github",
         "kalfa-identity",
         "kalfa-ledger",
