@@ -494,7 +494,7 @@ const teamed = Effect.fnUntraced(function* (draw: { id: number; word: number; or
   const raw = Context.make(Ledger, f.ledger);
   // This host has no version of the job's program.
   const rooms = roomHost(
-    { computer: place, programs: [], versions: new Map() },
+    { build: undefined, computer: place, programs: [], versions: new Map() },
     f.runner,
     f.root,
     raw,

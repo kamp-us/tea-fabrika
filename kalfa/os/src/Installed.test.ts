@@ -8,7 +8,8 @@ import { matches } from "./build-external.ts";
 import { checkBindings } from "./build-output.ts";
 import { snapshot } from "./build-snapshot.ts";
 import { depth, number, services, word } from "./build.test-support.ts";
-import { type BuildError, failure } from "./BuildError.ts";
+import { type BuildError, failure, SourceChanged } from "./BuildError.ts";
+import { failed as notOpened } from "./OpenFailed.ts";
 import { version } from "./Pack.test-support.ts";
 
 const reader = (source: Parameters<typeof checked>[0]) =>
@@ -162,6 +163,31 @@ it.effect.prop(
       expect(state.saved).toBeUndefined();
     }),
   depth,
+);
+
+// Plants: give the source change in build-cache.ts its old words back; drop the `message` of BuildError or OpenFailed.
+it.effect(
+  "A project that does not open says that Kalfa's files changed, and shows no other cause",
+  () =>
+    Effect.gen(function* () {
+      const said = "Kalfa's own files changed after this process loaded them. Start it again.";
+      const { source, state } = host(1);
+      const loaded = reader(source);
+      state.tree = version(2);
+      const verified = reader({
+        ...host(1).source,
+        verify: () => Effect.fail(failure("input", new SourceChanged())),
+      });
+      for (const read of [loaded, verified]) {
+        const error = yield* Effect.flip(read);
+        expect(error.reason).toBe("input");
+        expect(notOpened("program")(error).message).toBe(
+          "The project did not open: program. " + said,
+        );
+      }
+      for (const cause of [failure("input", new Error("secret")), new Error("secret"), "secret"])
+        expect(notOpened("program")(cause).message).toBe("The project did not open: program.");
+    }),
 );
 
 it.effect.prop(

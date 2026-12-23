@@ -72,7 +72,12 @@ it.live(
             Effect.provide(Sqlite.layer(Sqlite.fromNodeSqlite(db))),
           );
           const root = yield* owner(ledger, computer);
-          const rooms = roomHost(options, ledger, root, Context.make(Ledger, ledger));
+          const rooms = roomHost(
+            { ...options, build: undefined },
+            ledger,
+            root,
+            Context.make(Ledger, ledger),
+          );
           const content = sqliteContent(db);
           const host = yield* projectHost(
             ledger,
