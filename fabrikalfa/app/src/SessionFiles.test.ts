@@ -1,17 +1,25 @@
 // F1 and F2: what a job starts from, and what each of its sessions gets. The repository and the Ledger are in memory.
+import { inspect } from "node:util";
+
 import { expect, it } from "@effect/vitest";
 import type { Origin } from "@kalfa/agents/program";
 import { Errors, RepositoryPath } from "@kalfa/codehost";
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
-import { GitUnavailable, NotStarted, Repository } from "@kalfa/git/Repository";
+import {
+  GitUnavailable,
+  NotStarted,
+  Repository,
+  TooLarge,
+  UnreadableCommit,
+} from "@kalfa/git/Repository";
 import { AgentId, HumanId, ProjectId } from "@kalfa/identity";
 import { EntryId, Ledger, Revision } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
 import { BranchHosts } from "@kalfa/os";
 import { Process, Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Deferred, Effect, Option, Redacted, Schema, Stream } from "effect";
+import { Deferred, Effect, Option, Redacted, Schema, Stream, Tracer } from "effect";
 import { Digest } from "effect/crypto";
 
 import { nowhere, sources, target } from "./SessionFiles.test-support.ts";
@@ -172,6 +180,27 @@ it.effect("F1 a branch that is not there, or cannot be read, gives no starting c
   ),
 );
 
+it.effect("F1 a job that names another branch or repository later keeps its starting commit", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const w = yield* world;
+      const branch = Ref.BranchName.make("release");
+      yield* w.move(w.commits[0]);
+      yield* w.move(w.commits[1], branch);
+      const pin = (to = target, branches = w.branches) =>
+        w.provide(w.at().pin(id(1), to), branches);
+      expect(yield* pin()).toBe(w.commits[0]);
+      expect(yield* pin({ ...target, branch })).toBe(w.commits[0]);
+      // Another repository that is there, with a commit of its own on the branch.
+      const repository = RepositoryPath.RepositoryPath.make("local/elsewhere");
+      const there = { ...w.branches, head: () => Effect.succeed(Option.some(w.commits[2])) };
+      expect(yield* pin({ ...target, repository }, there)).toBe(w.commits[0]);
+      const body = { _tag: "pinned", job: id(1), ...target, commit: w.commits[0] };
+      expect((yield* w.rowsOf()).map((row) => row.body)).toEqual([body]);
+    }),
+  ),
+);
+
 /** Every part of what names a session's home, changed alone. */
 const elsewhere: Record<string, Origin> = {
   "the agent was stopped and summoned again": { ...origin, start: id(51) },
@@ -296,6 +325,79 @@ it.effect("F2 a commit that the project's repository does not hold asks for noth
       expect(yield* w.rowsOf()).toEqual([]);
       // The same step goes on once the commit is there.
       expect(yield* w.ask(origin, w.commits[0])).toEqual({ reference: "turn-1" });
+    }),
+  ),
+);
+
+it.effect.each([
+  { what: "is too large to read", failure: (id: CommitId) => new TooLarge({ id, most: 1 }) },
+  {
+    what: "has a message that cannot be read",
+    failure: (id: CommitId) => new UnreadableCommit({ id, reason: "message" }),
+  },
+])("F2 a commit that is there and $what is still what the session gets", ({ failure }) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const w = yield* world;
+      const [commit] = w.commits;
+      const git = { ...w.git, readCommit: (at: CommitId) => Effect.fail(failure(at)) };
+      expect(yield* w.ask(origin, commit, {}, w.branches, w.store.ledger, git)).toEqual({
+        reference: "turn-1",
+      });
+      expect(w.issued).toHaveLength(1);
+      const body = { job: id(1), commit, edits: true };
+      expect(yield* w.rowsOf()).toMatchObject([{ type: "session", body }]);
+    }),
+  ),
+);
+
+it.effect("F2 a trace tells nothing of a session, whatever its prompt's issue ends with", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const w = yield* world;
+      yield* w.move(w.commits[0]);
+      const spans: Tracer.Span[] = [];
+      const tracer = Tracer.make({
+        span: (options) => {
+          const span = new Tracer.NativeSpan(options);
+          spans.push(span);
+          return span;
+        },
+      });
+      const secret = {
+        ...origin,
+        work: {
+          ...origin.work,
+          starter: HumanId.make("private-starter"),
+          room: "private-room",
+          job: "private-job",
+        },
+      };
+      const text = "private-prompt";
+      const failure = { _tag: "IssueFailed", text, origin: secret };
+      const files = { commit: w.commits[0], edits: false };
+      w.jobs.set("ask-1", id(1));
+      const ask = <A, E>(issue: Effect.Effect<A, E>) =>
+        w
+          .provide(w.at().ask(step(1), secret, { ...prompt, text }, files, () => issue))
+          .pipe(Effect.withTracer(tracer));
+      // The caller gets what `issue` ended with, whole.
+      expect(yield* Effect.flip(ask(Effect.fail(failure)))).toBe(failure);
+      const defect = yield* ask(Effect.die(failure)).pipe(
+        Effect.catchDefect((found) => Effect.succeed(found)),
+      );
+      expect(defect).toBe(failure);
+      expect(yield* ask(Effect.succeed(failure))).toBe(failure);
+      expect(yield* Effect.flip(ask(Effect.fail(failure).pipe(Effect.withSpan("issue"))))).toBe(
+        failure,
+      );
+      const row = yield* w.provide(w.at().of(secret)).pipe(Effect.withTracer(tracer));
+      expect(Option.getOrThrow(row).work).toEqual(secret.work);
+      yield* w.provide(w.at().pin(id(1), target)).pipe(Effect.withTracer(tracer));
+      // The tracer hears this part, so a name in it would show.
+      expect(spans.map(({ name }) => name)).toContain("SessionFiles.pin");
+      for (const span of spans)
+        expect(inspect(span, { depth: null }), span.name).not.toMatch(/private-/u);
     }),
   ),
 );
