@@ -413,6 +413,10 @@ export const projectHost = Effect.fnUntraced(function* (
           issuer,
           chain,
           op,
+          (read, name) =>
+            command(root)
+              .named(installed?.options ?? {}, read, name)
+              .pipe(Effect.provideService(SendDoor, door)),
           installed?.authority,
         );
       if (op._tag === "readNotices" || op._tag === "readResult") {
@@ -464,11 +468,22 @@ export const projectHost = Effect.fnUntraced(function* (
           faults.length ||
           nodes.length !== 1 ||
           !node ||
-          (node._tag !== "imports" && node._tag !== "start")
+          (node._tag !== "imports" &&
+            node._tag !== "start" &&
+            node._tag !== "input" &&
+            node._tag !== "edge")
         )
           return yield* failure("invalid");
-        const names = node._tag === "imports" ? node.names.map((n) => n.text) : [node.program.text];
+        // An import and a start name a program. An input and a connection name jobs, which only this project looks up.
+        const jobs = node._tag === "input" || node._tag === "edge";
+        const names =
+          node._tag === "imports"
+            ? node.names.map((n) => n.text)
+            : node._tag === "start"
+              ? [node.program.text]
+              : [];
         if (
+          !line.choices.every((c) => !jobs || c.room.startsWith("/")) ||
           !names.every((name) =>
             line.choices.some((c) => c.name === name && c.room.startsWith("/")),
           )
@@ -479,6 +494,10 @@ export const projectHost = Effect.fnUntraced(function* (
           .pipe(Effect.provideService(SendDoor, door));
         const result = yield* manager.prepare(line, node);
         if (result._tag === "refused") {
+          const { code, explanation, hint, range } = result.fault;
+          const { start, end } = range;
+          const why = { code, explanation, range: { start, end }, ...(hint ? { hint } : {}) };
+          if (jobs) return { _tag: "lineRefused", ...why };
           const lacking = lackingOf(result.fault);
           if (op.reasons && Option.isSome(lacking))
             return { _tag: "launchRefused", lacking: lacking.value };
@@ -507,7 +526,9 @@ export const projectHost = Effect.fnUntraced(function* (
           Request,
           strict,
         )(result.request).pipe(Effect.mapError(storageFailure));
-        if (source !== line.source || !checked.shared) return yield* failure("denied");
+        // An input goes to the one job it names. Every other line goes to the room.
+        if (source !== line.source || (node._tag === "input" ? !checked.actor : !checked.shared))
+          return yield* failure("denied");
         const send = {
           issuer: Process.Id.make(crypto.randomUUID()),
           local: line.id,

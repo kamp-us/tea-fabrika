@@ -314,6 +314,33 @@ interface Admission {
 }
 
 export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admission) {
+  /** The process that holds a name in a room now. One that its asker may neither read nor use is no such name to them. */
+  const actorAt = Effect.fnUntraced(function* (read: Read, name: string) {
+    if (admission.rooms) {
+      const saved = yield* admission.rooms.local(read.room, name);
+      if (saved) return saved;
+    }
+    const local = options.local?.(read.room, name);
+    if (local && local.to.room !== read.room) return;
+    const binding = local ?? options.top?.(name);
+    if (!binding) return;
+    if (admission.rooms && !(yield* admission.rooms.publicActor(binding.to))) return;
+    if (binding.to.room === read.room) return binding;
+    for (const action of ["read", "use"] as const) {
+      const may = yield* Effect.result(tree.check(binding.to.room, action));
+      if (Result.isSuccess(may)) return binding;
+      if (may.failure.reason === "unavailable") return yield* may.failure;
+    }
+    return;
+  });
+  /** The job that a pause or resume of this name means, as stop finds it: also one that the start file started. */
+  const jobAt = Effect.fnUntraced(function* (read: Read, name: string) {
+    const actor = yield* actorAt(read, name);
+    return (
+      actor?.to ??
+      (yield* admission.rooms?.named(read.room, Process.Name.make(name)) ?? Effect.undefined)
+    );
+  });
   const host = Effect.fnUntraced(function* (path: string) {
     const proof = yield* Effect.context<SendDoor>();
     const issuer = Process.Id.make(SecureRandom.uuidV4Unsafe());
@@ -330,18 +357,6 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
     let pinned = pin ? yield* pin : undefined;
     const replies = new Set<Program.DeliveryId>();
     const starts = promptStarts();
-    const actorAt = Effect.fnUntraced(function* (read: Read, name: string) {
-      if (admission.rooms) {
-        const saved = yield* admission.rooms.local(read.room, name);
-        if (saved) return saved;
-      }
-      const local = options.local?.(read.room, name);
-      if (local && local.to.room !== read.room) return;
-      const binding = local ?? options.top?.(name);
-      if (admission.rooms && binding && !(yield* admission.rooms.publicActor(binding.to))) return;
-      return binding;
-    });
-
     const imports = new Map<string, { id: Program.DeliveryId; room: string | undefined }>();
     const attempted = new Set<Program.DeliveryId>();
     const display = Effect.gen(function* () {
@@ -538,17 +553,25 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           if (!("line" in prepared)) return prepared;
           line = prepared.line;
         }
+        // Jobs of a project room live on the project, so it looks up their names. This laptop's own history has none of them.
+        const joined = !!options.remote && !/^\/users\/[^/]+\/computers\//u.test(path);
+        if (joined && options.remote && (node?._tag === "input" || node?._tag === "edge")) {
+          yield* admission.open.pipe(Effect.provideContext(proof));
+          // A connection names no program, and where this prompt's imports came from stays on this laptop.
+          const sent = node._tag === "edge" ? { ...line, choices: [] } : line;
+          return yield* options.remote.prepare(issuer, path, sent);
+        }
+        if (joined && options.remote && node?._tag === "control") {
+          if (!pinned || pinned._tag === "Failure") return refuse("denied", node.range);
+          yield* admission.open.pipe(Effect.provideContext(proof));
+          return yield* options.remote.prepare(issuer, path, line, pinned.success);
+        }
         if (node?._tag === "control" && (node.action === "pause" || node.action === "resume")) {
           if (uncertain.has(line.id)) return { _tag: "confirmationRequired" } as const;
           uncertain.add(line.id);
         }
         const final =
           node?._tag === "control" && (node.action === "stop" || node.action === "kill");
-        if (final && options.remote && !/^\/users\/[^/]+\/computers\//u.test(path)) {
-          if (!pinned || pinned._tag === "Failure") return refuse("denied", node.range);
-          yield* admission.open.pipe(Effect.provideContext(proof));
-          return yield* options.remote.prepare(issuer, path, line, pinned.success);
-        }
         const program = node?._tag === "start" ? node.program.text : undefined;
         const source =
           node?._tag === "imports"
@@ -593,15 +616,15 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         const lookup = (name: string) => actorAt(read, name);
         if (node._tag === "control" && (node.action === "pause" || node.action === "resume")) {
           if (!admission.control) return refuse("unsupported", node.range);
-          const binding = yield* lookup(node.actor.text);
+          const to = yield* jobAt(read, node.actor.text);
           uncertain.delete(line.id);
-          if (!binding) return refuse("unknown-actor", node.range);
+          if (!to) return refuse("unknown-actor", node.range);
           const request = yield* Schema.decodeUnknownEffect(
             Control,
             strict,
           )({
             _tag: "control",
-            ask: { _tag: node.action, local: line.id, name: node.actor.text, to: binding.to },
+            ask: { _tag: node.action, local: line.id, name: node.actor.text, to },
             source: line.source,
             entry: line.entry,
             range: node.range,
@@ -943,5 +966,5 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
   const command = Command.make("program").pipe(
     Command.withSubcommands([Command.make("fabsh").pipe(Command.withSubcommands([run]))]),
   );
-  return { prompt, exec, command, host };
+  return { prompt, exec, command, host, jobAt };
 }
