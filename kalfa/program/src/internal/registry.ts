@@ -30,7 +30,7 @@ import {
   type Starting,
 } from "./facts.ts";
 import type { Feed } from "./feed.ts";
-import { goesOnWith, runtimeOf, startsFrom } from "./given.ts";
+import { goesOnWith, readsWith, runtimeOf, startsFrom } from "./given.ts";
 import { Guard, type GuardFor } from "./guard.ts";
 import type { SaveErrors } from "./hostWork.ts";
 import { isNewest } from "./journal.ts";
@@ -384,8 +384,9 @@ export interface Installation {
    */
   readonly contextOf?: (program: object) => Context.Context<never>;
   /**
-   * Called once, before any process starts, with what each program is given: the answer above and the runtime's parts. A host that shows a
-   * process keeps it, for `ProcessLedger.observation` to run the program's outputs with. It can be asked once the registry is open.
+   * Called once, before any process starts, with what each program's code runs with outside its process: the answer above, and the clock, the
+   * log and the like, but nothing that starts, sends or writes. A host that shows a process keeps it, for `ProcessLedger.observation` to run
+   * the program's outputs with. It can be asked once the registry is open.
    */
   readonly opened?: (given: (program: object) => Context.Context<never>) => void;
   readonly resolve: (start: Starting) => object | undefined;
@@ -437,10 +438,7 @@ export const makeRegistry = (
     const exclusive = installed !== undefined;
     const runtime = runtimeOf(yield* Effect.context());
     if (installation?.contextOf)
-      installation.opened?.(
-        (program) =>
-          startsFrom(installation, runtime, program)(Context.empty()) as Context.Context<never>,
-      );
+      installation.opened?.((program) => readsWith(installation, runtime, program));
     const workers = exclusive ? yield* Scope.make() : undefined;
     const scope = workers ?? (yield* Effect.scope);
     let detaching = false;
@@ -1268,6 +1266,7 @@ export const makeRegistry = (
               const parts = runnableOf(child.program).parts;
               const saved = yield* Effect.exit(
                 snapshot(parts, child).pipe(
+                  Effect.scoped,
                   Effect.updateContext(startsFrom(installation, runtime, child.program)),
                 ),
               );

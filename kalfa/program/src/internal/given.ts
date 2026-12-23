@@ -61,7 +61,18 @@ export const startsFrom = (
     : withoutStep;
 };
 
-/** The same for a life that goes on as another version of its program. What the registry gave this life stays. */
+/**
+ * What a program's own code runs with when somebody outside its process calls it, as a read of its outputs does: its installation's answer and
+ * the clock, the log and the like. Without the parts of a running process it cannot start, send or write, and it gets a scope of its own.
+ */
+export const readsWith = (installation: Installation, runtime: Services, program: object) =>
+  startsFrom(
+    installation,
+    Context.omit(AskWait, Journal, Scope.Scope, Supervisor)(runtime),
+    program,
+  )(Context.empty()) as Services;
+
+/** What a life holds that goes on as another version of its program. What the registry gave this life stays. */
 export const goesOnWith = (
   installation: Installation | undefined,
   runtime: Services,

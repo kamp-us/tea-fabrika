@@ -6,7 +6,17 @@ import {
   Revision,
   type Transaction,
 } from "@kalfa/ledger";
-import { Context, Effect, Equal, identity, Match, Option, Result, Schema, Stream } from "effect";
+import {
+  type Context,
+  Effect,
+  Equal,
+  identity,
+  Match,
+  Option,
+  Result,
+  Schema,
+  Stream,
+} from "effect";
 
 import type { Any } from "../Program.ts";
 import { DeliveryId, type Metadata } from "../Step.ts";
@@ -19,7 +29,6 @@ import { applySuccess, logged, type Input, type Model, Success } from "./machine
 import { viewOf } from "./owned.ts";
 import { given, runnableOf, type Parts } from "./parts.ts";
 import { type Id, type Name, refusedEnd } from "./schemas.ts";
-import { Recipient, Writer } from "./self.ts";
 import { bufferContext, Event, Names, runsWith, StepBuffer } from "./step.ts";
 import { keyFor } from "./tool.ts";
 import { showCodec } from "./view.ts";
@@ -644,14 +653,7 @@ function project(
       follow === "history"
         ? {}
         : yield* projection(parts, start, model?.states ?? {}).pipe(
-            services
-              ? runsWith(
-                  services.pipe(
-                    Context.add(Recipient, id),
-                    Context.add(Writer, { registration: start.program, version }),
-                  ),
-                )
-              : identity,
+            services ? runsWith(services) : identity,
           );
     return Option.some({
       events,

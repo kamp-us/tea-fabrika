@@ -417,12 +417,16 @@ export const recoverOn = <const P extends readonly Any[]>(
       options.guard !== undefined,
     );
     const scope = yield* Scope.fork(yield* Effect.scope);
-    const contextOf = options.installation?.contextOf;
+    const { contextOf, opened } = options.installation ?? {};
     const installation: Installation | undefined = options.installation && {
       ...options.installation,
       // The registry below makes the service, and only its processes ask for this.
       ...(contextOf
         ? { contextOf: (program) => Context.add(contextOf(program), Process, service) }
+        : {}),
+      // Whoever reads a program from outside its process gives it no way to start or send.
+      ...(opened
+        ? { opened: (given) => opened((program) => Context.omit(Process)(given(program))) }
         : {}),
     };
     const registry = yield* makeRegistry(

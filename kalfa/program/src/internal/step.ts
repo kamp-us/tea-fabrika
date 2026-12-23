@@ -298,11 +298,14 @@ export const withoutStep = (context: Context.Context<never>): Context.Context<un
     )(context),
   );
 
-/** Runs this with these services and no others: the code of one program, called by another or by a host. */
+/**
+ * Runs this with these services and no others: the code of one program, called by another or by a host. What it leaves to clean up runs right
+ * after it, with the same services.
+ */
 export const runsWith =
   (services: Context.Context<never>) =>
   <A, E>(use: Effect.Effect<A, E>): Effect.Effect<A, E> =>
-    Effect.updateContext(use, (): Context.Context<never> => services);
+    Effect.updateContext(Effect.scoped(use), (): Context.Context<never> => services);
 
 /** An empty context, typed as one that holds what an erased run needs: merged onto the caller's, it says so. */
 const erased: Context.Context<unknown> = Context.makeUnsafe<unknown>(new Map());
