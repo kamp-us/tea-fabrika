@@ -192,6 +192,11 @@ const Row = Schema.TaggedUnion({
     reference: Schema.NonEmptyString,
     parent: CommitId,
   },
+  /**
+   * The project took the ask to be paid for. No prompt is sent before this row: the project takes no report of a turn it does not know, so such a
+   * prompt would never end, and the builder's next ones would wait behind it.
+   */
+  taken: { request: EntryId },
   accepted: { request: EntryId, edit: edit.Edit },
   stuck: { request: EntryId, why: edit.Why },
   verified: { request: EntryId, edit: EntryId },
@@ -214,15 +219,17 @@ const stream = (project: Checked["project"]) => "edits/" + project;
 const saved = (tx: View, project: Checked["project"]) =>
   Result.gen(function* () {
     const asked: Asked[] = [];
+    const taken = new Set<string>();
     const ended = new Map<string, Ended>();
     const verified = new Set<string>();
     for (const { body } of yield* entriesOf(tx, stream(project))) {
       const row = yield* Result.mapError(decode(body), unavailable);
       if (Row.guards.asked(row)) asked.push(row);
+      else if (Row.guards.taken(row)) taken.add(row.request);
       else if (Row.guards.verified(row)) verified.add(row.request);
       else ended.set(row.request, row);
     }
-    return { asked, ended, verified };
+    return { asked, taken, ended, verified };
   });
 /** An earlier write of the job that has no end. A job has one worktree, so nothing else may begin in it. */
 const openIn = (
@@ -452,12 +459,23 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
 
     /** Whoever ends a write of a job, one at a time, so two never read its worktree or keep its commits at once. */
     const ending = new Map<string, Semaphore.Semaphore>();
-    /** Takes an asked write to its end, from its row alone, for whoever asks. A turn that nobody asked to pay for is refused by the project. */
+    /** Takes an asked write to its end, from its row alone, for whoever asks. Its prompt is sent only when the project took its ask. */
     const finish = Effect.fnUntraced(
       function* (asked: Asked) {
         const { job, reference, parent, request } = asked;
-        const prior = (yield* on((tx) => saved(tx, project))).ended.get(request);
-        if (prior) return prior;
+        const over = yield* on((tx) =>
+          Result.gen(function* () {
+            const { taken, ended } = yield* saved(tx, project);
+            // Its process has ended for good, so it never asks again. If the project took the ask after all, that turn has no yes and holds no money.
+            return (
+              ended.get(request) ??
+              (taken.has(request)
+                ? undefined
+                : yield* save(tx, project, Row.cases.stuck.make({ request, why: "refused" })))
+            );
+          }),
+        );
+        if (over) return over;
         const stuck = (why: Why) => end(Row.cases.stuck.make({ request, why }));
         return yield* Effect.gen(function* () {
           const cut = cutBy(yield* run(asked));
@@ -518,6 +536,7 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
           agent: asked.agent,
           ...turnFor(input.brief, { work: "land", version: asked.version }),
         });
+        yield* on((tx) => save(tx, project, Row.cases.taken.make({ request })));
         return yield* finish(asked);
       }).pipe(
         Effect.catchTags({
