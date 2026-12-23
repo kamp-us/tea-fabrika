@@ -3,9 +3,7 @@
 import { Process, Program, State } from "@kalfa/program";
 
 const { Schema } = Program;
-const Commit = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u)).annotate({
-  identifier: "commit",
-});
+const Commit = Program.CommitId;
 const Positive = Schema.Int.check(Schema.isGreaterThan(0));
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const args = {
