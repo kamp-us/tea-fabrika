@@ -357,7 +357,7 @@ const moving = ({ by, gaps, start, job: stages, ends }: Moves) =>
     let never = false;
     let sent = false;
     const steps: readonly Effect.Effect<unknown, unknown>[] = [
-      Effect.suspend(() => (mine ? request.held : Effect.void)),
+      request.held,
       // The line of `Send.ts` that turns away a send of a closed job, in the transaction that would accept it.
       Effect.suspend(() => {
         if ((mine || !closed) && !writerGone) {
@@ -427,7 +427,7 @@ const moving = ({ by, gaps, start, job: stages, ends }: Moves) =>
   }).pipe(local);
 
 // Plants: read the rows and the sends in two transactions, or ask the host before the records; call a job that ended `gone`; skip
-// `os/pending`; end a request at its `opened` row.
+// `os/pending`, or count its rows for every job; end a request at its `opened` row.
 it.effect.prop(
   "R3 property: while one `propose` moves a step at a time between any two reads, no look says `absent`, unless that request can never be made",
   {
@@ -452,6 +452,51 @@ it.effect(
               yield* moving({ by: "the job that asks", gaps, start, job: [0, 0], ends });
             }
     }),
+);
+
+// The writer is down, so the send is saved as pending. Once its job is stopped nothing takes it up any more, and its row stays: P4 in `Pause.test.ts`.
+// Plants: count the pending rows of every job that held the ticket; count nobody's.
+it.effect.prop(
+  "R3 property: a send that was still pending when a person stopped its job holds nobody up, also once the writer is back",
+  {
+    from: oneOf(...senders),
+    how: oneOf("stopping", "closing", "released"),
+    changes: Arbitrary.array(change, { maxLength: 2 }),
+    back: flag,
+    again: flag,
+  },
+  ({ from, how, changes, back, again }) =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      const ticket = yield* w.file();
+      const about = yield* w.brief(ticket);
+      const first = yield* w.job();
+      yield* w.take(first, about);
+      const writer = yield* w.writer("work/pending");
+      yield* w.exited(writer, { down: true, reason: { _tag: "defect", class: "Stop" } });
+      yield* w.ask(writer, first[from].id, first.owner.id).held;
+      const waits: Look = {
+        _tag: "waiting",
+        why: [{ _tag: "publishing", writer: writer.name }],
+      };
+      expect(yield* w.looks(ticket, first.deep.id)).toEqual(waits);
+      yield* w.exited(first.owner);
+      yield* w.endings[how](first.owner);
+      const now = yield* w.job();
+      expect(yield* w.take(now, about)).toMatchObject({ _tag: "held" });
+      const expected = yield* story(
+        w,
+        { ticket, jobs: [first, now], now, asker: now.deep.id },
+        changes,
+      );
+      if (back) yield* writer.rise;
+      expect(yield* w.looks(ticket, now.deep.id)).toEqual(expected);
+      if (!again) return;
+      // The same send by the job that asks can still go through, so it is waited for.
+      yield* w.ask(writer, now[from].id, now.owner.id).held;
+      expect(yield* w.looks(ticket, now.deep.id)).toEqual(waits);
+    }).pipe(local),
+  depth(30, 300),
 );
 
 const cause = Redacted.make("private");
@@ -765,4 +810,105 @@ it.effect.prop(
       );
     }).pipe(local),
   depth(60, 400),
+);
+
+/** How far a request got under the repository's former name, and what that leaves for the ticket. */
+const elsewhere = {
+  pending: "waits",
+  accepted: "waits until its writer is gone",
+  "turned away": "nothing",
+  "refused by its own writer": "nothing",
+  asked: "waits",
+  committed: "waits",
+  opened: "waits",
+  refused: "may have left work",
+  pushed: "may have left work",
+} as const;
+type Elsewhere = keyof typeof elsewhere;
+
+// Plants: read the publish rows of today's name alone; pass over a request under another name; end the step before the waits; end it for one that
+// wrote nothing, or for another ticket's.
+it.effect.prop(
+  "R5 property: a request of the ticket under another repository name is waited for, and ends the step once it may have left work there",
+  {
+    stage: oneOf(...(Object.keys(elsewhere) as [Elsewhere, ...Elsewhere[]])),
+    ours: Arbitrary.schema(Schema.Literals([true, true, true, false])),
+    by: upTo(1),
+    from: oneOf(...senders),
+    gone: flag,
+    sameBranch: flag,
+    waits: flag,
+    changes: Arbitrary.array(change, { maxLength: 2 }),
+  },
+  ({ stage, ours, by, from, gone, sameBranch, waits, changes }) =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      const at = yield* held(w);
+      const other = yield* held(w, []);
+      const answer = yield* story(w, at, changes);
+      const writer = yield* w.writer(sameBranch ? "work/0" : "work/former", {
+        repository: "local/former",
+      });
+      // An earlier job that is gone has no pending send that counts: that is the law above.
+      const job = ours ? (stage === "pending" ? at.now : at.jobs[by]!) : other.now;
+      const request = w.ask(writer, job[from].id, job.owner.id);
+      if (stage === "pending") yield* request.held;
+      else yield* request.accepted;
+      if (stage === "turned away") yield* request.turnedAway;
+      if (stage === "refused by its own writer") yield* request.refusedAlone;
+      if (["asked", "committed", "opened", "refused", "pushed"].includes(stage))
+        yield* request.asked;
+      if (["committed", "opened", "pushed"].includes(stage)) yield* request.settled(w.root);
+      if (stage === "opened" || stage === "pushed") yield* request.opened(14);
+      if (stage === "refused") yield* request.refused;
+      if (stage === "pushed") yield* request.pushed(14, w.root);
+      if (gone) {
+        yield* w.endings.closing(writer);
+        yield* w.endings.released(writer);
+      }
+      const expected: Why[] = [];
+      if (waits) expected.push(yield* reasons["a request just accepted"](w, at));
+      const leaves = ours ? elsewhere[stage] : "nothing";
+      if (leaves === "waits" || (leaves === "waits until its writer is gone" && !gone))
+        expected.push({ _tag: "publishing", writer: writer.name });
+      const found = yield* w.looks(at.ticket, at.asker);
+      if (expected.length) return expect(whyOf(found)).toEqual(inOrder(expected));
+      expect(found).toEqual(
+        leaves === "may have left work" ? { _tag: "refused", reason: "invalid" } : answer,
+      );
+    }).pipe(local),
+  depth(60, 400),
+);
+
+// Plant: fold the reservations again for each job.
+it.effect.prop(
+  "R9 one look reads the project's reservations once, however many jobs held the ticket and published",
+  { jobs: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 6 }))) },
+  ({ jobs }) =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      const at = yield* held(
+        w,
+        Array.from({ length: jobs - 1 }, () => "released"),
+      );
+      const told = at.jobs.map((_, by) => ({ state: "open", by, from: 0, again: false }) as const);
+      const expected = yield* story(w, at, told);
+      let reads = 0;
+      const counted = Ledger.of({
+        ...w.ledger,
+        transaction: (step) =>
+          w.ledger.transaction((tx) =>
+            step({
+              ...tx,
+              read: (stream, ...more) => {
+                if (stream.startsWith("reservations/")) reads++;
+                return tx.read(stream, ...more);
+              },
+            }),
+          ),
+      });
+      expect(yield* w.looks(at.ticket, at.asker, undefined, counted)).toEqual(expected);
+      expect(reads).toBe(1);
+    }).pipe(local),
+  depth(10, 60),
 );

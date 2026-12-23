@@ -77,11 +77,13 @@ export const deliveryHost = Effect.fnUntraced(function* (
   git: Repository["Service"],
   db: Local.Database,
   send: (request: Sent) => Sent = (request) => request,
+  /** Every name the host serves this repository by. */
+  names: readonly (typeof repository)[] = [repository],
 ) {
   const local = yield* Layer.build(
     Local.layer({
       database: db,
-      repositories: new Map([[repository, git]]),
+      repositories: new Map(names.map((name) => [name, git])),
       writer: account(7, "bot", "bot"),
       settings: { most: Settings.Most.make(100), pollInterval: "1 second" },
     }),

@@ -171,8 +171,16 @@ export const world = Effect.gen(function* () {
       process: who.name,
       id: who.id,
     });
-  /** The three rows a job leaves when it ends by itself, in the order the registry saves them. */
-  const endings = { ended: exited, closing, released };
+  /** A person stops it. Its host has not closed it yet. */
+  const stopping = (who: Pick<Actor, "name" | "id">) =>
+    append(ProcessLedger.streamOf(who.name), "stopping:" + who.id, "stopping", {
+      _tag: "stopping",
+      process: who.name,
+      id: who.id,
+      operation: "stop",
+    });
+  /** The three rows a job leaves when it ends by itself, in the order the registry saves them, and the one of a stop. */
+  const endings = { ended: exited, closing, released, stopping };
 
   /** The room that every writer and job here was started in. */
   const parent = {
@@ -212,8 +220,10 @@ export const world = Effect.gen(function* () {
       request: JSON.stringify([parent.id, "start" + n]),
       args: who.args,
     });
-    yield* fact(ledger, who, { ...common, _tag: "started", pid: who.pid });
-    return who;
+    const start = (pid: typeof who.pid) => fact(ledger, who, { ...common, _tag: "started", pid });
+    yield* start(who.pid);
+    /** The same process under a new pid, as a restart starts it. */
+    return { ...who, rise: start(Process.Pid.make(who.pid + "-again")) };
   });
   type Writer = Effect.Success<ReturnType<typeof writer>>;
 
@@ -236,7 +246,7 @@ export const world = Effect.gen(function* () {
       yield* append("os/branch-outcomes", tag + ++serial, tag, {
         _tag: tag,
         project,
-        repository,
+        repository: to.args.repository,
         branch: to.branch,
         name: to.name,
         id: to.id,

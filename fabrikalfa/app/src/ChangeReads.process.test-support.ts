@@ -3,6 +3,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 
 import { NodeServices } from "@effect/platform-node";
+import { RepositoryPath } from "@kalfa/codehost";
 import * as changerequest from "@kalfa/fabrika/changerequest";
 import * as ci from "@kalfa/fabrika/ci";
 import * as deliver from "@kalfa/fabrika/deliver";
@@ -151,6 +152,8 @@ const run = Effect.fnUntraced(function* (
   hosts: Place,
   base: string,
   work: typeof Work.Type,
+  /** The project's repository name in this life. The scripts and the saved rows keep the name of the place. */
+  repository: Place["repository"],
 ) {
   const inside = (name: string) => `${root}/${name}`;
   /** The file appears whole. */
@@ -160,8 +163,7 @@ const run = Effect.fnUntraced(function* (
   };
   const wait = (name: string) =>
     Effect.repeat(Effect.sleep("10 millis"), { until: () => existsSync(inside(name)) });
-  const { repository } = hosts;
-  const pack = yield* packed(repository);
+  const pack = yield* packed(hosts.repository);
   const file = inside("project.db");
   const { caller } = yield* mounted(file, pack, mode === "ask");
   const senders = [caller] as const;
@@ -185,7 +187,7 @@ const run = Effect.fnUntraced(function* (
   });
   const { installed, plans } = yield* Effect.gen(function* () {
     return {
-      installed: yield* localPrograms(pack, hosts, [
+      installed: yield* localPrograms(pack, { ...hosts, repository }, [
         {
           subject: "program:fabrika/changerequest",
           relation: "pusher",
@@ -380,7 +382,7 @@ const run = Effect.fnUntraced(function* (
 });
 
 if (import.meta.main) {
-  const [mode, root = "", place, base = "", work] = process.argv.slice(2);
+  const [mode, root = "", place, base = "", work, name = ""] = process.argv.slice(2);
   await Effect.runPromise(
     run(
       Schema.decodeUnknownSync(Mode)(mode),
@@ -388,6 +390,7 @@ if (import.meta.main) {
       Schema.decodeUnknownSync(Schema.fromJsonString(Place))(place),
       base,
       Schema.decodeUnknownSync(Work)(work),
+      RepositoryPath.RepositoryPath.make(name),
     ).pipe(
       Effect.tapCause((cause) =>
         Effect.sync(() => {

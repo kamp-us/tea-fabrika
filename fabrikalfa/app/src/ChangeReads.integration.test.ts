@@ -3,7 +3,8 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 
 import { expect, it } from "@effect/vitest";
-import { ChangeRequest, Check, Read } from "@kalfa/codehost";
+import { ChangeRequest, Check, Read, RepositoryPath } from "@kalfa/codehost";
+import { RefRules } from "@kalfa/codehost/local";
 import { CommitId } from "@kalfa/git/CommitId";
 import * as Git from "@kalfa/git/process";
 import * as Ref from "@kalfa/git/Ref";
@@ -29,6 +30,9 @@ const cases: Record<
     /** Commits a person puts on the branch with plain Git, before or after the job's own second push. */
     readonly hand?: readonly ["before" | "after", number];
     readonly later?: "queued" | "merged" | "closed";
+    /** The project gets another repository name before the next job's answer. */
+    readonly renamed?: true;
+    /** The one event it tells, or `refused` for the end without one. */
     readonly tells: string;
   }
 > = {
@@ -47,11 +51,16 @@ const cases: Record<
     hand: ["after", 1],
     tells: "open",
   },
+  "no answer it can give for a change under the repository's former name, so the script ends": {
+    work: "propose",
+    renamed: true,
+    tells: "refused",
+  },
 };
 
 const sees = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : undefined);
-// Plants: do not ask the saved question again after a restart; count only the present holder's requests; push without the parent check.
-for (const [what, { work, hand, later, tells }] of Object.entries(cases))
+// Plants: count the publish rows of today's repository name alone; do not ask the saved question again after a restart; count only the present holder's requests; push without the parent check.
+for (const [what, { work, hand, later, renamed, tells }] of Object.entries(cases))
   it.live(
     `R8 scenario: the next job finds ${what}, once, with the project killed while the code host was away`,
     () =>
@@ -70,8 +79,9 @@ for (const [what, { work, hand, later, tells }] of Object.entries(cases))
             Repository,
           );
           const db = fromNodeSqlite(yield* database(s.place.changes));
-          const local = yield* deliveryHost(git, db);
-          const project = (mode: typeof Mode.Type) =>
+          const name = renamed ? RepositoryPath.RepositoryPath.make("local/renamed") : repository;
+          const local = yield* deliveryHost(git, db, undefined, [repository, name]);
+          const project = (mode: typeof Mode.Type, at = repository) =>
             ChildProcess.make(
               process.execPath,
               [
@@ -81,6 +91,7 @@ for (const [what, { work, hand, later, tells }] of Object.entries(cases))
                 Schema.encodeSync(Schema.fromJsonString(Place))(s.place),
                 s.base,
                 work,
+                at,
               ],
               { stdin: "ignore", stdout: "inherit", stderr: "inherit" },
             );
@@ -158,20 +169,28 @@ for (const [what, { work, hand, later, tells }] of Object.entries(cases))
           yield* asking.kill({ killSignal: "SIGKILL" });
           renameSync(s.place.git + ".away", s.place.git);
 
-          yield* project("back");
+          // The queue process gives the new name its merge rule, and it is stopped here.
+          if (renamed) {
+            const rules = Context.get(local.local, RefRules);
+            const main = Ref.BranchName.make("main");
+            yield* rules.set(name, main, Option.getOrThrow(yield* rules.read(repository, main)));
+          }
+          yield* project("back", name);
           const { ends } = Schema.decodeUnknownSync(Seen)(yield* wrote("seen"));
           expect(ends).toHaveLength(1);
           expect(ends).toMatchObject([
-            {
-              _tag: "ending",
-              name: tells,
-              data:
-                tells === "absent"
-                  ? { brief: { ticket: 1, title: "Tea" } }
-                  : tells === "closed"
-                    ? { why: "The change request was closed without a merge." }
-                    : { commit },
-            },
+            tells === "refused"
+              ? { _tag: "ended", reason: { _tag: "defect", class: "Refused" } }
+              : {
+                  _tag: "ending",
+                  name: tells,
+                  data:
+                    tells === "absent"
+                      ? { brief: { ticket: 1, title: "Tea" } }
+                      : tells === "closed"
+                        ? { why: "The change request was closed without a merge." }
+                        : { commit },
+                },
           ]);
           if (work !== "refused") expect(s.bare("rev-parse", BRANCH)).toBe(commit);
           expect(yield* changes).toEqual(change ? [change] : []);
