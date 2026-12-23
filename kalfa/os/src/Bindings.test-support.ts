@@ -2,7 +2,7 @@ import type { ScriptFile } from "@kalfa/fabsh";
 import type { JobRequest, PauseRequest } from "@kalfa/kernel";
 import { TreeRefused } from "@kalfa/kernel";
 import { Ledger, RemoteLedger, type Transaction, Unreachable } from "@kalfa/ledger";
-import { Process, Program } from "@kalfa/program";
+import { Process, Program, State, Tool } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import {
   Cause,
@@ -27,10 +27,11 @@ import {
   KnownPrograms,
   type Shape,
 } from "./Bindings.ts";
-import { capabilities } from "./Capabilities.test-support.ts";
+import { boundCalls } from "./Capabilities.ts";
 import { line } from "./Confirmation.test-support.ts";
 import { approvals } from "./Control.test-support.ts";
 import { controls } from "./Control.ts";
+import { reopened } from "./Ending.ts";
 import { guardFor } from "./Execution.ts";
 import { Script, Tree } from "./index.ts";
 import { delivery, started } from "./node.test-support.ts";
@@ -58,7 +59,7 @@ const watch = {
 } as const;
 /** The operation `changes` needs, for a test's own provider. */
 export const served = [watch];
-class Watch extends Context.Service<Watch, Program.Provider<typeof watch>>()(
+export class Watch extends Context.Service<Watch, Program.Provider<typeof watch>>()(
   "bindings-test/watch",
 ) {}
 const probe = { probe: Schema.String.annotate({ actions: [] }) };
@@ -87,14 +88,48 @@ inputs one p1.go
 const inner = `from . use push
 inputs go p.go
 push as p`;
+export const nested: NonNullable<Options["scripts"]> = { root: "outer", files: { outer, inner } };
 /** The slots of `outer`'s steps, and the public input that reaches each leaf. */
 export const slots = { a: 0, b: 1, p1: 2, p2: 3, i1: 4, i2: 5 } as const;
 export const inputs = { p1: "one", p2: "two", i1: "three", i2: "four" } as const;
 
+/** How a leaf asks its provider: from its input, in a quick or a deferred tool, in the step its own timer woke, or in its init. */
+export type Way = "call" | "quick" | "deferred" | "timer" | "init";
+interface Asks {
+  readonly way?: Way;
+  /** Runs in the leaf just before it asks: whatever happens here comes after every check of the runner. */
+  readonly before?: (n: number) => Effect.Effect<void>;
+  /** Ask twice for the same thing in one step: one after the other, with this in between, or both at the same moment. */
+  readonly twice?: Effect.Effect<void> | "together";
+  /** What the leaf's program writes around its request, in its tool when it asks in one. */
+  readonly around?: (one: Effect.Effect<number>) => Effect.Effect<number>;
+}
+
 interface Options {
+  readonly asks?: Asks;
+  /** Runs when a call has left and has not reached its provider yet. */
+  readonly leaving?: (to: { readonly id: string }) => Effect.Effect<void>;
+  /** What a provider does with a call it got, before it answers. */
+  readonly onCall?: (call: Call) => Effect.Effect<void>;
+  /** Whether this host has a client for this provider now, and whether it is for the contract the leaf declares. */
+  readonly supplied?: (to: { readonly id: string }) => boolean | "other contract";
+  /** While it names a provider, a host that opens gives every leaf that one's client as it is, as an earlier build did. */
+  readonly earlier?: () => { readonly name: string; readonly id: string } | undefined;
+  /** Give the host a service of its own for the role, which records each number it is asked for. */
+  readonly own?: number[];
+  /** Whether this host can read the shape of a script, and whether that shape has the uses of its steps. */
+  readonly shaped?: () => boolean | "no use";
+  /** What the ledger transactions of a process see, by its id. */
+  readonly seeing?: (id: string, tx: Transaction) => Transaction;
+  /** Runs before the ledger reads of a process, with its id and how many of them came before. */
+  readonly reading?: (id: string, before: number) => Effect.Effect<void>;
+  /** Runs before a fact or a journal record of a process is written. */
+  readonly writing?: (stream: string, type: string) => Effect.Effect<void>;
   /** The wait to provide. Absent, the runners read `BindingWait` from the caller's context. */
   readonly wait?: Duration.Duration;
   readonly recheck?: Duration.Duration;
+  /** The role the job starts with: a start file's job is `root`, and a room's job, the default, is `flow`. */
+  readonly role?: "root";
   /** What a runner's transaction sees in place of its own ledger. */
   readonly change?: (tx: Transaction) => Transaction;
   /** Runs when a runner is about to save a default it read, and once it is saved, before the runner hears. A failure loses the write or its reply. */
@@ -134,7 +169,7 @@ interface Options {
   readonly owned?: boolean;
   /** Keep everything on a project host's ledger, where the project's own runner writes too. */
   readonly hosted?: boolean;
-  /** Open an owned host's processes under pause's installed guard, as a real host does. */
+  /** Open the host's processes under the installed guard, as a real host does. This is the default, and such a host is owned. */
   readonly guarded?: boolean;
   /** More programs to install, and the services they need. */
   readonly extra?: {
@@ -155,6 +190,8 @@ interface Call {
 interface Outage {
   readonly id: string;
   readonly after: number;
+  /** It dies of an error nobody listed, where it fails with `Unreachable` otherwise. */
+  readonly dies: boolean;
 }
 
 type Plan = Effect.Success<ReturnType<typeof Script.prepare>>;
@@ -173,26 +210,48 @@ export const world = Effect.fnUntraced(function* (
   const arrivals = yield* Queue.unbounded<Call>();
   const access = { allowed: true };
   const denied = yield* Queue.unbounded<true>();
+  /** Each time a step's call asked to end its job: which step, why, and when. */
+  const asked: Array<{ readonly step: string; readonly reason: string; readonly at: number }> = [];
+  /** Each step whose call found its job over already. */
+  const over = new Set<string>();
+  /** What each call answered its leaf, in order: the number of the call that reached a provider. */
+  const answers: unknown[] = [];
+  const { way = "call", before = () => Effect.void, twice, around } = options.asks ?? {};
   /** How each failed provider call ended for its leaf: the tag of its failure or defect. */
   const failures = yield* Queue.unbounded<string>();
   const listener = Program.make("listener", { ...blank, inputs: probe, provides: [watch] });
   /** One leaf's call to its provider, watched for how it fails. */
   const ask = (n: number) =>
-    Effect.flatMap(Watch, (w) => w.call(n)).pipe(
+    Effect.flatMap(Watch, (w) => (around ? around(w.call(n)) : w.call(n))).pipe(
       Effect.tapCause((cause) =>
         Queue.offer(failures, String((Cause.squash(cause) as { _tag?: unknown })._tag)),
       ),
     );
+  const kept = (n: number) =>
+    Effect.tap(ask(n), (answer) =>
+      Effect.sync(() => {
+        answers.push(answer);
+      }),
+    );
+  const quick = Tool.make("quick", { parameters: Schema.Int, success: Schema.Int, execute: ask });
+  const later = Tool.deferred("later", {
+    parameters: Schema.Int,
+    success: Schema.Int,
+    execute: (n) => Effect.asVoid(ask(n)),
+  });
+  const asking = State.make("asking", { schema: Schema.Int, defaultValue: () => 0 });
   const push = Program.make("push", {
     ...blank,
-    inputs: go,
+    inputs: { ...go, done: later.answer.annotate({ actions: [] }) },
     needs: [{ service: Watch, contract: watch }] as const,
   });
-  const {
-    files,
-    root: top,
-    actors: named = {},
-  } = options.scripts ?? { root: "outer", files: { outer, inner } };
+  const asks = Effect.fnUntraced(function* (n: number, one: Effect.Effect<unknown, any, any>) {
+    yield* before(n);
+    if (twice === "together") return yield* Effect.all([one, one], { concurrency: 2 });
+    yield* one;
+    if (twice) yield* Effect.andThen(twice, one);
+  });
+  const { files, root: top, actors: named = {} } = options.scripts ?? nested;
   const { pack, ...source } = yield* install(draw, [
     ...Object.entries(files).map(([name, text]) => script(name, text)),
     native("listener", {
@@ -205,14 +264,34 @@ export const world = Effect.fnUntraced(function* (
     native("push", {
       declaration: push,
       implementation: Program.implement(push, {
+        ...(way === "init" ? { init: () => Effect.asVoid(asks(1, kept(1))) } : {}),
         inputs: {
-          go: ({ n }) => Effect.asVoid(ask(n)),
+          go: Effect.fnUntraced(function* ({ n }) {
+            if (way === "quick")
+              yield* asks(
+                n,
+                Effect.map(quick(n), (answer) => answers.push(answer)),
+              );
+            else if (way === "deferred") yield* asks(n, later(n));
+            else if (way === "timer") yield* Effect.andThen(asking.set(n), Process.startTimer(0));
+            else yield* asks(n, kept(n));
+          }),
+          done: ({ result }) =>
+            Effect.sync(() => {
+              answers.push(result._tag === "success" ? result.value : result);
+            }),
         },
+        ...(way === "timer"
+          ? {
+              timeout: () => Effect.flatMap(asking, (n) => Effect.asVoid(asks(n, kept(n)))),
+            }
+          : {}),
       }),
     }),
     ...(options.natives ?? []),
   ]);
-  const owned = options.owned || options.guarded;
+  const guarded = options.guarded ?? true;
+  const owned = options.owned || guarded;
   // A saved read belongs to who made it, so the host that resumes the plan's sources also reads them first.
   const tree = owned ? yield* source.browser([source.host]) : source.tree;
   // Processes in the project the caller can borrow: one serves `changes`, the other serves nothing.
@@ -288,28 +367,23 @@ export const world = Effect.fnUntraced(function* (
     unknown.has(at)
       ? undefined
       : known.find(([name, , version]) => name === program && version === at)?.[1];
-  const services = capabilities(
-    {
-      ledger,
-      // A call that names no sender is refused, as a real host's check refuses it.
-      verify: (metadata) => {
-        const good = access.allowed && Object.keys(metadata).length > 0;
-        return Effect.as(good ? Effect.void : Queue.offer(denied, true), good);
-      },
-      supply: (to, contract) => ({
-        contract,
-        call: (n) =>
-          Effect.gen(function* () {
-            const call = { to: to.name, id: to.id, n: Schema.decodeUnknownSync(Schema.Int)(n) };
-            calls.push(call);
-            yield* Queue.offer(arrivals, call);
-            return n;
-          }),
+  /** The client a host has for one provider, as a stand-in: it records each call that reaches its provider, and answers its number. */
+  const client = (
+    to: { readonly name: string; readonly id: string },
+    contract: Program.Operation,
+  ): Program.Provider<Program.Operation> => ({
+    contract,
+    call: (n) =>
+      Effect.gen(function* () {
+        if (options.leaving) yield* options.leaving(to);
+        const call = { to: to.name, id: to.id, n: Schema.decodeUnknownSync(Schema.Int)(n) };
+        calls.push(call);
+        const nth = calls.length;
+        yield* Queue.offer(arrivals, call);
+        if (options.onCall) yield* options.onCall(call);
+        return nth;
       }),
-      declarations,
-    },
-    shapes,
-  );
+  });
   let outage: Outage | undefined;
   const struck = yield* Queue.unbounded<true>();
   class Held extends Error {}
@@ -342,56 +416,130 @@ export const world = Effect.fnUntraced(function* (
         Effect.tap(() => (wrote ? atDefault("after") : Effect.void)),
       );
     });
-  /** The runners' ledger. It fails once with `Unreachable` when an outage is set. */
+  const reads = new Map<string, number>();
+  /** The runners' ledger. It fails once when an outage is set. */
   const flaky = Ledger.of({
     ...p.scripts.ledger,
-    transaction: (body) =>
-      Effect.flatMap(ProcessLedger.Recipient, (id) => {
+    transaction: Effect.fnUntraced(function* (step) {
+      const id = yield* ProcessLedger.Recipient;
+      const { seeing } = options;
+      const body: typeof step = id && seeing ? (tx) => step(seeing(id, tx)) : step;
+      const before = (id && reads.get(id)) ?? 0;
+      if (id) reads.set(id, before + 1);
+      if (id && options.reading) yield* options.reading(id, before);
+      return yield* Effect.suspend(() => {
         if (!outage || outage.id !== id) return transaction(body);
         if (outage.after > 0) {
-          outage = { id, after: outage.after - 1 };
+          outage = { ...outage, after: outage.after - 1 };
           return transaction(body);
         }
+        const { dies } = outage;
         outage = undefined;
         return Effect.andThen(
           Queue.offer(struck, true),
-          Effect.fail(new Unreachable({ cause: Redacted.make("away") })),
+          dies
+            ? Effect.die(new Error("an error of a kind nobody listed"))
+            : Effect.fail(new Unreachable({ cause: Redacted.make("away") })),
         );
-      }),
+      });
+    }),
   });
+  /** What a process writes, with what the test does before it or after its facts. */
+  const watched: RemoteLedger["Service"] = {
+    ...runner,
+    append: (stream, id, entry, how) =>
+      Effect.andThen(
+        options.writing?.(stream, entry.type) ?? Effect.void,
+        runner.append(stream, id, entry, how),
+      ).pipe(
+        Effect.tap(() =>
+          stream.startsWith("processes/")
+            ? (options.afterFact?.(stream.slice("processes/".length), entry.type) ?? Effect.void)
+            : Effect.void,
+        ),
+      ),
+  };
   const home = { project, place: computer };
-  const guard = guardFor(runner, home, f.root);
+  /** The saved stops and kills, which a host reads as it opens. */
+  const operations = new Map<string, "stop" | "kill">();
+  const guard = guardFor(runner, home, f.root, undefined, undefined, operations);
   // An installed host's top processes name its root, which the guard follows them to.
-  const installed = options.guarded
-    ? {
-        call: { root: f.root, caller: { name: "root", pid: Process.Pid.make("root") } },
-        recovery: {
-          root: f.root,
-          guard: {
-            ...guard,
-            forJob: (...given: Parameters<typeof guard.forJob>) => {
-              const job = guard.forJob(...given);
-              return {
-                ...job,
-                input: (...asked: Parameters<typeof job.input>) =>
-                  Effect.andThen(
-                    options.beforeInput?.(job.owner.name, asked[0].id) ?? Effect.void,
-                    Effect.tap(
-                      job.input(...asked),
-                      () => options.afterInput?.(job.owner.name, asked[0].id) ?? Effect.void,
-                    ),
-                  ),
-                handoff: (...work: Parameters<typeof job.handoff>) =>
+  const installed = {
+    call: { root: f.root, caller: { name: "root", pid: Process.Pid.make("root") } },
+    recovery: {
+      root: f.root,
+      ...(guarded && {
+        guard: {
+          ...guard,
+          forJob: (...given: Parameters<typeof guard.forJob>) => {
+            const job = guard.forJob(...given);
+            return {
+              ...job,
+              input: (...asked: Parameters<typeof job.input>) =>
+                Effect.andThen(
+                  options.beforeInput?.(job.owner.name, asked[0].id) ?? Effect.void,
                   Effect.tap(
-                    job.handoff(...work),
-                    () => options.afterHandoff?.(job.owner.name, work[0].tool) ?? Effect.void,
+                    job.input(...asked),
+                    () => options.afterInput?.(job.owner.name, asked[0].id) ?? Effect.void,
                   ),
-              };
-            },
+                ),
+              handoff: (...work: Parameters<typeof job.handoff>) =>
+                Effect.tap(
+                  job.handoff(...work),
+                  () => options.afterHandoff?.(job.owner.name, work[0].tool) ?? Effect.void,
+                ),
+            };
           },
         },
-      }
-    : { call: {}, recovery: {} };
+      }),
+    },
+  };
+  const services = boundCalls({
+    ledger: flaky,
+    guard: {
+      held: guard.held,
+      // The test's own answers come first, for the provider's room only: the guard asks for the job's.
+      allowed: (tx, to, metadata, at) => {
+        if (at === undefined) return guard.allowed(tx, to, metadata);
+        const answer =
+          access.allowed && (options.verify?.(metadata, at) ?? guard.allowed(tx, to, metadata, at));
+        if (answer === false) Queue.offerUnsafe(denied, true);
+        return answer;
+      },
+    },
+    supply: (to, contract) => {
+      const supplied = options.supplied?.(to) ?? true;
+      return supplied === false
+        ? undefined
+        : client(to, supplied === true ? contract : { ...contract });
+    },
+    shapeOf: (start) => {
+      const shaped = options.shaped?.() ?? true;
+      const shape = shaped ? shapes.get(start.program) : undefined;
+      return shape && shaped === "no use" ? { ...shape, uses: [] } : shape;
+    },
+    declarations,
+    needs: [
+      ...Array.from(shapes.values(), ({ uses }) => uses).flatMap((uses) =>
+        uses.flatMap((use) => ("need" in use ? [use.need] : [])),
+      ),
+      // Last, so it wins: the contract object its author wrote, for a program of a test that needs the same service.
+      { service: Watch, contract: watch },
+    ],
+    services: options.own
+      ? Context.make(Watch, {
+          contract: watch,
+          call: (n) => Effect.sync(() => options.own!.push(n)),
+        })
+      : Context.empty(),
+    end: Effect.fnUntraced(function* (reason) {
+      const me = yield* ProcessLedger.acting;
+      const at = yield* Clock.currentTimeMillis;
+      if (reason) asked.push({ step: me!.job.name, reason: reason.class, at });
+      else over.add(me!.job.name);
+      return yield* ProcessLedger.endFlow(reason);
+    }),
+  });
   const book = approvals();
   const control = (yield* controls(home, [opener.sender], book.authority)).forRunner(
     runner,
@@ -399,7 +547,14 @@ export const world = Effect.fnUntraced(function* (
   );
   const sources = yield* f.browser([opener.sender]);
   const length = options.wait ?? (yield* BindingWait);
-  const open = (installs: ReadonlyArray<Program.Any>, at: typeof versions) =>
+  const open = Effect.fnUntraced(function* (
+    installs: ReadonlyArray<Program.Any>,
+    at: typeof versions,
+  ) {
+    for (const [key, action] of yield* reopened(runner)) operations.set(key, action);
+    return yield* recovered(installs, at);
+  });
+  const recovered = (installs: ReadonlyArray<Program.Any>, at: typeof versions) =>
     ProcessLedger.recover({
       programs: installs,
       place: computer,
@@ -440,7 +595,21 @@ export const world = Effect.fnUntraced(function* (
       Effect.provideService(BindingWait, length),
       Effect.provideService(BindingRecheck, options.recheck ?? Duration.minutes(4)),
       Effect.provideService(KnownPrograms, declarations),
-      Effect.provideContext(Context.merge(services, options.extra?.services ?? Context.empty())),
+      Effect.provideContext(
+        Context.mergeAll(
+          services,
+          options.extra?.services ?? Context.empty(),
+          (() => {
+            const to = options.earlier?.();
+            return to
+              ? Context.make(Watch, {
+                  contract: watch,
+                  call: client(to, watch).call,
+                } as Watch["Service"])
+              : Context.empty();
+          })(),
+        ),
+      ),
       Effect.provideService(Tree, {
         ...sources,
         resume: (saved) =>
@@ -450,15 +619,7 @@ export const world = Effect.fnUntraced(function* (
           }),
       }),
       Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
-      Effect.provideService(RemoteLedger, {
-        ...runner,
-        append: (stream, key, entry, ...rest) =>
-          Effect.tap(runner.append(stream, key, entry, ...rest), () =>
-            stream.startsWith("processes/")
-              ? (options.afterFact?.(stream.slice("processes/".length), entry.type) ?? Effect.void)
-              : Effect.void,
-          ),
-      }),
+      Effect.provideService(RemoteLedger, watched),
     );
   let scope = yield* Scope.fork(yield* Effect.scope);
   let registry = yield* open(programs, versions).pipe(Scope.provide(scope));
@@ -483,6 +644,7 @@ export const world = Effect.fnUntraced(function* (
       up,
     );
   let count = 0;
+  const outside = yield* Effect.context<never>();
   /** Start a project process under a name: serving `changes`, not serving it, or an extra program. */
   const start = Effect.fnUntraced(function* (
     name: string,
@@ -500,14 +662,20 @@ export const world = Effect.fnUntraced(function* (
       version: versions.get(program)!,
       ...(root && { role: "root" as const }),
       ...(args !== undefined && { args }),
-    };
+    } as Parameters<typeof registry.start>[0];
     const answer = started(
-      yield* registry.start(child as Parameters<typeof registry.start>[0], {
-        ...installed.call,
-        id: name + "-" + count++,
-      }),
+      yield* (
+        registry
+          .start(child, { ...installed.call, id: name + "-" + count++ })
+          // A start checks that its caller has what the program needs. The project starts it, also when a hook asks from inside a step.
+          .pipe(
+            Effect.updateContext((_caller: Context.Context<never>) =>
+              Context.merge(outside, services),
+            ),
+          )
+      ),
     );
-    return { name: child.name, room: at, id: answer.id!, computer };
+    return { name: Process.Name.make(name), room: at, id: answer.id!, computer };
   });
   /** Start an extra program under a name with its args. */
   const run = Effect.fnUntraced(function* (name: string, program: Program.Any, args: unknown) {
@@ -531,6 +699,9 @@ export const world = Effect.fnUntraced(function* (
   /** Send a process one input, as whoever opened the host. */
   const tell = (to: Parameters<typeof p.submit>[0], message: Schema.Json) =>
     opener.run(p.submit(to, delivery("tell-" + count++), message));
+  /** Send a process one input, as the guest. */
+  const asGuest = (to: Parameters<typeof p.submit>[0], message: Schema.Json) =>
+    f.run((owned ? f.p : p).submit(to, delivery("guest-" + count++), message));
   const observe = <A, E>(stream: string, check: Effect.Effect<A, E>, ready: (a: A) => boolean) =>
     Effect.gen(function* () {
       for (;;) {
@@ -572,10 +743,11 @@ export const world = Effect.fnUntraced(function* (
   ) {
     const name = Process.Name.make(start.name ?? job);
     const checked = Result.getOrThrow(plan.spec(name, at, start.args ?? {}, borrowed));
-    const spec =
+    const saved =
       start.saved === undefined
         ? checked
         : { ...checked, args: { ...checked.args, args: start.saved } };
+    const spec = { ...saved, ...(options.role && { role: options.role }) };
     const { id } = started(
       yield* registry.start(spec, {
         ...installed.call,
@@ -673,9 +845,9 @@ export const world = Effect.fnUntraced(function* (
     (all) => all.length > 0,
   );
   /** Fail one ledger read of the runner with this id, after `after` of its reads pass. */
-  const fail = (id: string, after: number) =>
+  const fail = (id: string, after: number, dies = false) =>
     Effect.sync(() => {
-      outage = { id, after };
+      outage = { id, after, dies };
     });
   /** Wait until the failed read happened and the runner saved the step that met it. A runner that died of it never does. */
   const failed = (to: { readonly name: string; readonly id: string }) =>
@@ -711,6 +883,9 @@ export const world = Effect.fnUntraced(function* (
     unknown,
     calls,
     called,
+    asked,
+    over,
+    answers,
     access,
     /** Takes how one failed provider call ended for its leaf. */
     failure: Queue.take(failures),
@@ -719,7 +894,10 @@ export const world = Effect.fnUntraced(function* (
     start,
     run,
     tell,
+    asGuest,
     versions,
+    /** What a caller outside the host adds to a call of the registry, so the host takes it as its root's. */
+    installed: installed.call,
     /** The installed guard, to ask it about one input. */
     guard,
     /** Every state a process has saved, as its journal keeps them now. */

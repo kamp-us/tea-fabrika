@@ -1,8 +1,6 @@
 import { Cause, Context, Effect, Predicate, Schema } from "effect";
 
-/** The host refuses the sender of a tool's use. A program may turn it into a death of its own, so it counts as the host's by itself. */
-export class HandoffDenied extends Schema.TaggedError<HandoffDenied>()("HandoffDenied", {}) {}
-const isDenied = Schema.is(HandoffDenied);
+import { isDenied } from "./guard.ts";
 
 /** What crossed the border: the host's work, the save of what a program made, or the program's own work inside the host's. */
 type Whose = "host" | "save" | "program";

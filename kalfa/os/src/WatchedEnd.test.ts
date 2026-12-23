@@ -41,8 +41,8 @@ const setup = Effect.fnUntraced(function* (draw: Draw) {
   const state = {
     gate: yield* Deferred.make<void>(),
     pid: Process.Pid.make("none"),
-    /** Try each act by itself and count the refused ones, instead of dying of the first. */
-    trying: false,
+    /** Try this one act and say whether it was refused, instead of dying of it. A refused act refuses its whole step, so each needs its own. */
+    trying: undefined as "send" | "start" | "set" | undefined,
   };
   const plain = Program.make("plain").pipe(Program.inputs(Schema.String, () => Effect.void));
   const target = Program.supervise(
@@ -82,14 +82,21 @@ const setup = Effect.fnUntraced(function* (draw: Draw) {
         }
         steps.push((yield* Program.Step).metadata);
         if (state.trying) {
-          const tried = [
-            yield* Effect.exit(Process.send(names.peer, "end")),
-            yield* Effect.exit(
-              Process.startChild({ program: plain, name: names.kid, room: "public" }),
-            ),
-            yield* Effect.exit(Process.startTimer(5)),
-          ];
-          seen.push("refused " + tried.filter((exit) => exit._tag === "Failure").length);
+          const refused = <A, E, R>(one: Effect.Effect<A, E, R>) =>
+            Effect.map(Effect.exit(one), Exit.isFailure);
+          const kept = {
+            send: refused(Process.send(names.peer, "end")),
+            start: refused(Process.startChild({ program: plain, name: names.kid, room: "public" })),
+            set: refused(Process.startTimer(5)),
+          };
+          const { trying } = state;
+          const out =
+            trying === "send"
+              ? yield* kept.send
+              : trying === "start"
+                ? yield* kept.start
+                : yield* kept.set;
+          seen.push(trying + " " + (out ? "refused" : "done"));
           return;
         }
         const secret = yield* Effect.exit(Process.send(names.secret, "secret"));
@@ -438,26 +445,28 @@ const endedOnce = Effect.fnUntraced(function* (f: Lab, reason: string) {
     expect(all.filter((e) => e.type === type)).toHaveLength(1);
 });
 
-it.effect.prop(
-  "W7 a stopped job handles its stop for the one who asked, also when it is paused, and can send, start and set nothing",
-  draws,
-  (draw) =>
-    Effect.gen(function* () {
-      const f = yield* setup(draw);
-      f.state.trying = true;
-      yield* stopping(f, "job", draw.order);
-      yield* f.open;
-      yield* endedOnce(f, "shutdown");
-      expect(f.steps.map((metadata) => metadata["identity"])).toEqual([
-        { _tag: "stamped", senders: [f.guest] },
-      ]);
-      expect(f.seen).toEqual(["unlink", "refused 3"]);
-      expect(yield* f.rows("inbox/" + names.peer)).toEqual([]);
-      expect(yield* f.rows(ProcessLedger.streamOf(names.kid))).toEqual([]);
-      expect(yield* f.admitted).toEqual([]);
-    }).pipe(Effect.scoped),
-  depth,
-);
+for (const act of ["send", "start", "set"] as const)
+  it.effect.prop(
+    "W7 a stopped job handles its stop for the one who asked, also when it is paused, and can send, start and set nothing: " +
+      act,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* setup(draw);
+        f.state.trying = act;
+        yield* stopping(f, "job", draw.order);
+        yield* f.open;
+        yield* endedOnce(f, "shutdown");
+        expect(f.steps.map((metadata) => metadata["identity"])).toEqual([
+          { _tag: "stamped", senders: [f.guest] },
+        ]);
+        expect(f.seen).toEqual(["unlink", act + " refused"]);
+        expect(yield* f.rows("inbox/" + names.peer)).toEqual([]);
+        expect(yield* f.rows(ProcessLedger.streamOf(names.kid))).toEqual([]);
+        expect(yield* f.admitted).toEqual([]);
+      }).pipe(Effect.scoped),
+    depth,
+  );
 
 for (const paused of [false, true])
   it.effect.prop(
