@@ -82,9 +82,9 @@ const accessText = (given: Readonly<Record<Action, boolean>>) =>
     `controls = { ${actions.map((a) => `${a} = "${given[a] ? "allow" : "deny"}"`).join(", ")} }`,
   ].join("\n");
 
-/** The project's own service: the one program of the pack `sample`, which the start file starts in the pack's room. */
-const worker = (got: unknown[]) => {
-  const declaration = Program.make("worker", {
+/** The project's own service: a program that the start file starts. It keeps what it hears, and who sent it. */
+const worker = (got: unknown[], name = "worker") => {
+  const declaration = Program.make(name, {
     args: {},
     inputs: { accept: Schema.Int.annotate({ actions: [] }) },
     outputs: {},
@@ -104,6 +104,38 @@ const worker = (got: unknown[]) => {
   return { declaration, implementation };
 };
 const startFile = "from /packs/sample use worker\nsummon worker as one\n";
+/** The same, with a service in `/etc`, one in a room inside the pack, and one that starts a child where it is told. */
+const everywhereFile = [
+  startFile.trim(),
+  "from /etc use keeper",
+  "summon keeper as config",
+  "from /packs/sample/inner use deep",
+  "summon deep as two",
+  "from /packs/sample use spawner",
+  "summon spawner as three",
+  "",
+].join("\n");
+
+/** A program that starts `far` in the room its message names. No start file can install a program in `/packs` itself. */
+const spawner = (far: Program.Any, made: unknown[]) => {
+  const declaration = Program.make("spawner", {
+    args: {},
+    inputs: { go: Schema.String.annotate({ actions: [] }) },
+    outputs: {},
+    events: {},
+    startup: { actions: [] },
+    needs: [],
+  });
+  const goes = Effect.fnUntraced(function* (room: string) {
+    const child = { name: Process.Name.make("far"), program: far, room };
+    made.push(...Option.getOrThrow(yield* Process.startChildren([child])));
+  });
+  const implementation = Program.implement(declaration, {
+    // A declared program's types do not let a step start a process. The host gives it what that takes.
+    inputs: { go: (room) => goes(room) as Effect.Effect<void> },
+  });
+  return { declaration, implementation };
+};
 
 /** How a job goes on by itself after a message. */
 const ways = ["timer", "tool", "process"] as const;
@@ -161,10 +193,14 @@ const holding = Effect.fnUntraced(function* () {
   return { declaration, program, leaf, did, waiting, release };
 });
 
-/** What a test adds to the project: the program at `/bin/hold`, or a script and a starting service in the pack. */
+/**
+ * What a test adds to the project: the program at `/bin/hold`, a script and a starting service in the pack, or a
+ * process of the start file in every room of the project's own.
+ */
 interface Extra {
   readonly held?: Effect.Success<ReturnType<typeof holding>>;
   readonly scripted?: boolean;
+  readonly everywhere?: boolean;
 }
 
 const Step = Schema.Struct({ result: Schema.Struct({ to: ProcessLedger.Addressed.fields.to }) });
@@ -174,7 +210,7 @@ type Ref = typeof ProcessLedger.Addressed.Type.to;
 const project = Effect.fnUntraced(function* (
   draw: { id: number; word: number; order: boolean },
   given: Readonly<Record<Action, boolean>> = all,
-  { held, scripted = false }: Extra = {},
+  { held, scripted = false, everywhere = false }: Extra = {},
 ) {
   const ci = yield* programFor(Effect.void);
   const f = yield* fixture(draw);
@@ -188,8 +224,33 @@ const project = Effect.fnUntraced(function* (
   const got: unknown[] = [];
   const native1 = native("worker", worker(got), version(1));
   const restart = ProcessLedger.restartAfter([10]);
+  const far = Result.getOrThrow(Program.bind(worker(got, "far"), { name: "/bin/far" }));
+  const made: { name: typeof Process.Name.Type; id: typeof Process.Id.Type }[] = [];
   let ready;
-  if (!scripted) {
+  if (everywhere) {
+    const pack = yield* build([
+      native1,
+      native("inner/deep", worker(got, "deep"), version(1_000_001)),
+      native("spawner", spawner(far, made), version(1_000_002)),
+    ]);
+    // A program of `/etc` is the host's own, as `/etc/config` is.
+    const id = version(1_000_003);
+    const keeper = native("keeper", worker(got, "keeper"), id);
+    const added = {
+      _tag: "added",
+      parent: "etc",
+      entry: { kind: "program", name: "keeper", id },
+    } as const;
+    const installation = yield* prepareStartup({
+      packs: [pack],
+      changes: [added],
+      direct: [{ room: "etc", path: "/etc/keeper", version: id, load: keeper.load }],
+      restart,
+    });
+    const changes = [added, ...pack.changes];
+    for (const change of changes) yield* f.change(change);
+    ready = { installation, changes };
+  } else if (!scripted) {
     ready = yield* prepare(
       {
         packs: [{ name: "sample", files: [native1] }],
@@ -223,7 +284,12 @@ const project = Effect.fnUntraced(function* (
     ready = { load, changes: pack.changes };
   }
   const pack = ready.changes.find((change) => change.parent === "packs")!.entry.id;
-  yield* f.add(pack, "inner", "inner");
+  // A pack with a program in `inner` brings that room itself.
+  const brought = ready.changes.find(
+    ({ parent, entry }) => parent === pack && entry.name === "inner",
+  );
+  const inner = brought?.entry.id ?? "inner";
+  if (!brought) yield* f.add(pack, "inner", "inner");
   yield* f.add(pack, "closed", "closed", "own");
   yield* f.change({
     _tag: "added",
@@ -234,7 +300,7 @@ const project = Effect.fnUntraced(function* (
     { id: "etc", path: "/etc" },
     { id: "packs", path: "/packs" },
     { id: pack, path: "/packs/sample" },
-    { id: "inner", path: "/packs/sample/inner" },
+    { id: inner, path: "/packs/sample/inner" },
   ];
   const machine = Computer.cases.project.make({ project: f.project, place: f.computer });
   const file = yield* fileOf;
@@ -303,7 +369,7 @@ const project = Effect.fnUntraced(function* (
         computer: machine,
         access,
         senders: chain,
-        programs: [...releases.keys(), ...(held ? [held.leaf] : [])],
+        programs: [...releases.keys(), ...(held ? [held.leaf] : []), ...(everywhere ? [far] : [])],
         flow,
         versions: releases,
         authority: book.authority,
@@ -343,6 +409,52 @@ const project = Effect.fnUntraced(function* (
     yield* Effect.repeat(opened.runner.whereis(actual.name), { until: Option.isSome });
     const to: Ref = { name: actual.name, id: actual.id, room: pack, computer: f.computer };
     return { status: report!.status, to };
+  });
+  /**
+   * A process of the start file in each room of the project's own, by that room's id. The one in `/packs` itself is a
+   * child of one, since nothing is installed there.
+   */
+  const own = Effect.fnUntraced(function* () {
+    const opened = yield* open(chains.project);
+    const reports = yield* opened.ask(opened.runner.startup!.deploySource(everywhereFile));
+    const running = new Map<string, { to: Ref; name: string }>();
+    for (const report of reports) {
+      const { name, id } = report.actual!;
+      yield* Effect.repeat(opened.runner.whereis(name), { until: Option.isSome });
+      running.set(name, { to: { name, id, room: pack, computer: f.computer }, name });
+    }
+    const place = (alias: string, room: string) => {
+      const found = running.get(alias)!;
+      return [room, { ...found, to: { ...found.to, room } }] as const;
+    };
+    const spawn = { _tag: "go", data: "packs" };
+    expect(
+      yield* opened.ask(opened.runner.submit(running.get("three")!.to, delivery("spawn"), spawn)),
+    ).toMatchObject({ _tag: "accepted" });
+    yield* waitFor(() => made.length > 0);
+    const child = { ...made[0]!, room: "packs", computer: f.computer };
+    return new Map([
+      place("config", "etc"),
+      ["packs", { to: child, name: "far" }] as const,
+      place("one", pack),
+      place("two", inner),
+    ]);
+  }, Effect.scoped);
+  /** Sends a process this number, and waits until it hears it from these senders. */
+  const hears = Effect.fnUntraced(function* (
+    opened: Effect.Success<ReturnType<typeof open>>,
+    to: Ref,
+    n: number,
+    chain: readonly Sender[],
+  ) {
+    const message = { _tag: "accept", data: n };
+    expect(
+      yield* opened.ask(opened.runner.submit(to, delivery("work" + n), message)),
+      `${to.name} ${n}`,
+    ).toMatchObject({ _tag: "accepted" });
+    const said = (value: unknown) => Predicate.hasProperty(value, "n") && value.n === n;
+    yield* waitFor(() => got.some(said));
+    expect(got.find(said)).toMatchObject({ identity: { _tag: "stamped", senders: chain } });
   });
   /** Starts `ci` in the room of this prompt, and waits until it runs. */
   const job = Effect.fnUntraced(function* (
@@ -407,7 +519,10 @@ const project = Effect.fnUntraced(function* (
     start,
     job,
     occupy,
+    own,
     heard,
+    hears,
+    inputs: ci.inputs,
   };
 });
 
@@ -453,28 +568,18 @@ it.live.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* project(draw);
-      const { service } = yield* f.occupy;
+      const f = yield* project(draw, all, { everywhere: true });
+      const running = yield* f.own();
       for (const who of f.who)
         yield* Effect.gen(function* () {
           const opened = yield* f.open(f.chains[who]);
-          for (const [at, { path }] of f.rooms.entries()) {
-            const say = yield* opened.prompt(path);
-            const word = `${who}${at}`;
-            status(yield* say(`@t7 check --commit ${word}`), "accepted");
-            yield* f.heard(word, f.chains[who]);
-          }
-          // The start file's own service, which no prompt names yet.
-          const n = people.indexOf(who);
-          const receipt = yield* opened.ask(
-            opened.runner.submit(service, delivery("work-" + who), { _tag: "accept", data: n }),
-          );
-          expect(receipt).toMatchObject({ _tag: "accepted" });
-          const said = (value: unknown) => Predicate.hasProperty(value, "n") && value.n === n;
-          yield* waitFor(() => f.got.some(said));
-          expect(f.got.find(said)).toMatchObject({
-            identity: { _tag: "stamped", senders: f.chains[who] },
-          });
+          for (const [at, { id }] of f.rooms.entries())
+            yield* f.hears(
+              opened,
+              running.get(id)!.to,
+              10 * people.indexOf(who) + at,
+              f.chains[who],
+            );
         }).pipe(Effect.scoped);
     }).pipe(provided),
   slow,
@@ -485,8 +590,10 @@ it.live.prop(
   { ...draws, given: controls },
   ({ given, ...draw }) =>
     Effect.gen(function* () {
-      const f = yield* project(draw);
-      const { service, found } = yield* f.occupy;
+      const f = yield* project(draw, all, { everywhere: true });
+      // Jobs that a person started there too: they get no control, whoever started them.
+      const { found } = yield* f.occupy;
+      const running = yield* f.own();
       // A file that allows every control, and then the drawn one.
       for (const [round, file] of [all, given].entries()) {
         yield* f.approveControls(file);
@@ -495,21 +602,26 @@ it.live.prop(
             const opened = yield* f.open(f.chains[who]);
             const targets = [
               ...f.rooms.map(({ id, path }) => ({ path, to: found.get(id)!, name: "t7" })),
-              { path: "/packs/sample", to: service, name: "one" },
+              ...f.rooms.map(({ id, path }) => ({ path, ...running.get(id)! })),
             ];
-            for (const { path, to, name } of targets) {
+            for (const [at, { path, to, name }] of targets.entries()) {
               const say = yield* opened.prompt(path);
               for (const action of actions)
                 expect(
                   yield* say(lineFor(action, name)),
                   `${who} ${action} ${path} @${name}`,
-                ).toMatchObject({ _tag: "refused", fault: { code: "denied" } });
+                ).toMatchObject({
+                  _tag: "refused",
+                  // A stop or a kill of a child answers that the room has no such job.
+                  fault: {
+                    code: name === "far" && allowed[action] === "ending" ? "NoProcess" : "denied",
+                  },
+                });
               const where = yield* opened.runner.whereis(to.name);
               expect(Option.map(where, ({ id }) => id)).toEqual(Option.some(to.id));
-              if (name !== "t7") continue;
-              const word = `${round}${who}${path.replaceAll("/", "x")}`;
-              status(yield* say(`@t7 check --commit ${word}`), "accepted");
-              yield* f.heard(word, f.chains[who]);
+              if (name === "t7") continue;
+              const n = 100 * round + 10 * people.indexOf(who) + at;
+              yield* f.hears(opened, to, n, f.chains[who]);
             }
             // The same controls in /public do what the file says, so this law can tell an allowed control from a barred one.
             const say = yield* opened.prompt("/public");
@@ -661,7 +773,8 @@ it.live(
   "P11 scenario: a start whose right goes away between the accept and the run is set aside, and a member's message to a running process there still runs",
   () =>
     Effect.gen(function* () {
-      const f = yield* project({ id: 5, word: 7, order: true });
+      const f = yield* project({ id: 5, word: 7, order: true }, all, { everywhere: true });
+      const running = yield* f.own();
       const entered = yield* Deferred.make<void>();
       const release = yield* Deferred.make<void>();
       let held = false;
@@ -683,9 +796,8 @@ it.live(
       };
       yield* f.grant("etc", "user", f.me);
       yield* seed(f.file, f.ledger);
-      const service = yield* Effect.gen(function* () {
+      yield* Effect.gen(function* () {
         const opened = yield* f.open(f.chains.project, flow);
-        const running = yield* f.start(opened);
         const say = yield* opened.prompt("/etc");
         status(yield* say("from /bin use ci"), "local");
         yield* f.job(opened, say, "a");
@@ -701,17 +813,9 @@ it.live(
           starts: 1,
           aside: [{ reason: "denied" }],
         });
-        return running.to;
       }).pipe(Effect.scoped);
       const opened = yield* f.open(f.chains.member);
-      const say = yield* opened.prompt("/etc");
-      status(yield* say("@a check --commit still"), "accepted");
-      yield* f.heard("still", f.chains.member);
-      const receipt = yield* opened.ask(
-        opened.runner.submit(service, delivery("work"), { _tag: "accept", data: 4 }),
-      );
-      expect(receipt).toMatchObject({ _tag: "accepted" });
-      yield* waitFor(() => f.got.length > 0);
+      yield* f.hears(opened, running.get("etc")!.to, 4, f.chains.member);
     }).pipe(provided),
   60_000,
 );
@@ -1006,6 +1110,56 @@ it.live.prop(
       );
     }).pipe(provided),
   slow,
+);
+
+it.live.prop(
+  "P18 property: a message to a job that a person started in /etc or /packs is refused, and the job never hears it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* project(draw);
+      const { found } = yield* f.occupy;
+      // The count of people who already sent, whose messages each job has set aside.
+      for (const [sent, who] of f.who.entries())
+        yield* Effect.gen(function* () {
+          const opened = yield* f.open(f.chains[who]);
+          for (const [at, { id, path }] of f.rooms.entries()) {
+            const say = yield* opened.prompt(path);
+            const answer = yield* say(`@t7 check --commit ${who}${at}`);
+            // Refused at the prompt, or accepted there and set aside with the refusal on record.
+            if (answer._tag !== "accepted") {
+              expect(answer, `${who} ${path}`).toMatchObject({
+                _tag: "refused",
+                fault: { code: "denied" },
+              });
+              continue;
+            }
+            const to = found.get(id)!;
+            const answered = yield* Effect.repeat(reached(opened.ledger, to), {
+              until: ({ taken, aside }) => taken > 0 || aside.length > sent,
+              schedule: Schedule.spaced("10 millis"),
+              times: 500,
+            });
+            expect(answered, `${who} ${path}`).toEqual({
+              taken: 0,
+              aside: Array.from({ length: sent + 1 }, () => "denied"),
+            });
+          }
+          // The same words in /public are heard, so this law can tell a refused message from a lost one.
+          const say = yield* opened.prompt("/public");
+          status(yield* say("from /bin use ci"), "local");
+          yield* f.job(opened, say, who + "open");
+          status(yield* say(`@${who}open check --commit ${who}`), "accepted");
+          yield* f.heard(who, f.chains[who]);
+        }).pipe(Effect.scoped);
+      const words = f.who.flatMap((who) => f.rooms.map((_, at) => who + at));
+      for (const word of words)
+        expect(
+          f.inputs.some((input) => JSON.stringify(input).includes(`"${word}"`)),
+          word,
+        ).toBe(false);
+    }).pipe(provided),
+  { ...depth, timeout: 120_000 },
 );
 
 it.live.prop(

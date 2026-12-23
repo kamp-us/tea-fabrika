@@ -14,6 +14,7 @@ import { roomHost, shared } from "./RoomFlow.ts";
 import { id, read } from "./Send.test-support.ts";
 import { commands, ScriptHost } from "./Send.ts";
 import { ended } from "./ServiceBinding.test-support.ts";
+import { LineClaim } from "./Start.ts";
 import { joined } from "./Startup.test-support.ts";
 import { fixture } from "./Tree.test-support.ts";
 import { installation } from "./Versions.ts";
@@ -145,12 +146,26 @@ export const lab = Effect.fnUntraced(function* (
   const top = id();
   const raw = Context.make(Ledger, ledger);
   const { runner } = yield* stamped(raw, [f.guest]);
+  const writer = yield* projectWriter(ledger, f.project, { registration: "/bin/runner" });
+  // Nobody stands behind a start file's line, so a service's start row is the project's, as on an installed project.
+  const rooted: Ledger["Service"] = {
+    ...runner,
+    append: (stream, id, entry, options) =>
+      Effect.flatMap(LineClaim, (claimed) =>
+        (entry.type === "starting" && claimed === stream ? writer : runner).append(
+          stream,
+          id,
+          entry,
+          options,
+        ),
+      ),
+  };
   const { sendDoor, tree: sources } = yield* f.bind([f.guest], ledger);
   const outer = yield* Effect.scope;
   const held = { room: false };
   const open = Effect.gen(function* () {
     const scope = yield* Scope.fork(outer);
-    const rooms = roomHost({ build: undefined, computer, programs, versions }, runner, top, raw);
+    const rooms = roomHost({ build: undefined, computer, programs, versions }, rooted, top, raw);
     const p = commands(runner, place, [f.guest], rooms.programs, top, raw, rooms);
     /** The same commands on a host that checks no start, as one that saved it before the checks existed. */
     const unchecked = commands(runner, place, [f.guest], rooms.programs, top, raw, {
@@ -196,7 +211,7 @@ export const lab = Effect.fnUntraced(function* (
     live = yield* open;
   });
   let count = 0;
-  /** A running service of the project, as the prompt's host offers it under a name. */
+  /** A running service that the start file started, as the prompt's host offers it under a name. */
   const serve = Effect.fnUntraced(function* (
     name: string,
     kind: keyof typeof kinds = "listener",
@@ -212,7 +227,9 @@ export const lab = Effect.fnUntraced(function* (
     };
     const caller = { name: "root", pid: Process.Pid.make("root") };
     const answer = started(
-      yield* live.registry.start(child, { root: top, caller, id: name + count++ }),
+      yield* live.registry
+        .start(child, { root: top, caller, id: name + count++ })
+        .pipe(Effect.provideService(LineClaim, ProcessLedger.streamOf(child.name))),
     );
     const to = { name: child.name, id: answer.id!, room, computer: f.computer };
     return { to, declaration, version, registration: Program.binding(program).name };
@@ -229,7 +246,6 @@ export const lab = Effect.fnUntraced(function* (
   const host = (actors: Actors, by = live.p) => run(by.prepare(options(actors), "/public"));
   const prompt = (actors: Actors, host = live.p) =>
     run(host.fabsh(options(actors)).prompt("/public"));
-  const writer = yield* projectWriter(ledger, f.project, { registration: "/bin/runner" });
   /** Save that a service runs another build from here on, as the project runner does. */
   const select = Effect.fnUntraced(function* (service: Binding, kind: "listener" | "newer") {
     const { to, registration, version } = service;
