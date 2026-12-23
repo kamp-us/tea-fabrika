@@ -64,7 +64,7 @@ export const EditSettings = {
   tests: Setting.make("edit.tests", Schema.Array(Schema.NonEmptyString)).pipe(
     Setting.withDefault(["**/*.test.*", "**/*.test-support.*"]),
     Setting.withDescription(
-      "The files that count as tests. The first of a builder's two commits must change one. An empty list turns that check off.",
+      "The files that count as tests. The first of a builder's two commits must change one. A ticket about words alone cannot pass while this has patterns. An empty list turns that check off.",
     ),
   ),
   read: Setting.make("edit.commits.read", Count).pipe(
@@ -139,7 +139,7 @@ interface Options<E> {
 const list = (words: readonly string[]) => words.map((word) => "`" + word + "`").join(" or ");
 /**
  * What a builder must leave, as one value: the turn's text is printed from it, and the same value judges the commits. `tests` are patterns of
- * test files. With none, the first commit may change any file. While there are some, a ticket about words alone cannot pass.
+ * test files. With none, the first commit may change any file.
  */
 export const rulesOf = (asks: { readonly commits: number; readonly tests: readonly string[] }) => ({
   text: [
@@ -532,7 +532,8 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
       step: typeof Process.Id.Type,
     ) {
       const request = EntryId.make(id);
-      const found = yield* on((tx) =>
+      /** The saved row of this edit while its ticket stands as it was, else what is wrong with it. */
+      const standing = (tx: Transaction) =>
         Result.gen(function* () {
           const { asked, ended, verified } = yield* saved(tx, project);
           if (verified.has(request)) return "verified" as const;
@@ -556,8 +557,8 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
             sameBrief(then, today)
             ? row
             : ("moved" as const);
-        }),
-      );
+        });
+      const found = yield* on(standing);
       if (found === "verified") return undefined;
       if (found === "other" || found === "moved") return found;
       const now = yield* look(found.reference, found.parent);
@@ -570,10 +571,16 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
         claimed.commits.some(({ commit }, at) => commits[at]?.id !== commit)
       )
         return "changed";
-      yield* on((tx) =>
-        save(tx, project, Row.cases.verified.make({ request, edit: found.request })),
+      // The look takes time, and the ticket can change meanwhile. So the row is saved only with the ticket as it is then.
+      return yield* on((tx) =>
+        Result.gen(function* () {
+          const still = yield* standing(tx);
+          if (still === "verified") return undefined;
+          if (still === "other" || still === "moved") return still;
+          yield* save(tx, project, Row.cases.verified.make({ request, edit: still.request }));
+          return undefined;
+        }),
       );
-      return undefined;
     });
 
     /** Works one program's requests to their answers, each on a fiber of its own. */
