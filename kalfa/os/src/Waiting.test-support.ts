@@ -45,8 +45,14 @@ export const waitingLab = Effect.fnUntraced(function* (
   {
     init,
     flow = shared,
+    ledger = (own) => own,
     ...options
-  }: { init?: Effect.Effect<void>; flow?: typeof shared } & Parameters<typeof setup>[4] = {},
+  }: {
+    init?: Effect.Effect<void>;
+    flow?: typeof shared;
+    /** What the project's own host writes through, so a test can hold one of its saves. */
+    ledger?: (ledger: Ledger["Service"]) => Ledger["Service"];
+  } & Parameters<typeof setup>[4] = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
   const home = yield* Effect.flatMap(fs.makeTempDirectoryScoped(), (path) =>
@@ -77,7 +83,10 @@ export const waitingLab = Effect.fnUntraced(function* (
   const path = "/public/" + room;
   const prepared = yield* prepare(f.project, f.member, f.laptopKey, home);
   const serve = Effect.gen(function* () {
-    const { rooms } = yield* f.memory(Effect.sync(() => net.ready));
+    const { rooms } = yield* f.memory(
+      Effect.sync(() => net.ready),
+      ledger(f.ledger),
+    );
     return yield* projectHost(f.ledger, f.installed.computer, f.root, rooms.programs, {
       rooms,
       options: f.options,
