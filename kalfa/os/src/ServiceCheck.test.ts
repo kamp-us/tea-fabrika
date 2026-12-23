@@ -181,13 +181,13 @@ it.effect.prop(
   depth,
 );
 
-// Plant: ask for the needs of the steps too.
+// Without the project's own service the same line is refused: R9 in StartFileRoles.test.ts. Plant: ask for every need of a step.
 it.effect.prop(
-  "V1 property: a step's own need under a role the script does not use asks for no start line",
+  "V1 property: a step's own need that the project supplies, under a role the script does not use, asks for no start line",
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* lab(draw, undefined, { role: "changes" });
+      const f = yield* lab(draw, undefined, { role: "changes", supplies: true });
       status(yield* (yield* f.prompt({})).line("task as job"), "accepted");
     }).pipe(Effect.scoped),
   depth,
