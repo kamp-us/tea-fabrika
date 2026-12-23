@@ -244,39 +244,31 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
         Effect.provideService(RemoteLedger, host!.ledger),
       );
       const book = yield* own("book.db");
-      let mac: Effect.Success<typeof make>;
-      const ready = yield* Deferred.make<void>();
-      const provider = Agent.Turns.of({
-        contract: Agent.operation,
-        call: (op) =>
-          Effect.andThen(
-            Deferred.await(ready),
-            Effect.suspend(() => mac.provider.call(op)),
-          ),
-        retire: (id, how) => mac.provider.retire(id, how),
-      });
       const context = yield* Layer.build(
         Layer.merge(JournalLedger.layer(), SupervisorLedger.layer).pipe(
           Layer.provide(Layer.succeed(RemoteLedger, ledger)),
         ),
       );
-      const registry = yield* ProcessLedger.recoverOn(ledger, { programs: [program], place }).pipe(
-        Effect.provideContext(context),
-        Effect.provideService(Agent.Turns, provider),
-      );
-      const services = context.pipe(
-        Context.add(Ledger, ledger),
-        Context.add(Process, registry),
-        Context.add(Membership, members),
-        Context.add(Agent.Turns, provider),
-      );
+      /**
+       * The processes of this life, once each one that was there runs again. A step that a crash cut off runs again before that and asks the
+       * agents host, so the host is there first and finds nobody yet.
+       */
+      let registry: Effect.Success<ReturnType<typeof ProcessLedger.recoverOn<[typeof program]>>>;
+      const recovered = yield* Deferred.make<void>();
+      const early = Process.of({
+        ...({} as Process["Service"]),
+        whereis: (name) =>
+          Effect.flatMap(Deferred.isDone(recovered), (done) =>
+            done ? registry.whereis(name) : Effect.succeedNone,
+          ),
+      });
       const paid = agentTurns(
         turns(hosts),
         caller,
         (cause) =>
           new AgentsUnavailable({ reason: new StorageFailed({ cause: Redacted.make(cause) }) }),
       );
-      const make = Mac.make(
+      const mac = yield* Mac.make(
         book,
         {
           lookup: (input) => {
@@ -303,8 +295,13 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
           }),
           transport: () => Effect.succeed([]),
           send: (receipt, message) =>
-            Effect.isSuccess(
-              registry.send(nameOf(receipt.work.role), message, { id: receipt.token.id }),
+            Effect.andThen(
+              Deferred.await(recovered),
+              Effect.suspend(() =>
+                Effect.isSuccess(
+                  registry.send(nameOf(receipt.work.role), message, { id: receipt.token.id }),
+                ),
+              ),
             ),
           waits: { cancel: "50 millis", cost: "50 millis" },
           failure: (cause) =>
@@ -348,9 +345,23 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
             }),
           mayUse: () => Effect.sync(() => between.access),
         },
+      ).pipe(
+        Effect.provideContext(context),
+        Effect.provideService(Ledger, ledger),
+        Effect.provideService(Process, early),
+        Effect.provideService(Membership, members),
       );
-      mac = yield* make.pipe(Effect.provideContext(services));
-      yield* Deferred.succeed(ready, undefined);
+      registry = yield* ProcessLedger.recoverOn(ledger, { programs: [program], place }).pipe(
+        Effect.provideContext(context),
+        Effect.provideService(Agent.Turns, mac.provider),
+      );
+      yield* Deferred.succeed(recovered, undefined);
+      const services = context.pipe(
+        Context.add(Ledger, ledger),
+        Context.add(Process, registry),
+        Context.add(Membership, members),
+        Context.add(Agent.Turns, mac.provider),
+      );
       const calls = Agent.make({
         signer: device,
         error: Schema.Never,
