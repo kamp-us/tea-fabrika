@@ -228,7 +228,12 @@ export const world = Effect.gen(function* () {
   type Writer = Effect.Success<ReturnType<typeof writer>>;
 
   /** One request to a writer. Each call below saves one more row of its life. */
-  const ask = (to: Writer, issuer: Id, job: string) => {
+  const ask = (
+    to: Writer,
+    issuer: Id,
+    job: string,
+    commits: readonly { readonly tree: string; readonly message: string }[] = [],
+  ) => {
     const send = request("change" + ++serial, issuer);
     const id = key(send);
     const [sender] = s.origin.senders;
@@ -324,7 +329,7 @@ export const world = Effect.gen(function* () {
         title: null,
         branchIs: "new",
         parent: root.id,
-        commits: [],
+        commits,
       }),
       settled: (commit: CommitId) => saved("settled", { step: 1, commit, recovered: false }),
       opened: (change: number) => saved("opened", { change, recovered: false }),
@@ -398,6 +403,9 @@ export const world = Effect.gen(function* () {
   return {
     ...s,
     ledger,
+    git,
+    local,
+    hosts,
     root: root.id,
     endings,
     exited,

@@ -6,17 +6,35 @@ import type * as changerequest from "@kalfa/fabrika/changerequest";
 import type * as ci from "@kalfa/fabrika/ci";
 import type * as deliver from "@kalfa/fabrika/deliver";
 import type * as reader from "@kalfa/fabrika/work/read_change_request";
-import type { BranchHosts, ChangeHosts, QueueHosts } from "@kalfa/os";
+import type { CommitId } from "@kalfa/git/CommitId";
+import type { Repository } from "@kalfa/git/Repository";
+import type { BranchHosts, ChangeHosts, MayCheck, QueueHosts } from "@kalfa/os";
 import type { Context, Effect, Layer, Scope } from "effect";
 
-import type { Place, projectHosts } from "./LocalHosts.ts";
+import type { Place, projectHosts, ReviewHost, reviewHosts } from "./LocalHosts.ts";
 import type { localPrograms } from "./LocalPrograms.ts";
+import type { SavedVerdict } from "./ReviewRows.ts";
 
 // Plant: add `PostCheckWriter` to the layer.
 it("T1 type: the project gets five hosts, none of which writes a check, sets a rule, adds a review or merges", () => {
   expectTypeOf<Layer.Success<ReturnType<typeof projectHosts>>>().toEqualTypeOf<
     BuildHost.BuildHost | Builds | BranchHosts | ChangeHosts | QueueHosts
   >();
+});
+
+// Plants: add `PostCheckWriter` to the layer; let `publish` take a commit and a state; drop the right from what it needs.
+it("V13 type: the review's host is given apart, can only look and publish a saved verdict, and needs the right for that", () => {
+  expectTypeOf<Layer.Success<ReturnType<typeof reviewHosts>>>().toEqualTypeOf<
+    ReviewHost | Repository
+  >();
+  type Host = ReviewHost["Service"];
+  expectTypeOf<keyof Host>().toEqualTypeOf<"look" | "publish">();
+  expectTypeOf<Parameters<Host["look"]>>().toEqualTypeOf<[commit: CommitId]>();
+  expectTypeOf<Parameters<Host["publish"]>>().toEqualTypeOf<[verdict: SavedVerdict]>();
+  expectTypeOf<Effect.Services<ReturnType<Host["publish"]>>>().toEqualTypeOf<MayCheck>();
+  // Nobody can write one down by hand.
+  type Forged = Pick<SavedVerdict, "commit" | "check" | "isShown">;
+  expectTypeOf<Forged>().not.toExtend<SavedVerdict>();
 });
 
 // Plant: put `account` back in `Place`.
