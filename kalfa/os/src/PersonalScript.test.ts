@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { TreeRefused } from "@kalfa/kernel";
 import { Program } from "@kalfa/program";
-import { Deferred, Effect, Fiber, Result, Schema } from "effect";
+import { Context, Deferred, Effect, Fiber, Result, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
 import { assemble } from "./build-pack.ts";
@@ -642,6 +642,68 @@ it.effect.prop(
         }
       }
       expect(sent).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: check the file, a line of it or its arguments on the fiber of whoever types.
+it.effect.prop(
+  "C7 property: the plain checks of a personal script's programs have nothing of who saves it or types its name around them",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, save, run, open, prompt, starts } = yield* personalHost(draw);
+      const reads: (readonly string[])[] = [];
+      const said = Schema.String.check(
+        Schema.makeFilter(() => {
+          reads.push([...(Fiber.getCurrent()?.context.mapUnsafe.keys() ?? [])]);
+          return true;
+        }),
+      );
+      const declaration = Program.make("noted", {
+        args: { said },
+        inputs: {},
+        outputs: {},
+        events: {},
+        startup: { actions: [] },
+        needs: [],
+      });
+      const pack = yield* assemble("noted", [
+        native("noted", {
+          declaration,
+          implementation: Program.implement(declaration, { inputs: {} }),
+        }),
+      ]).pipe(Effect.provide(Digest.layerWebCrypto));
+      for (const change of pack.changes) yield* f.change(change);
+      const shell: Fabsh = { ...f.options, packs: new Map([["noted", pack]]) };
+      const session = yield* open({ shell });
+      const alone = (when: string) => {
+        expect(reads.length, when).toBeGreaterThan(0);
+        for (const keys of reads.splice(0))
+          expect(
+            keys.filter((key) => !key.startsWith("effect/")),
+            when,
+          ).toEqual([]);
+      };
+      const person = Effect.provideService(
+        Context.Service<string>("test/personal/person"),
+        "typist",
+      );
+      yield* save(create(profile, "from ~/bin use " + f.name));
+      const file = yield* save(
+        create(
+          bin(f.name),
+          "from /packs/noted use noted\nargs --said\nnoted --said $said as one\nnoted --said fixed as two",
+        ),
+      );
+      expect(yield* run(session.files.diagnostics(file)).pipe(person)).toMatchObject({
+        _tag: "clean",
+      });
+      alone("a saved file");
+      const p = yield* prompt(session, shell).pipe(person);
+      status(yield* p.line(f.name + " --said hello").pipe(person), "local");
+      expect(starts).toHaveLength(1);
+      alone("a typed line");
     }).pipe(Effect.scoped),
   depth,
 );
