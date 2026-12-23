@@ -524,8 +524,14 @@ export const projectHost = Effect.fnUntraced(function* (
               : why === "no-host"
                 ? op.hosts
                 : op.services || why === "no-line" || why === "name-taken";
-          if (op.reasons && Option.isSome(lacking) && known(lacking.value.why))
-            return { _tag: "launchRefused", lacking: lacking.value };
+          if (op.reasons && Option.isSome(lacking) && known(lacking.value.why)) {
+            const { name, why } = lacking.value;
+            // A computer refuses an answer with a field it does not know, so an older one gets no role with this reason.
+            return {
+              _tag: "launchRefused",
+              lacking: why === "unknown-actor" && !op.hosts ? { name, why } : lacking.value,
+            };
+          }
           if (op.waits)
             return {
               _tag: "launchRefused",

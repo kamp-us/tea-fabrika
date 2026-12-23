@@ -190,6 +190,8 @@ export const Lacking = Schema.Union([
   Schema.Struct({
     name: Schema.String.check(Schema.makeFilter(isName)),
     why: Schema.Literal("unknown-actor"),
+    /** Set when a script calls it so, and nobody typed it. No process can have the name, so only a binding helps. */
+    role: Schema.optional(Schema.String),
   }),
   // Not a process: the program with this name needs a service that the project does not have, and `role` is what it calls it.
   Schema.Struct({ name: Schema.String, why: Schema.Literal("no-host"), role: Schema.String }),
@@ -206,7 +208,9 @@ export const sentence = (lacking: typeof Lacking.Type) => {
     case "unfit":
       return lacking.says;
     case "unknown-actor":
-      return `No @${name} here. Check the name and try again.`;
+      return lacking.role === undefined
+        ? `No @${name} here. Check the name and try again.`
+        : `No @${name} here. Choose a process for it: with { ${lacking.role}: @name }.`;
     case "no-host":
       return `${name} needs ${JSON.stringify(lacking.role)}, and this project does not supply it.`;
   }
@@ -218,7 +222,7 @@ const faultFor = (lacking: typeof Lacking.Type, range: Range): Fault => ({
     sentence(lacking) + (lacking.why === "no-host" ? " Nothing was started." : ""),
   ),
   expected: lacking.name,
-  ...(lacking.why === "no-host" ? { actor: lacking.role } : {}),
+  ...("role" in lacking && lacking.role !== undefined ? { actor: lacking.role } : {}),
 });
 /** The refusal a person reads, the same on the project and on a connected computer. `lackingOf` reads it back. */
 export const lacks = (lacking: typeof Lacking.Type, range: Range) => ({
@@ -455,7 +459,7 @@ export function fabsh(
       // No process can have such a name, so the start file has no line for it.
       if (!isProcessName(role)) {
         if (required)
-          return { filled, refusal: lacks({ name: role, why: "unknown-actor" }, range) };
+          return { filled, refusal: lacks({ name: role, why: "unknown-actor", role }, range) };
         continue;
       }
       const found = yield* admission.rooms!.summonedAs(role, required);
