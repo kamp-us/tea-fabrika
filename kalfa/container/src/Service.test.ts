@@ -346,7 +346,7 @@ it.effect.prop(
           expect(starts(w)).toHaveLength(failed);
           // Nobody tries again before the pause is over.
           yield* TestClock.adjust("20 seconds");
-          expect(yield* answer(one, "find")).toBe("service");
+          expect(yield* inTime(answer(one, "find"))).toBe("service");
           expect(starts(w)).toHaveLength(failed);
           yield* TestClock.adjust("11 seconds");
         }
