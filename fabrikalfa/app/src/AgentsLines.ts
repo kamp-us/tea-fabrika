@@ -27,7 +27,7 @@ const TROUBLES: Partial<Record<Refused["reason"], string>> = {
   missing: "The container tool did not start. Check that it is installed.",
   service: "The container service on this computer is not running. Kalfa keeps trying to start it.",
   image:
-    "The image in agents.image is not on this computer, or it is another one. Build it as the README says.",
+    "The image in agents.image is not in the container service. If you built it before, the service may run over another data folder: check that first, as the README says. Else build it.",
   failed:
     "The container tool failed or took too long, or its answer was not understood. It is asked again by itself.",
 };
