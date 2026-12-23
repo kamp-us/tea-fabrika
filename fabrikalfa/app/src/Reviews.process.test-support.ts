@@ -71,10 +71,11 @@ const Living = Schema.Struct({
   /** Whether the project's file lets `review` publish. */
   may: Schema.Boolean,
   /**
-   * Whether the job has two `review` processes, both asked about the same commit. Then the money's yes cannot be had until one of them joined
-   * the other's turn, and for one look more, so that it has looked at who asked first.
+   * When the job's second `review` process is asked about the first commit too, if ever: at the very same time, or once the first one's turn is
+   * saved. The money's yes cannot be had then until one of them joined the other's turn, and for one look more, so that it has looked at who
+   * asked first.
    */
-  two: Schema.Boolean,
+  second: Schema.Literals(["never", "at once", "after"]),
 });
 export const Life = Schema.fromJsonString(Living);
 /** The reference of the nth turn the agent was asked for. */
@@ -164,7 +165,7 @@ const run = Effect.fnUntraced(function* (
   root: string,
   hosts: Place,
   base: string,
-  { first, stop, by, may, two }: typeof Living.Type,
+  { first, stop, by, may, second }: typeof Living.Type,
 ) {
   const inside = (name: string) => `${root}/${name}`;
   const tell = (name: string, value: unknown) => {
@@ -258,7 +259,8 @@ const run = Effect.fnUntraced(function* (
     // The first thing that is asked about a turn, once its money is asked for.
     origin: (reference) =>
       Effect.gen(function* () {
-        if (two) {
+        add("money", reference);
+        if (second !== "never") {
           const rows = yield* Effect.orDie(read(ledger!, "reviews/" + project));
           if (rows.some(({ type }) => type === "joined")) tries++;
           if (tries < 2)
@@ -271,6 +273,7 @@ const run = Effect.fnUntraced(function* (
       }),
     send: (agent, reference) =>
       Effect.gen(function* () {
+        add("sent", reference);
         if (stop === "send") return yield* crash;
         const { origin } = yield* turnOf(reference);
         if (agent !== origin.work.agent) add("faults", "sent to another agent");
@@ -438,7 +441,7 @@ const run = Effect.fnUntraced(function* (
           Effect.sync(() =>
             tell(
               "rows",
-              rows.map(({ type }) => type),
+              rows.map(({ type, body }) => ({ type, body })),
             ),
           ),
         ),
@@ -549,16 +552,16 @@ const run = Effect.fnUntraced(function* (
       tell("pushed" + n, commit);
       yield* send("build" + n, { _tag: "build", data: { commit } });
       // The second commit is for the second one, and the first one too when the law wants both.
-      if (n === 1 || isBoth || two) yield* send("check" + n, { _tag: "check", data: { commit } });
-      // With two, the first one has its turn saved and waits for the money. Two that ask at the very same time are the law's with `both`.
-      if (two)
+      if (n === 1 || isBoth) yield* send("check" + n, { _tag: "check", data: { commit } });
+      if (n === 1 && second === "after")
         yield* eventually(
           "the first one's turn",
           Effect.map(read(held, "reviews/" + project), (rows) =>
             rows.find(({ type }) => type === "asked"),
           ),
         );
-      if (n === 2 || two) yield* send("again" + n, { _tag: "again", data: { commit } });
+      if (n === 2 || second !== "never")
+        yield* send("again" + n, { _tag: "again", data: { commit } });
       return commit;
     });
     const parent = yield* publish(1, CommitId.make(base), "Add tea");

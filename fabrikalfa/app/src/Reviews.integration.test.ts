@@ -85,11 +85,14 @@ const starting = Effect.fnUntraced(function* (first: Omit<typeof Life.Type, "fir
   const states = (commit: CommitId) =>
     Effect.map(checks(commit), (all) => all.map(({ state }) => state));
   const one = yield* life({ first: true, ...first });
-  /** The kind of each row that the project saved of its reviews, in order. */
-  const kinds = Effect.map(wrote("rows"), (text) => JSON.parse(text) as string[]);
-  return { life, first: one, pushed, says, answers, lines, checks, states, kinds, put };
+  /** Each row that the project saved of its reviews, in order. */
+  const rows = Effect.map(
+    wrote("rows"),
+    (text) => JSON.parse(text) as { type: string; body: { [name: string]: Schema.Json } }[],
+  );
+  return { life, first: one, pushed, says, answers, lines, checks, states, rows, put };
 });
-const calm = { stop: "never", by: "scout", may: true, two: false } as const;
+const calm = { stop: "never", by: "scout", may: true, second: "never" } as const;
 
 // Plants: save the request after the send; take a new reference after a restart.
 for (const stop of ["take", "send", "sent", "verdict", "looked"] as const)
@@ -117,14 +120,23 @@ for (const stop of ["take", "send", "sent", "verdict", "looked"] as const)
     120_000,
   );
 
-// Plant: ask for the first asker as the process that joined it.
-for (const stop of ["never", "take"] as const)
+const seconds = {
+  "at once": "at the very same time",
+  after: "one after the other's turn is saved,",
+} as const;
+// Plants: ask for the first asker as the process that joined it; send the prompt that was not saved too.
+for (const [second, stop] of [
+  ["at once", "never"],
+  ["at once", "take"],
+  ["after", "never"],
+  ["after", "take"],
+] as const)
   it.live(
-    `V11 two \`review\` processes of one job ask about one commit while the money's yes cannot be had: one turn, and both hear its verdict${stop === "take" ? ", also when the project dies in between" : ""}`,
+    `V11 two \`review\` processes of one job ask about one commit ${seconds[second]} while the money's yes cannot be had: one turn, and both hear its verdict${stop === "take" ? ", also when the project dies in between" : ""}`,
     () =>
       law(
         Effect.gen(function* () {
-          const s = yield* starting({ ...calm, stop, two: true });
+          const s = yield* starting({ ...calm, stop, second });
           s.says(1, yes);
           // A second turn would get its answer too.
           s.says(2, yes);
@@ -132,15 +144,15 @@ for (const stop of ["never", "take"] as const)
           if (stop === "take") {
             expect(yield* s.first.exitCode).toBe(0);
             expect(s.lines("paid")).toEqual([]);
-            yield* s.life({ first: false, ...calm, two: true });
+            yield* s.life({ first: false, ...calm, second });
           }
           const approved = { name: "approved", data: { commit } };
           expect(yield* s.answers(2)).toEqual([approved, approved]);
-          expect(s.lines("issued")).toHaveLength(1);
           expect(s.lines("paid")).toEqual([commit]);
           expect(yield* s.states(commit)).toEqual(["Passed"]);
+          const rows = yield* s.rows;
           // The host is looked at before the post and after it.
-          expect(yield* s.kinds).toEqual([
+          expect(rows.map(({ type }) => type)).toEqual([
             "asked",
             "joined",
             "sent",
@@ -148,6 +160,17 @@ for (const stop of ["never", "take"] as const)
             "looked",
             "looked",
           ]);
+          // Two that ask at the very same time can each get a prompt, since that is free and comes before the row. The second one is harmless:
+          // it has no row, so nobody ever asks for its money or sends it, not after a restart either.
+          const issued = s
+            .lines("issued")
+            .map((line) => (JSON.parse(line) as { reference: string }).reference);
+          expect(second === "after" ? [1] : [1, 2]).toContain(issued.length);
+          const [asked, , sent] = rows;
+          expect(issued).toContain(asked!.body["reference"]);
+          expect(sent!.body["request"]).toBe(asked!.body["request"]);
+          for (const name of ["money", "sent"])
+            expect([...new Set(s.lines(name))], name).toEqual([asked!.body["reference"]]);
           s.put("stop", "");
         }),
       ),
