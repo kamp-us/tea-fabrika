@@ -492,20 +492,33 @@ const lentTo = (
 const isOver = ({ standing }: Lent["ends"][number]) => standing === "gone" || standing === "lost";
 const roleAt = ({ slots, paths }: Inspected, slot: number) =>
   paths.roles[slot - slots.length]!.alias.text;
+/** The words of a borrowed process that a line of the script hears, under any of its roles. */
+const heardFrom = (contract: Inspected, children: Saved["children"], { ends }: Lent, id: Id) => {
+  const slots = slotsOf(contract, children, ends);
+  const slot = slots.findIndex((to) => to?.id === id);
+  const { routes } = joined(contract, slots);
+  const words = routes.flatMap(({ source, event }) => (source === slot ? [event] : []));
+  return { role: roleAt(contract, slot), words };
+};
 /** What the last word of a borrowed process means to the script: under which role it was, why it is over, and whether a line hears that word. */
 const lastWord = (
   contract: Inspected,
   children: Saved["children"],
-  { ends }: Lent,
+  lent: Lent,
   { source, event }: Pick<Occurrence, "source" | "event">,
 ) => {
-  const slots = slotsOf(contract, children, ends);
-  const slot = slots.findIndex((to) => to?.id === source);
+  const { role, words } = heardFrom(contract, children, lent, source);
   const ended = ProcessLedger.Event.guards.ended(event);
   const name = ended ? "ended" : event.name;
-  const heard = joined(contract, slots).routes.some((r) => r.source === slot && r.event === name);
-  return { role: roleAt(contract, slot), reason: ended ? event.reason._tag : name, heard };
+  return { role, reason: ended ? event.reason._tag : name, heard: words.includes(name) };
 };
+/** Every word that can be a program's last. */
+const lastWords = (program: Program.Any | undefined) => [
+  "ended",
+  ...Object.entries((program && Program.binding(program).declaration?.events) ?? {}).flatMap(
+    ([name, schema]) => (Schema.resolveAnnotations(schema)?.final === true ? [name] : []),
+  ),
+];
 /**
  * A borrowed process that this turn cannot go on without: what it said last cannot be read, or it was over before the script's first turn and
  * no line hears that. A script that has started first handles what the process still said.
@@ -519,15 +532,18 @@ const missed = Effect.fnUntraced(function* (
   for (const end of lent.ends) {
     if (end.standing === "lost") return { role: end.role, reason: end.standing };
     if (end.standing !== "gone" || started) continue;
+    const source = end.to.id;
     const { read } = yield* ledger.transaction((tx) => ({ read: heard(tx, end, lent.since) }));
-    const said = Option.getOrElse(yield* read, () => []).at(-1)?.event;
-    // A person stopped it and its host still closes it.
-    const event =
-      said && !ProcessLedger.Event.guards.event(said)
-        ? said
-        : ProcessLedger.Event.cases.ended.make({ reason: { _tag: "shutdown" } });
-    const last = lastWord(contract, [], lent, { source: end.to.id, event });
-    if (!last.heard) return last;
+    const said = Option.getOrUndefined(yield* read)?.at(-1)?.event;
+    if (said && !ProcessLedger.Event.guards.event(said)) {
+      const last = lastWord(contract, [], lent, { source, event: said });
+      if (!last.heard) return last;
+      continue;
+    }
+    // Its last word is not known yet: a person stopped it while its host still closes it. A line for any end may be the one that hears it.
+    const { role, words } = heardFrom(contract, [], lent, source);
+    if (!lastWords(end.program).some((word) => words.includes(word)))
+      return { role, reason: "shutdown" };
   }
   return undefined;
 });

@@ -587,11 +587,14 @@ still said and then ends with `BindingLost`. If the process was over before the 
 a line ends at once: no step starts, and what the process said is not handled. With such a line it starts and handles all
 of it. The line must name how the process ended: one on `ended` hears a stop or a crash, and a process that finishes with
 its own last word, such as `closed`, needs a line on that word. A script with only an `ended` line ends there too.
+While the last word of a process that a person stopped is not saved yet, a script with a line for any of its ends starts,
+and that word then decides.
 
 The right to use the room of `@board` comes first. While the script's person lacks it, the script starts nothing, sends
 nothing and does not say whether `@board` still runs. This is the same for a process that lives, that ran out of restarts
-or that ended, and the wait has no deadline. When the right is back, a running script goes on from its place. One that had
-not started yet starts with the next input that reaches it.
+or that ended. The wait has no deadline, unless the script was already waiting for the process: then that wait's deadline
+stays. When the right is back, a running script goes on from its place. One that had not started yet starts with the next
+input that reaches it. A script with no inputs has to be stopped and started again.
 
 A process that a person stopped or killed has ended for good, also while it
 still closes. One that ran out of restarts has not: the script waits for it up to the same 15 minutes, and what it had
