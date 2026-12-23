@@ -144,6 +144,7 @@ export type Request = typeof Request.Type;
 const Routed = Schema.Struct({
   call: Schema.Struct({ send: ProcessLedger.Addressed.fields.send, checked: Request }),
 });
+const none = Effect.succeed(undefined);
 const faultOf = (
   code: string,
   range: Range,
@@ -773,11 +774,19 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           } else if (node._tag === "edge") {
             for (const part of [node.from, node.to, node.cap?.refill, node.cap?.otherwise]) {
               if (!part || !("actor" in part) || endpoints.has(part.actor.text)) continue;
-              const binding = yield* lookup(part.actor.text);
+              const name = part.actor.text;
+              // A source that is gone still has its declaration, so its sender hears why nothing will come from it.
+              const binding =
+                (yield* lookup(name)) ??
+                (part === node.from
+                  ? yield* admission.rooms?.last(read.room, name) ?? none
+                  : undefined);
               if (!binding) return refuse("unknown-actor", part.actor.range);
-              endpoints.set(part.actor.text, binding);
+              endpoints.set(name, binding);
             }
             message = edge(node, endpoints);
+            const unwired = yield* admission.rooms?.unwired(read.room, message) ?? none;
+            if (unwired) return refuse(unwired.fault, node.range, unwired.text);
           } else return refuse("unsupported", node.range);
           if (!shared && options.route)
             to = yield* options.route(read.room, node._tag === "summon" ? "root" : "flow");
