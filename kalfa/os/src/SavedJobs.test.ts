@@ -12,7 +12,7 @@ import { read } from "./Send.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
 import { installation } from "./Versions.ts";
 
-/** Every run goes through every fault, so a few are enough. */
+/** Every run goes through every case of its law, so a few are enough. */
 const each = { arbitrary: { runs: runsFor({ fast: 3, full: 12 }) } };
 type Body = Readonly<Record<string, Schema.Json>>;
 
@@ -40,31 +40,32 @@ const faults: Readonly<
 };
 
 // Plants: run the job on the installed version; hold it and not its children; save no row that says why; stop the open.
-it.effect.prop(
-  "SJ1 property: a job whose own record cannot be read is held with its children and nothing more is saved for them, while the project opens and every other job works",
-  draws,
-  Effect.fnUntraced(function* (draw) {
-    const f = yield* lab(draw, { names: ["ci", "board"], script: "check" });
-    const lines = ["summon ci as own", "summon board as good"];
-    const jobs = yield* Effect.scoped(
-      Effect.gen(function* () {
-        const p = yield* f.open();
-        yield* p.deploy(f.file("one", lines));
-        const jobs = {
-          native: yield* p.job("ci", "native"),
-          script: yield* p.job("check", "script"),
-          well: yield* p.job("board", "well"),
-        };
-        yield* Effect.repeat(Effect.andThen(Effect.yieldNow, f.history(f.ledger)), {
-          until: (rows) => rows.some((row) => row.type === "started" && isStep(row, jobs.script)),
-        });
-        return jobs;
-      }),
-    );
-    const all = yield* f.history(f.ledger);
-    const starting = all.filter((row) => row.type === "starting").map((row) => row.body as Body);
-    const step = all.find((row) => isStep(row, jobs.script))!.body as Body;
-    for (const [fault, { of, edit }] of Object.entries(faults)) {
+// Each fault runs apart, with every draw, because one draw opens the project three times for it.
+for (const [fault, { of, edit }] of Object.entries(faults))
+  it.effect.prop(
+    `SJ1 property: a job whose own record cannot be read is held with its children and nothing more is saved for them, while the project opens and every other job works, for ${fault}`,
+    draws,
+    Effect.fnUntraced(function* (draw) {
+      const f = yield* lab(draw, { names: ["ci", "board"], script: "check" });
+      const lines = ["summon ci as own", "summon board as good"];
+      const jobs = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const p = yield* f.open();
+          yield* p.deploy(f.file("one", lines));
+          const jobs = {
+            native: yield* p.job("ci", "native"),
+            script: yield* p.job("check", "script"),
+            well: yield* p.job("board", "well"),
+          };
+          yield* Effect.repeat(Effect.andThen(Effect.yieldNow, f.history(f.ledger)), {
+            until: (rows) => rows.some((row) => row.type === "started" && isStep(row, jobs.script)),
+          });
+          return jobs;
+        }),
+      );
+      const all = yield* f.history(f.ledger);
+      const starting = all.filter((row) => row.type === "starting").map((row) => row.body as Body);
+      const step = all.find((row) => isStep(row, jobs.script))!.body as Body;
       const id = { native: jobs.native.id, script: jobs.script.id, step: step["id"] }[of];
       let ledger = yield* f.cut(f.ledger, undefined, undefined, (row: Entry) =>
         row.type === "starting" && (row.body as Body)["id"] === id
@@ -105,15 +106,14 @@ it.effect.prop(
             yield* p.job("board", "more" + n);
           }),
         );
-        expect(yield* about(ledger), fault).toEqual(before);
+        expect(yield* about(ledger)).toEqual(before);
         const refused = (yield* read(ledger, "os/code")).filter((r) => r.type === "code.refused");
         expect(refused).toHaveLength(n);
         expect(refused.at(-1)!.body).toMatchObject({ id, reason: "unreadable record" });
       }
-    }
-  }, Effect.scoped),
-  each,
-);
+    }, Effect.scoped),
+    each,
+  );
 
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
 const mails = ["never here", "once here", "message", "room"] as const;

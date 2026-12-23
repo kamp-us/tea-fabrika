@@ -51,6 +51,13 @@ export const placesOf = (shift: number, more: readonly (typeof Kind.Type)[]) => 
   };
 };
 export const nameOf = Process.Name.make;
+/** What `os/sends` keeps of a line, as far as a test looks for it. */
+const Sent = Schema.decodeUnknownSync(
+  Schema.Struct({
+    send: ProcessLedger.Addressed.fields.send,
+    decision: Schema.Struct({ entry: Schema.optionalKey(Schema.String) }),
+  }),
+);
 const packed = "/packs/sample/";
 const Work = Schema.Struct({ n: Schema.Int });
 
@@ -365,7 +372,9 @@ export const lab = Effect.fnUntraced(function* (
         const script = ({ name }: { readonly name: string }) =>
           Effect.succeed(installed.entries.get(packed + name)!.declaration);
         const prompt = yield* p.fabsh({ packs, script }).prompt("/public").pipe(allow);
-        for (const name of [...options.names, ...(options.script ? [options.script] : [])])
+        // Each import reads who may do what again, so only the programs this line names are imported.
+        const names = [...options.names, ...(options.script ? [options.script] : [])];
+        for (const name of names.filter((name) => text.split(" ").includes(name)))
           yield* prompt.line("from /packs/sample use " + name).pipe(allow);
         return yield* prompt.line(text, delivery(key)).pipe(allow);
       });
@@ -447,13 +456,10 @@ export const lab = Effect.fnUntraced(function* (
     const job = Effect.fnUntraced(function* (program: string, alias: string) {
       const reply = yield* caller.line(program + " as " + alias, alias);
       if (reply._tag !== "accepted") return yield* Effect.die(reply);
-      const sent = (yield* f
-        .bind(opener, source)
-        .pipe(
-          Effect.flatMap(({ sendDoor }) =>
-            Effect.provideService(caller.p.find(), SendDoor, sendDoor),
-          ),
-        )).find((row) => row.decision._tag === "accepted" && row.decision.entry === reply.entry)!;
+      // Found on the Ledger: the caller's own look goes through every line of the project each time.
+      const sent = (yield* read(source))
+        .map((row) => Sent(row.body))
+        .find((row) => row.decision.entry === reply.entry)!;
       const { sendDoor } = yield* f.bind(opener, source);
       const step = yield* Effect.repeat(
         caller.p.step(sent.send).pipe(Effect.provideService(SendDoor, sendDoor)),
