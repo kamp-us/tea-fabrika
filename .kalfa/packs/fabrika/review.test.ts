@@ -206,6 +206,8 @@ it.prop(
 const modules = import.meta.glob(["./**/*.fab.ts", "!**/node_modules/**", "!**/dist/**"]);
 // Plants: write the check of a commit again in `ci`, `review`, `deliver` or `read_change_request`, with the identifier or without it; put a copy
 // in a record inside `stuck`.
+// Two cases it counts as a fit are refused by the script checker, and no program has either: the shared check in an input's field that may be left
+// out, and the shared check with a brand.
 it.effect(
   "V4 a commit in any program's event fits any program's input, at any depth, since a script passes one on only between two uses of the very same check",
   () =>
