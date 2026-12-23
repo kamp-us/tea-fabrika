@@ -5,6 +5,15 @@ command: container, volume, network, image, exec. It knows no session and no bui
 
 ## Language
 
+**Container service**:
+Apple's background program that keeps the containers, volumes and images of one account, all in one **data folder**. After
+a restart of the Mac it does not run until somebody starts it.
+_Avoid_: daemon, apiserver, container system
+
+**Data folder**:
+Where one **container service** keeps everything. A service over another one knows none of it.
+_Avoid_: app root, store, home
+
 **Guest**:
 A running container that passed the **start test**, with what it takes to run programs inside it. It ends with the
 open that gave it, or with the `ready` of a keep.

@@ -70,6 +70,10 @@ export const container = (json: Uint8Array) =>
     })),
   );
 
+/** The word `system status` has for the service. It says so with an exit code of 1 as well, and then the word is all. */
+export const status = (json: Uint8Array): Effect.Effect<string, Refused> =>
+  read(Schema.Struct({ status: Schema.String }))(json).pipe(Effect.map(({ status }) => status));
+
 const Image = Schema.Tuple([
   Schema.Struct({
     configuration: Schema.Struct({ descriptor: Schema.Struct({ digest: Schema.String }) }),

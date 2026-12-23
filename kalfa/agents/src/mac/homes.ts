@@ -47,7 +47,8 @@ export interface Homes {
   /**
    * What of this job's work is not published, or nothing when its home may go with all its files. `finish` asks it, with the
    * job's session closed and its container open. No agent program runs then. Answer `unread` when you cannot say. Use the home
-   * it is given: `home(origin).read` of the same job waits for this answer, and so for ever.
+   * it is given: `home(origin).read` of the same job waits for this answer, and so for ever. Nothing else looks at the files:
+   * whatever you leave out, such as those beside the project's folder in the session's volume, goes with the home.
    */
   readonly unpublished: (
     origin: Origin,
@@ -295,7 +296,7 @@ export const makeHomes = Effect.fnUntraced(function* (
           .map(({ id }) => use(tx, id)),
       ),
     );
-  /** The jobs whose home is on this computer, by the book alone. */
+  /** The jobs whose home was saved as begun and not as removed, by the book alone. */
   const kept = left("began", originOf).pipe(
     Effect.flatMap(
       Effect.forEach(

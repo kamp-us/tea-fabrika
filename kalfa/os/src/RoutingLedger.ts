@@ -275,6 +275,8 @@ export const Operation = Schema.TaggedUnion({
     names: Schema.optionalKey(Schema.Literal(true)),
     /** The computer keeps a launch that has to wait. It knows `selections`, and a `launchRefused` with a reason. */
     waits: Schema.optionalKey(Schema.Literal(true)),
+    /** The computer also knows why a process of the start file cannot be used. Any other gets the plain refusal it knows. */
+    services: Schema.optionalKey(Schema.Literal(true)),
     agent: Submission.fields.agent,
     prompt: Process.Id,
     /** The room the prompt opened. The project refuses the line once the path leads anywhere else. */
@@ -315,6 +317,8 @@ export const Outcome = Schema.Union([
   ApprovalReply,
   RemovalReply,
   RoomOutcome,
+  // What `disconnect` alone says. Only a laptop that knows the word can ask for it.
+  Schema.TaggedStruct("lineTold", { text: Schema.NonEmptyString }),
   // Why the project refused a typed input or connection. Only a laptop that sends those lines hears it.
   Schema.TaggedStruct("lineRefused", {
     code: Schema.String,

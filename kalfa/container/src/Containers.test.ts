@@ -603,7 +603,9 @@ it.effect.prop(
         if (!there.volume && (there.container || call === "open")) {
           expect(answer).toMatchObject({ _tag: "Failure" });
           expect((yield* refusal(containers[call](s))).reason).toBe("lost");
-          expect(w.steps().every((step) => step.startsWith("list"))).toBe(true);
+          // Two calls, and each looked once for the image, which tells a lost volume from a wrong data folder.
+          expect(w.steps().filter((step) => !step.startsWith("list"))).toEqual(["image", "image"]);
+          expect(ids()).toEqual(before);
           continue;
         }
         expect(answer).toMatchObject({ _tag: "Success" });
