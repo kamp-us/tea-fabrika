@@ -4,6 +4,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
+import { bare } from "./Given.test-support.ts";
 import { setup, spoken } from "./JobRows.test-support.ts";
 import { delivery } from "./node.test-support.ts";
 import { memoryContent } from "./PostContent.ts";
@@ -936,8 +937,10 @@ it.effect.prop(
       const { executable } = f.memory.rooms;
       const held: Rooms = {
         ...f.memory.rooms,
-        executable: (start, options) =>
-          !options?.waiting && start.id === f.tos[0]!.id ? undefined : executable(start),
+        executable: bare(((start, options) =>
+          !options?.waiting && start.id === f.tos[0]!.id
+            ? undefined
+            : executable(start)) as typeof executable),
       };
       const waits = yield* f.ask(held);
       expect(f.told(waits)).toEqual(words("next"));

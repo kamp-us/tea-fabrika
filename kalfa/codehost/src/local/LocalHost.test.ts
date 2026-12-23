@@ -26,7 +26,15 @@ import { TestClock } from "effect/testing";
 import * as ChangeRequest from "../ChangeRequest.ts";
 import * as ChangeRequests from "../ChangeRequests.ts";
 import * as Check from "../Check.ts";
-import { between, failureWord, finished, SEED, turns, withMost } from "../CodeHost.test-support.ts";
+import {
+  accountId,
+  between,
+  failureWord,
+  finished,
+  SEED,
+  turns,
+  withMost,
+} from "../CodeHost.test-support.ts";
 import * as CodeHost from "../CodeHost.ts";
 import {
   COMMIT_LAWS,
@@ -40,9 +48,11 @@ import { HostUnavailable } from "../Errors.ts";
 import { HostAccount } from "../HostAccount.ts";
 import type { Seed } from "../HostCommit.test-support.ts";
 import * as HostCommit from "../HostCommit.ts";
+import { noted, plainNoted, postCheckScene, summaryText } from "../PostCheck.test-support.ts";
 import { Read } from "../Read.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";
 import * as Review from "../Review.ts";
+import { plainChecks } from "../ReviewCheck.test-support.ts";
 import { Write } from "../Write.ts";
 import {
   type ChangeWorld,
@@ -61,6 +71,7 @@ import {
   commitIn,
   host,
   localSettings,
+  newRequest,
   hostAndWorld,
   pointBranch,
   setRawRef,
@@ -139,6 +150,40 @@ postChecks(
 it("L2 scenario: the local host ran every post check law", () => {
   expect(lawsRun("local post checks")).toEqual([...POST_CHECK_LAWS]);
 });
+
+// L2 for the rows of before a check had a summary (V1 of ticket 3842). Plant: ask every stored check for a summary.
+it.effect.prop(
+  "L2 a check saved before summaries still reads, takes a summary that a fresh layer reads whole, and is saved in the old form again without one",
+  { world: postCheckScene, text: summaryText },
+  ({ world: { repository, head, name, seed }, text }) =>
+    Effect.gen(function* () {
+      const old = JSON.stringify({ repository, commit: head, check: { name, state: "Failed" } });
+      const row = Effect.map(snapshot, ({ rows }) => rows["checks"]?.map((each) => each["row"]));
+      const seen = Effect.map(read(Read.checks(repository, head)), ({ checks }) =>
+        plainChecks(checks),
+      ).pipe(Effect.provide(host(settings)));
+      const post = (summary?: string) =>
+        Check.postCheck(repository, head, noted(name, "Failed", summary)).pipe(
+          Effect.provide(host(settings)),
+        );
+      // The first layer makes the tables.
+      expect(yield* seen).toEqual([]);
+      yield* sql(
+        "INSERT INTO checks(repository, revision, name, row) VALUES(?, ?, ?, ?)",
+        repository,
+        head,
+        name,
+        old,
+      );
+      expect(yield* seen).toEqual([plainNoted(name, "Failed")]);
+      yield* post(text);
+      expect(yield* seen).toEqual([plainNoted(name, "Failed", text)]);
+      yield* post();
+      expect(yield* seen).toEqual([plainNoted(name, "Failed")]);
+      expect(yield* row).toEqual([old]);
+    }).pipe(Effect.provide(worldOf(postSeed(seed)))),
+  run,
+);
 
 // ---------------------------------------------------------------------------------------------------------
 // Steps every change law takes
@@ -829,7 +874,7 @@ describe("local host: change requests", () => {
         const id = opened.id;
         const one = first ?? world.base;
         const add = (review: Review.Review, to = id) =>
-          Effect.result(Local.Reviews.use((reviews) => reviews.add(to, review)));
+          Effect.result(Local.Reviews.use((reviews) => reviews.add(to, review, newRequest())));
         const approve = (commit: CommitId) =>
           new Review.Approve({ reviewer: world.reviewer, commit });
         const changes = (commit: CommitId) =>
@@ -959,7 +1004,11 @@ describe("local host: change requests", () => {
             [second.id, other ?? world.base],
           ] as const) {
             yield* Local.Reviews.use((reviews) =>
-              reviews.add(id, new Review.Approve({ reviewer: world.reviewer, commit })),
+              reviews.add(
+                id,
+                new Review.Approve({ reviewer: world.reviewer, commit }),
+                newRequest(),
+              ),
             );
           }
 
@@ -1272,7 +1321,7 @@ describe("local host: change requests", () => {
         const { id, newest } = opened;
         const { reviewer } = world;
         const add = (review: Review.Review) =>
-          Local.Reviews.use((reviews) => reviews.add(id, review));
+          Local.Reviews.use((reviews) => reviews.add(id, review, newRequest()));
         const reviewText = (account: Record<string, unknown>) =>
           JSON.stringify({
             id: { repository: id.repository, number: id.number },
@@ -1287,6 +1336,8 @@ describe("local host: change requests", () => {
           ),
         );
         const old = { id: reviewer.id, name: reviewer.name };
+        // The same account's same answer again adds nothing, so the one added now is another's.
+        const other = { id: accountId(reviewer.id + 1), name: reviewer.name };
 
         yield* sql(
           "INSERT INTO reviews(repository, number, row) VALUES(?, ?, ?)",
@@ -1312,7 +1363,7 @@ describe("local host: change requests", () => {
           Option.some(opened),
         );
 
-        yield* add(new Review.Approve({ reviewer, commit: newest }));
+        yield* add(new Review.Approve({ reviewer: new HostAccount(other), commit: newest }));
         yield* add(
           new Review.Approve({
             reviewer: new HostAccount({ ...old, kind: "person" }),
@@ -1321,7 +1372,7 @@ describe("local host: change requests", () => {
         );
         expect(yield* stored, "the text each account is stored as").toEqual([
           reviewText(old),
-          reviewText(old),
+          reviewText(other),
           reviewText({ ...old, kind: "person" }),
         ]);
         expect(
@@ -1435,7 +1486,11 @@ it.effect.prop(
         Read.reviews(id),
         (list) => list.reviews.length,
         Local.Reviews.use((reviews) =>
-          reviews.add(id, new Review.Approve({ reviewer: world.reviewer, commit: newest })),
+          reviews.add(
+            id,
+            new Review.Approve({ reviewer: world.reviewer, commit: newest }),
+            newRequest(),
+          ),
         ),
         "an added review",
       );

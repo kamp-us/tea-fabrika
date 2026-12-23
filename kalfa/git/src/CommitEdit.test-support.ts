@@ -1,4 +1,4 @@
-// The laws of the commit edit helper (S34 and S35), run on each adapter's store. A runner gives the same `Subject` the shared laws of
+// The laws of the commit edit helper (S34 and S35) and of a commit read back as an edit (S49 to S51), run on each adapter's store. A runner gives the same `Subject` the shared laws of
 // Repository take. The helper is written once over the service, so these laws hold the two adapters to one answer: the commit an
 // edit makes, the edits it refuses, the spans it ends. They sit beside RepositoryTest.test-support.ts, the suite a runner calls, and not in it: a law of
 // the helper needs the helper's own module, and a runner that did not run them would never load it.
@@ -23,6 +23,8 @@ import {
   type FlatSignature,
   type TreeEditCarrier,
   type TreeEditCase,
+  commitCarrier,
+  STATES,
 } from "./History.test-support.ts";
 import {
   clockAt,
@@ -49,6 +51,7 @@ import {
   type Subject,
   type SuiteOptions,
 } from "./RepositoryTest.test-support.ts";
+import { expectEdit } from "./SharedChecks.test-support.ts";
 
 /** Makes the commit of an edit, as a caller does: the helper asks the service for the rest. */
 const committing = (
@@ -66,6 +69,12 @@ const committing = (
 
 /** Why a commit of an edit fails: every failure `commitEdit` names. */
 export type CommitFailure = Effect.Error<ReturnType<typeof CommitEdit.commitEdit>>;
+
+/** Reads a commit as an edit on another, as a caller does. */
+const reading = (seeded: Seeded, before: CommitId.CommitId, commit: CommitId.CommitId) =>
+  CommitEdit.readEdit({ before, commit }).pipe(
+    Effect.provideService(Repository.Repository, seeded.repository),
+  );
 
 /** The edit's failure, as `editTree` gives it, under a limit on a file's size. */
 const expectRefusal = (
@@ -407,6 +416,245 @@ export const suite = (name: string, subject: Subject, options: SuiteOptions): vo
                 secrets,
               );
             }),
+          );
+        }),
+      run,
+    );
+
+    // Plant: let a mode change through; let a new executable through; let a link through, made, changed or removed; take a removed file as one
+    // with no bytes; leave a removed file out; read the files at `before`; answer only on the commit's own parent.
+    it.effect.prop(
+      "S49 read a commit as an edit: on its parent or on any other commit, the edit holds each file that differs, with the commit's bytes or absent, and editTree makes the commit's own tree from it; a new executable, a mode that changes and a link fail NeedsMode, and text that is not UTF-8 fails NotUtf8 first; an unknown commit and a limit fail as diff's and readFiles' own",
+      { texture: textureArb },
+      ({ texture }) =>
+        Effect.gen(function* () {
+          const carrier = commitCarrier(texture);
+          const answers = new Map<string, number>();
+
+          for (const { label, expected } of carrier.cases) {
+            const several = label.startsWith("several") ? "several paths" : "one path";
+            const key = `${expected.kind}, ${several}`;
+            answers.set(key, (answers.get(key) ?? 0) + 1);
+          }
+
+          expect(carrier.cases.length, "every state on every other").toBeGreaterThanOrEqual(
+            STATES.length ** 2,
+          );
+          expect(answers.get("edit, one path") ?? 0, "edits").toBeGreaterThan(30);
+          expect(answers.get("needs-mode, one path") ?? 0, "modes and links").toBeGreaterThan(30);
+          expect(answers.get("not-utf8, one path") ?? 0, "text that is no text").toBeGreaterThan(5);
+          expect(answers.get("edit, several paths") ?? 0, "edits of several").toBeGreaterThan(5);
+
+          yield* seedEach(
+            subject,
+            [{ label: "commits", history: carrier.history }],
+            settings(),
+            (seeded) =>
+              Effect.gen(function* () {
+                const { ids, trees, repository } = seeded;
+
+                for (const { label, before, commit, expected } of carrier.cases) {
+                  const base = idAt(ids, before);
+                  const read = yield* Effect.result(reading(seeded, base, idAt(ids, commit)));
+
+                  if (expected.kind === "edit") {
+                    expect(Result.isSuccess(read), `${label}: answers`).toBe(true);
+
+                    if (Result.isSuccess(read)) {
+                      expect(new Map(read.success), `${label}: each file that differs`).toEqual(
+                        new Map(expected.changes),
+                      );
+
+                      const model = editModel(
+                        carrier.history.nodes[before]?.files ?? [],
+                        expected.changes,
+                        Number.MAX_SAFE_INTEGER,
+                      );
+
+                      expectEdit(
+                        `${label}: the edit made again`,
+                        yield* Effect.result(repository.editTree(base, read.success)),
+                        model,
+                        treeAt(trees, commit),
+                      );
+                    }
+                  } else {
+                    expect(Result.isFailure(read), `${label}: fails`).toBe(true);
+
+                    if (Result.isFailure(read)) {
+                      if (expected.kind === "needs-mode") {
+                        expectFailure(read.failure, CommitEdit.NeedsMode, {}, label);
+                      } else {
+                        const { path } = expected;
+                        expectFailure(read.failure, Repository.NotUtf8, { path }, label);
+                      }
+                    }
+                  }
+                }
+
+                const [first, last] = [idAt(ids, 0), idAt(ids, 1)];
+                const absent = commitIdFrom(missingId(texture, 5, ids));
+
+                for (const id of [absent, commitIdFrom(treeAt(trees, 0))]) {
+                  for (const [before, commit] of [
+                    [id, last],
+                    [first, id],
+                  ] as const) {
+                    const place = `${before} to ${commit}`;
+                    const error = yield* failed(reading(seeded, before, commit), place);
+                    expectFailure(error, Repository.NoSuchCommit, { id }, place);
+                  }
+                }
+              }),
+          );
+
+          // An edit of a folder of two files, under each limit that is too small for it.
+          const [nothing, both] = [STATES.indexOf("nothing"), STATES.length - 1];
+          const files = carrier.history.nodes[both]?.files ?? [];
+          const most = Math.max(...files.map((each) => each.content.length)) - 1;
+          const text = files.find((each) => each.path.endsWith("/one"));
+
+          for (const [limits, kind, fields] of [
+            [{ files: 1 }, Repository.TooMany, { limit: "files", most: 1 }],
+            [{ diff: 1 }, Repository.DiffTooLarge, { most: 1 }],
+            [{ blob: most }, Repository.FileTooLarge, { path: text?.path, most }],
+          ] as const) {
+            yield* seedEach(
+              subject,
+              [{ label: "limits", history: carrier.history }],
+              settings(limits),
+              (seeded) =>
+                Effect.gen(function* () {
+                  const place = `under ${JSON.stringify(limits)}`;
+                  const error = yield* failed(
+                    reading(seeded, idAt(seeded.ids, nothing), idAt(seeded.ids, both)),
+                    place,
+                  );
+                  expectFailure(error, kind, fields, place);
+                }),
+            );
+          }
+        }),
+      run,
+    );
+
+    // Plant: name the span `git.commitEdit`; put a changed path or a content in it; leave `kalfa.git.changes` out.
+    it.effect.prop(
+      "S50 commit read spans: readEdit ends one span named git.readEdit with the two commits and how many changes, a refusal with no count, and no span under it holds a path, a content, a message, a name, an email or the repository path",
+      { texture: textureArb },
+      ({ texture }) =>
+        Effect.gen(function* () {
+          const history = withCanary(commitCarrier(texture).history, true);
+          const last = history.nodes.at(-1);
+          const nodes = [
+            ...history.nodes,
+            ...(last === undefined
+              ? []
+              : [
+                  {
+                    ...last,
+                    parents: [],
+                    files: last.files.map((each) => ({ ...each, mode: "120000" as const })),
+                  },
+                ]),
+          ];
+
+          yield* seedEach(
+            subject,
+            [{ label: "commits", history: { ...history, nodes } }],
+            settings(),
+            (seeded, shape) =>
+              Effect.gen(function* () {
+                const secrets = [CANARY, ...seeded.hidden];
+                const [before, next] = [idAt(seeded.ids, 0), idAt(seeded.ids, 1)];
+                const linked = idAt(seeded.ids, nodes.length - 1);
+
+                const read = yield* traced(reading(seeded, before, next));
+                expect(read.answer.size, "one file gone and one new").toBe(2);
+
+                expectNamedSpan(
+                  `${shape.label}, readEdit`,
+                  read.spans,
+                  "git.readEdit",
+                  {
+                    "vcs.ref.base.revision": before,
+                    "vcs.ref.head.revision": next,
+                    "kalfa.git.changes": 2,
+                  },
+                  [],
+                  secrets,
+                );
+
+                const refusal = yield* traced(Effect.result(reading(seeded, before, linked)));
+                expect(Result.isFailure(refusal.answer), "a link is refused").toBe(true);
+
+                expectNamedSpan(
+                  `${shape.label}, readEdit of a link`,
+                  refusal.spans,
+                  "git.readEdit",
+                  { "vcs.ref.base.revision": before, "vcs.ref.head.revision": linked },
+                  ["kalfa.git.changes"],
+                  secrets,
+                );
+              }),
+          );
+        }),
+      run,
+    );
+
+    // Plant: take a file the commit no longer gives as one the commit removes, so a file that could not be read is deleted.
+    it.effect.prop(
+      "S51 a file that is not there when it is read: when readFiles leaves out any one file that diff says the commit holds, readEdit fails GitUnavailable with Unreadable, and never answers that the file is absent",
+      { texture: textureArb },
+      ({ texture }) =>
+        Effect.gen(function* () {
+          const carrier = commitCarrier(texture);
+
+          yield* seedEach(
+            subject,
+            [{ label: "commits", history: carrier.history }],
+            settings(),
+            (seeded) =>
+              Effect.gen(function* () {
+                let lost = 0;
+
+                // Every fifth case: they differ in what the paths held before, which this law does not look at.
+                for (const { label, before, commit, expected } of carrier.cases.filter(
+                  (_, k) => k % 5 === 0,
+                )) {
+                  const held =
+                    expected.kind === "edit"
+                      ? expected.changes.filter(([, change]) => change !== "absent")
+                      : [];
+
+                  for (const [gone] of held) {
+                    lost += 1;
+
+                    const repository: Repository.Repository["Service"] = {
+                      ...seeded.repository,
+                      readFiles: (id, paths) =>
+                        seeded.repository.readFiles(
+                          id,
+                          paths.filter((each) => each !== gone),
+                        ),
+                    };
+
+                    const place = `${label}, without ${gone}`;
+                    const error = yield* failed(
+                      reading(
+                        { ...seeded, repository },
+                        idAt(seeded.ids, before),
+                        idAt(seeded.ids, commit),
+                      ),
+                      place,
+                    );
+                    expectFailure(error, Repository.GitUnavailable, {}, place);
+                    expect(error, place).toMatchObject({ reason: { _tag: "Unreadable" } });
+                  }
+                }
+
+                expect(lost, "the generator reaches files to lose").toBeGreaterThan(5);
+              }),
           );
         }),
       run,

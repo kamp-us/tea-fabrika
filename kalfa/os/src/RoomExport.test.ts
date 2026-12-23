@@ -24,6 +24,7 @@ import { TestClock } from "effect/testing";
 
 import { connect } from "./Connection.ts";
 import { RoomPublication } from "./ExportRows.ts";
+import { bare } from "./Given.test-support.ts";
 import { setup as mentions } from "./Mentions.test-support.ts";
 import { delivery } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
@@ -1008,7 +1009,9 @@ it.effect.prop(
           let checks = 0;
           const rooms: Rooms = {
             ...f.memory.rooms,
-            executable: (start) => f.builds[checks > 1 ? to! : from!]!.executable(start),
+            executable: bare((start: Parameters<Rooms["executable"]>[0]) =>
+              f.builds[checks > 1 ? to! : from!]!.executable(start),
+            ),
           };
           const ledger = Ledger.of({
             ...runner,

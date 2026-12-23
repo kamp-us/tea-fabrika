@@ -3,8 +3,8 @@
  *
  * **Details**
  *
- * A host replays the whole membership log on each authority read, so without this every read pays the curve again for every old change. Only the curve's
- * answer is kept. The caller still reads, decodes and applies each change, so what a project holds is never remembered here.
+ * A host may replay the whole membership log on each authority read, so without this every such read pays the curve again for every old change. Only the
+ * curve's answer is kept: what a project holds is never remembered here. A host may keep the projects it worked out itself.
  *
  * The curve's answer depends on nothing but the bytes it was given, so an answer is kept under all of them: the signature, the message and the public key.
  * One changed byte is another fact, and is checked. A refusal is never kept. What is kept lives in memory only, and its size is capped.

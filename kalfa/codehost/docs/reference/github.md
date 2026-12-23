@@ -84,6 +84,9 @@ A lost reply after send, a server error that may have applied, another success s
 - The newest check of a name is picked by a status's update time, a completed run's completion time, or an unfinished
   run's start time. If the newest could have different states, because times are missing or tied, the read fails
   `HostUnreadable`. Equal states among all the possible newest still give an answer.
+- A check's `summary` is the run's `output.summary`, without the invisible characters of
+  [a post](#open-close-and-post-checks). Null, empty, absent or no text is no summary, and none of them fails the read. A
+  commit status has none. Rows that tie for the newest may differ in it.
 - GitHub can cap the suites it shows even with `filter=all`, and separate pages and routes are not one view in time.
 
 ## Watches
@@ -267,6 +270,15 @@ and posts nothing; a close note is its own write. Posting a check finds the run 
 exact name on that commit and updates it, or creates one. A writer runs one lookup and write at a time; separate writer
 layers do not share that order. A confirmed post answers with the run GitHub returned. A later check read can still
 fail `HostUnreadable` when an untimed run and a legacy status share a name and disagree.
+
+A summary goes in the run's `output`, with the check's name as its title:
+
+- A U+200B follows each `@` of both, and the `&` of each reference to one (`&#64;`, `&#x40;`, `&commat;`, with any zeros
+  and with or without the semicolon). GitHub's docs say that a mention notifies and exempt no check. A read takes them out
+  again, also where another program put one at such a place.
+- A text of more than 65,535 characters after that is `HostRefused` `denied`, and nothing is sent.
+- An update without a summary sends an empty one when the run has one, since GitHub may keep what an update leaves out.
+- An answer that does not hold the text that was sent is `WriteMayHaveApplied`.
 
 ## Read failures
 

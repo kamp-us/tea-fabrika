@@ -107,6 +107,7 @@ const rebased = (
       isAncestor: unused,
       patchId: unused,
       readFile: unused,
+      readFiles: unused,
       diff: unused,
       editTree: unused,
       moveRef: unused,
