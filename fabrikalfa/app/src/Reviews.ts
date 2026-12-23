@@ -338,7 +338,10 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
     const leave = Effect.fnUntraced(
       function* (turn: Asked, { input, request, step, bound, isLive }: Asking) {
         if (turn.request !== request) {
-          const first = yield* asker(Program.DeliveryId.make(turn.request));
+          // Only the process that a request was sent to is told of it, and the first one may have been sent to another.
+          const first = yield* asker(Program.DeliveryId.make(turn.request)).pipe(
+            Effect.provideService(ProcessLedger.Recipient, turn.step),
+          );
           // Nobody else may take it up, and the one that joined it buys its own.
           if (first._tag === "Gone") return yield* stuck("start");
           return yield* unknown("the first asker");
