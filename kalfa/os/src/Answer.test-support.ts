@@ -82,6 +82,7 @@ const steps = (calls: string[], work: Work = {}) => {
         ...(work.description === "" ? {} : { description: work.description ?? "Push a commit." }),
       }),
       end: Schema.Struct({}).annotate({ actions: [] }),
+      crash: Schema.Struct({}).annotate({ actions: [] }),
     },
     events: { pushed: commit },
   });
@@ -123,6 +124,7 @@ const steps = (calls: string[], work: Work = {}) => {
                 calls.push(notes);
               }),
             end: () => Process.finish,
+            crash: () => Effect.die(new Error("a fault of its own code")),
           },
         }),
       },

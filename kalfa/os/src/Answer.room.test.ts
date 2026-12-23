@@ -138,3 +138,66 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   { ...depth, timeout: 60_000 },
 );
+
+it.effect.prop(
+  "Q3 what a connection of the room sends to a waiting input is held behind the answer with its own sender, and never is the answer",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const land = file.replace(", box", "") + "\n@builder: ended -> gone";
+      const f = yield* answers(draw, { files: { land }, extra: [payer] });
+      const { ada, noor, to } = f;
+      const { line } = yield* f.beside("payer");
+      yield* line("payer as one");
+      yield* line("payer as two");
+      yield* line("@one: paid -> @t7.fix { notes: commit } max 2 then -> @two.note");
+      yield* f.report(to, 1, "failed", "c4");
+      const { id } = yield* ada.question(fix);
+      const says = Effect.fnUntraced(function* (by: typeof ada, commit: string) {
+        expect((yield* by.exec("@one go --commit " + commit))._tag).toBe("accepted");
+        yield* f.quiet;
+      });
+      yield* says(noor, "first");
+      yield* says(ada, "second");
+      const held = Effect.map(f.latest(to), ({ held = [] }) => held.map(({ origin }) => origin));
+      const mark = { by: "line", words: "one paid" };
+      expect(yield* held).toEqual([mark, mark]);
+      // Its limit holds here too, so a round of the room cannot fill the job's state.
+      yield* says(noor, "third");
+      expect(yield* held).toEqual([mark, mark]);
+      expect((yield* f.latest(to)).questions).toHaveLength(1);
+      expect(yield* f.inbox(to)).toEqual([]);
+      yield* f.reopen;
+      if (draw.order) {
+        // What waits behind the answer came after the first look, so it is shown before anything is sent.
+        const question = yield* ada.question(fix);
+        expect(yield* ada.answer(fix, id)).toEqual({ _tag: "confirmationRequired", question });
+        expect(question.details).toContain(
+          "Then builder also gets 2 held messages: one paid, one paid.",
+        );
+        expect((yield* ada.answer(fix, question.id))._tag).toBe("accepted");
+        yield* f.settle(f.inbox(to), (all) => all.length === 3, "the three messages");
+        yield* f.quiet;
+        expect(yield* f.inbox(to)).toEqual([
+          [f.owner, "rename the flag"],
+          [f.member, "first"],
+          [f.owner, "second"],
+        ]);
+      } else {
+        yield* ada.submit(yield* f.child(to, 0), "crash", { _tag: "crash", data: {} });
+        // Ada typed the connection, so she is behind both messages, and noor is behind her own.
+        for (const [person, count] of [
+          [ada, 2],
+          [noor, 1],
+        ] as const) {
+          const unsent = Effect.map(person.told, (all) =>
+            all.filter((text) => text === "builder ended. Not sent: one paid."),
+          );
+          yield* f.settle(unsent, (all) => all.length >= count, "the private notice");
+          expect(yield* unsent).toHaveLength(count);
+        }
+        expect(f.calls).toEqual([]);
+      }
+    }).pipe(Effect.scoped),
+  { ...depth, timeout: 60_000 },
+);
