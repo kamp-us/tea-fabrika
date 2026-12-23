@@ -8,7 +8,7 @@ import type * as Settings from "../Settings.ts";
 import { fit, joined, PAST_THE_CUT, readText } from "./bytes.ts";
 
 // The empty tree, which every merge reads its attributes from: no tree's `.gitattributes` and no `attr.tree` steers a merge. git
-// before 2.43 ignores the variable and reads no tree's attributes in a bare repository.
+// before 2.41 ignores the variable and reads no tree's attributes in a bare repository.
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
 /**
@@ -156,10 +156,12 @@ const child = (
   args: ReadonlyArray<string>,
   input: Uint8Array | undefined,
   fd3: Uint8Array | undefined = undefined,
+  cwd: string | undefined = undefined,
 ) =>
   spawner
     .spawn(
       ChildProcess.make("git", [...start(path), ...args], {
+        cwd,
         extendEnv: false,
         env,
         forceKillAfter: kill,
@@ -179,7 +181,8 @@ export const unreadable = (cause: unknown): Repository.GitUnavailable =>
   unavailable(new Repository.Unreadable({ cause }));
 
 /**
- * One command, in a scope that ends with it. It keeps its stderr as `keep` says, and hands `fd3` to the child on descriptor 3 when it has bytes.
+ * One command, in a scope that ends with it. It keeps its stderr as `keep` says, and hands `fd3` to the child on descriptor 3 when it has bytes. It starts in
+ * `cwd`, or with none in the folder of this process.
  *
  * @internal
  */
@@ -189,12 +192,13 @@ export const exec =
     path: string,
     env: Record<string, string>,
     kill: Duration.Duration,
+    cwd: string | undefined = undefined,
   ) =>
   (keep: Keep, fd3: Uint8Array | undefined = undefined): Run =>
     Effect.fnUntraced(function* (args, input) {
       return yield* Effect.scoped(
         Effect.gen(function* () {
-          const handle = yield* child(spawner, path, env, kill, args, input, fd3);
+          const handle = yield* child(spawner, path, env, kill, args, input, fd3, cwd);
 
           const [stdout, stderr, code] = yield* Effect.all(
             [Stream.mkUint8Array(handle.stdout), keep(handle.stderr), handle.exitCode],
@@ -215,9 +219,10 @@ export const runner = (
   spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
   path: string,
   env: Record<string, string>,
-  settings: Settings.Settings,
+  settings: { readonly limits: Pick<Settings.Settings["limits"], "bytes"> },
   kill: Duration.Duration,
-): Run => exec(spawner, path, env, kill)(firstText(settings.limits.bytes));
+  cwd: string | undefined = undefined,
+): Run => exec(spawner, path, env, kill, cwd)(firstText(settings.limits.bytes));
 
 /**
  * What `diff-tree -z` has read so far: its chunks, kept as given and never copied until the one join, and how many NUL bytes they hold.

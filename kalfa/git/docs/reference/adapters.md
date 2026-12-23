@@ -14,13 +14,22 @@ Runs the git binary on the bare repository at `path`. The program provides Effec
 
 - Building it runs `git version` and fails `GitTooOld` below 2.38, then `git rev-parse --absolute-git-dir` and fails
   `NoRepository` when `path` holds no repository. Its span is `git.open`, with `kalfa.git.version`.
-- `mergeTrees` needs git 2.40. `rebase` asks `git replay` on git 2.44 or newer; `squash` always takes the merge path. Every other call works on
-  2.38.
+- Every call works on 2.38. Below 2.40 a merge runs another command and answers the same. `rebase` asks `git replay` on
+  git 2.44 or newer; `squash` always takes the merge path.
 - Every command runs with `--git-dir`, no replacement objects, no hooks, no config of the machine, and only `PATH` (read
   once, through `Config`) and a pinned set of variables.
-- Once it has opened, it removes each leftover `kalfa-fetch-*` folder in the git directory that is `limits.stale` old or
+- Once it has opened, it removes each leftover `kalfa-fetch-*` folder, of a fetch or of a merge on git before 2.40, in the git directory that is `limits.stale` old or
   older, by its mtime. That sweep never fails the layer and never waits past one `limits.kill`. Its span is
   `git.sweep`.
+
+```ts
+ProcessRepository.check({ limits });
+// Effect<void, GitTooOld | GitUnavailable | TimedOut, ChildProcessSpawner>
+```
+
+Asks whether a layer would open on this git, before there is a repository. It runs `git version` and nothing else, and its
+answer is the open's own. It takes the limits `bytes`, `time` and `kill`. Its span is `git.check`, with
+`kalfa.git.version`.
 
 How it pins git, and why, is in [the git adapter](../explanation/git-adapter.md).
 

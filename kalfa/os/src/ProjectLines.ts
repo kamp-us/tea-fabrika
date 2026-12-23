@@ -48,6 +48,9 @@ export const lines = {
     "This computer's key may not set up the project. It is not a member's key, or it was removed. Run this on the project computer with the home folder it was set up in.",
   noGit:
     "The project's Git folder could not be made. Install Git 2.38 or newer and run this again.",
+  /** Before anything is read, written or started. */
+  oldGit: (found: string, needs: string) =>
+    `This computer has Git ${found}. The project needs Git ${needs} or newer. Install a newer Git, then run this again. To see which one is used, run: git version`,
   notSaved: `The project's setup could not be saved. Run it again: ${usage}`,
   unfinished: `The project's setup is not finished. Run: ${usage}`,
   /** Beside a finished setup. A cut one and a copy changed by hand look the same. */

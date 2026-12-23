@@ -32,7 +32,7 @@ npm install @kalfa/git effect
 
 The package needs `effect` as a peer, 4.2 or newer. It imports only `effect`, never a Node module, and its build checks
 that. To run git, `@kalfa/git/process` needs your platform's Effect `ChildProcessSpawner` and `FileSystem`, and git 2.38
-or newer on the machine, 2.40 to merge. On Node, add `@effect/platform-node` and provide its `NodeServices.layer`:
+or newer on the machine. On Node, add `@effect/platform-node` and provide its `NodeServices.layer`:
 
 ```sh
 npm install @effect/platform-node

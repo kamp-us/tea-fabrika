@@ -45,7 +45,24 @@ for the tree it writes, sorts as git does, keeps each name's bytes, and checks t
 
 ## Merging
 
-`mergeTrees` runs `git merge-tree --write-tree --merge-base`, which needs git 2.40. Each command starts with
+On git 2.40 or newer, `mergeTrees` runs `git merge-tree --write-tree --merge-base`. Git 2.38 and 2.39 have no
+`--merge-base`: they find the base in the history of the two sides. So there the call writes a small file that says what
+the parents of the three commits are, and git reads it in place of their own. Git calls it a graft file
+(`GIT_GRAFT_FILE`). It says that the base has no parent and that each side has the base as its only one, so git finds that
+base alone, whatever the real history is. The answer is the same as with `--merge-base`, and laws compare the two over
+every kind of change, history and file name they list.
+
+- Git is given the asked commits, so a file it moves aside is named by them: `f~<commit id>`. Making two new commits over
+  the base would also merge the same trees, but git would then name the file by a made id, and a person's file can hold
+  either id in its name.
+- `GIT_SHALLOW_FILE` is set to nothing, so a shallow repository's own cuts never replace the parents the file gives.
+- The command starts in `/`. Git before 2.41 ignores `GIT_ATTR_SOURCE`, and in a repository that does not say it is bare
+  it reads the `.gitattributes` of the folder it starts in.
+- The file is in a `kalfa-fetch-*` folder of the git directory, removed after every ending like a fetch's.
+
+Git means to drop graft files in 3.0. Only 2.38 and 2.39 use one here, and those do not change.
+
+Each command starts with
 `-c merge.renames=true -c merge.directoryRenames=conflict -c merge.renormalize=false -c merge.renameLimit=7000`, git's
 defaults written out, so a repository's own config never steers a merge. It runs with `GIT_ATTR_SOURCE` set to the empty
 tree, so no tree's `.gitattributes` does either. What is left unpinned is `$GIT_DIR/info/attributes`, which a bare
@@ -100,7 +117,8 @@ a disk that refuses a rename part way leaves nothing anyone reads.
 **Cleaning up.** The folder is removed after every ending, each removal bounded by `limits.kill`, and a removal that
 fails never changes what the call answered. A call ends within `limits.remote`, plus two `limits.kill` waits, plus the
 stow: a transfer that ignores the first signal holds its own scope for one wait, and the removal waits at most another.
-A hard kill of the process leaves one `kalfa-fetch-*` folder, which git ignores. The next layer that opens removes each
+A hard kill of the process leaves one `kalfa-fetch-*` folder, which git ignores. A merge on git before 2.40 makes such a
+folder too, and a hard kill can leave it the same way. The next layer that opens removes each
 such folder that is `limits.stale` old or older. That sweep removes no link, no file and no folder of another name, and
 counts a folder it could not look at or remove as failed on its span.
 

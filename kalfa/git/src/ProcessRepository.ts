@@ -204,14 +204,14 @@ const printedId = (output: Output): Effect.Effect<string, Repository.GitUnavaila
     : Effect.fail(unreadable(new Error("git printed no object id")));
 };
 
-// The name every fetch folder starts with. The sweep removes only folders with this name.
+// The name that the folder of a fetch, or of a merge on git before 2.40, starts with. The sweep removes only folders with this name.
 const FETCH_FOLDER = "kalfa-fetch-";
 
-// What a fetch needs beside the repository's own runner: the file system for the folder it makes, a runner for the git directory made in it,
-// and how long the folder's removal may take.
+// What a fetch, and a merge on git before 2.40, need beside the repository's own runner: the file system for the folder they make, a runner for a git
+// directory they name and the folder it starts in, and how long the folder's removal may take.
 interface Disk {
   readonly fs: FileSystem.FileSystem;
-  readonly runIn: (path: string, extra?: Record<string, string>) => Run;
+  readonly runIn: (path: string, extra?: Record<string, string>, cwd?: string) => Run;
   // The transfer's runner for the fresh directory: `GIT_ASKPASS` set to nothing, `fd3` on descriptor 3 when it has bytes, and its stderr kept as `keep` says.
   readonly transfer: (
     path: string,
@@ -409,17 +409,26 @@ const REPLAY_PINS = [
 // The prefix of the scratch ref one rebase makes for `replay --advance`, and removes before it answers.
 const REBASE_REFS = "refs/kalfa/rebase/";
 
+// What `merge-tree` is asked for: the merged tree written, and each conflicting path once, with no message.
+const MERGE = ["merge-tree", "--write-tree", "--no-messages", "--name-only", "-z"];
+
+// What the open learned: git's version, and the full path git printed of its git directory, or none when that cannot be read back.
+interface Opened {
+  readonly version: Parse.Version;
+  readonly gitDir: Option.Option<string>;
+}
+
 const calls = (
   run: Run,
   list: Listed,
   settings: Settings.Settings,
-  version: Parse.Version,
+  { version, gitDir }: Opened,
   disk: Disk,
   runWith: (extra: Record<string, string>) => Run,
 ): Repository.Raw => {
   const { limits } = settings;
 
-  // The folder of one fetch, inside the repository's git directory so each move out of it is a rename on one file system. It is released after
+  // The folder of one fetch, or of one merge on git before 2.40, inside the repository's git directory so each move out of it is a rename on one file system. It is released after
   // every ending, bounded by `limits.kill`, and a removal that fails or hangs never replaces what the call answered. Not `makeTempDirectoryScoped`,
   // whose release can be neither bounded nor dropped.
   const folder = (gitDir: string) =>
@@ -430,6 +439,40 @@ const calls = (
       ),
       (dir) => Effect.ignore(Effect.timeout(disk.fs.remove(dir, { recursive: true }), disk.kill)),
     );
+
+  // The older way, for git 2.38 and 2.39, which have no `--merge-base` and find the base in the two sides' history. A graft file made for the call says what
+  // the parents of the three commits are, and git reads that in place of their own: the base has none, so nothing of its past is walked, and each side has the
+  // base alone. Git is given the asked ids, so a file it moves aside is named by them, and nothing is written but the merged tree.
+  // `GIT_SHALLOW_FILE` set to nothing keeps a shallow repository's own cuts from replacing these parents. It starts in `/`, since git before 2.41 ignores
+  // `GIT_ATTR_SOURCE` and, in a repository that does not say it is bare, reads the `.gitattributes` of the folder it starts in.
+  const mergeByGraft = Effect.fnUntraced(function* (
+    mergeBase: CommitId,
+    ours: CommitId,
+    theirs: CommitId,
+  ) {
+    if (Option.isNone(gitDir)) {
+      return yield* unreadable(new Error("git printed no path of its directory to merge in"));
+    }
+
+    const grafts = `${yield* folder(gitDir.value)}/grafts`;
+    const sides = [...new Set([ours, theirs])].filter((side) => side !== mergeBase);
+
+    yield* Effect.mapError(
+      disk.fs.writeFileString(
+        grafts,
+        [mergeBase, ...sides.map((side) => `${side} ${mergeBase}`)]
+          .map((line) => `${line}\n`)
+          .join(""),
+      ),
+      unreadable,
+    );
+
+    return yield* disk.runIn(
+      gitDir.value,
+      { GIT_GRAFT_FILE: grafts, GIT_SHALLOW_FILE: "" },
+      "/",
+    )(["-c", "advice.graftFileDeprecated=false", ...MERGE, ours, theirs]);
+  }, Effect.scoped);
 
   // The objects of commits whose sizes are within `limits.bytes`, read with one `cat-file --batch`.
   const objects = Effect.fnUntraced(function* (ids: ReadonlyArray<CommitId>) {
@@ -802,25 +845,11 @@ const calls = (
       return new Commit.Commit({ ...commit, id });
     }),
     mergeTrees: Effect.fnUntraced(function* ({ mergeBase, ours, theirs }) {
-      // `--merge-base` came in git 2.40, so an older git refuses before any command runs.
-      if (!canMerge(version)) {
-        return yield* unavailable(
-          new Repository.GitTooOld({ found: version.found, needs: MERGE_NEEDS }),
-        );
-      }
-
       yield* known(run, [mergeBase, ours, theirs]);
 
-      const output = yield* run([
-        "merge-tree",
-        "--write-tree",
-        "--no-messages",
-        "--name-only",
-        "-z",
-        `--merge-base=${mergeBase}`,
-        ours,
-        theirs,
-      ]);
+      const output = yield* takesMergeBase(version)
+        ? run([...MERGE, `--merge-base=${mergeBase}`, ours, theirs])
+        : mergeByGraft(mergeBase, ours, theirs);
 
       // Exit 0 is a clean merge, which prints the tree alone. Exit 1 is a conflict, which prints the tree and then each path.
       if (output.code !== 0 && output.code !== 1) {
@@ -1205,28 +1234,75 @@ const printedDirectory = (output: Output): Option.Option<string> =>
     return line === "" || line.includes("\n") ? Option.none() : Option.some(line);
   });
 
-// git 2.38 is the oldest the calls are held to, and the oldest a layer opens on.
+// git 2.38 is the oldest the calls are held to, merges included, and the oldest a layer opens on.
 const OPEN_NEEDS = "2.38";
 
 const isNewEnough = ({ major, minor }: Parse.Version): boolean =>
   major > 2 || (major === 2 && minor >= 38);
 
-// `merge-tree --merge-base` needs git 2.40.
-const MERGE_NEEDS = "2.40";
-
-const canMerge = ({ major, minor }: Parse.Version): boolean =>
+// `merge-tree --merge-base` came in git 2.40. Before it, a merge goes the older way.
+const takesMergeBase = ({ major, minor }: Parse.Version): boolean =>
   major > 2 || (major === 2 && minor >= 40);
 
 // `git replay` came in git 2.44. Before it, a rebase is made by the merge path alone.
 const canReplay = ({ major, minor }: Parse.Version): boolean =>
   major > 2 || (major === 2 && minor >= 44);
 
+// `PATH` is the one inherited variable, read once through `Config`.
+const environment = Config.String("PATH").pipe(
+  Effect.map((path) => ({ PATH: path, ...PINNED })),
+  Effect.mapError((cause) => unavailable(new Repository.NotStarted({ cause }))),
+);
+
+// Git's version, put on the span around it. It fails when git is older than the calls are held to: the one place that decides it.
+const newEnough = Effect.fnUntraced(function* (run: Run) {
+  const version = yield* Effect.fromResult(
+    Parse.version(yield* stdoutText(yield* Effect.flatMap(run(["version"]), succeeded))),
+  );
+
+  yield* Effect.annotateCurrentSpan({ "kalfa.git.version": version.found });
+
+  return isNewEnough(version)
+    ? version
+    : yield* new Repository.GitTooOld({ found: version.found, needs: OPEN_NEEDS });
+});
+
+const withinTime = (after: Duration.Duration) =>
+  Effect.timeoutOrElse({
+    duration: after,
+    orElse: () => Effect.fail(new Repository.TimedOut({ after })),
+  });
+
+/**
+ * Whether the git on `PATH` is one that a layer opens on, asked before there is a repository.
+ *
+ * **Details**
+ *
+ * It runs `git version` and nothing else, in a span named `git.check` that records the version, and answers as opening a layer does: `GitTooOld` with the version found and the oldest one needed, `GitUnavailable` when git cannot be run or says no version, and `TimedOut` past `limits.time`.
+ *
+ * @category checks
+ */
+export const check: (options: {
+  readonly limits: Pick<Settings.Settings["limits"], "bytes" | "time" | "kill">;
+}) => Effect.Effect<
+  void,
+  Repository.GitTooOld | Repository.GitUnavailable | Repository.TimedOut,
+  ChildProcessSpawner.ChildProcessSpawner
+> = Effect.fn("git.check")(function* (options) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const env = yield* environment;
+  // `git version` reads no repository, and this one is none, so git never looks for one around the folder it starts in.
+  const run = runner(spawner, "/dev/null", env, options, Settings.killWait(options));
+
+  yield* newEnough(run).pipe(withinTime(Settings.timeLimit(options)));
+});
+
 /**
  * Layer that provides `Repository` over the bare repository at `path`, by running the `git` binary.
  *
  * **Details**
  *
- * Building it runs `git version` (2.38 or newer, else `GitTooOld`; `mergeTrees` needs 2.40 and fails with `GitTooOld` as a `GitUnavailable` reason on older git; `rebase` asks `git replay` for every new commit at once on git 2.44 or newer, and makes them one by one on older git or when replay's commits are not exactly what the merge path writes) and `git rev-parse --absolute-git-dir` with `--git-dir` (else `NoRepository`), in a span named `git.open` that records the version. Once it has opened, and outside its time limit, it removes each `kalfa-fetch-*` folder of that printed git directory that is `limits.stale` old or older, by mtime: the folders a hard kill left behind. That sweep never fails the layer and never waits past one `limits.kill`; its span, `git.sweep`, holds counts and how it ended, and no path. `PATH` is read once through `Config`, as the one inherited variable. It needs a `ChildProcessSpawner` and a `FileSystem`, which the app provides: a fetch makes its folder with the second.
+ * Building it runs `git version` (2.38 or newer, else `GitTooOld`; a merge runs another command below 2.40 and answers the same; `rebase` asks `git replay` for every new commit at once on git 2.44 or newer, and makes them one by one on older git or when replay's commits are not exactly what the merge path writes) and `git rev-parse --absolute-git-dir` with `--git-dir` (else `NoRepository`), in a span named `git.open` that records the version. Once it has opened, and outside its time limit, it removes each `kalfa-fetch-*` folder of that printed git directory that is `limits.stale` old or older, by mtime: the folders a hard kill left behind. That sweep never fails the layer and never waits past one `limits.kill`; its span, `git.sweep`, holds counts and how it ended, and no path. `PATH` is read once through `Config`, as the one inherited variable. It needs a `ChildProcessSpawner` and a `FileSystem`, which the app provides: a fetch, and a merge below 2.40, makes its folder with the second.
  *
  * @category layers
  */
@@ -1243,53 +1319,36 @@ export const layer = (options: {
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       const fs = yield* FileSystem.FileSystem;
-
-      const path = yield* Config.String("PATH").pipe(
-        Effect.mapError((cause) => unavailable(new Repository.NotStarted({ cause }))),
-      );
-
-      const env = { PATH: path, ...PINNED };
+      const env = yield* environment;
       const after = Settings.timeLimit(options.settings);
       const kill = Settings.killWait(options.settings);
       const run = runner(spawner, options.path, env, options.settings, kill);
       const list = lister(spawner, options.path, env, options.settings, kill);
 
       const open = Effect.fn("git.open")(function* () {
-        const printed = yield* Effect.fromResult(
-          Parse.version(yield* stdoutText(yield* Effect.flatMap(run(["version"]), succeeded))),
-        );
-
-        yield* Effect.annotateCurrentSpan({ "kalfa.git.version": printed.found });
-
-        if (!isNewEnough(printed)) {
-          return yield* new Repository.GitTooOld({ found: printed.found, needs: OPEN_NEEDS });
-        }
-
+        const version = yield* newEnough(run);
         const probe = yield* run(["rev-parse", "--absolute-git-dir"]);
 
         if (probe.code !== 0) {
           return yield* new Repository.NoRepository({ path: options.path });
         }
 
-        return { version: printed, gitDir: printedDirectory(probe) };
+        return { version, gitDir: printedDirectory(probe) };
       });
 
-      const { version, gitDir } = yield* Effect.timeoutOrElse(open(), {
-        duration: after,
-        orElse: () => Effect.fail(new Repository.TimedOut({ after })),
-      });
+      const opened = yield* open().pipe(withinTime(after));
 
       // After the open, outside its time limit: it never turns into `TimedOut`, and no path is listed that git did not accept.
-      yield* sweep(fs, gitDir, Settings.staleAge(options.settings), kill);
+      yield* sweep(fs, opened.gitDir, Settings.staleAge(options.settings), kill);
 
-      const runIn = (path: string, extra: Record<string, string> = {}): Run =>
-        runner(spawner, path, { ...env, ...extra }, options.settings, kill);
+      const runIn = (path: string, extra: Record<string, string> = {}, cwd?: string): Run =>
+        runner(spawner, path, { ...env, ...extra }, options.settings, kill, cwd);
 
       const transfer: Disk["transfer"] = (path, fd3, keep, extra) =>
         exec(spawner, path, { ...env, GIT_ASKPASS: "", ...extra }, kill)(keep, fd3);
 
       return Repository.make(
-        calls(run, list, options.settings, version, { fs, runIn, transfer, kill }, (extra) =>
+        calls(run, list, options.settings, opened, { fs, runIn, transfer, kill }, (extra) =>
           runIn(options.path, extra),
         ),
         options.settings,
