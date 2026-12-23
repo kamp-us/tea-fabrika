@@ -31,7 +31,9 @@ counts only when the contract promises it. Let the answers pick the laws.
   Name new domain words with their glossary and `_Avoid_` words.
 - For every class of input choose lint, type or test. Give the expected result independently of the implementation
   and the **plant**, a deliberate fault that the law must catch. Show how generators reach each class, including
-  each guard after all earlier checks pass. Explain any fixed case.
+  each guard after all earlier checks pass. When a claim says never, nothing or every, name which inputs can
+  interact and how a missed combination would be caught. List a small set in full. Give a large one a generator
+  or an invariant. Explain any fixed case.
 - For host-only behavior, say what a stand-in can prove and which gap needs a `*.integration.test.ts` run in CI.
   Identify human and hardware steps up front. A paid account needs permission even with no extra charge.
 - Size the change in files, product lines and agent hours. Show what lands whole. Give the lead evidence of
