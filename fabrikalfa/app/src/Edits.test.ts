@@ -2221,6 +2221,28 @@ it.effect.each(NEWER)(
     }).pipe(Effect.scoped),
 );
 
+// Law V9. Plants: say `changed` of a second look that shows nothing; take a line that ends in a commit we never had as one that holds the edit.
+it.effect(
+  "V9 while a newer turn runs, an edit is `changed` only when its line was seen without it, and a worktree that is too large to take was not seen",
+  () =>
+    Effect.gen(function* () {
+      const { world, at, edits } = yield* fixes(2);
+      Object.assign(world.script, { outcome: "running", left: more("here", 5) });
+      yield* at.startFix("newer");
+      yield* settle;
+      const seen: readonly (readonly [readonly Hitch[], object])[] = [
+        [["size", "size"], failed("worktree")],
+        [["unknown", "unknown"], failed("changed")],
+        [["size"], { _tag: "verified" }],
+      ];
+      for (const [n, [hitches, answer]] of seen.entries()) {
+        world.hitches.push(...hitches);
+        expect(yield* at.check("c" + n, edits[1]!), hitches.join()).toMatchObject(answer);
+        expect(world.hitches).toEqual([]);
+      }
+    }).pipe(Effect.scoped),
+);
+
 // Law V2: what V1 hides is caught here. Plant: hide a change from the newest turn's own check too.
 it.effect(
   "V2 a change that a newer turn hides from the edit before it is caught at that newer turn",
