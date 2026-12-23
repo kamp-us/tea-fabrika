@@ -964,25 +964,33 @@ it.effect.prop(
   "P14 property: a script's start typed in /etc or /packs that lacks a project process is denied as any start there, and where its sender may start it says what is missing",
   draws,
   (draw) =>
-    Effect.gen(function* () {
-      // The script names a process of its own, `@own`, and no line starts one.
-      const f = yield* binding(draw, undefined, { role: "own" });
-      const typed = Effect.fnUntraced(function* (path: string) {
-        const prompt = yield* f.run(f.p.fabsh(f.options({})).prompt(path));
-        status(yield* f.run(prompt.line("from /packs/sample use task")), "local");
-        return yield* f.run(prompt.line("task as job"));
-      });
-      const denied = { _tag: "refused", fault: { code: "denied" } };
-      const missing = {
-        _tag: "refused",
-        fault: { explanation: expect.stringContaining("Add a summon line for @own") },
-      };
-      for (const path of ["/etc", "/packs", "/packs/sample"])
-        expect(yield* typed(path), path).toMatchObject(denied);
-      expect(yield* typed("/public"), "/public").toMatchObject(missing);
-      yield* f.use("packs");
-      expect(yield* typed("/packs"), "with the right").toMatchObject(missing);
-    }).pipe(Effect.scoped),
+    Effect.forEach(
+      // A process of its own that no line starts, and a name that no process can have.
+      [
+        ["own", "Add a summon line for @own"],
+        ["Own", "No @Own here"],
+      ] as const,
+      ([role, words]) =>
+        Effect.gen(function* () {
+          const f = yield* binding(draw, undefined, { role });
+          const typed = Effect.fnUntraced(function* (path: string) {
+            const prompt = yield* f.run(f.p.fabsh(f.options({})).prompt(path));
+            status(yield* f.run(prompt.line("from /packs/sample use task")), "local");
+            return yield* f.run(prompt.line("task as job"));
+          });
+          const denied = { _tag: "refused", fault: { code: "denied" } };
+          const missing = {
+            _tag: "refused",
+            fault: { explanation: expect.stringContaining(words) },
+          };
+          for (const path of ["/etc", "/packs", "/packs/sample"])
+            expect(yield* typed(path), `${role} ${path}`).toMatchObject(denied);
+          expect(yield* typed("/public"), `${role} /public`).toMatchObject(missing);
+          yield* f.use("packs");
+          expect(yield* typed("/packs"), `${role} with the right`).toMatchObject(missing);
+        }).pipe(Effect.scoped),
+      { discard: true },
+    ),
   { arbitrary: depth.arbitrary },
 );
 
