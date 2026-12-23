@@ -8,6 +8,7 @@ import {
   read as parse,
   type Reply,
   Step,
+  type Traced,
   usesOf,
 } from "@kalfa/fabsh";
 import type { HumanId } from "@kalfa/identity";
@@ -434,12 +435,27 @@ export function fabsh(
     const process = found && "process" in found ? found.process : undefined;
     return process && (yield* seen(read, process.to.room)) ? process : undefined;
   });
+  /** Whether the asker may read an installed program that serves these needs, so that a start line or a binding can be named to them. */
+  const servable = Effect.fnUntraced(function* (needs: readonly Traced[]) {
+    if (!needs.length) return true;
+    for (const registration of admission.rooms!.serving(needs)) {
+      // The project's own code adds a program without a path, and no room hides that one.
+      if (!registration.startsWith("/")) return true;
+      const folder = registration.slice(0, registration.lastIndexOf("/")) || "/";
+      const read = yield* Effect.result(tree.open(folder));
+      if (Result.isSuccess(read)) return true;
+      if (read.failure.reason === "unavailable") return yield* read.failure;
+    }
+    return false;
+  });
   /**
    * The start file's process for each role that this line leaves empty, or why the first one cannot be had. No name in the room matters here.
-   * A role that only a step's operation needs may stay empty when the project answers that step itself.
+   * A role that only a step's operation needs may stay empty when the project answers that step itself. Where no program serves a role's
+   * steps, neither a start line nor a binding can help, so the refusal says what the `script` needs.
    */
   const filling = Effect.fnUntraced(function* (
     read: Read,
+    script: string,
     { uses, actors }: StartedScript["contract"],
     lent: readonly string[],
     range: Range,
@@ -450,15 +466,18 @@ export function fabsh(
     );
     for (const role of new Set(open.map((use) => use.role))) {
       const own = open.filter((use) => use.role === role);
-      const required = own.some((use) => !("need" in use));
+      const needs = own.filter((use) => "need" in use);
       if (
-        !required &&
-        own.every((use) => "need" in use && admission.rooms!.answersItself(use.need))
+        needs.length === own.length &&
+        needs.every(({ need }) => admission.rooms!.answersItself(need))
       )
         continue;
+      const nobody = lacks({ name: script, why: "no-host", role }, range);
       // No process can have such a name, so the start file has no line for it.
-      if (!isProcessName(role))
-        return { filled, refusal: lacks({ name: role, why: "unknown-actor", role }, range) };
+      if (!isProcessName(role)) {
+        const unnamed = lacks({ name: role, why: "unknown-actor", role }, range);
+        return { filled, refusal: (yield* servable(needs)) ? unnamed : nobody };
+      }
       const found = yield* admission.rooms!.summonedAs(role, true);
       if (!found) continue;
       const room = "process" in found ? found.process.to.room : found.room;
@@ -468,7 +487,10 @@ export function fabsh(
         ? room !== undefined && Result.isSuccess(yield* Effect.result(tree.check(room, "read")))
         : room === undefined || (yield* seen(read, room));
       if (!may) return { filled, refusal: refuse("unknown-actor", range) };
-      if ("lacking" in found) return { filled, refusal: lacks(found.lacking, range) };
+      if ("lacking" in found) {
+        const helps = found.lacking.why !== "no-line" || (yield* servable(needs));
+        return { filled, refusal: helps ? lacks(found.lacking, range) : nobody };
+      }
       const { to, ...program } = found.process;
       const says = cannotFill({ actors, uses }, role, role, { ...program, room: to.room });
       if (says) return { filled, refusal: lacks({ name: role, why: "unfit", says }, range) };
@@ -900,7 +922,13 @@ export function fabsh(
               const { args } = call.start;
               const { contract } = script;
               const chosen = lent.map(({ role }) => role);
-              const project = yield* filling(read, contract, chosen, node.range);
+              const project = yield* filling(
+                read,
+                call.start.program.name,
+                contract,
+                chosen,
+                node.range,
+              );
               for (const [role, { to }] of project.filled) lent.push({ ...to, role });
               yield* Effect.fromResult(script.check(args, lent));
               if (project.refusal) return project.refusal;

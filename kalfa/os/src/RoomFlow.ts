@@ -1,3 +1,4 @@
+import { serves, type Traced } from "@kalfa/fabsh";
 import { type HumanId, type ProjectId, Sender } from "@kalfa/identity";
 import {
   EntryId,
@@ -630,6 +631,13 @@ export function roomHost<P extends readonly Program.Any[]>(
   /** Whether the project's own service answers this need of a step. */
   const answersItself = (need: Program.Declaration["needs"][number]) =>
     missingIn(services, { needs: [need] }) === undefined;
+  /** The installed programs of which a process could serve all these uses. */
+  const serving = (uses: readonly Traced[]) =>
+    programs.flatMap((program) => {
+      const { name: registration, declaration } = Program.binding(program);
+      const provider = { registration, declaration, version: versions.get(program) ?? "" };
+      return uses.every((use) => Result.isSuccess(serves(use, provider))) ? [registration] : [];
+    });
   const recover = Effect.fnUntraced(function* (
     sendFrom: NonNullable<Parameters<typeof ProcessLedger.recoverOn>[1]["sendFrom"]>,
     scripts: Rooming,
@@ -796,6 +804,7 @@ export function roomHost<P extends readonly Program.Any[]>(
     claimed,
     summonedAs,
     answersItself,
+    serving,
     hostless,
     resolve,
     recover,
@@ -825,6 +834,7 @@ export type Rooms = Pick<
   | "claimed"
   | "summonedAs"
   | "answersItself"
+  | "serving"
   | "hostless"
   | "matches"
   | "step"
