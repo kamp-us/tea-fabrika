@@ -2195,7 +2195,7 @@ it.effect.prop(
       ) {
         const tab = yield* screen(on, shell);
         const words = "mine" + draw.word;
-        yield* tab.send(type("#" + words), enter);
+        yield* tab.send(type("# " + words), enter);
         yield* tab.see("#   " + words);
         yield* tab.send(key("pageup"));
         const shown = yield* tab.see(header);
