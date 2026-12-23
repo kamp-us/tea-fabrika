@@ -483,7 +483,7 @@ export const lab = Effect.fnUntraced(function* (
     live.registry.terminateChild(name, {
       root: top,
       caller: { name: "root", pid: Process.Pid.make("root") },
-      id: "stop-" + name,
+      id: "stop-" + name + count++,
     });
   /** End a job of the room, as its flow does. */
   const end = Effect.fnUntraced(function* (name: typeof Process.Name.Type) {

@@ -5,6 +5,7 @@ import { read as parse, type Reply } from "@kalfa/fabsh";
 import { Process } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Arbitrary, Deferred, Effect, Result, Schema } from "effect";
+import { TestClock } from "effect/testing";
 
 import { chosen, type lend } from "./Bindings.ts";
 import { connect } from "./Connection.ts";
@@ -358,14 +359,31 @@ it.effect.prop(
 );
 
 // Plants: hold a job once the start file names another program for its role; hold it once its process ended, whatever has the name now; let
-// only the same program take over.
-for (const was of ["still runs", "has ended"] as const)
+// only the same program take over; let a program that does not serve the step take over.
+for (const [was, title] of [
+  [
+    "still runs",
+    "a job typed at the prompt goes on with the process it saved while that runs, when the start file later names another program for the role",
+  ],
+  [
+    "has ended",
+    "once the process a typed job saved has ended, the job's next call goes to the one that took its name and fits, whichever program that is",
+  ],
+  [
+    "gave way to a misfit",
+    "once the process a typed job saved has ended and one that does not fit took its name, the job calls neither, goes on waiting and keeps its input for one that fits",
+  ],
+] as const)
   it.effect.prop(
-    was === "still runs"
-      ? "R3 property: a job typed at the prompt goes on with the process it saved while that runs, when the start file later names another program for the role, also after a reopen"
-      : "R3 property: once the process a typed job saved has ended, the job's next call goes to the one that took its name and fits, whichever program that is, also after a reopen",
-    { ...draws, reopened: one(true, false), next: one("listener", "newer", "rival") },
-    ({ reopened, next, ...draw }) =>
+    `R3 property: ${title}, also after a reopen`,
+    {
+      ...draws,
+      reopened: one(true, false),
+      next: one("listener", "newer", "rival"),
+      // The operation is missing, takes something else or answers something else.
+      misfit: one("other", "input", "answer"),
+    },
+    ({ reopened, next, misfit, ...draw }) =>
       Effect.gen(function* () {
         const bound: string[] = [];
         const f = yield* lab(draw, { source: direct }, { switches: true, bound });
@@ -388,7 +406,8 @@ for (const was of ["still runs", "has ended"] as const)
           yield* activate(f.ledger, at, "second", "from . use rival\nsummon rival as own");
         } else {
           yield* f.stop(own!.to.name);
-          to = (yield* summon(f, "second", { own: [next] })).own!.to.id;
+          const kind = was === "has ended" ? next : misfit;
+          to = (yield* summon(f, "second", { own: [kind] })).own!.to.id;
           expect(to).not.toBe(own!.to.id);
         }
         if (reopened) yield* f.reopen();
@@ -402,7 +421,37 @@ for (const was of ["still runs", "has ended"] as const)
           ),
           { until: (settled) => settled },
         );
-        expect(yield* waits, "the job waits").toBe(false);
+        expect(yield* waits, "the job waits").toBe(was === "gave way to a misfit");
+        if (was === "gave way to a misfit") {
+          const journal = `journal/${job.name}#${job.id}`;
+          yield* f.appended(journal, ({ body }) =>
+            JSON.stringify(body).includes('"binding-wait":{"waiting":true'),
+          );
+          // It looks again and again, and the misfit stays one.
+          yield* TestClock.adjust("1 minute");
+          expect(bound, "called").toEqual([]);
+          yield* f.stop(own!.to.name);
+          to = (yield* summon(f, "third", { own: [next] })).own!.to.id;
+          yield* TestClock.adjust("1 minute");
+          const called = Effect.repeat(
+            Effect.andThen(
+              Effect.yieldNow,
+              Effect.sync(() => bound.length),
+            ),
+            { until: (n) => n > 0 },
+          );
+          const ended = f.appended(
+            ProcessLedger.streamOf(job.name),
+            ({ type }) => type === "released",
+          );
+          // Real time, for a call that should have come and did not. A passing run never waits for it.
+          const late = Effect.promise(() => new Promise((done) => setTimeout(done, 5000)));
+          const kept = yield* Effect.raceFirst(
+            Effect.as(called, "called"),
+            Effect.raceFirst(Effect.as(ended, "ended"), Effect.as(late, "nothing")),
+          );
+          expect(kept, "the kept input").toBe("called");
+        }
         expect(new Set(bound)).toEqual(new Set([to]));
         expect((yield* launchOf(f, 1)).borrowed).toEqual(borrowed);
       }).pipe(Effect.scoped),
