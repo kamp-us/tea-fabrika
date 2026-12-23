@@ -634,11 +634,12 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     return yield* failed("program")(new Program.InvalidProgram({ reason: "service", path }));
   }
   // The registry's own needs. The clock, the log and the waits of its processes are those around it when it opens.
+  // They live in this open's own scope, also when the installer's answer holds its caller's.
   const services = Context.mergeAll(
-    Context.make(Scope.Scope, yield* Effect.scope),
     installer,
     supplies.host,
     provided,
+    Context.make(Scope.Scope, yield* Effect.scope),
   );
   const recover = (joined?: Parameters<StartHost["registry"]>[0]) =>
     rooms.recover(sendFrom, scripts, supplies, joined).pipe(
