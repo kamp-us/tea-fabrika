@@ -8,7 +8,7 @@ a refused append keeps nothing.
 2. The id is an `EntryId`, else `BadEntry` for the `id`.
 3. The entry is a plain object whose own keys are `type`, `body` and maybe `metadata`, else `BadEntry` for the `entry`.
 4. The type is non-empty text with no lone surrogate, else `BadEntry` for the `type`.
-5. The body is JSON, else `BadEntry` for the `body`.
+5. The body is JSON, and the text kept for it reads back as JSON, else `BadEntry` for the `body`.
 6. The metadata is a record of JSON, and the text kept for it reads back as a record, else `BadEntry` for the
    `metadata`. A value that changes as it is read is refused here, never kept as text that would break a later read.
 7. `expectedRevision`, when given, is a `Revision`, else `BadEntry` for the `expectedRevision`.

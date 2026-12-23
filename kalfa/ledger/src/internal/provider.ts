@@ -49,8 +49,8 @@ export interface Kept {
   readonly position: Position;
   readonly arrivedAt: number;
   readonly type: string;
-  readonly body: string;
-  readonly metadata: string;
+  readonly body: Checks.BodyText;
+  readonly metadata: Checks.MetadataText;
 }
 
 /**

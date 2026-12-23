@@ -8,7 +8,7 @@
  * memory ledger, a SQLite one and a transaction call the same two and no provider writes the order again. The types of a call say what a caller may send;
  * `check` still reads each part as a caller from JavaScript may have written it, and refuses what the types forbid.
  */
-import { Data, Equal, Inspectable, Option, Predicate, Result, Schema } from "effect";
+import { Brand, Data, Equal, Inspectable, Option, Predicate, Result, Schema } from "effect";
 
 import { Metadata, type NewEntry, type Placed, Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
@@ -16,13 +16,19 @@ import { BadEntry, IdReused, RevisionConflict, TooBig } from "../Errors.ts";
 import type { AppendOptions, ReadOptions, StepReadOptions } from "../Ledger.ts";
 import type { Settings } from "../Settings.ts";
 
+/** The JSON text of a body, which reads back as JSON: only the checks make one. */
+export type BodyText = string & Brand.Brand<"@kalfa/ledger/BodyText">;
+
+/** The JSON text of metadata, which reads back as a record of JSON: only the checks make one. */
+export type MetadataText = string & Brand.Brand<"@kalfa/ledger/MetadataText">;
+
 /** An entry that passed every check: what a provider keeps, its body and metadata as JSON text. */
 export interface Checked {
   readonly stream: string;
   readonly id: EntryId;
   readonly type: string;
-  readonly body: string;
-  readonly metadata: string;
+  readonly body: BodyText;
+  readonly metadata: MetadataText;
   readonly bytes: number;
   readonly expected: Option.Option<Revision>;
 }
@@ -38,18 +44,47 @@ const isMetadata = Schema.is(Metadata);
 const isRevision = Schema.is(Revision);
 
 /**
- * A body or a slot read back from the JSON text a provider keeps. An own `__proto__` key stays an own key, as it was sent.
+ * A body read from text nobody has checked, as the wire's is, or a throw. An own `__proto__` key stays an own key, as it was sent.
  *
  * @category decoding
  */
 export const parsed = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json));
 
 /**
- * Metadata read back from the JSON text a provider keeps.
+ * Metadata read from text nobody has checked, as the wire's is, or a throw.
  *
  * @category decoding
  */
 export const parsedMetadata = Schema.decodeUnknownSync(Schema.fromJsonString(Metadata));
+
+const readsBack =
+  (read: (text: string) => Schema.Json) =>
+  (text: string): boolean =>
+    Result.isSuccess(Result.try(() => read(text)));
+
+/*
+ * The only makers of the two texts: each reads the text back in full before it is kept. The checks read the caller's value more than once and `JSON.stringify`
+ * reads it again, so a getter or a `toJSON` that answers another value each time can pass the checks and still be written as text that is no record, and a raw
+ * number (`JSON.rawJSON("1e999")`) passes as a record and is written as text that parses to Infinity. Such text would kill every later read of its stream, so
+ * it is refused here.
+ */
+const asBody = Brand.make<BodyText>(readsBack(parsed));
+
+const asMetadata = Brand.make<MetadataText>(readsBack(parsedMetadata));
+
+/**
+ * The body in text the checks made: a new copy each time. The text read back once, when it was made, so it is not checked again.
+ *
+ * @category decoding
+ */
+export const bodyOf = (text: BodyText): Schema.Json => JSON.parse(text);
+
+/**
+ * The metadata in text the checks made: a new copy each time, not checked again, as in `bodyOf`.
+ *
+ * @category decoding
+ */
+export const metadataOf = (text: MetadataText): Metadata => JSON.parse(text);
 
 /**
  * A value as a guard's message shows it, whatever was sent: a record with no prototype, or one whose every read throws, still gives text. It never throws.
@@ -207,14 +242,6 @@ const written = (
     : Option.none();
 };
 
-/**
- * Whether the text kept for the metadata reads back as metadata. The checks read the caller's value more than once and `JSON.stringify` reads it again, so a
- * getter or a `toJSON` that answers another value each time can pass the checks and still be written as text that is no record. Such text would kill every
- * later read of its stream, so it is refused here.
- */
-const readsBack = (text: string): boolean =>
-  Result.isSuccess(Result.try(() => parsedMetadata(text)));
-
 /** The three parts of a caller's entry, as step 3 read them: none is checked yet. */
 export interface Parts {
   readonly type: NewEntry["type"];
@@ -245,8 +272,8 @@ export const parts = (entry: NewEntry): Option.Option<Parts> => {
  * check is needed: `isJson` in `written` refuses a Date, a Map and a class instance. A stamp reads the metadata here too, and stamps the record this text reads
  * back as, so it judges and reads the metadata exactly as the checks do.
  */
-export const metadataText = (slots: Parts["slots"]): Option.Option<string> =>
-  Option.filter(written(slots, isMetadata), readsBack);
+export const metadataText = (slots: Parts["slots"]): Option.Option<MetadataText> =>
+  Option.flatMap(written(slots, isMetadata), asMetadata.option);
 
 /** What `expectedRevision` is: left out, a revision, or a part that is wrong. */
 const readExpected = (
@@ -285,7 +312,7 @@ export const seenIn = (checked: Checked): Seen => ({
 
 /**
  * Steps 1 to 8 of an append: the first wrong part refuses as `BadEntry` naming it, and an entry over the limit as `TooBig`. Each part of the caller's entry and
- * options is read once. The JSON checks and the write read a body or a metadata value again, so the metadata text that is kept is read back: a value that
+ * options is read once. The JSON checks and the write read a body or a metadata value again, so the text kept for each is read back: a value that
  * changes as it is read is refused, or kept as text that reads back. No input makes it throw.
  */
 export const check = (
@@ -316,7 +343,7 @@ export const check = (
   }
 
   const seen = { stream, id, type };
-  const body = written(sentBody);
+  const body = Option.flatMap(written(sentBody), asBody.option);
 
   if (Option.isNone(body)) {
     return turned(new BadEntry({ part: "body" }), seen);
@@ -384,7 +411,7 @@ export const decide = (
   checked: Checked,
 ): Result.Result<Fresh | Resent, IdReused | RevisionConflict> => {
   if (found !== undefined) {
-    return found.type === checked.type && Equal.equals(found.body, parsed(checked.body))
+    return found.type === checked.type && Equal.equals(found.body, bodyOf(checked.body))
       ? Result.succeed(new Resent({ placed: found.placed }))
       : Result.fail(new IdReused({}));
   }

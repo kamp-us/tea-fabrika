@@ -46,8 +46,8 @@ const toEntry = (kept: Provider.Kept): Entry => ({
   position: kept.position,
   arrivedAt: kept.arrivedAt,
   type: kept.type,
-  body: Checks.parsed(kept.body),
-  metadata: Checks.parsedMetadata(kept.metadata),
+  body: Checks.bodyOf(kept.body),
+  metadata: Checks.metadataOf(kept.metadata),
 });
 
 /** Whether a stream belongs on a page of names: it starts with the prefix, sorts after the cursor, and held an entry at the list's first page. */

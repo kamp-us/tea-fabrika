@@ -69,7 +69,7 @@ export const append = <E>(
     return send({
       stream: checked.success.stream,
       id: checked.success.id,
-      entry: { type, body: Checks.parsed(body), metadata: Checks.parsedMetadata(metadata) },
+      entry: { type, body: Checks.bodyOf(body), metadata: Checks.metadataOf(metadata) },
       expected,
     });
   });

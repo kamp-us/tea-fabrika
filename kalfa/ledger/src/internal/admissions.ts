@@ -65,8 +65,8 @@ export const incoming = (checked: Checks.Checked): Incoming => ({
   stream: checked.stream,
   id: checked.id,
   type: checked.type,
-  body: Checks.parsed(checked.body),
-  metadata: Checks.parsedMetadata(checked.metadata),
+  body: Checks.bodyOf(checked.body),
+  metadata: Checks.metadataOf(checked.metadata),
 });
 
 /**
