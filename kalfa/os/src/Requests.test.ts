@@ -2,12 +2,21 @@ import { expect, it } from "@effect/vitest";
 import { ProjectId } from "@kalfa/identity";
 import { EntryId, Ledger, type Entry, type Transaction, Position, Revision } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
-import { Effect, Equal, Option, Schema } from "effect";
+import { Effect, Equal, Logger, Option, Schema } from "effect";
 
 import { at, ended, endings } from "./Follow.test-support.ts";
 import { setup as mentions } from "./Mentions.test-support.ts";
+import { version } from "./Pack.test-support.ts";
 import { history, inputs, interrupt } from "./Posts.test-support.ts";
-import { missingReply } from "./Requests.test-support.ts";
+import {
+  fates,
+  faults,
+  missingReply,
+  type Seat,
+  seats,
+  sentinel,
+  waiting,
+} from "./Requests.test-support.ts";
 import { decisions, direct, setup } from "./RoomFlow.test-support.ts";
 import { network } from "./Routing.test-support.ts";
 import { setup as script, send } from "./ScriptOrder.test-support.ts";
@@ -491,3 +500,129 @@ for (const [mode, which] of [
       }).pipe(Effect.scoped),
     depth,
   );
+
+const texts = ["the host", "a push", "a person", "the other job"] as const;
+const why = Schema.NonEmptyArray(Schema.Literals(texts)).check(Schema.isMaxLength(3));
+const reasons = {
+  ...draws,
+  why: Schema.Struct({ first: why, second: why, deep: why, secret: why, buried: why, alone: why }),
+};
+type Why = Readonly<Record<Seat, readonly string[]>>;
+/** The lines of each job, worked out from what its live and visible steps were told. */
+const expected = (why: Why, live: (seat: Seat) => boolean) => {
+  const of = (seats: readonly Seat[]) => [...new Set(seats.filter(live).flatMap((s) => why[s]))];
+  return {
+    task: of(["first", "second", "deep", "secret", "buried"]).sort(),
+    alone: of(["alone"]).sort(),
+  };
+};
+const shown = (
+  f: { readonly task: string; readonly only: string },
+  jobs: readonly { readonly name: string; readonly waits: readonly string[] }[],
+) => {
+  const of = (name: string) => jobs.find((job) => job.name === name)!.waits.toSorted();
+  return { task: of(f.task), alone: of(f.only) };
+};
+
+// Plants: read an ended, a moved or a held step; read the first step alone; skip the access check of a step's room.
+for (const turn of fates.keys())
+  it.effect.prop(
+    "W5 a reader sees the reasons of exactly the live steps they may read, and a reason goes with its step: turn " +
+      turn,
+    reasons,
+    ({ why, ...draw }) =>
+      Effect.gen(function* () {
+        const f = yield* waiting(draw);
+        const fate = (seat: Seat) => fates[(seats.indexOf(seat) + turn) % fates.length]!;
+        const look = Effect.fnUntraced(function* (live: (seat: Seat) => boolean) {
+          f.ran.length = 0;
+          const { jobs } = yield* f.inspect();
+          expect(shown(f, jobs)).toEqual(expected(why, live));
+          // The program of a step with no line here is not even asked.
+          expect(new Set(f.ran.filter((seat) => seat !== undefined))).toEqual(
+            new Set(seats.filter(live)),
+          );
+          return jobs;
+        });
+        expect(yield* look(() => false)).toMatchObject([
+          { next: "send input" },
+          { next: "send input" },
+        ]);
+        for (const seat of seats) yield* f.tell(seat, why[seat]);
+        expect(yield* look(() => true)).toMatchObject([{ next: "wait" }, { next: "wait" }]);
+        for (const seat of seats) yield* f.meet(seat, fate(seat));
+        yield* look((seat) => fate(seat) === "waits");
+        yield* f.hide;
+        const jobs = yield* look(
+          (seat) => seat !== "secret" && seat !== "buried" && fate(seat) === "waits",
+        );
+        expect(jobs.find(({ name }) => name === f.task)!.children).toHaveLength(5);
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+// Plants: let the failure out; put its cause in the log.
+for (const turn of faults.keys())
+  it.effect.prop(
+    "W6 a step whose words or output go wrong says nothing, the rest of the list stands, and no log holds its data: turn " +
+      turn,
+    reasons,
+    ({ why, ...draw }) =>
+      Effect.gen(function* () {
+        const f = yield* waiting(draw);
+        for (const seat of seats) yield* f.tell(seat, why[seat]);
+        const whole = yield* f.inspect();
+        // One of the steps stays well.
+        const well = seats[turn % seats.length]!;
+        for (const [i, seat] of seats.entries())
+          if (seat !== well) f.broken.set(seat, faults[(i + turn) % faults.length]!);
+        const lines: unknown[] = [];
+        const logger = Logger.map(Logger.formatStructured, (line) => {
+          lines.push(line);
+        });
+        const { jobs, ...rest } = yield* f.inspect().pipe(Effect.provide(Logger.layer([logger])));
+        const { jobs: before, ...others } = whole;
+        expect(rest).toEqual(others);
+        const plain = (all: typeof jobs) => all.map((job) => ({ ...job, waits: [], next: "" }));
+        expect(plain(jobs)).toEqual(plain(before));
+        expect(shown(f, jobs)).toEqual(expected(why, (seat) => seat === well));
+        const at = (seat: Seat) =>
+          seat === "alone"
+            ? { program: "service", version: version(3) }
+            : seat === "secret"
+              ? { program: "/packs/sample/private/guarded", version: version(4) }
+              : { program: "/packs/sample/waiter", version: version(1) };
+        const bad = seats.filter((seat) => seat !== well);
+        expect(lines).toHaveLength(bad.length);
+        expect(lines).toEqual(
+          expect.arrayContaining(
+            bad.map((seat) =>
+              expect.objectContaining({ level: "WARN", annotations: at(seat), cause: undefined }),
+            ),
+          ),
+        );
+        expect(JSON.stringify([lines, jobs])).not.toContain(sentinel);
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+// Plant: work out the output of every step.
+it.effect.prop(
+  "W7 the list runs no output of a program without wait words nor of a job nobody asked for, and writes nothing",
+  reasons,
+  ({ why, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* waiting(draw);
+      for (const seat of seats) yield* f.tell(seat, why[seat]);
+      const quiet = [...f.quiet];
+      const before = yield* history(f.ledger);
+      f.ran.length = 0;
+      expect(shown(f, (yield* f.inspect()).jobs)).toEqual(expected(why, () => true));
+      expect(f.quiet).toEqual(quiet);
+      f.ran.length = 0;
+      yield* f.inspect({ job: f.only });
+      expect(new Set(f.ran)).toEqual(new Set(["alone"]));
+      expect(yield* history(f.ledger)).toEqual(before);
+    }).pipe(Effect.scoped),
+  depth,
+);

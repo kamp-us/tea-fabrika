@@ -41,7 +41,13 @@ import { history, unavailable } from "./TicketHistory.ts";
 export const Work = Schema.Literals(["refused", "propose", "push"]);
 /** `ask` does all the work and waits for its answer. `back` only comes back after it was killed. */
 export const Mode = Schema.Literals(["ask", "back"]);
-export const Seen = Schema.fromJsonString(Schema.Struct({ ends: Schema.Array(Schema.Json) }));
+/** What the job list says of the second job. */
+export const Listed = Schema.fromJsonString(
+  Schema.Struct({ state: Schema.String, next: Schema.String, waits: Schema.Array(Schema.String) }),
+);
+export const Seen = Schema.fromJsonString(
+  Schema.Struct({ ends: Schema.Array(Schema.Json), listed: Listed.to }),
+);
 export const BRANCH = "fabrikalfa/tea";
 const version = ProgramVersion.make("c".repeat(64));
 const text = (value: string) => new TextEncoder().encode(value);
@@ -302,6 +308,21 @@ const run = Effect.fnUntraced(function* (
       rows.flatMap(({ event }) => (event._tag === "event" ? [] : [event])),
     );
   };
+  /** The second job, as a person who opens the job list sees it. A list that is asked for in the middle of a save is asked for again. */
+  const listed = eventually(
+    "the job in the list",
+    Effect.scoped(
+      live(
+        Effect.gen(function* () {
+          const prompt = yield* runner.fabsh({ packs: new Map() }).prompt("/public");
+          const { inspect } = yield* prompt.display;
+          if (!inspect) return yield* Effect.die("missing inspection");
+          const { jobs } = yield* inspect("next_job");
+          return jobs[0];
+        }),
+      ),
+    ).pipe(Effect.catchTag("SendFailed", () => Effect.void)),
+  );
   if (mode === "ask") {
     const { id, entry } = filing(caller.actsFor);
     yield* held.append("tracker/" + project, id, entry);
@@ -361,14 +382,23 @@ const run = Effect.fnUntraced(function* (
     tell("target", asks.target);
     yield* send(asks.to, "take-again", take);
     // The reader was told that the code host gives no answer, and only that.
+    const why = '"why":[{"_tag":"host"}]';
+    const reads = Process.Name.make(`flow/${asks.to.id}/1`);
     yield* eventually(
       "the wait",
-      Effect.map(
-        read(held, InboxLedger.streamOf(Process.Name.make(`flow/${asks.to.id}/1`))),
-        (rows) => rows.find(({ body }) => JSON.stringify(body).includes('"why":[{"_tag":"host"}]')),
+      Effect.map(read(held, InboxLedger.streamOf(reads)), (rows) =>
+        rows.find(({ body }) => JSON.stringify(body).includes(why)),
       ),
     );
-    tell("waiting", null);
+    const [step] = yield* read(held, ProcessLedger.streamOf(reads));
+    const journal = `journal/${reads}#${Schema.decodeUnknownSync(Started)(step!.body).id}`;
+    yield* eventually(
+      "the saved wait",
+      Effect.map(read(held, journal), (rows) =>
+        rows.find(({ type, body }) => type === "applied" && JSON.stringify(body).includes(why)),
+      ),
+    );
+    tell("waiting", yield* listed);
     return yield* Effect.never;
   }
   const target = Schema.decodeUnknownSync(saved)(readFileSync(inside("target"), "utf8"));
@@ -378,7 +408,7 @@ const run = Effect.fnUntraced(function* (
   );
   // A second one would come by now.
   yield* Effect.sleep("1 second");
-  tell("seen", { ends: yield* ends(target) });
+  tell("seen", { ends: yield* ends(target), listed: yield* listed });
 });
 
 if (import.meta.main) {

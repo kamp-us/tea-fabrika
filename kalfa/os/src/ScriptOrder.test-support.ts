@@ -215,6 +215,19 @@ export const observeOn =
         yield* ledger.wait(name, after);
       }
     });
+/** Waits until the answer to one delivery is saved and applied, and gives the whole journal. */
+export const appliedOn = (ledger: Ledger["Service"], name: string, key: string) =>
+  observeOn(ledger)(name, read(ledger, name), (history) => {
+    const found = history.find(
+      ({ body }) => Schema.is(success)(body) && body.record.msg.cmd.id === key,
+    );
+    if (!found || !Schema.is(success)(found.body)) return false;
+    const source = found.body.record.id;
+    return history.some(
+      ({ body, type }) =>
+        type === "applied" && Schema.is(applied)(body) && body.record.sourceId === source,
+    );
+  });
 export const published = (rows: readonly Entry[]) => {
   const confirmed = new Set(
     rows.flatMap((r) =>
@@ -336,18 +349,7 @@ export const setup = Effect.fnUntraced(function* (
     observe(ProcessLedger.streamOf(name), registry.whereis(name), Option.isSome).pipe(
       Effect.map(Option.getOrThrow),
     );
-  const appliedAnswer = (name: string, key: string) =>
-    observe(name, read(ledger, name), (history) => {
-      const found = history.find(
-        ({ body }) => Schema.is(success)(body) && body.record.msg.cmd.id === key,
-      );
-      if (!found || !Schema.is(success)(found.body)) return false;
-      const source = found.body.record.id;
-      return history.some(
-        ({ body, type }) =>
-          type === "applied" && Schema.is(applied)(body) && body.record.sourceId === source,
-      );
-    });
+  const appliedAnswer = (name: string, key: string) => appliedOn(ledger, name, key);
   const room = "public";
   const launch = Effect.fnUntraced(function* (key: string) {
     const name = Process.Name.make("task" + key);
