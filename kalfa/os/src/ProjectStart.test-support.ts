@@ -20,16 +20,17 @@ import {
 } from "effect";
 
 import { contextOf } from "./Given.ts";
-import { SendDoor } from "./index.ts";
+import { Script, SendDoor } from "./index.ts";
 import { copy, delivery } from "./node.test-support.ts";
-import { build, native, version } from "./Pack.test-support.ts";
+import { build, native, script, version } from "./Pack.test-support.ts";
 import { start } from "./Project.ts";
 import { roomHost, shared } from "./RoomFlow.ts";
 import { id, read } from "./Send.test-support.ts";
 import { commands } from "./Send.ts";
-import { prepareStartup } from "./StartFile.ts";
+import { type Installation, prepareStartup } from "./StartFile.ts";
 import { fixture } from "./Tree.test-support.ts";
-import { installation as installed } from "./Versions.ts";
+import { Tree } from "./Tree.ts";
+import { installation as installationOf } from "./Versions.ts";
 import { rules, stamped } from "./Writers.ts";
 
 export const depth = { arbitrary: { runs: runsFor({ fast: 6, full: 30 }) } };
@@ -108,17 +109,33 @@ interface Seen {
 
 const outcome = (exit: Exit.Exit<unknown, unknown>) =>
   Exit.isSuccess(exit) ? JSON.stringify(exit.value ?? null) : "failed";
+type DoesWork = (n: number, build: number) => Effect.Effect<unknown, never, Process>;
 const common = { args: {}, events: {}, startup: { actions: [] }, needs: [] };
 
-/** The files of one pack. Only the first of `names` has the drawn needs and acts on its own. */
+/** The files of one pack. Only the first of `names` acts on its own, and it has the drawn needs unless `asks` names another. */
 const files = (
   seen: Seen,
   names: readonly string[],
   mine: readonly Need[] = [],
   own?: Own,
   apart = false,
-  work: (n: number, build: number) => Effect.Effect<unknown, never, Process> = () => Effect.void,
-  build = 0,
+  {
+    changed = [],
+    asks = names[0],
+    work = () => Effect.void,
+    first = Effect.void,
+    serve = false,
+    build = 0,
+  }: {
+    /** The programs that have another version in this build. */
+    readonly changed?: readonly string[];
+    readonly asks?: string | undefined;
+    readonly work?: DoesWork | undefined;
+    readonly first?: Effect.Effect<void> | undefined;
+    /** The other programs say that they answer the needs, which a script checks before it takes one. */
+    readonly serve?: boolean;
+    readonly build?: number;
+  } = {},
 ) => {
   const installed: { leaf?: Program.Any } = {};
   const act = Effect.gen(function* () {
@@ -173,8 +190,9 @@ const files = (
       ...common,
       inputs: { work: Work.annotate({ actions: [] }) },
       outputs: { seen: Schema.Int },
+      ...(serve && name !== asks && { provides: mine.map(({ contract }) => contract) }),
       needs:
-        index === 0
+        name === asks
           ? [
               ...mine,
               ...(own?.what === "follow"
@@ -193,7 +211,8 @@ const files = (
           Effect.gen(function* () {
             const process = yield* ProcessLedger.Recipient;
             seen.work.push({ process, n, metadata: (yield* Program.Step).metadata });
-            if (index === 0 || apart) for (const need of mine) yield* (yield* need.service).call(n);
+            if (name === asks || apart)
+              for (const need of mine) yield* (yield* need.service).call(n);
             if (index !== 0) return;
             // The host gives each step both of these. The declared services do not name them.
             const context = yield* Effect.context<never>();
@@ -206,9 +225,12 @@ const files = (
           }),
       },
     };
-    const began = Effect.sync(() => {
-      seen.inits.push(name);
-    });
+    const began = Effect.andThen(
+      Effect.sync(() => {
+        seen.inits.push(name);
+      }),
+      name === asks ? first : Effect.void,
+    );
     const implementation =
       acting && acting.by !== "init"
         ? Program.implement(declaration, {
@@ -221,7 +243,11 @@ const files = (
             ...handlers,
             init: () => (acting ? Effect.andThen(began, act) : began),
           });
-    return native(name, { declaration, implementation }, version(build * 100 + index + 1));
+    return native(
+      name,
+      { declaration, implementation },
+      version(build * 100 + index + (changed.includes(name) ? 41 : 1)),
+    );
   });
   return { files: [...made, native("leaf", leaf, version(build * 100 + 90))], installed };
 };
@@ -232,6 +258,8 @@ export const lab = Effect.fnUntraced(function* (
   options: {
     readonly names: readonly string[];
     readonly needs?: readonly Need[];
+    /** The program that has those needs, when it is not the first one. */
+    readonly asks?: string;
     /** The roles the project itself answers. */
     readonly supplied?: readonly string[];
     readonly own?: Own;
@@ -242,52 +270,81 @@ export const lab = Effect.fnUntraced(function* (
     /** Only the project's owner may use the programs' room. */
     readonly limited?: boolean;
     /** The pack's files, in place of the ones made here. */
-    readonly pack?: Parameters<typeof build>[0];
+    readonly pack?: ReturnType<typeof native>[];
     /** A later build of the pack, which the project can move its services to. */
-    readonly later?: Parameters<typeof build>[0];
+    readonly later?: ReturnType<typeof native>[];
     /** Programs of the host itself, beside the pack's, with their versions. */
     readonly programs?: ReadonlyMap<Program.Any, string>;
     /** What the host's installer returned. */
     readonly installer?: Context.Context<never>;
     /** What a host adds of its own that a declaration may name. */
     readonly inspector?: Context.Context<never>;
+    /** A script of this name beside them. Its one step runs the first program. */
+    readonly script?: string;
     /** What the first program does with each message, beside the rest. `build` says which installed build did it. */
-    readonly work?: (n: number, build: number) => Effect.Effect<unknown, never, Process>;
+    readonly work?: DoesWork;
+    /** What the program with the needs does first in its init. */
+    readonly first?: Effect.Effect<void>;
   },
 ) {
   const seen: Seen = { inits: [], calls: [], work: [], own: [], by: [] };
   const mine = options.needs ?? [];
-  const made = files(seen, options.names, mine, options.own, options.apart, options.work);
-  const prepare = (one: Effect.Success<ReturnType<typeof build>>) =>
-    prepareStartup({
-      packs: [one],
+  /** The files of one build, and what this lab asks of them all. */
+  const filesOf = (
+    build: { readonly changed?: readonly string[]; readonly build?: number } = {},
+    names = options.names,
+  ) =>
+    files(seen, names, mine, options.own, options.apart, {
+      asks: options.asks,
+      work: options.work,
+      first: options.first,
+      serve: options.script !== undefined,
+      ...build,
+    });
+  const made = filesOf();
+  /** One build of this kalfa: its pack, and what it installs. */
+  const built = Effect.fnUntraced(function* (made: ReturnType<typeof native>[]) {
+    const text = "from . use " + options.names[0] + "\n" + options.names[0] + " as step";
+    const pack = yield* build([...made, ...(options.script ? [script(options.script, text)] : [])]);
+    const plan = Effect.gen(function* () {
+      const f = yield* fixture(draw);
+      for (const change of pack.changes) yield* f.change(change);
+      const tree = yield* f.browser();
+      return yield* Script.prepare(pack, "/packs/sample", options.script!, new Map()).pipe(
+        Effect.provideService(Tree, tree),
+      );
+    });
+    const installation: Installation = yield* prepareStartup({
+      packs: [pack],
       changes: [],
       direct: [],
       restart: ProcessLedger.restartAfter([0, 0]),
+      ...(options.script && { script: () => Effect.orDie(Effect.scoped(plan)) }),
     });
-  const pack = yield* build(options.pack ?? made.files);
-  const present = yield* prepare(pack);
-  const [first] = present.entries.values();
-  made.installed.leaf = (present.entries.get(packed + "leaf") ?? first)!.program;
+    return { pack, installation };
+  });
+  const { pack, installation } = yield* built(options.pack ?? made.files);
+  const [first] = installation.entries.values();
+  made.installed.leaf = (installation.entries.get(packed + "leaf") ?? first)!.program;
   /** A host with a second, newer build of the pack beside this one, or with the newer one alone. */
   const newer = Effect.fnUntraced(function* (both: boolean) {
-    const again = files(seen, options.names, mine, options.own, options.apart, options.work, 1);
-    const next = yield* prepare(yield* build(again.files));
+    const again = filesOf({ build: 1 });
+    const { installation: next } = yield* built(again.files);
     again.installed.leaf = next.entries.get(packed + "leaf")!.program;
     return both
       ? {
           ...next,
-          programs: [...next.programs, ...present.programs],
-          versions: new Map([...next.versions, ...present.versions]),
+          programs: [...next.programs, ...installation.programs],
+          versions: new Map([...next.versions, ...installation.versions]),
         }
       : next;
   });
-  const packs = new Map([["sample", present.packs[0]!]]);
+  const packs = new Map([["sample", installation.packs[0]!]]);
   const replacements = options.later
-    ? [...(yield* prepare(yield* build(options.later))).entries.values()]
+    ? [...(yield* built(options.later)).installation.entries.values()]
     : [];
   const versions = new Map<Program.Any, string>([
-    ...present.versions,
+    ...installation.versions,
     ...replacements.map((entry) => [entry.program, entry.version] as const),
     ...(options.programs ?? []),
   ]);
@@ -308,23 +365,26 @@ export const lab = Effect.fnUntraced(function* (
     all,
     undefined,
     later.size
-      ? installed(all, new Map(versions).set(shared.program, shared.version)).resolve
+      ? installationOf(all, new Map(versions).set(shared.program, shared.version)).resolve
       : undefined,
   );
   /** A new Ledger with the first writes of `source`, up to and with `last`: what a cut there leaves. */
-  const cut = Effect.fnUntraced(function* (source: Ledger["Service"], last?: number) {
-    const base = yield* Layer.build(
-      Memory.layer(defaults, admitted.list).pipe(Layer.provide(admitted.layer)),
-    );
+  const cut = Effect.fnUntraced(function* (
+    source: Ledger["Service"],
+    last?: number,
+    by: ReturnType<typeof rules> = admitted,
+  ) {
+    const base = yield* Layer.build(Memory.layer(defaults, by.list).pipe(Layer.provide(by.layer)));
     const ledger = Context.get(base, Ledger);
-    admitted.install(ledger);
+    by.install(ledger);
     yield* copy(source, ledger, last);
     return ledger;
   });
   const ledger = yield* cut(f.ledger);
   const root = id();
   const computer = { _tag: "project", project: f.project, place: f.computer } as const;
-  const state = { available: true };
+  /** With `more`, a provider that a line names has a part that no program lists. */
+  const state = { available: true, more: false };
   const provider = (by: string, role: string) => ({
     call: (input: unknown) =>
       Effect.gen(function* () {
@@ -340,14 +400,23 @@ export const lab = Effect.fnUntraced(function* (
         Context.add(context, service, { ...provider("project", contract.role), contract }),
       Context.empty() as Context.Context<never>,
     );
+  /** Another build of this kalfa, with these programs, some in another version. */
+  const another = Effect.fnUntraced(function* (
+    names: readonly string[],
+    changed: readonly string[],
+  ) {
+    const { installation } = yield* built(filesOf({ changed }, names).files);
+    return { installation, admitted: rules([...installation.programs, shared.program]) };
+  });
   const open = Effect.fnUntraced(function* (
     opener: Arrays.NonEmptyReadonlyArray<Sender> = [f.guest],
     source = ledger,
     /** Open as a host without the rooms' guard would, which saves a timer with nobody behind it. */
     unguarded = false,
-    installation: typeof present = present,
+    installed: Installation = installation,
   ) {
-    const held = installation === present ? versions : installation.versions;
+    const held = installed === installation ? versions : installed.versions;
+    const every: readonly Program.Any[] = [...held.keys(), shared.program];
     const raw = Context.make(Ledger, source);
     const { runner } = yield* stamped(raw, opener);
     const rooms = roomHost(
@@ -377,6 +446,7 @@ export const lab = Effect.fnUntraced(function* (
       const { sendDoor } = yield* f.bind(senders, source);
       const allow = Effect.provideService(SendDoor, sendDoor);
       const line = Effect.fnUntraced(function* (text: string, key: string) {
+        const packs = new Map([["sample", installed.packs[0]!]]);
         const prompt = yield* p.fabsh({ packs }).prompt("/public").pipe(allow);
         for (const name of options.names)
           yield* prompt.line("from /packs/sample use " + name).pipe(allow);
@@ -403,7 +473,12 @@ export const lab = Effect.fnUntraced(function* (
       ),
     );
     const supply = {
-      installer: Context.merge(supplies, options.installer ?? Context.empty()),
+      installer: Context.mergeAll(
+        supplies,
+        options.installer ?? Context.empty(),
+        // A script reads the project's files, so a project that has one hands them out.
+        options.script ? Context.make(Tree, yield* f.browser()) : Context.empty(),
+      ) as Context.Context<never>,
       host: Context.add(
         options.inspector ?? Context.empty(),
         Program.Follow,
@@ -416,7 +491,7 @@ export const lab = Effect.fnUntraced(function* (
     /** What the first program is given by its declaration. */
     let given = Context.empty() as Context.Context<never>;
     const startup = yield* start(
-      { installation },
+      { installation: installed },
       {
         build: { registration: "/bin/runner", version: version(91) },
         computer,
@@ -434,21 +509,22 @@ export const lab = Effect.fnUntraced(function* (
         supply: (choice, contract) => {
           const bound = choice.bindings.find(({ role }) => role === contract.role);
           return bound && options.serving?.includes(bound.name)
-            ? { ...provider(bound.id, contract.role), contract }
+            ? {
+                ...provider(bound.id, contract.role),
+                contract,
+                ...(state.more && { more: provider(bound.id, contract.role) }),
+              }
             : undefined;
         },
         catalog: rooms.installed,
         registry: ({ runner, checked, starts, installation: catalog }) => {
-          given = checked.get(installation.entries.get(packed + options.names[0]!)!.program)!;
+          given = checked.get(installed.entries.get(packed + options.names[0]!)!.program)!;
           return (
             unguarded
               ? ProcessLedger.recoverOn(runner, {
                   place: f.computer,
-                  programs: all,
-                  versions: new Map([
-                    ...installation.versions,
-                    [shared.program, shared.version] as const,
-                  ]),
+                  programs: every,
+                  versions: new Map([...held, [shared.program, shared.version] as const]),
                   root,
                   installation: {
                     ...catalog,
@@ -501,9 +577,11 @@ export const lab = Effect.fnUntraced(function* (
   const file = (request: string, lines: readonly string[]) => ({
     request: EntryId.make(request),
     deploy: request,
-    source: ["from /packs/sample use " + [...options.names, "leaf"].join(", "), ...lines].join(
-      "\n",
-    ),
+    source: [
+      "from /packs/sample use " +
+        [...options.names, "leaf", ...(options.script ? [options.script] : [])].join(", "),
+      ...lines,
+    ].join("\n"),
   });
   const rowsOf = (name: string, source = ledger) =>
     read(source, ProcessLedger.streamOf(nameOf(name)));
@@ -523,8 +601,9 @@ export const lab = Effect.fnUntraced(function* (
     ledger,
     history,
     cut,
+    another,
     room,
-    installation: present,
+    installation,
     replacements,
     newer,
     seen,
