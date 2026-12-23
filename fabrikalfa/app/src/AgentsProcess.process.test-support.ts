@@ -322,7 +322,7 @@ const projectSide = Effect.fnUntraced(function* (
             })),
         };
         const files = tickets.files({ project, jobOf: given.jobOf });
-        const { turns, issue } = yield* agentsHost({ folder, project }, listed, {
+        const { turns, issue, resume } = yield* agentsHost({ folder, project }, listed, {
           files: {
             ...files,
             // The project reads this once it is asked who may under a prompt's name.
@@ -336,6 +336,23 @@ const projectSide = Effect.fnUntraced(function* (
           failure,
           other: Effect.die("another build"),
         }).pipe(Effect.orDie);
+        // Once a law wants it, asks all the time whether the session of the first prompt can go on, from before this project is open.
+        yield* waitFor("resume").pipe(
+          Effect.andThen(
+            Effect.suspend(() => resume(readFileSync(at("reference"), "utf8"))).pipe(
+              Effect.match({
+                onSuccess: String,
+                onFailure: ({ _tag }) => (_tag === "NoSession" ? "no session" : "again"),
+              }),
+              Effect.tap((answer) =>
+                Effect.sync(() => appendFileSync(at("resumes"), answer + "\n")),
+              ),
+              Effect.andThen(Effect.sleep("50 millis")),
+              Effect.forever,
+            ),
+          ),
+          Effect.forkScoped,
+        );
         /** The one step that asks for a turn. The program that will do it is not there yet. */
         const check: ci.Check["Service"]["call"] = ({ commit, id }) =>
           Effect.gen(function* () {
@@ -376,6 +393,7 @@ const projectSide = Effect.fnUntraced(function* (
               reservation: 1,
               about: "brief 1",
             });
+            if (!existsSync(at("reference"))) put(at("reference"), reference);
             yield* Queue.offer(asked, reference);
           }).pipe(Effect.orDie);
         return Context.make(ci.Observe, { contract: ci.observe, call: () => Effect.void }).pipe(

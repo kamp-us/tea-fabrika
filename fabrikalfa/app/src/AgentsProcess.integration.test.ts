@@ -150,6 +150,12 @@ const world = Effect.gen(function* () {
     ).pipe(Effect.map(() => Number(text("stopped")))),
     /** The right is gone, and the project answers who may. */
     judged: until("the answer who may", () => existsSync(at("free"))),
+    /** From now on, and in each later start, the project asks whether the session of the first prompt can go on. */
+    asks: Effect.sync(() => put(at("resume"), "")),
+    /** Everything it heard, in order. */
+    heard: () => text("resumes").split("\n").filter(Boolean),
+    /** Each session the harnesses were asked to begin or to open again. */
+    sessions: () => text("sessions").split("\n").filter(Boolean),
     /** Whoever asked asks for a second turn. */
     again: Effect.sync(() => put(at("again"), "")),
     /** Waits for something the project saved, while the project is open. */
@@ -591,3 +597,45 @@ it.live(
     }).pipe(Effect.scoped),
   90_000,
 );
+
+for (const who of ["the project", "the agents process", "both"] as const)
+  it.live(
+    "T15 after a turn " +
+      who +
+      " is killed and starts again: whether the session can go on is unknown until its agent is up, and then it is the same session",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* world;
+        let agents = yield* w.open("agents");
+        let project = yield* w.open("project");
+        yield* w.prompted;
+        yield* w.answer;
+        yield* w.saves("the end", over);
+        if (who !== "the project") yield* agents.kill;
+        if (who !== "the agents process") yield* project.kill;
+        yield* w.asks;
+        // The agent's program waits a second before its new start, so the first questions come while it is not up.
+        if (who !== "the agents process") project = yield* w.open("project");
+        yield* w.until("a first answer", () => w.heard().length > 0);
+        if (who !== "the project") agents = yield* w.open("agents");
+        yield* w.until("a yes", () => w.heard().includes("true"));
+        yield* looks;
+        const heard = w.heard();
+        const first = heard.indexOf("true");
+        expect(new Set(heard.slice(0, first))).toEqual(new Set(["again"]));
+        expect(new Set(heard.slice(first))).toEqual(new Set(["true"]));
+        expect(w.sessions().filter((method) => method === "session/new")).toHaveLength(1);
+        // It pays for nothing.
+        expect(w.prompts()).toBe(1);
+        if (who === "the agents process") {
+          expect(w.sessions()).toEqual(["session/new", "session/resume"]);
+          yield* w.stop;
+          yield* w.until("the end of the session", () => w.heard().at(-1) === "no session");
+          expect(w.heard()).not.toContain("false");
+        }
+        yield* project.kill;
+        yield* agents.kill;
+        expect(yield* w.saved).toEqual(whole);
+      }).pipe(Effect.scoped),
+    90_000,
+  );

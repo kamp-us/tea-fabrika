@@ -218,6 +218,8 @@ export const agentsHost = Effect.fnUntraced(function* (
       yield* unread(on(files.prompt({ reference, ...origin })));
       return { reference };
     }, Effect.withTracerEnabled(false)),
+    /** Whether the session of this turn takes another prompt. It asks once: `edit` asks again by itself. */
+    resume: (reference: string) => ask.resume({ reference }),
   };
 });
 const answered = Schema.toCodecJson(Schema.TaggedStruct("ended", { data: Agent.Prompt.answer }));
