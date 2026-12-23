@@ -240,6 +240,7 @@ export const side = Effect.fnUntraced(function* (dir: string, given: Given) {
         return origin ? Effect.succeed({ ...input, ...origin }) : new NoSession();
       },
       authorize: (origin) => Effect.succeed(origin.work),
+      look: (origin) => Effect.succeed(origin.work),
       open: (origin) => ({
         permissions: { _tag: "reject" },
         declaration: Program.make(origin.work.role, {

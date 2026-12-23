@@ -258,6 +258,7 @@ export const fixture = Effect.fnUntraced(function* (
       }),
     authorize: (o, a) =>
       a === "start" && !grants.start ? new NoSession() : Effect.succeed(o.work),
+    look: (o) => Effect.succeed(o.work),
     open: (o) => ({
       permissions: grants.permissions,
       declaration: target(opened?.name ?? o.work.role, opened?.input),
@@ -368,10 +369,11 @@ export const fixture = Effect.fnUntraced(function* (
   const sessions = sessionsOf(ending(undefined));
   const connect = (
     book: Ledger["Service"] = local,
-    using: Partial<Mac.Sessions> = {},
+    using?: Partial<Mac.Sessions>,
     host = callbacks,
   ) =>
-    Mac.make(book, host, { ...sessions, ...using }).pipe(
+    // Without a change these sessions themselves, so that a law can break one of their calls.
+    Mac.make(book, host, using ? { ...sessions, ...using } : sessions).pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     );
   const host = yield* connect();

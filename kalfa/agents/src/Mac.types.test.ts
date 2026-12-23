@@ -1,5 +1,6 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import type { NoSession } from "@kalfa/agents";
+import type { AgentsUnavailable } from "@kalfa/agents/ledger";
 import type { Host, make, Origin, SessionHome, Sessions } from "@kalfa/agents/mac";
 import type { makeTurns } from "@kalfa/agents/program";
 import type { Containers, Guest, Refused, Spec } from "@kalfa/container";
@@ -61,4 +62,9 @@ it("type: M1 a session home is two folders and one way to read, given to fill, s
   expectTypeOf<Answers["home"]>().toEqualTypeOf<
     (origin: Origin) => Effect.Effect<SessionHome<Refused | NoSession>, NoSession>
   >();
+});
+
+it("type: C5 a read of the last message is told a final no or look again, and nothing else", () => {
+  type Said = Effect.Success<ReturnType<typeof make>>["said"];
+  expectTypeOf<Effect.Error<ReturnType<Said>>>().toEqualTypeOf<NoSession | AgentsUnavailable>();
 });

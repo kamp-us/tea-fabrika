@@ -1,12 +1,12 @@
 import { Refused } from "@kalfa/container";
 import { type HumanId, Membership, Sender } from "@kalfa/identity";
-import { Ledger } from "@kalfa/ledger";
+import { Ledger, Unreachable } from "@kalfa/ledger";
 import { Process, type Program } from "@kalfa/program";
-import { Cause, Effect, Equal, Option, Schema } from "effect";
+import { Cause, Effect, Equal, Option, Redacted, Schema } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
 import { Agents } from "../Agents.ts";
-import { unavailable } from "../ledger/history.ts";
+import { type AgentsUnavailable, unavailable } from "../ledger/history.ts";
 import { Work } from "../program/agent.ts";
 import type { makeTurns } from "../program/host.ts";
 import { original } from "../program/receipts.ts";
@@ -23,7 +23,8 @@ export type Host<D extends Program.Declaration, S> = Omit<Turns<D, S>, "exited" 
 };
 type Action = Parameters<Turns<Program.Declaration, unknown>["authorize"]>[1];
 type Unstarted = Parameters<Turns<Program.Declaration, unknown>["authorize"]>[2];
-type Read<A> = Effect.Effect<A, NoSession>;
+/** NoSession is a no for good. Trouble that can pass has a type of its own. */
+type Asked<A> = Effect.Effect<A, NoSession | AgentsUnavailable>;
 type Why = { readonly _tag: "access" } | { readonly _tag: "separation"; readonly why: string };
 type Refuse = (reason: Why) => Effect.Effect<void>;
 export interface Sessions extends Homes {
@@ -31,7 +32,7 @@ export interface Sessions extends Homes {
   readonly current: (
     origin: Origin,
     action: Action,
-  ) => Read<{
+  ) => Asked<{
     /** Bound by the receiver to this authenticated asker's private channel. `why` is a whole sentence for that person. */
     refuse: Refuse;
     origin: Origin;
@@ -39,7 +40,7 @@ export interface Sessions extends Homes {
     owner: HumanId;
     payer: HumanId;
   }>;
-  readonly mayUse: (sender: Sender, origin: Origin) => Effect.Effect<boolean>;
+  readonly mayUse: (sender: Sender, origin: Origin) => Effect.Effect<boolean, AgentsUnavailable>;
   /** By the name a summon gives. A harness runs in the home, so it can set no environment variable for its program. */
   readonly harnesses: Readonly<
     Record<
@@ -62,6 +63,8 @@ export interface Sessions extends Homes {
 type Authority = Effect.Success<ReturnType<Sessions["current"]>>;
 const same = Schema.toEquivalence(Work);
 const deny = () => new NoSession();
+/** It may be there at the next look. */
+const away = (what: string) => unavailable(new Unreachable({ cause: Redacted.make(what) }));
 /** Only who may refuses a prompt that never started. After any other failure it waits. */
 const later =
   (prompt: Unstarted | boolean) =>
@@ -99,11 +102,13 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
       heard.set(name, said.add(words));
       return refuse(reason);
     });
+  /** Who may, by the rows of everybody who has a say. It tells nobody. */
   const access = Effect.fnUntraced(function* (
     origin: Origin,
-    action: Action,
     auth: Authority,
-    prompt: Unstarted,
+    /** What to say while the agent's process is not up, if that matters. */
+    down: NoSession | AgentsUnavailable | undefined,
+    ask: Asked<typeof Work.Type>,
   ) {
     const { work, start, caller } = origin;
     const { senders } = auth;
@@ -123,9 +128,7 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
     const view = yield* members.view;
     if (
       Option.isNone(view) ||
-      Option.isNone(live) ||
-      live.value.program !== "agent" ||
-      live.value.id !== start ||
+      (Option.isSome(live) && (live.value.program !== "agent" || live.value.id !== start)) ||
       started.id !== start ||
       view.value.id !== request.project ||
       request.human !== auth.owner ||
@@ -154,21 +157,41 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
       )
         return yield* deny();
     }
-    const allowed = yield* host.authorize(origin, action, prompt);
+    const allowed = yield* ask;
     if (!Schema.is(Work)(allowed) || !same(allowed, work)) return yield* deny();
+    // Last, since every no above is final.
+    if (Option.isNone(live) && down) return yield* down;
     return { ...auth, project: project.id, harness: request.harness };
   });
-  const current = Effect.fnUntraced(function* (origin: Origin, action: Action, prompt: Unstarted) {
-    const auth = yield* sessions.current(origin, action);
-    return yield* access(origin, action, auth, prompt).pipe(
+  const may = (...input: Parameters<typeof access>) =>
+    access(...input).pipe(
       Effect.catchTags({
         SummonRefused: deny,
         IdentityUnavailable: (e) => unavailable(e.reason),
       }),
+    );
+  const current = Effect.fnUntraced(function* (origin: Origin, action: Action, prompt: Unstarted) {
+    const auth = yield* sessions.current(origin, action);
+    // A step that runs again after a restart hands its prompt over before its process is up. It
+    // would never be up if that stopped the step.
+    const starting = prompt === "starting" ? away("the agent's process") : deny();
+    const down = prompt === "queued" ? undefined : starting;
+    return yield* may(origin, auth, down, host.authorize(origin, action, prompt)).pipe(
       Effect.tapErrorTag("NoSession", () => tell(origin, auth.refuse, { _tag: "access" }, prompt)),
       Effect.tap(() => Effect.sync(() => heard.get(key(origin))?.delete("access"))),
     );
   });
+  /** A look starts nothing, so it asks who may and leaves the job's container alone. */
+  const look = Effect.fnUntraced(
+    function* (origin: Origin) {
+      const auth = yield* sessions.current(origin, "state");
+      yield* may(origin, auth, away("the agent's process"), host.look(origin));
+      return origin.work;
+    },
+    // A read asks the book to keep nothing, so there is nothing to refuse.
+    Effect.catchTag("AgentsRefused", Effect.die),
+    hidden,
+  );
   /** Who may, and whose home it is. It reads the book alone, so it holds while no container can start. */
   const allowed = Effect.fnUntraced(function* (
     origin: Origin,
@@ -240,6 +263,7 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
         Effect.mapError(deny),
       ),
     authorize,
+    look,
     open: (origin) => {
       const input = ready.get(key(origin))!;
       const { caller } = input;

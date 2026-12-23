@@ -256,6 +256,7 @@ const story = Effect.fnUntraced(function* (draw: { id: number; word: number; ord
         return o ? Effect.succeed({ ...input, ...o }) : new NoSession();
       },
       authorize: (o) => Effect.succeed(o.work),
+      look: (o) => Effect.succeed(o.work),
       open: (o) => ({
         permissions: { _tag: "reject" },
         declaration: Program.make(o.work.role, {
