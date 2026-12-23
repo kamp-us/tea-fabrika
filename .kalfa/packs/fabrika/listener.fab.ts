@@ -1124,13 +1124,17 @@ export const declaration = Program.make("listener", {
     "catch-up-every": Schema.Duration,
   },
   inputs: {
-    watch: WatchRequest.annotate({ actions: ["watch"] }),
-    cancel: Schema.Struct({ watch: WatchId }).annotate({ actions: ["watch"] }),
+    watch: WatchRequest.annotate({ actions: ["watch"], description: "Start a watch." }),
+    cancel: Schema.Struct({ watch: WatchId }).annotate({
+      actions: ["watch"],
+      description: "Cancel a watch.",
+    }),
     /** Reads every watch now. `again`: the listener may have missed changes, so a read already in flight is not enough. */
     catch_up: Schema.Struct({ again: Schema.optionalKey(Schema.Literal(true)) }).annotate({
       actions: ["catch_up"],
+      description: "Read every watch now.",
     }),
-    delivered: Delivered.annotate({ actions: ["deliver"] }),
+    delivered: Delivered.annotate({ actions: ["deliver"], description: "Take one delivery." }),
     "@read": reading.answer.annotate({ actions: [] }),
     "@reads": readingAll.answer.annotate({ actions: [] }),
   },

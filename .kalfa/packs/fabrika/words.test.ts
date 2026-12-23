@@ -4,7 +4,7 @@
 import { expect, it } from "@effect/vitest";
 import { Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Effect, Schema } from "effect";
+import { Arbitrary, Effect, Result, Schema, SchemaAST } from "effect";
 
 import * as changerequest from "./changerequest.fab.ts";
 import * as ci from "./ci.fab.ts";
@@ -223,8 +223,20 @@ const tables: Readonly<Record<string, Table>> = {
     unchecked: ({ commit }) => notice("no check found for " + short(commit)),
   }),
   changerequest: table(changerequest.declaration, {
-    pushed: ({ commit, patchSet, change }) =>
-      notice("pushed " + short(commit) + ", patch set " + patchSet + " of change " + change),
+    pushed: ({ commit, patchSet, change, asker, account }) => {
+      const set = " " + short(commit) + " to change " + change + ". It is patch set " + patchSet;
+      if (asker !== null)
+        return notice(
+          "pushed " + short(commit) + ", patch set " + patchSet + " of change " + change,
+        );
+      return notice(
+        account === null
+          ? "Someone pushed" +
+              set +
+              ". No job here asked for it, and the code host does not say who did."
+          : account + " pushed" + set + ". No job here asked for it.",
+      );
+    },
     refused: ({ why }) => failed("failed to publish: " + publish[why]),
     // The branch may never have been where the request says, so the words blame nobody.
     moved: ({ expected, found }) =>
@@ -471,8 +483,23 @@ const vectors: readonly (readonly [path: string, name: string, data: Schema.Json
   [
     "changerequest",
     "pushed",
-    { ...asker, repository: "a/b", change: 14, patchSet: 2, commit, account: "bot" },
+    { repository: "a/b", change: 14, patchSet: 2, commit, asker, account: "bot" },
     notice("pushed 3f2a9c1, patch set 2 of change 14"),
+  ],
+  // No job asked for these two, https://github.com/kamp-us/tea-fabrika/issues/3838.
+  [
+    "changerequest",
+    "pushed",
+    { repository: "a/b", change: 14, patchSet: 3, commit, asker: null, account: "octocat" },
+    notice("octocat pushed 3f2a9c1 to change 14. It is patch set 3. No job here asked for it."),
+  ],
+  [
+    "changerequest",
+    "pushed",
+    { repository: "a/b", change: 14, patchSet: 3, commit, asker: null, account: null },
+    notice(
+      "Someone pushed 3f2a9c1 to change 14. It is patch set 3. No job here asked for it, and the code host does not say who did.",
+    ),
   ],
   [
     "changerequest",
@@ -773,9 +800,10 @@ const kept: Readonly<Record<string, readonly string[]>> = {
   "work/verify": ["job", "turn", "request", "tree", "check"],
   "work/plan_work": ["title", "body", "source", "inputs", "result", "text", "why"],
 };
-/** The free texts that may show: the account of whoever canceled, and a planner's question with its choices, which W7 limits. */
+/** The free texts that may show: the account of whoever canceled or of whoever pushed what no job asked for, and a planner's question with its choices, which W7 limits. */
 const shown = new Set([
   "ci canceled account",
+  "changerequest pushed account",
   "deliver withdrawn account",
   "work/plan_work asks id",
   "work/plan_work asks question",
@@ -810,7 +838,9 @@ for (const [path, { declaration }] of Object.entries(tables))
               if (data._tag === "None" || !fits(data.value)) continue;
               const words = Program.wordsFrom(declaration, { name, data: value });
               expect(words, JSON.stringify([name, value])).not.toBe("broken");
-              if (shown.has([path, name, field].join(" "))) continue;
+              // A job's own push names the job's request and nobody's account.
+              const asked = path === "changerequest" && isObject(value) && isObject(value["asker"]);
+              if (shown.has([path, name, field].join(" ")) && !asked) continue;
               expect(leaked(words), JSON.stringify([name, value, words])).toBe(false);
               reached.add(field);
             }
@@ -876,6 +906,28 @@ it.prop(
   depth,
 );
 
+// Before a person answers a script's question they read "deliver may queue this commit for merge.": the step, and this sentence. An input
+// whose name starts with @ is the program's own, so no line of a script sends to it.
+it("W6 each input that a line can send to says in one sentence what its actions do", () => {
+  for (const [path, { declaration }] of Object.entries(tables)) {
+    const { inputs } = Result.getOrThrow(Program.inspect(declaration));
+    for (const [name, { actions }] of Object.entries(inputs)) {
+      if (name.startsWith("@") || !actions.length) continue;
+      const says = SchemaAST.resolveAt<string>("description")(declaration.inputs[name]!.ast);
+      expect(says, path + " " + name).toMatch(/^[A-Z][a-z]+ [^.]+\.$/u);
+    }
+  }
+});
+
+// The word "turn" is what makes a question name who pays. The list is by hand: the inputs whose host asks for a paid turn.
+it("W6 each input that can buy a paid turn says so, and no other", () => {
+  const paid = Object.entries(tables).flatMap(([path, { declaration }]) =>
+    Object.entries(Result.getOrThrow(Program.inspect(declaration)).inputs).flatMap(
+      ([name, { actions }]) => (actions.includes("turn") ? [path + " " + name] : []),
+    ),
+  );
+  expect(paid.toSorted()).toEqual(["review check", "work/edit write", "work/plan_work prepare"]);
+});
 /** Characters a reader does not see, or that turn or break the line: control, direction, zero width, a tag, half a pair, line and paragraph ends. */
 const unseen = [
   ..."\u0000\u0007\t\n\r\u001b\u007f\u0085\u009b",

@@ -14,6 +14,8 @@ import {
   type Ports,
   type PushReceipt,
   step,
+  type Found,
+  type Woken,
   type Why,
   type Writer,
 } from "./changerequest.fab.ts";
@@ -416,3 +418,129 @@ export const changed = (
   request: { request: id(`${receipt.request}x`) },
   turn: { turn: `${receipt.turn}x` },
 });
+
+// ---- (w) runs of a writer whose change people push to as well
+
+const newsMove = Arbitrary.all({
+  /** Ours, ours with the answer after the next request, or a wake: from its host with news, or from anybody with none. */
+  kind: pick(["own", "late", "late alone", "news", "news", "news", "nothing"] as const),
+  asker,
+  /** How many sets people made since the last move, which nobody has told yet. */
+  outside: between(0, 3),
+  /** Whether the host names older sets again, as one that knows less than the writer does. */
+  again: pick([true, false]),
+  account: pick(["octocat", null]),
+});
+export const moving = Arbitrary.all({
+  length: between(1, 8),
+  all: Arbitrary.array(newsMove, { minLength: 8, maxLength: 8 }),
+}).pipe(Arbitrary.map(({ length, all }) => all.slice(0, length)));
+
+/** One message to a writer, with every event it must tell. */
+interface Heard {
+  readonly msg: Msg | Woken;
+  /** What the host says when it is asked how a request ended. */
+  readonly known: ReadonlyMap<string, Answer>;
+  /** What the host says when it is asked what others pushed. */
+  readonly found: Found | null;
+  readonly events: ReadonlyArray<Event>;
+}
+
+/** The messages of a run, each made from what the writer must hold by then. The first push of ours opens the change. */
+export const play = (
+  run: ReadonlyArray<typeof newsMove extends Arbitrary.Arbitrary<infer A> ? A : never>,
+): ReadonlyArray<Heard> => {
+  const heard: Array<Heard> = [];
+  const none = { known: new Map<string, Answer>(), found: null };
+  let serial = 0;
+  let newest = 0;
+  let head = BASE;
+  let told = 0;
+  /** The sets that people made, as the host gives them. */
+  const outside: Array<Found["sets"][number]> = [];
+  const people = (count: number, account: string | null) => {
+    for (let n = 0; n < count; n++)
+      outside.push({ patchSet: ++newest, commit: commitOf(`x${newest}`), account });
+  };
+  const request = (from: Asker) => {
+    const id_ = id(`w${++serial}`);
+    const commits = goodCommits(1, id_);
+    const message =
+      head === BASE ? propose(from, BASE, commits) : push(from, head, nonEmpty(commits));
+    const answer: Extract<Answer, { _tag: "pushed" }> = {
+      _tag: "pushed",
+      change: CHANGE,
+      patchSet: ++newest,
+      commit: commitOf(`c${newest}`),
+      account: "fabrika-bot",
+    };
+    head = answer.commit;
+    const event: Event = {
+      ...answer,
+      repository: args.repository,
+      asker: { ...from, request: id_ },
+    };
+    const known = new Map([[String(id_), answer]]);
+    return { id: id_, message, answer, event, known };
+  };
+  for (const { kind, asker: from, outside: count, again, account } of run) {
+    // A wake can come at any time, also before there is a change.
+    if (kind === "nothing") {
+      heard.push({ ...none, msg: { _tag: "Woken" }, events: [] });
+      continue;
+    }
+    if (kind === "news" && head !== BASE) {
+      people(count, account);
+      const fresh = outside.filter(({ patchSet }) => patchSet > told);
+      told = fresh.at(-1)?.patchSet ?? told;
+      heard.push({
+        ...none,
+        msg: { _tag: "Woken" },
+        found: { change: CHANGE, sets: again ? [...outside] : fresh },
+        events: fresh.map((set) => ({
+          _tag: "pushed",
+          repository: args.repository,
+          change: CHANGE,
+          asker: null,
+          ...set,
+        })),
+      });
+      continue;
+    }
+    people(head === BASE ? 0 : count, account);
+    const a = request(from);
+    heard.push({
+      ...none,
+      msg: { _tag: "Asked", request: a.id, message: a.message },
+      events: [],
+    });
+    // A wake that comes while the request runs leaves it running.
+    if (again) heard.push({ ...none, msg: { _tag: "Woken" }, events: [] });
+    const answered = (one: typeof a) => ({
+      ...none,
+      msg: { _tag: "Answered", request: one.id, answer: one.answer } as const,
+      events: [one.event],
+    });
+    if (kind === "late") {
+      const b = request({ job: "J9", turn: "t9" });
+      heard.push({
+        ...none,
+        msg: { _tag: "Asked", request: b.id, message: b.message },
+        known: a.known,
+        events: [],
+      });
+      heard.push(answered(b));
+    } else if (kind === "late alone") {
+      const refused = { job: "J9", turn: "t9" };
+      const id_ = id(`w${++serial}`);
+      heard.push({
+        ...none,
+        msg: { _tag: "Asked", request: id_, message: propose(refused, BASE) },
+        known: a.known,
+        events: [{ _tag: "refused", ...refused, request: id_, why: "exists", head }],
+      });
+    }
+    heard.push(answered(a));
+  }
+  return heard;
+};

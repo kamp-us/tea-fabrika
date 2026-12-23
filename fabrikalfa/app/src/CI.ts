@@ -36,6 +36,7 @@ import {
   Stream,
 } from "effect";
 
+import { noteLine } from "./BuildLines.ts";
 import type { buildPacks } from "./Packs.ts";
 import { Judged, judge, select, shorten, size } from "./Verdict.ts";
 
@@ -137,6 +138,8 @@ interface Waiting {
     | undefined;
   /** Why it last had no answer. */
   why: Wait | Judged | undefined;
+  /** What its build waits for, in the build host's words. */
+  say?: string | undefined;
   /** The held processes whose checks it waits for: the stream of each one's facts, and what was seen there. */
   until: ReadonlyArray<Seen>;
 }
@@ -456,9 +459,16 @@ export const ciServices = Effect.fnUntraced(function* ({
         });
         if (Judged.$is("Settled")(judged))
           return yield* send({ ...record, outcome: judged.outcome });
-        if (!Equal.equals(judged, self.why)) {
+        const say = held?.note && noteLine(build, held.note).say;
+        if (!Equal.equals([judged, say], [self.why, self.say])) {
           self.why = judged;
-          yield* Effect.logInfo("CI answer waits", { commit, build, state: judged });
+          self.say = say;
+          yield* Effect.logInfo("CI answer waits", {
+            commit,
+            build,
+            state: judged,
+            ...(say && { say }),
+          });
         }
         if (Slots.isEnding(current)) return judged;
         yield* service
