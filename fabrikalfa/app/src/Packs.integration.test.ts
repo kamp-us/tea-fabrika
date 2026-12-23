@@ -363,10 +363,15 @@ it.effect(
         { args: { ticket: 7, by: { name: "scribe" } }, brief: { ticket: 7 } },
       ]);
       expect(asks).toMatchObject({ id: f.asked[0]!.id, question: "Where does Help go?" });
+      // The person first reads what the answer does. The planner was paid once already, so this pays nobody.
+      const line = "@p7 answer --choice support";
+      const question = yield* f.asks(line);
+      expect(question.details.slice(3)).toEqual([
+        "worker may publish the plan with this choice.",
+        "After planner needs_plan: up to 0 more tries without asking.",
+      ]);
       for (const _ of [1, 2])
-        expect(yield* f.type("@p7 answer --choice support", "answer")).toMatchObject({
-          _tag: "accepted",
-        });
+        expect(yield* f.type(line, "answer", question.id)).toMatchObject({ _tag: "accepted" });
       // `plan_work`, the script around it and the typed script each say it once.
       const ready = yield* f.published("ready", 3);
       expect(f.chosen).toMatchObject([{ question: f.asked[0]!.id, choice: "support" }]);

@@ -537,6 +537,19 @@ const checkBeside = (paths: Paths, options: Options, { read, unread }: TypedLine
   );
 };
 
+/** The scripts that run now and have a line on a process they borrowed, by that process. */
+export const listeners = (tx: Transaction, host: Pick<Reading, "standingOf">) => {
+  const all = Result.getOrThrow(rows(tx, STREAM)).map(({ body }) =>
+    Schema.decodeUnknownSync(Listening)(body),
+  );
+  return (id: Id): readonly To[] =>
+    all.flatMap(({ job, ends }) =>
+      ends.some(({ to }) => to.id === id) && host.standingOf(registered(tx, job), job.id) !== "gone"
+        ? [job]
+        : [],
+    );
+};
+
 /**
  * Save where a script listens and to whom, before its first step starts, or find it saved. The first of two scripts that would make a loop
  * together is saved, and the second one sees it here and is refused.

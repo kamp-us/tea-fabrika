@@ -1,7 +1,7 @@
 import * as Hidden from "@kalfa/diagnostics/Hidden";
 import { ProjectId, Sender } from "@kalfa/identity";
 import { STREAM } from "@kalfa/identity/ledger";
-import { type RoomDoor, StartRefused } from "@kalfa/kernel";
+import { AnswerRequest, ControlFailed, type RoomDoor, StartRefused } from "@kalfa/kernel";
 import {
   child,
   type Entry,
@@ -27,8 +27,9 @@ import {
 } from "effect";
 import { Digest } from "effect/crypto";
 
-import { Reader, readersOf } from "./Access.ts";
+import { Reader, readersOf, takesFrom } from "./Access.ts";
 import { pathOf } from "./AccessSetup.ts";
+import { arrival, plain, say, type Verdict } from "./Answer.ts";
 import { lend, standingOf } from "./Bindings.ts";
 import type { Reading } from "./BorrowedLines.ts";
 import { ConnectionFailed } from "./ConnectionFailed.ts";
@@ -45,7 +46,7 @@ import { type Read, access, proof, reader } from "./Read.ts";
 import { inspection } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import { contractOf } from "./Script.ts";
-import type { ScriptAction } from "./ScriptDecision.ts";
+import { aliasOf, type Mark, markOf, Origin, type ScriptAction } from "./ScriptDecision.ts";
 import { namedWake, ScriptHost, wake } from "./ScriptRunner.ts";
 import { type Notice, outcomeOf, sentence, type SendResult } from "./SendResult.ts";
 export { ScriptHost };
@@ -95,6 +96,8 @@ const Claim = Schema.Struct({
   to: Destination,
   sourceHash: Schema.optionalKey(Schema.String),
   post: Schema.optionalKey(Schema.String),
+  /** The step this message waited for behind a question, or goes to as an answer, and what it came from. */
+  held: Schema.optionalKey(Schema.Struct({ step: Schema.String, ...Origin.fields })),
   fingerprint: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
 });
 type Claim = typeof Claim.Type;
@@ -283,6 +286,12 @@ export function current(tx: Transaction, to: Destination, held = false) {
 }
 
 // A `step`, `route` or `private` send is work its sender already saved, so a refusal is saved too: a failure would offer it again.
+/** Decide a typed line by the question that waits at its input. Undefined when none does, and the line is an ordinary send. */
+type Typed<V> = (
+  tx: Transaction,
+  local: Program.DeliveryId,
+  place: (from?: Mark["origin"]) => ReturnType<typeof decide>,
+) => V | ReturnType<typeof decide> | undefined;
 type Mode = "normal" | "answer" | "step" | "route" | "private";
 /** A room asks who is behind a send in the transaction that admits it. */
 type Routed = (tx: Transaction) => "route" | "private";
@@ -314,6 +323,7 @@ function decide(
   limit: number | undefined,
   check?: (tx: Transaction, program: string, version?: string) => boolean,
   source?: string,
+  from?: Mark["origin"],
 ) {
   const { send } = claim;
   const key = keyOf(send);
@@ -397,17 +407,14 @@ function decide(
   )
     return refuse("invalid");
   return save(
-    placeMail(
-      tx,
-      claim,
-      to,
-      message,
-      line
+    placeMail(tx, claim, to, message, {
+      ...(line
         ? { flow: { send, to }, ...changesIn(tx, line) }
         : tx.head(STREAM).revision === 0
           ? { delegated: true }
-          : {},
-    ),
+          : {}),
+      ...(from ? { origin: from } : {}),
+    }),
   );
 }
 
@@ -526,7 +533,7 @@ export function commands(
     });
   };
   const execute = Effect.fnUntraced(
-    function* (
+    function* <V extends Verdict = never>(
       issuer: typeof Process.Id.Type,
       target: Destination,
       key: string,
@@ -538,7 +545,9 @@ export function commands(
       owned = false,
       mode: Mode | Routed = "normal",
       origin?: typeof Process.Name.Type,
-    ): Effect.fn.Return<Outcome, SendFailed> {
+      mark?: Mark,
+      typed?: Typed<V>,
+    ): Effect.fn.Return<Outcome | V, SendFailed> {
       const {
         to: requested,
         local,
@@ -609,6 +618,7 @@ export function commands(
         senders: readers,
         to,
         ...(checked?.source !== undefined ? { sourceHash: yield* digest(checked.source) } : {}),
+        ...(mark?.held ? { held: { step: mark.held, ...mark.origin } } : {}),
       };
       const fingerprint = yield* digest({ ...request, message });
       const claim = { ...request, fingerprint };
@@ -648,9 +658,9 @@ export function commands(
             return Result.succeed(decision);
           })
           .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
-      const attempt = Effect.gen(function* (): Effect.fn.Return<Attempt, SendFailed> {
+      const attempt = Effect.gen(function* (): Effect.fn.Return<Attempt | V, SendFailed> {
         for (;;) {
-          const answer = yield* transact<Attempt | Evidence | Revision>((tx, gate) => {
+          const answer = yield* transact<Attempt | Evidence | Revision | V>((tx, gate) => {
             if (
               rooms &&
               (origin || owned) &&
@@ -672,23 +682,30 @@ export function commands(
                 if (after !== undefined) return Result.succeed(after);
               }
             }
-            return decide(
-              tx,
-              claim,
-              message,
-              programs,
-              gate,
-              replay,
-              // Only a line may enter a room, and what its own host asks of it.
-              !!checked?.shared || (issuer === claim.to.id && Equal.equals(message, ask)),
-              owned,
-              lent,
-              rooms,
-              typeof mode === "function" ? mode(tx) : mode,
-              computer.messageBytes,
-              guard,
-              checked?.source,
-            );
+            const place = (from = mark?.origin) =>
+              decide(
+                tx,
+                claim,
+                message,
+                programs,
+                gate,
+                replay,
+                // Only a line may enter a room, and what its own host asks of it.
+                !!checked?.shared || (issuer === claim.to.id && Equal.equals(message, ask)),
+                owned,
+                lent,
+                rooms,
+                typeof mode === "function" ? mode(tx) : mode,
+                computer.messageBytes,
+                guard,
+                checked?.source,
+                from,
+              );
+            // A line that was admitted before, or waits for its job, keeps the way it took then.
+            const known = [stream, waiting].some((s) => Option.isSome(tx.get(s, keyOf(send))));
+            const verdict = known ? undefined : typed?.(tx, local, place);
+            if (!verdict) return place();
+            return Result.isResult(verdict) ? verdict : Result.succeed(verdict);
           }).pipe(Effect.catchIf(() => (owned || lent) && Schema.is(To)(to), aside));
           if (typeof answer === "number") {
             yield* ProcessLedger.parked;
@@ -936,6 +953,7 @@ export function commands(
       lender === undefined,
       mode,
       lender,
+      markOf(metadata),
     ).pipe(Effect.orDie);
   });
   const permits: ScriptHost["Service"]["permits"] = (tx, metadata, room) => {
@@ -943,7 +961,7 @@ export function commands(
     return (
       !!chain &&
       Result.match(access(tx, project, chain), {
-        onSuccess: ({ gate }) => Result.isSuccess(gate.check(room, "use")),
+        onSuccess: ({ gate }) => takesFrom(gate, room),
         onFailure: () => false,
       })
     );
@@ -1029,18 +1047,26 @@ export function commands(
     reading,
     ledger,
     place: home,
+    answers: (job, id, questions) =>
+      ledger.transaction((tx) => {
+        const mail = addressed(tx, job, id);
+        return mail && questions.find((q) => Equal.equals(arrival(tx, q), mail.send));
+      }),
     permits,
     verify: (metadata, room) => ledger.transaction((tx) => permits(tx, metadata, room)),
     wasSetAside: (tx, job, id) => {
       const mail = addressed(tx, job, id);
       return !!mail && Option.isSome(tx.get(refusals, keyOf(mail.send)));
     },
-    setAside: (job, id) =>
+    setAside: (job, id, line) =>
       ledger
         .transaction((tx) => {
           const mail = addressed(tx, job, id);
           if (!mail || Option.isSome(tx.get(refusals, keyOf(mail.send)))) return;
-          append(tx, refusals, keyOf(mail.send), "refused", { ...mail, reason: "denied" });
+          append(tx, refusals, keyOf(mail.send), "refused", {
+            ...mail,
+            ...(line === undefined ? { reason: "denied" } : { reason: "question", line }),
+          });
         })
         .pipe(Effect.orDie),
     dispatch: Effect.fnUntraced(function* (issuer, action, lender) {
@@ -1094,8 +1120,15 @@ export function commands(
           };
           const jobs = controlsHere.consequences(tx, prefix);
           const readable = Result.isSuccess(gate.check(pin.room, "read"));
-          for (const { key, send, job, outcome } of readable ? own : [])
-            show("send:" + key, actor.id, sentence(send, outcome), bound ? jobs.risks(job) : []);
+          for (const { key, send, job, ...told } of readable ? own : [])
+            if ("text" in told) show("send:" + key, actor.id, told.text, []);
+            else
+              show(
+                "send:" + key,
+                actor.id,
+                sentence(send, told.outcome),
+                bound ? jobs.risks(job) : [],
+              );
           for (const item of jobs.ended(pin.room))
             show("end:" + item.id, item.actor, item.text, item.risks);
           return output;
@@ -1177,26 +1210,52 @@ export function commands(
           .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
       }),
       send: Effect.fnUntraced(function* (issuer, local, request) {
-        const outcome = yield* execute(
+        const installed = bound ?? (yield* controls(computer, senders));
+        const { to, question, look = false, message } = request;
+        const name = aliasOf(to.name);
+        const about = question ? { question } : {};
+        const outcome = yield* execute<Verdict>(
           issuer,
-          request.to,
+          to,
           local,
-          request.message,
+          message,
           yield* SendDoor,
           senders,
           false,
           request,
+          false,
+          "normal",
+          undefined,
+          undefined,
+          executable && request.actor && Schema.is(AnswerRequest.fields.input)(message)
+            ? (tx, local, place): ReturnType<Typed<Verdict>> => {
+                const reply = installed.answer({
+                  tx,
+                  root,
+                  reading,
+                  issuer,
+                  look,
+                  place,
+                  request: { _tag: "answer", name, to, local, input: message, ...about },
+                });
+                return Schema.is(ControlFailed)(reply)
+                  ? Result.fail(failure(reply.reason, reply))
+                  : reply;
+              }
+            : undefined,
         );
-        if (outcome._tag === "refused")
+        if (outcome._tag === "refused") {
           return {
             _tag: "refused" as const,
             fault: {
               code: outcome.reason,
               range: request.range,
-              explanation: "The accepting computer refused this request.",
+              explanation: "why" in outcome ? say(outcome.why) : plain,
               related: [],
             },
+            ...("questions" in outcome ? { questions: outcome.questions } : {}),
           };
+        }
         return outcome;
       }),
     });

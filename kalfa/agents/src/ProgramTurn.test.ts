@@ -1,12 +1,13 @@
 import { expect, it } from "@effect/vitest";
 import { AgentId, HumanId } from "@kalfa/identity";
-import { Effect, Option, Queue } from "effect";
+import { Effect, Option, Queue, SchemaAST } from "effect";
 import { TestClock } from "effect/testing";
 
 import { RequestId, TurnId } from "./index.ts";
 import { normal } from "./Ledger.test-support.ts";
 import { handshake, hold, peer, type Wire } from "./Peer.test-support.ts";
 import { inputs, runs, services } from "./Program.test-support.ts";
+import { inputs as turn } from "./program/turn.ts";
 import { all, fixture, idle, until } from "./ProgramTurn.test-support.ts";
 
 it.effect.prop(
@@ -418,3 +419,11 @@ it.effect.prop(
     }).pipe(Effect.provide(services)),
   runs,
 );
+
+it("T1 a prompt says that it starts a paid turn, and no other input does", () => {
+  const paid = Object.entries(turn).flatMap(([name, input]) => {
+    const { actions, description } = { ...SchemaAST.resolve(input.ast) };
+    return Array.isArray(actions) && actions.length ? [[name, actions, description]] : [];
+  });
+  expect(paid).toEqual([["prompt", ["turn"], "Start a paid turn."]]);
+});
