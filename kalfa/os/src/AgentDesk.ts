@@ -13,7 +13,7 @@ import {
 } from "@kalfa/identity";
 import type { Ledger, Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
-import { ProcessLedger } from "@kalfa/program/ledger";
+import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Array, Effect, Fiber, Option, Result, Schema, Scope, Semaphore } from "effect";
 
 import { canLive } from "./AgentRoom.ts";
@@ -22,8 +22,9 @@ import type { ConnectionFailed } from "./ConnectionFailed.ts";
 import { roomName, stepName } from "./Pause.ts";
 import type { Prepared } from "./Preparation.ts";
 import { access, type Read } from "./Read.ts";
+import { flowStart } from "./Requests.ts";
 import type { Binding } from "./RoutingLedger.ts";
-import { failure, SendFailed } from "./Send.ts";
+import { failure, keyOf, refusals, SendFailed, standingOf } from "./Send.ts";
 import { membershipOf } from "./SignedChange.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
@@ -70,12 +71,29 @@ export interface AgentDesk {
 export const patience = "20 seconds";
 
 const decode = Schema.decodeUnknownOption(Signed.Json, strict);
+const readLine = Schema.decodeUnknownOption(ProcessLedger.Addressed, strict);
 const encode = Schema.encodeSync(Signed.Json);
 /** A signed change in its one text. Any other text of it would be a second change that says the same. */
 const signedOf = (text: string) => Option.filter(decode(text), (signed) => encode(signed) === text);
 const refused = (reason: Refusal): Reply => ({ _tag: "agentRefused", reason });
 
-/** Whether this room has or had a job of this name: a step of any start of its flow, or a process of its own. */
+/** Whether the room's flow may still start a job of this name: it has the accepted line, and nothing says yet what became of it. */
+const mayStart = (tx: Transaction, flow: typeof Process.Name.Type, name: string) =>
+  Result.map(rows(tx, InboxLedger.streamOf(flow)), (lines) =>
+    lines.some(({ body }) => {
+      const line = Option.getOrUndefined(readLine(body));
+      if (!line || Option.getOrUndefined(flowStart(line.message))?.alias !== name) return false;
+      const key = keyOf(line.send);
+      return (
+        ["os/steps", refusals].every((stream) => Option.isNone(tx.get(stream, key))) &&
+        standingOf(Result.getOrThrow(ProcessLedger.registration(tx, flow)), line.to.id) !== "gone"
+      );
+    }),
+  );
+/**
+ * Whether this room has or had a job of this name: a step of any start of its flow, or a process of its own. While its flow may
+ * still start one, nobody can tell.
+ */
 const had = (tx: Transaction, { room }: Read, name: string) =>
   Result.gen(function* () {
     const starts = (process: typeof Process.Name.Type) =>
@@ -84,11 +102,13 @@ const had = (tx: Transaction, { room }: Read, name: string) =>
           Schema.is(ProcessLedger.Starting)(body) && body.room === room ? [body.id] : [],
         ),
       );
-    const flows = yield* starts(roomName(room));
+    const flow = roomName(room);
+    const flows = yield* starts(flow);
     const isStep = flows.some(
-      (flow) => tx.head(ProcessLedger.streamOf(stepName(flow, name))).revision > 0,
+      (id) => tx.head(ProcessLedger.streamOf(stepName(id, name))).revision > 0,
     );
-    return isStep || (yield* starts(Process.Name.make(name))).length > 0;
+    if (isStep || (yield* starts(Process.Name.make(name))).length > 0) return true;
+    return (yield* mayStart(tx, flow, name)) ? yield* Result.fail(failure("unavailable")) : false;
   });
 
 export const agentRequests = (
