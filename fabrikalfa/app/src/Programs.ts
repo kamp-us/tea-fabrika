@@ -21,6 +21,7 @@ import {
 import { Program } from "@kalfa/program";
 import { Effect, Layer, Schema } from "effect";
 
+import { projectAgents } from "./Agents.ts";
 import { ciServices, whyBytes } from "./CI.ts";
 import { ticketHosts } from "./Tickets.ts";
 
@@ -128,4 +129,5 @@ const ciHost: ProjectHosts<ProjectPlace> = {
 export const programs: ProjectPrograms<ProjectPlace> = {
   packs,
   hosts: [ciHost, ticketHosts((path) => Effect.map(inPack(path), ({ version }) => version))],
+  agents: projectAgents(),
 };

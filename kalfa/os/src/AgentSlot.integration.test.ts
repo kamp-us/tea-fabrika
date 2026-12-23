@@ -88,7 +88,7 @@ it.live.prop(
       });
       const program = Result.getOrThrow(Program.bind({ declaration, implementation }));
       const desk = standIn({ harnesses: harnesses ? ["claude_code"] : [] });
-      const opened: Parameters<ProjectAgents<ProjectPlace>["desk"]>[1][] = [];
+      const opened: Parameters<ReturnType<ProjectAgents<ProjectPlace>["make"]>["desk"]>[1][] = [];
       const files = [native("worker", source("worker", "v1", []), version(1))];
       const programs: ProjectPrograms<ProjectPlace> = {
         packs: [{ name: "sample", files }],
@@ -96,7 +96,6 @@ it.live.prop(
         ...(slot
           ? {
               agents: {
-                program: () => program,
                 version: slotVersion,
                 turns: {
                   admissions: [],
@@ -105,10 +104,13 @@ it.live.prop(
                       Context.make(Turns, Turns.of({ contract, call: () => Effect.void })),
                     ),
                 },
-                desk: (_place, agents) => {
-                  opened.push(agents);
-                  return Effect.succeed(desk.desk);
-                },
+                make: () => ({
+                  program,
+                  desk: (_place, agents) => {
+                    opened.push(agents);
+                    return Effect.succeed(desk.desk);
+                  },
+                }),
               },
             }
           : {}),

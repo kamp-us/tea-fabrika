@@ -49,17 +49,19 @@ export interface ProjectHosts<in Place> {
 }
 /** The agents that people may summon on a project. No start file or room starts their program, only `desk` does. */
 export interface ProjectAgents<in Place> {
-  /** The program every summoned agent runs. */
-  readonly program: (restart: Limits["restart"]) => Program.Any;
   /** Raise it when the program changes what it takes or saves. An agent opens again only under the version it started with. */
   readonly version: ProgramVersion;
   /** Gives the program its host of turns. It opens with the project's other hosts, before any agent runs. */
   readonly turns: ProjectHosts<Place>;
-  /** Opened once the project is, since only then the project can start an agent. */
-  readonly desk: (
-    place: Place,
-    host: AgentHost & { readonly ledger: Ledger["Service"] },
-  ) => Effect.Effect<AgentDesk, ProjectRefused>;
+  /** The program every summoned agent runs, with the desk that starts that very program. */
+  readonly make: (restart: Limits["restart"]) => {
+    readonly program: Program.Any;
+    /** Opened once the project is, since only then the project can start an agent. */
+    readonly desk: (
+      place: Place,
+      host: AgentHost & { readonly ledger: Ledger["Service"] },
+    ) => Effect.Effect<AgentDesk, ProjectRefused>;
+  };
 }
 /** The packs a project has and the hosts they need, as one value: nothing can name a program and forget its host. */
 export interface ProjectPrograms<in Place> {
@@ -113,7 +115,7 @@ export const prepare = Effect.fn("os.project.prepare")(
       changes,
       admissions,
       install: installAll(hosts),
-      agents: agents && { ...agents, program: agents.program(limits.restart) },
+      agents: agents && { version: agents.version, ...agents.make(limits.restart) },
     };
   },
   Effect.provide(Digest.layerWebCrypto),
