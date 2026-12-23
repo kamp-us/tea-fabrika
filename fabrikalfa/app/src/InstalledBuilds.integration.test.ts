@@ -3,6 +3,7 @@
 // nothing about Apple's command.
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import dns from "node:dns";
 import { once } from "node:events";
 import { existsSync, readFileSync } from "node:fs";
 import {
@@ -25,14 +26,11 @@ import { setTimeout } from "node:timers/promises";
 import { promisify } from "node:util";
 
 import { NodeServices } from "@effect/platform-node";
-import { afterAll, beforeAll, expect, it } from "@effect/vitest";
-import { Build, BuildHost } from "@kalfa/ci";
-import { layer as localBuilds } from "@kalfa/ci/local";
+import { afterAll, beforeAll, expect, it, vi } from "@effect/vitest";
 import { able, build as imageOf, tool } from "@kalfa/container/test/image";
-import { CommitId } from "@kalfa/git/CommitId";
-import { Repository } from "@kalfa/git/Repository";
-import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
-import { Context, Duration, Effect, Layer, Schema } from "effect";
+import { connectProject } from "@kalfa/os/node";
+import { Process, Program } from "@kalfa/program";
+import { Effect, Schema } from "effect";
 
 import manifest from "../package.json" with { type: "json" };
 
@@ -498,7 +496,7 @@ const Listed = Schema.decodeUnknownSync(
 // Plants: start the host in the project; start each unfinished job again; take the folder's path as it was
 // typed; open another file in the project; count no job at a stop.
 it.runIf(able)(
-  "C1 C2 C3 C5 the installed project and its build host outlive each other's kills, and a check runs once in a container, on the same record",
+  "C1 C2 C3 C5 the installed project and its build host outlive each other's kills, and a check asked for in a room runs once in a container and is answered once",
   async () => {
     // The project computer with its two laptops, as the README says.
     const [home, a, b] = ["project", "a", "b"].map((name) => join(temp, "whole", name)) as [
@@ -602,29 +600,75 @@ it.runIf(able)(
     };
     try {
       let serving = await project("project serve invitation.json answer.json members.json");
-      // C3: no host runs. The check is asked for and waits. No room of an installed project can reach a program of a pack yet, so this law asks
-      // where the installed `ci` asks: at the project's connection to the build host's file.
-      const check = (id: string, commit: string) =>
-        Effect.runPromise(
-          Effect.gen(function* () {
-            const database = new DatabaseSync(builds(home), { timeout: 5_000 });
-            yield* Effect.addFinalizer(() => Effect.sync(() => database.close()));
-            const connection = yield* Layer.build(
-              localBuilds({ database: fromNodeSqlite(database), poll: Duration.seconds(1) }).pipe(
-                Layer.provide(Layer.mock(Repository, {})),
-              ),
-            );
-            yield* Context.get(connection, BuildHost.BuildHost).start(
-              Build.BuildId.make(id),
-              CommitId.make(commit),
-              [Build.JobName.make("lint")],
-            );
-          }).pipe(Effect.scoped),
+      await move(home, b, "connection");
+      // The project computer's name is this machine. The installed command has no such control.
+      const lookup = join(temp, "whole", "lookup.mjs");
+      await writeFile(
+        lookup,
+        'import dns from "node:dns"; const real = dns.lookup; dns.lookup = (_, ...rest) => real("127.0.0.1", ...rest);',
+      );
+      const laptop = run(b, "up connection.json", { NODE_OPTIONS: "--import " + lookup });
+      await laptop.sees("ready");
+      const room = spawn(
+        process.execPath,
+        [join(kalfa, "kalfa"), "program", "fabsh", "--room", "/packs/fabrika"],
+        { cwd: b, env: { HOME: b, NODE_COMPILE_CACHE: join(temp, "cache") } },
+      );
+      children.add(room);
+      let seen = "";
+      for (const stream of [room.stdout, room.stderr])
+        stream.on("data", (data) => {
+          seen += data;
+        });
+      const shows = (part: string) =>
+        until(part, () => seen.includes(part)).catch((cause) => {
+          throw new Error(JSON.stringify([part, seen, serving.text()]), { cause });
+        });
+      // The other member asks the project's `ci` over its laptop's own connection, since a line at a prompt finds only a room's own jobs. The room of
+      // the `ci` shows what came of it.
+      const text = readFileSync(join(home, "connection.json"), "utf8");
+      const real = dns.lookup;
+      vi.spyOn(dns, "lookup").mockImplementation((_, ...rest) =>
+        Reflect.apply(real, dns, ["127.0.0.1", ...rest]),
+      );
+      const started = serving
+        .text()
+        .split("\n")
+        .find((line) => line.includes('"status":"started"'))!;
+      const ci = {
+        name: Process.Name.make("ci"),
+        id: Process.Id.make(String(decode(started)["id"])),
+        computer: Process.Place.make("mini"),
+        // The id that every installation of the pack gives its room.
+        room:
+          "pack-" +
+          createHash("sha256").update("kalfa/os/pack-room/1\0packs/fabrika").digest("hex"),
+      };
+      const check = async (commit: string) => {
+        const answer = await Effect.runPromise(
+          connectProject(text, join(a, ".kalfa-mini")).pipe(
+            Effect.flatMap(({ submit }) =>
+              submit({
+                to: ci,
+                local: Program.DeliveryId.make("check-" + commit),
+                message: { _tag: "check", data: { commit } },
+              }),
+            ),
+            Effect.scoped,
+          ),
         );
+        expect(answer).toMatchObject({ _tag: "accepted" });
+        const found = await until("the ask", () =>
+          evidence(home).find(({ request }) => request.commit === commit),
+        ).catch((cause) => {
+          throw new Error(JSON.stringify([seen, serving.text()]), { cause });
+        });
+        return found.request.build;
+      };
       // C5: the installed project has opened the file already, so it is there.
       expect(existsSync(builds(home))).toBe(true);
-      const build = "build:first";
-      await check(build, one);
+      // C3: no host runs. The check is asked for and waits.
+      const build = await check(one);
       await setTimeout(1_000);
       expect([evidence(home).length, stateOf(home, build), made()]).toEqual([1, "HostRunning", 0]);
 
@@ -659,7 +703,7 @@ it.runIf(able)(
       const third = await serve();
       expect(await containers()).toEqual([container]);
       await by("exec", "--user", "1000", container!, "/usr/bin/touch", "/session/go");
-      await until("the end", () => stateOf(home, build) === "HostEnded");
+      await shows("passed " + one.slice(0, 7));
       const [done, ...more] = evidence(home);
       expect(more).toEqual([]);
       expect(done).toMatchObject({
@@ -680,8 +724,7 @@ it.runIf(able)(
       });
 
       // A result that nobody can read: both processes say so, and a person closes the check.
-      const lost = "build:second";
-      await check(lost, two);
+      const lost = await check(two);
       const gone = await until("the next container", async () =>
         (await containers()).find((id) => id !== container),
       );
@@ -694,14 +737,18 @@ it.runIf(able)(
       await by("delete", "--force", gone);
       const words = `The result of lint is lost: its container stopped before the result was read. It is not run again. To close this check, run: kalfa project cancel build ${lost}`;
       expect(await third.sees("unknown")).toEqual({ state: "unknown", build: lost, say: words });
+      await until("the project's own line", () => serving.text().includes(words));
       const command = words.split("run: kalfa ")[1]!;
       expect((await run(home, command).only(0)).state).toBe("canceling");
-      await until("the cancel", () => stateOf(home, lost) === "HostCanceled");
+      await shows("canceled. The code host does not say who did it.");
+      expect(stateOf(home, lost)).toBe("HostCanceled");
+      expect(seen.split("passed " + one.slice(0, 7)).length - 1, "one result in the room").toBe(1);
       expect(made(), "containers of both checks").toBe(2);
       await until("the last container to go", async () => (await containers()).length === 0);
       expect(await third.stop()).toEqual({ state: "stopped" });
       await serving.kill();
     } finally {
+      vi.restoreAllMocks();
       await containers().catch(() => undefined);
       for (const id of names)
         for (const args of [
