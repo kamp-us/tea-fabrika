@@ -143,6 +143,8 @@ title says that it is for the stand-in alone:
 KALFA_CONTAINER_TOOL=container pnpm exec vitest run --config vitest.integration.config.ts
 ```
 
+Another package's tests build the image through `@kalfa/container/test/image`, each under a name of its own.
+
 - **For the stand-in alone:** a network taken from under a stopped container. Docker allows that and Apple's tool refuses
   it, which the law beside it checks. What can happen there runs on both: the container is gone, then the network is gone or
   made anew.
