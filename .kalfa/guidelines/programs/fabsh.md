@@ -583,7 +583,17 @@ On connection or resume, check the actor's identity, current permissions and whe
 listener starts with new events. A returning one resumes where it left off. Reusing `@board` for a new process
 cannot change an existing connection. A name grants no permission. The script listens from the place the project gave
 the line that started it. If the process ends for good and no line hears that, the script first handles what the process
-still said and then ends with `BindingLost`. A process that a person stopped or killed has ended for good, also while it
+still said and then ends with `BindingLost`. If the process was over before the script's first turn, a script without such
+a line ends at once: no step starts, and what the process said is not handled. With such a line it starts and handles all
+of it. The line must name how the process ended: one on `ended` hears a stop or a crash, and a process that finishes with
+its own last word, such as `closed`, needs a line on that word. A script with only an `ended` line ends there too.
+
+The right to use the room of `@board` comes first. While the script's person lacks it, the script starts nothing, sends
+nothing and does not say whether `@board` still runs. This is the same for a process that lives, that ran out of restarts
+or that ended, and the wait has no deadline. When the right is back, a running script goes on from its place. One that had
+not started yet starts with the next input that reaches it.
+
+A process that a person stopped or killed has ended for good, also while it
 still closes. One that ran out of restarts has not: the script waits for it up to the same 15 minutes, and what it had
 already chosen for the process is kept and arrives once if a person restarts it. The script never moves to a new process
 of that name.

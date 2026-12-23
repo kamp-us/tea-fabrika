@@ -312,17 +312,26 @@ type Verdict =
       readonly cause: RefusedCause | "access";
     };
 
-/** Resolve every role this launch's uses leave to its caller. A replacement that serves them is ready. A nested script's caller chose its programs. */
+/**
+ * Resolve every role this launch's uses leave to its caller. The right to use a process that a line names comes first, also when that one is
+ * away or over: without it the script does the same for all of them, and tells nothing of a room its person may not use. A replacement that serves them is ready. A
+ * nested script's caller chose its programs.
+ */
 const check = Effect.fnUntraced(function* (
   launch: typeof Launch.Type,
   uses: ReadonlyArray<Traced>,
   metadata: Program.Metadata,
   declarations: Declarations,
   nested: boolean,
-  over: ReadonlySet<string>,
+  { ends }: Lent,
 ) {
   const host = yield* ScriptHost;
   const service = yield* Process;
+  for (const { role, to } of ends)
+    if (!(yield* host.verify(metadata, to.room)))
+      return { _tag: "refused", role, cause: "access" } satisfies Verdict;
+  const lined = new Set(ends.map(({ role }) => role));
+  const over = new Set(ends.filter(isOver).map(({ role }) => role));
   // A line stays on the process it was given. When that one is over, no other can stand in for it, so there is nothing to wait for.
   const open = uses.filter(
     (u) => u.choice._tag === "outstanding" && ("need" in u || !over.has(u.role)),
@@ -358,7 +367,7 @@ const check = Effect.fnUntraced(function* (
       opening = false;
       continue;
     }
-    if (!(yield* host.verify(metadata, answer.to.room)))
+    if (!lined.has(answer.role) && !(yield* host.verify(metadata, answer.to.room)))
       return { _tag: "refused", role: answer.role, cause: "access" } satisfies Verdict;
     if (answer.use) served.push({ use: answer.use, shortest: answer.shortest });
     const from = asking.get(answer.role);
@@ -379,8 +388,7 @@ type Services = (
   metadata: Program.Metadata,
   nested: boolean,
   started: boolean,
-  /** The roles whose process ended for good, of those the script has lines on. */
-  over: ReadonlySet<string>,
+  lent: Lent,
 ) => Effect.Effect<Verdict, Failure | Refusal, ScriptHost | Process>;
 
 /** How old an answer a step takes at most: fixed, or what its argument was given. None when it says nothing, or waits for a default. */
@@ -480,22 +488,49 @@ const lentTo = (
   rolesIn(contract.paths).length
     ? ledger.transaction((tx) => endsOf(tx, reading, job, contract, borrowed))
     : Effect.succeed({ since: 0, ends: [] });
-const rolesOver = ({ ends }: Lent) =>
-  new Set(
-    ends.flatMap(({ role, standing }) =>
-      standing === "gone" || standing === "lost" ? [role] : [],
-    ),
-  );
+/** Whether a borrowed process ended for good. */
+const isOver = ({ standing }: Lent["ends"][number]) => standing === "gone" || standing === "lost";
 const roleAt = ({ slots, paths }: Inspected, slot: number) =>
   paths.roles[slot - slots.length]!.alias.text;
-/** A borrowed process this script cannot go on without: it is over, and no line hears that, or what it said last cannot be read. */
-const missed = ({ ends }: Lent, contract: Inspected) =>
-  ends.find(({ role, standing }) => {
-    if (standing !== "gone") return standing === "lost";
-    const slot =
-      contract.slots.length + contract.paths.roles.findIndex((r) => r.alias.text === role);
-    return !contract.routes.some((route) => route.source === slot && route.event === "ended");
-  });
+/** What the last word of a borrowed process means to the script: under which role it was, why it is over, and whether a line hears that word. */
+const lastWord = (
+  contract: Inspected,
+  children: Saved["children"],
+  { ends }: Lent,
+  { source, event }: Pick<Occurrence, "source" | "event">,
+) => {
+  const slots = slotsOf(contract, children, ends);
+  const slot = slots.findIndex((to) => to?.id === source);
+  const ended = ProcessLedger.Event.guards.ended(event);
+  const name = ended ? "ended" : event.name;
+  const heard = joined(contract, slots).routes.some((r) => r.source === slot && r.event === name);
+  return { role: roleAt(contract, slot), reason: ended ? event.reason._tag : name, heard };
+};
+/**
+ * A borrowed process that this turn cannot go on without: what it said last cannot be read, or it was over before the script's first turn and
+ * no line hears that. A script that has started first handles what the process still said.
+ */
+const missed = Effect.fnUntraced(function* (
+  { ledger }: ScriptHost["Service"],
+  contract: Inspected,
+  lent: Lent,
+  started: boolean,
+) {
+  for (const end of lent.ends) {
+    if (end.standing === "lost") return { role: end.role, reason: end.standing };
+    if (end.standing !== "gone" || started) continue;
+    const { read } = yield* ledger.transaction((tx) => ({ read: heard(tx, end, lent.since) }));
+    const said = Option.getOrElse(yield* read, () => []).at(-1)?.event;
+    // A person stopped it and its host still closes it.
+    const event =
+      said && !ProcessLedger.Event.guards.event(said)
+        ? said
+        : ProcessLedger.Event.cases.ended.make({ reason: { _tag: "shutdown" } });
+    const last = lastWord(contract, [], lent, { source: end.to.id, event });
+    if (!last.heard) return last;
+  }
+  return undefined;
+});
 /** Where the lines of one event send it: the slots, or -1 for a line that is no send. */
 const targets = ({ routes }: Inspected, slot: number, name: string) =>
   routes.flatMap(({ source, event, send }) =>
@@ -557,7 +592,7 @@ const search = Effect.fnUntraced(function* (
   }
   const event = oldestUnhandled(events, state.progress);
   if (event) {
-    const slot = slotsOf(contract, state, ends).findIndex((to) => to?.id === event.source);
+    const slot = slotsOf(contract, state.children, ends).findIndex((to) => to?.id === event.source);
     const over = ProcessLedger.Event.guards.ended(event.event);
     if (slot < state.children.length) {
       // Nobody could ever have it sent to another's process. A line to one of the script's own steps waits.
@@ -593,16 +628,13 @@ const hear = Effect.fnUntraced(function* (
   switch (found._tag) {
     case "event": {
       const { event, slot, metadata } = found;
-      const slots = slotsOf(contract, state, lent.ends);
+      const slots = slotsOf(contract, state.children, lent.ends);
       const lines = joined(contract, slots);
       const { event: said } = event;
       // The last word of a borrowed process. If no line takes it, the script has nobody left to work with.
       if (slot >= state.children.length && !ProcessLedger.Event.guards.event(said)) {
-        const name = ProcessLedger.Event.guards.ended(said) ? "ended" : said.name;
-        const taken = lines.routes.some((route) => route.source === slot && route.event === name);
-        const reason = ProcessLedger.Event.guards.ended(said) ? said.reason._tag : name;
-        if (!taken || typeof metadata === "string")
-          return yield* overBy(roleAt(contract, slot), reason);
+        const { role, reason, heard } = lastWord(contract, state.children, lent, event);
+        if (!heard || typeof metadata === "string") return yield* overBy(role, reason);
       }
       if (typeof metadata === "string" && !ProcessLedger.Event.guards.ended(said)) {
         const role = [slot, ...targets(contract, slot, said.name)].find(
@@ -740,11 +772,10 @@ const committed = (
         return !!original && rootOf(tx, original) !== undefined;
       });
       const lent = yield* lentNow;
-      if (lent.ends.some(({ standing }) => standing === "lost"))
-        return { id: local("news-over", turn) };
-      const verdict = yield* services(taken, activation, nested, true, rolesOver(lent));
+      const verdict = yield* services(taken, activation, nested, true, lent);
       if (verdict._tag === "refused" && verdict.cause === "access")
         return { blocked: "access " + verdict.role };
+      if (yield* missed(host, contract, lent, true)) return { id: local("news-over", turn) };
       if (verdict._tag !== "ready") return { id: local("news-service", turn) };
       // A turn that could not read left an input held back.
       if (blocked?.held.length) return { id: local("news-held", turn) };
@@ -780,7 +811,7 @@ export function runner(
     return (answer: Schema.Json) => Result.isSuccess(decode(answer));
   };
   /** What the services this launch borrows are now. A job that has started took its defaults, so it needs no role only they use. */
-  const services: Services = Effect.fnUntraced(function* (launch, metadata, nested, started, over) {
+  const services: Services = Effect.fnUntraced(function* (launch, metadata, nested, started, lent) {
     const known = yield* KnownPrograms;
     return yield* check(
       launch,
@@ -788,7 +819,7 @@ export function runner(
       metadata,
       (program, at) => declarations(program, at) ?? known(program, at),
       nested,
-      over,
+      lent,
     );
   });
   const send = committed(contract, steps, validate, services);
@@ -916,22 +947,20 @@ export function runner(
             return yield* without();
           });
           const lent = yield* lentTo(host, id, contract, args);
-          // A script that has started first hears what such a process still said. One that has not starts no step.
-          const gone = missed(lent, contract);
-          if (gone && (!prior || gone.standing === "lost"))
-            return yield* overBy(gone.role, gone.standing);
           const verdict = yield* services(
             launch,
             metadata,
             holder.root !== undefined,
             !!prior,
-            rolesOver(lent),
+            lent,
           );
+          // Access can come back, and other senders may have it. This input is not kept, whether or not the job has started.
+          if (verdict._tag === "refused" && verdict.cause === "access")
+            return yield* denied(missing.find((asked) => asked.role === verdict.role)?.arg);
+          const gone = yield* missed(host, contract, lent, !!prior);
+          if (gone) return yield* overBy(gone.role, gone.reason);
           if (verdict._tag === "refused") {
             const { role, cause } = verdict;
-            // Access can come back, and other senders may have it. This input is not kept, whether or not the job has started.
-            if (cause === "access")
-              return yield* denied(missing.find((asked) => asked.role === role)?.arg);
             yield* Effect.logWarning("Refused a borrowed service").pipe(
               Effect.annotateLogs({ role, cause }),
             );

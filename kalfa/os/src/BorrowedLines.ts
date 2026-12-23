@@ -136,18 +136,21 @@ export const endsOf = (
   return { since: saved?.since ?? 0, ends };
 };
 
-/** A process for each slot the lines of a script count with: its own steps, then its roles. None for a role no line names. */
+/** A process for each slot the lines of a script count with: its own steps, then its roles. None for a step not started yet and a role no line names. */
 export const slotsOf = (
   { paths }: Pick<Inspected, "paths">,
-  { children }: Pick<Saved, "children">,
+  children: Saved["children"],
   ends: readonly Pick<End, "role" | "to">[],
 ): readonly (To | undefined)[] => [
-  ...children,
+  ...paths.slots.map((_, i) => children[i]),
   ...paths.roles.map((role) => ends.find((end) => end.role === role.alias.text)?.to),
 ];
 /** The script's lines, where a process under two roles is one source: each of its events is heard once, by the lines of both. */
 export const joined = (contract: Inspected, slots: readonly (To | undefined)[]): Inspected => {
-  const at = (slot: number) => slots.findIndex((to) => to?.id === slots[slot]?.id);
+  const at = (slot: number) => {
+    const id = slots[slot]?.id;
+    return id === undefined ? slot : slots.findIndex((to) => to?.id === id);
+  };
   if (
     contract.paths.roles.every((_, i) => at(contract.slots.length + i) >= contract.slots.length + i)
   )

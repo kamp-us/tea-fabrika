@@ -70,7 +70,7 @@ const Question = Schema.Struct({
   recipient: Process.Id,
   publicInputs: Schema.NonEmptyArray(Schema.NonEmptyString),
 });
-/** Why no line took an event: whoever caused it may not use the script or its source, or no person is behind it. */
+/** Why no line took an event: whoever caused it may not use the script's room, or no person is behind it. */
 const Passed = Schema.Literals(["denied", "nobody"]);
 type Passed = typeof Passed.Type;
 export const Saved = Schema.Struct({
