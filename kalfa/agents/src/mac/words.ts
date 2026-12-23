@@ -40,7 +40,8 @@ export const keptWords: Readonly<Record<Extract<Finished, { _tag: "kept" }>["why
   unread,
   missing: unread,
   service: unread,
-  image: unread,
+  image:
+    "Kept on this computer: the approved agent image is not in the container service, which may run over another data folder.",
   foreign: unread,
   lost: unread,
   mounted: unread,
