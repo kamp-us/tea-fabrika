@@ -1,18 +1,17 @@
 // Ticket 4387: two people summon an agent each at the room prompt of the built kalfa, over a project that is killed once.
 // Fixed: it is one path through one installation. The drawn cases are in Agents.test.ts and in kalfa/os. The product
 // brings every key, room, service and saved row here. The law gives only the project's `.local` name, and pipes for a terminal.
-import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
+import { inject } from "vitest";
 
 import { installed } from "../../../kalfa/os/src/InstalledRoom.test-support.ts";
-import manifest from "../package.json" with { type: "json" };
 
 const Row = Schema.Struct({ stream: Schema.String, type: Schema.String, body: Schema.Json });
 const decode = Schema.decodeUnknownSync(Row);
@@ -62,13 +61,7 @@ it("S11 scenario: a person summons an agent at the installed prompt, finds it ag
     }
   };
   try {
-    const [node, script, output, ...rest] = manifest.scripts["build:command"].split(" ");
-    expect([node, output]).toEqual(["node", "dist/kalfa"]);
-    const build = spawnSync(process.execPath, [script!, install, ...rest], {
-      cwd: join(import.meta.dirname, ".."),
-      encoding: "utf8",
-    });
-    expect([build.status, build.stderr]).toEqual([0, ""]);
+    await cp(inject("kalfa"), install, { recursive: true });
     await setUp(mini, a, b);
     const give = (name: string, text: string) => writeFile(join(mini, name), text, { mode: 0o600 });
     await give("start.fab", "from /packs/fabrika use ci\nsummon ci as ci\n");

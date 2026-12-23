@@ -1,7 +1,7 @@
 // Ticket 4204: this project's own kalfa, built with the Fabrika pack and copied away, starts the pack's real `ci` over a
 // real Git folder, and finds the same process again after a kill. Fixed: it is one path through one installation. The
 // refusals and a second project are in kalfa/os, ProjectComputer.integration.test.ts.
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { copyFile, cp, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
@@ -12,8 +12,7 @@ import { createInterface } from "node:readline";
 
 import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
-
-import manifest from "../package.json" with { type: "json" };
+import { inject } from "vitest";
 
 const Report = Schema.fromJsonString(
   Schema.Struct({
@@ -31,17 +30,8 @@ it("the built kalfa starts the pack's ci once, and finds it again after a kill",
   const temp = await realpath(await mkdtemp(join(tmpdir(), "programs-")));
   const children = new Set<ReturnType<typeof spawn>>();
   try {
-    const built = join(temp, "built");
-    const [node, script, output, ...rest] = manifest.scripts["build:command"].split(" ");
-    expect([node, output]).toEqual(["node", "dist/kalfa"]);
-    const build = spawnSync(process.execPath, [script!, built, ...rest], {
-      cwd: join(import.meta.dirname, ".."),
-      encoding: "utf8",
-    });
-    expect([build.status, build.stderr]).toEqual([0, ""]);
     const kalfa = join(temp, "copied");
-    await cp(built, kalfa, { recursive: true });
-    await rm(built, { recursive: true });
+    await cp(inject("kalfa"), kalfa, { recursive: true });
     const open = (home: string, line: string) => {
       const child = spawn(process.execPath, [join(kalfa, "kalfa"), ...line.split(" ")], {
         cwd: home,
