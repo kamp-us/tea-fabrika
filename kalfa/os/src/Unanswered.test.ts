@@ -3,7 +3,7 @@ import { stripVTControlCharacters } from "node:util";
 
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import { EntryId, Position } from "@kalfa/ledger";
+import { EntryId, Ledger, Position } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { Arbitrary, Deferred, Duration, Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -63,14 +63,23 @@ const inTime = (what: string, done: () => boolean) =>
     expect.fail("never " + what);
   });
 
-type Gates = { flow: Effect.Effect<void>; init: Effect.Effect<void> };
+/** The save of a message that a job takes. The first one is what `running` is made of. */
+const isTake = Schema.is(
+  Schema.Struct({ record: Schema.Struct({ msg: Schema.TaggedStruct("input", {}) }) }),
+);
+type Gates = {
+  flow: Effect.Effect<void>;
+  init: Effect.Effect<void>;
+  take: Effect.Effect<void>;
+};
 /** A laptop whose receiver runs, as `kalfa up` does, and a project whose room and jobs can be held back. */
 const world = Effect.fnUntraced(function* (
   draw: Parameters<typeof waitingLab>[0] & { late: number },
   wakes = true,
 ) {
   yield* slowBy(draw.late);
-  const gates: Gates = { flow: Effect.void, init: Effect.void };
+  const gates: Gates = { flow: Effect.void, init: Effect.void, take: Effect.void };
+  const taken = yield* Deferred.make<void>();
   const program = Program.make("/bin/flow").pipe(
     Program.inputs(Input, function* (input) {
       yield* Effect.suspend(() => gates.flow);
@@ -81,6 +90,19 @@ const world = Effect.fnUntraced(function* (
     init: Effect.suspend(() => gates.init),
     flow: { version: version(7), program } as never,
     wakes,
+    ledger: (own) =>
+      Ledger.of({
+        ...own,
+        append: (stream, id, entry, options) => {
+          const save = own.append(stream, id, entry, options);
+          return stream.startsWith("journal/steps/") && isTake(entry.body)
+            ? Effect.suspend(() => gates.take).pipe(
+                Effect.andThen(save),
+                Effect.tap(() => Deferred.succeed(taken, undefined)),
+              )
+            : save;
+        },
+      }),
   });
   const { net } = w;
   net.loses = () => net.down;
@@ -114,7 +136,7 @@ const world = Effect.fnUntraced(function* (
   yield* connect(s);
   const mine = (op: (typeof net.asked)[number]) =>
     op._tag === "prepare" && op.line.source === w.launch;
-  return { ...w, gates, cut, connect, tab, s, mine };
+  return { ...w, gates, taken: Deferred.await(taken), cut, connect, tab, s, mine };
 });
 const alone = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(Effect.scoped, Effect.provide(NodeServices.layer));
@@ -143,6 +165,7 @@ const points = [
   "the receipt is here and the room has not decided",
   "the room decided and the first step has not begun",
   "running is saved and its row is lost",
+  "the project said started and running is lost",
 ] as const;
 // Plants: show nothing on `accepted`; treat a receipt as the answer; forget the send when the connection is lost.
 it.effect.prop(
@@ -161,6 +184,7 @@ it.effect.prop(
             const shown = yield* w.tab(w.s);
             const door = yield* gate;
             if (at === 4) gates.flow = door.wait;
+            if (at === 7) gates.take = door.wait;
             let committed = false;
             let met = false;
             const once = (when: boolean, first: Effect.Effect<unknown, unknown> = Effect.void) =>
@@ -176,6 +200,7 @@ it.effect.prop(
               const first = committed && op._tag === "followJobs";
               if (at === 4) return once(first);
               if (at === 5) return once(first, decided);
+              if (at === 7 && first) return decided;
               return Effect.void;
             };
             net.after = (op) => {
@@ -184,7 +209,7 @@ it.effect.prop(
               if (op._tag === "commit") committed = true;
               return Effect.void;
             };
-            if (at === 6) {
+            if (at >= 6) {
               // The project tells the row, and only the way back loses it.
               net.alters = (reply) => {
                 if (committed && reply._tag === "jobRows" && reply.reply.rows.length)
@@ -195,9 +220,10 @@ it.effect.prop(
             yield* shown.send(type(w.launch), enter);
             // The last points come with the prompt's second look for rows.
             yield* still;
+            if (at === 7) yield* door.open;
             yield* pass(500);
             yield* until("cut " + point, () => net.down);
-            if (at === 6) yield* w.cut;
+            if (at >= 6) yield* w.cut;
             yield* still;
             const waits = at < 2;
             const state = waits ? [] : [connection + " · " + w.launch];
