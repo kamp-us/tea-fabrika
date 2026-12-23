@@ -1029,7 +1029,7 @@ for (const [when, { asked, noted }] of Object.entries(STOPS))
     () =>
       run(
         Effect.gen(function* () {
-          const w = yield* world(["scout"], 20, 1);
+          const w = yield* world(["scout"], 20);
           const brief = yield* filed(w.file, [w.caller]);
           const { commits, serve } = yield* editsOn;
           const at = yield* w.life;

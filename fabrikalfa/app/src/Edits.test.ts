@@ -1514,6 +1514,8 @@ it.effect.each(ENDS)(
             const stand = accepted ? lastOf(accepted) : world.base;
             const last = why !== "refused" ? "b" : edited ? "w1" : undefined;
             const goesOn = last !== undefined && says !== "no" && says !== "no session";
+            // Its place among the turns whose ask the project took. The others were sent no prompt, so their session is still unused.
+            const place = 1 + (edited ? 1 : 0) + (refused === undefined ? 1 : 0);
             world.script.resume.push(...resume);
             Object.assign(world.script, {
               left: accepted ? more(stand, 9) : { ...good, from: stand },
@@ -1524,7 +1526,7 @@ it.effect.each(ENDS)(
             expect(fixed, name).toMatchObject({ _tag: "edited", made: accepted ? 1 : 2 });
             const turn = yield* at.turnOf("f");
             expect(turn, name).toMatchObject({
-              name: goesOn ? at.job : `${at.job}/${edited ? 3 : 2}/${stand}`,
+              name: goesOn || place === 1 ? at.job : `${at.job}/${place}/${stand}`,
               filled: goesOn ? world.base : stand,
               parent: stand,
             });
@@ -1568,6 +1570,59 @@ it.effect(
         const { reference } = yield* at.turnOf("w1");
         expect(world.resumed).toEqual([reference, reference]);
       }
+    }).pipe(Effect.scoped),
+);
+
+// Plant: count every `asked` row in the name of a fresh session.
+it.effect(
+  "F1 a session that no prompt was sent to is used by the next request on the same commit, and never again after that",
+  () =>
+    Effect.gen(function* () {
+      for (const cut of ["no turn", "a cut turn", "an edit and a cut turn"] as const)
+        for (const how of ["project", "gone"] as const)
+          for (const restarts of [false, true]) {
+            const name = JSON.stringify({ cut, how, restarts });
+            const world = yield* building;
+            const at = yield* desk(world);
+            const first = cut === "an edit and a cut turn" ? yield* at.write("w1") : undefined;
+            const stand = first ? lastOf(first) : world.base;
+            if (cut !== "no turn") {
+              world.script.outcome = { how: "stuck" };
+              expect(yield* first ? at.fix("c1") : at.write("c1"), name).toEqual(stuck("cut"));
+              world.script.outcome = DONE;
+            }
+
+            // This one is asked for, and the project never takes it.
+            const start = (id: string) => (cut === "no turn" ? at.startWrite(id) : at.startFix(id));
+            if (how === "project") {
+              world.script.refusal = "denied";
+              expect(yield* at.end(yield* start("b")), name).toEqual(stuck("refused"));
+              world.script.refusal = undefined;
+            } else {
+              world.script.late.set("b", yield* Deferred.make<void>());
+              yield* start("b");
+              yield* settle;
+              world.script.ended.add("b");
+            }
+            if (restarts) yield* at.restart;
+
+            const next = { "no turn": "", "a cut turn": "/2/", "an edit and a cut turn": "/3/" }[
+              cut
+            ];
+            const unused = next === "" ? at.job : at.job + next + stand;
+            // The next one is cut off, so the one after it needs a session of its own again.
+            Object.assign(world.script, {
+              left: first ? more(stand, 9) : good,
+              outcome: { how: "stuck" },
+            });
+            expect(yield* at.fix("f1"), name).toEqual(stuck("cut"));
+            expect((yield* at.turnOf("b")).name, name).toBe(unused);
+            expect(yield* at.turnOf("f1"), name).toMatchObject({ name: unused, filled: stand });
+            world.script.outcome = DONE;
+            expect(yield* at.fix("f2"), name).toMatchObject({ _tag: "edited" });
+            const place = { "no turn": 2, "a cut turn": 3, "an edit and a cut turn": 4 }[cut];
+            expect((yield* at.turnOf("f2")).name, name).toBe(`${at.job}/${place}/${stand}`);
+          }
     }).pipe(Effect.scoped),
 );
 

@@ -12,7 +12,18 @@ import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Process, Program } from "@kalfa/program";
-import { Context, Deferred, Duration, Effect, Layer, Option, Result } from "effect";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import {
+  Context,
+  Deferred,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Result,
+  Schedule,
+  Schema,
+} from "effect";
 import * as FileSystem from "effect/FileSystem";
 
 import {
@@ -32,6 +43,7 @@ import { target } from "./SessionFiles.test-support.ts";
 import { memory, request, world as tickets } from "./Tracker.test-support.ts";
 import { TicketAdmission, tracker } from "./Tracker.ts";
 
+const NOTES = "Use less milk.";
 type Origin = Parameters<Builders<Closed>["issue"]>[0];
 const NAME = "/packs/fabrika/build";
 /** A job that writes one edit and has it checked. Its way to a fix is not named `fix`, since a script with that input promises more than this one does. */
@@ -50,6 +62,18 @@ verify as checker
 @worker: stuck     -> stopped!
 @checker: verified -> verified!
 @checker: failed   -> stopped!
+`;
+/** A job that goes on after each answer of its builder. */
+export const GOES_ON = `from ./work use edit
+
+args    --ticket --by
+inputs  write worker.write
+        repair worker.fix
+
+edit --ticket $ticket --by $by as worker
+
+@worker: edited -> edited
+@worker: stuck  -> stuck
 `;
 /** What the planner left on the ticket. */
 const planned = {
@@ -100,8 +124,8 @@ export const guards = Effect.map(memory, (store) => ({
 }));
 
 /** One project file with one ticket in it, and any number of lives of its runner. */
-export const scene = Effect.gen(function* () {
-  const { real } = yield* world;
+export const sceneOf = Effect.fnUntraced(function* (text: string) {
+  const { real, turn } = yield* world;
   const file = `${yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()}/project.db`;
   const native = (path: string, sign: string, program: typeof edit | typeof verify) => {
     const version = ProgramVersion.make(sign.repeat(64));
@@ -110,7 +134,7 @@ export const scene = Effect.gen(function* () {
   const pack = yield* assemble("fabrika", [
     native("work/edit.fab.ts", "a", edit),
     native("work/verify.fab.ts", "b", verify),
-    { path: "build.fab", bytes: new TextEncoder().encode(JOB) },
+    { path: "build.fab", bytes: new TextEncoder().encode(text) },
   ]);
   const { caller } = yield* mounted(file, pack, true);
   const senders = [caller] as const;
@@ -140,6 +164,7 @@ export const scene = Effect.gen(function* () {
 
   const turns = new Map<string, Origin>();
   const paid: string[] = [];
+  const worked = new Set<string>();
   const running = yield* Deferred.make<void>();
   const script = { ends: false };
 
@@ -178,6 +203,7 @@ export const scene = Effect.gen(function* () {
           yield* real.open(origin, files, store.ledger, (_name, run) => run);
           paid.push(reference);
           yield* real.work(origin);
+          worked.add(reference);
           yield* Deferred.succeed(running, undefined);
         }),
       origin: (reference) =>
@@ -185,8 +211,10 @@ export const scene = Effect.gen(function* () {
           const origin = turns.get(reference);
           return origin ? Effect.succeed(origin) : Effect.fail(new NoSession());
         }),
-      outcome: () =>
-        Effect.sync(() => (script.ends ? { how: "ended", reason: "end_turn" } : undefined)),
+      outcome: (reference) =>
+        Effect.sync(() =>
+          script.ends && worked.has(reference) ? { how: "ended", reason: "end_turn" } : undefined,
+        ),
       resume: () => Effect.succeed(true),
       home: real.home,
     };
@@ -268,6 +296,14 @@ export const scene = Effect.gen(function* () {
       );
     const binding = [...job.versions].find(([program]) => Program.binding(program).name === NAME)!;
     const seen = publicationsOf(ledger, ...binding);
+    /** The job's own step that writes, as the runner started it. */
+    const builderOf = ({ id }: typeof Target.Type) => {
+      const name = Script.childName(id, 0);
+      return Effect.map(read(ledger, ProcessLedger.streamOf(name)), (all) => {
+        const row = all.map(({ body }) => body).find(Schema.is(ProcessLedger.Started));
+        return row?.id && { name, id: row.id, journal: row.journal };
+      });
+    };
     return {
       /** Types the job, which has the work from then on, and sends its builder these in order: the ticket with its plan, or a fix. */
       start: (...sends: readonly ("write" | "fix")[]) =>
@@ -291,15 +327,31 @@ export const scene = Effect.gen(function* () {
           holder = to;
           const messages = {
             write: { _tag: "write", data: { brief, plan: brief.plan! } },
-            fix: { _tag: "repair", data: { notes: "Use less milk." } },
+            fix: { _tag: "repair", data: { notes: NOTES } },
           } as const;
           for (const send of sends)
             yield* runner.submit(to, Program.DeliveryId.make(send), messages[send]);
           return Target.make({ name: to.name, id: to.id, owner: step.to.id });
         }).pipe(live),
-      /** What the job published, once there is an event. */
-      end: (job: typeof Target.Type) =>
-        Effect.map(seen.published(job, 1), (all) => all.map(({ event }) => event)),
+      /** Hands a fix under this id to the job, or straight to its builder. */
+      fix: (job: typeof Target.Type, as: string, straight = false) =>
+        Effect.gen(function* () {
+          const { name, id } = straight ? (yield* builderOf(job))! : job;
+          const to = { name, id, room: "public", computer: place };
+          const data = { notes: NOTES };
+          const _tag = straight ? "fix" : "repair";
+          yield* runner.submit(to, Program.DeliveryId.make(as), { _tag, data });
+        }).pipe(live),
+      /** Waits until the job's builder refused so many messages. */
+      refused: (job: typeof Target.Type, count: number) =>
+        Effect.gen(function* () {
+          const step = yield* builderOf(job);
+          const rows = step ? yield* read(ledger, "journal/" + step.journal) : [];
+          return rows.filter((row) => JSON.stringify(row).includes("step_err")).length >= count;
+        }).pipe(Effect.repeat({ until: (found) => found, schedule: Schedule.spaced("20 millis") })),
+      /** What the job published, once there are so many events. */
+      end: (job: typeof Target.Type, count = 1) =>
+        Effect.map(seen.published(job, count), (all) => all.map(({ event }) => event)),
       rows: Effect.map(read(ledger, "edits/" + project), (all) => all.map(({ body }) => body)),
       /** How many paid turns the project saved a request for. */
       asked: Effect.map(
@@ -308,5 +360,7 @@ export const scene = Effect.gen(function* () {
       ),
     };
   });
-  return { life, paid, running: Deferred.await(running), script, base: real.base };
+  return { life, paid, running: Deferred.await(running), script, turn, base: real.base };
 });
+
+export const scene = sceneOf(JOB);
