@@ -373,10 +373,7 @@ it.effect.prop(
       const { own } = yield* summon(f, "first", { own: [] });
       status(yield* (yield* f.prompt({})).line("named as job"), "accepted");
       const { job, borrowed } = yield* launchOf(f, 1);
-      yield* f.appended(ProcessLedger.streamOf(Script.childName(job.id, 0)));
-      const at = { project: f.project, root: f.root, place: f.computer };
-      yield* activate(f.ledger, at, "second", "from . use rival\nsummon rival as own");
-      if (reopened) yield* f.reopen();
+      // The job uses the process before the file changes.
       expect(yield* f.asked(job)).toBe("goes on");
       yield* Effect.repeat(
         Effect.andThen(
@@ -385,6 +382,21 @@ it.effect.prop(
         ),
         { until: (n) => n > 0 },
       );
+      bound.length = 0;
+      const at = { project: f.project, root: f.root, place: f.computer };
+      yield* activate(f.ledger, at, "second", "from . use rival\nsummon rival as own");
+      if (reopened) yield* f.reopen();
+      status(yield* (yield* f.prompt({})).line("@job go"), "accepted");
+      // The call leaves, or the job saves until when it waits.
+      const waits = Effect.map(f.deadlines(job), ({ size }) => size > 0);
+      yield* Effect.repeat(
+        Effect.andThen(
+          Effect.yieldNow,
+          Effect.map(waits, (waiting) => waiting || bound.length > 0),
+        ),
+        { until: (settled) => settled },
+      );
+      expect(yield* waits, "the job waits").toBe(false);
       expect(new Set(bound)).toEqual(new Set([own!.to.id]));
       expect((yield* launchOf(f, 1)).borrowed).toEqual(borrowed);
     }).pipe(Effect.scoped),
