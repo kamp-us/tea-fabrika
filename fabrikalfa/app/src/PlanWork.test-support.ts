@@ -65,6 +65,21 @@ const events = (body: unknown) =>
       record.msg.value.events.map((saved) => ("event" in saved ? saved.event : saved)),
   });
 
+/** Each event of this name that the job's processes published, once there are `count`. A script looks for its steps' news every ten seconds. */
+export const publishedOn = (ledger: Ledger["Service"]) =>
+  Effect.fnUntraced(function* (event: string, count = 1) {
+    for (let n = 0; n < 60; n++) {
+      const found: Schema.Json[] = [];
+      for (const stream of yield* Stream.runCollect(ledger.streams("journal/")))
+        for (const { body } of yield* Stream.runCollect(ledger.read(stream, Revision.make(0))))
+          for (const { name, data } of events(body)) if (name === event) found.push(data);
+      if (found.length >= count) return found;
+      yield* TestClock.adjust("10 seconds");
+      yield* TestClock.withLive(Effect.sleep("20 millis"));
+    }
+    return yield* Effect.die("no " + event);
+  });
+
 export const scene = Effect.fnUntraced(function* (
   path: string,
   pack: Effect.Success<ReturnType<typeof buildPacks>>,
@@ -156,19 +171,6 @@ export const scene = Effect.fnUntraced(function* (
   );
   const type = (line: string, id?: string) =>
     live(prompt.line(line, id === undefined ? undefined : Program.DeliveryId.make(id)));
-  const { ledger } = trusted!;
-  /** Each event of this name that the job's processes published, once there are `count`. A script looks for its steps' news every ten seconds. */
-  const published = Effect.fnUntraced(function* (event: string, count = 1) {
-    for (let n = 0; n < 60; n++) {
-      const found: Schema.Json[] = [];
-      for (const stream of yield* Stream.runCollect(ledger.streams("journal/")))
-        for (const { body } of yield* Stream.runCollect(ledger.read(stream, Revision.make(0))))
-          for (const { name, data } of events(body)) if (name === event) found.push(data);
-      if (found.length >= count) return found;
-      yield* TestClock.adjust("10 seconds");
-      yield* TestClock.withLive(Effect.sleep("20 millis"));
-    }
-    return yield* Effect.die("no " + event);
-  });
+  const published = publishedOn(trusted!.ledger);
   return { type, asked, chosen, published, plan };
 });
