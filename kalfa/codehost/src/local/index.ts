@@ -15,6 +15,7 @@
  * transaction with the rows it judges by, under its own rule and under the terms the ask came with.
  */
 import { Setting, type SettingGroup } from "@kalfa/config";
+import type { CommitId } from "@kalfa/git/CommitId";
 import type * as Ref from "@kalfa/git/Ref";
 import type { Repository } from "@kalfa/git/Repository";
 import { type Array as Arr, Context, Effect, Layer, type Option, Schema } from "effect";
@@ -165,6 +166,17 @@ export class RefRules extends Context.Service<
 >()("@kalfa/codehost/local/RefRules") {}
 
 /**
+ * An entry that was taken out of the queue: who did it, and under which request, each none when nobody knows.
+ *
+ * @category models
+ */
+export interface Withdrawn {
+  readonly entry: ChangeRequest.QueueEntry;
+  readonly request: Option.Option<string>;
+  readonly account: Option.Option<HostAccount>;
+}
+
+/**
  * The service that reads the host's merge queue. `merge` is the local stand-in for the host's own merge: a host merges by itself, so a
  * program is never given this service.
  *
@@ -173,7 +185,7 @@ export class RefRules extends Context.Service<
 export class Queue extends Context.Service<
   Queue,
   {
-    /** The change request's place in the queue, or none: never queued, or merged. */
+    /** The change request's place in the queue, or none: never queued, merged, or taken out. */
     readonly read: (
       change: ChangeRequest.ChangeRequestId,
     ) => Effect.Effect<Option.Option<ChangeRequest.QueueEntry>, ReadError>;
@@ -184,9 +196,21 @@ export class Queue extends Context.Service<
     readonly merged: (
       change: ChangeRequest.ChangeRequestId,
     ) => Effect.Effect<Option.Option<ChangeRequest.QueueEntry>, ReadError>;
+    /** Every entry of the change request that was taken out, by the order they were asked for. One on its way is not among them until it is settled. */
+    readonly withdrawn: (
+      change: ChangeRequest.ChangeRequestId,
+    ) => Effect.Effect<ReadonlyArray<Withdrawn>, ReadError>;
+    /**
+     * Whether a merge of this very commit has begun that landed or can still land. An entry that only waits has not begun. Asked after a newer
+     * commit was seen on the change request, a no is for good.
+     */
+    readonly begun: (
+      change: ChangeRequest.ChangeRequestId,
+      commit: CommitId,
+    ) => Effect.Effect<boolean, ReadError>;
     /**
      * Merges the oldest entry that may merge now and answers its change request, or none when none may. An entry that may not stays, and
-     * keeps no later one waiting.
+     * keeps no later one waiting. One that was to be taken out as its merge was on its way is settled here: merged, out, or still on its way.
      */
     readonly merge: (
       repository: RepositoryPath,
@@ -195,7 +219,7 @@ export class Queue extends Context.Service<
 >()("@kalfa/codehost/local/Queue") {}
 
 /**
- * A local host over the options' database and repositories: the reads, a writer for host commits, opens, checks and the queue, the patch
+ * A local host over the options' database and repositories: the reads, a writer for host commits, opens, checks, the queue and what leaves it, the patch
  * set read, and the stand-ins for reviews, ref rules and the host's own merge. It holds nothing in memory, so a layer built again over the same files answers the same. It fails
  * `HostUnavailable` when the database cannot be read, and `HostUnreadable` when a used file lacks the local host's tables.
  *
@@ -214,6 +238,7 @@ export const layer = (
   | CodeHost.OpenWriter
   | CodeHost.PostCheckWriter
   | CodeHost.QueueWriter
+  | CodeHost.WithdrawWriter
   | PatchSets
   | Queue
   | RefRules
@@ -238,10 +263,17 @@ export const layer = (
         Context.add(CodeHost.OpenWriter, writerOf("open", write.open)),
         Context.add(CodeHost.PostCheckWriter, writerOf("postCheck", write.postCheck)),
         Context.add(CodeHost.QueueWriter, writerOf("queue", queued.enter)),
+        Context.add(CodeHost.WithdrawWriter, writerOf("withdraw", queued.withdraw)),
         Context.add(PatchSets, Object.freeze({ read: read.patchSets })),
         Context.add(
           Queue,
-          Object.freeze({ read: queued.read, merged: queued.merged, merge: queued.merge }),
+          Object.freeze({
+            read: queued.read,
+            merged: queued.merged,
+            withdrawn: queued.withdrawn,
+            begun: queued.begun,
+            merge: queued.merge,
+          }),
         ),
         Context.add(RefRules, Object.freeze({ read: read.rule, set: write.setRule })),
         Context.add(

@@ -32,6 +32,7 @@ import {
   stamp,
   verify,
 } from "./Send.ts";
+import { refuses } from "./SendResult.ts";
 import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
@@ -232,7 +233,7 @@ export function join(
       refused.id !== row.id ||
       refused.position <= row.position ||
       !Equal.equals(refused.metadata.writer, { _tag: "runner" }) ||
-      !Equal.equals(refused.body, { send, to: target, entry, revision, reason: "denied" })
+      !refuses(refused.body, { send, to: target, entry, revision })
     )
       throw failure("unavailable");
   }
@@ -482,6 +483,11 @@ function details(
     if (!saved) continue;
     const value = Schema.decodeUnknownSync(Saved, strict)(saved);
     const visible = (id: Id) => picture.all.get(id)?.source.point.owner === owner;
+    // A process the script's caller gave it is no step of its own, and no part of this picture.
+    const shown = (slot: number) => {
+      const step = value.children[slot];
+      return !!step && visible(step.id);
+    };
     if (value.waiting && visible(value.waiting.source)) waits.add(value.waiting.reason);
     for (const action of [...value.actions, ...value.reviews.map((r) => r.action)]) {
       if (
@@ -498,9 +504,9 @@ function details(
         routes.length &&
         routes.every(
           (r) =>
-            visible(value.children[r.source]!.id) &&
-            (!r.send || visible(value.children[r.send.slot]!.id)) &&
-            (!r.limit?.refill || visible(value.children[r.limit.refill.source]!.id)),
+            shown(r.source) &&
+            (!r.send || shown(r.send.slot)) &&
+            (!r.limit?.refill || shown(r.limit.refill.source)),
         )
       )
         remaining.push(count.remaining);

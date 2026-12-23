@@ -4,7 +4,7 @@ import { setTimeout } from "node:timers/promises";
 
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import { Errors } from "@kalfa/codehost";
+import { ChangeRequest, Errors, Write } from "@kalfa/codehost";
 import * as changerequest from "@kalfa/fabrika/changerequest";
 import * as Commit from "@kalfa/git/Commit";
 import type { CommitId } from "@kalfa/git/CommitId";
@@ -16,7 +16,7 @@ import { EntryId } from "@kalfa/ledger";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
 import { AcceptedEdits, BranchHosts, ChangeHosts } from "@kalfa/os";
 import { Process, Program } from "@kalfa/program";
-import { ProcessLedger } from "@kalfa/program/ledger";
+import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import {
   Arbitrary,
@@ -150,8 +150,13 @@ const sceneOf = Effect.fnUntraced(function* (from: typeof pack) {
     met: Effect.repeat(Effect.sleep("5 millis"), { until: () => refusals > 0 }),
     text: (at: CommitId, path: string) =>
       Effect.map(git.readText(at, Path.make(path)), Option.getOrUndefined),
-    /** Moves a branch with plain Git, as another person would. */
-    foreign: Effect.fnUntraced(function* (branch: string, from: CommitId, text: string) {
+    /** Moves a branch with plain Git, as another person would. A `new` one is pushed for the first time. */
+    foreign: Effect.fnUntraced(function* (
+      branch: string,
+      from: CommitId,
+      text: string,
+      is: "new" | "there" = "there",
+    ) {
       const tree = yield* git.editTree(
         from,
         new Map([[Path.make("foreign"), new TextEncoder().encode(text)]]),
@@ -164,11 +169,31 @@ const sceneOf = Effect.fnUntraced(function* (from: typeof pack) {
       });
       yield* git.moveRef({
         ref: Ref.toRef(Ref.BranchName.make(branch)),
-        from: Option.some(from),
+        from: is === "new" ? Option.none() : Option.some(from),
         to: id,
       });
       return id;
     }),
+    /** Opens a change by hand, with no process that asks for it. */
+    openBy: (branch: string) =>
+      Context.get(host.context, ChangeHosts)
+        .opener(repository)
+        .pipe(
+          Effect.flatMap((writer) =>
+            writer.write(
+              Write.Write.open(
+                repository,
+                new ChangeRequest.OpenAsk({
+                  source: { repository, name: Ref.BranchName.make(branch) },
+                  target: Ref.BranchName.make("main"),
+                  title: "theirs",
+                  description: "",
+                  draft: false,
+                }),
+              ),
+            ),
+          ),
+        ),
   };
 });
 const scene = sceneOf(pack);
@@ -195,7 +220,10 @@ const proposeOne = Effect.fnUntraced(function* (
   expect((yield* app.submit(to, "d1", { _tag: "propose", data }))._tag).toBe("accepted");
   const pushed = Effect.gen(function* () {
     const [only] = yield* app.events(target, 1);
-    expect(only!.event).toMatchObject({ name: "pushed", data: { ...asker, request: "d1" } });
+    expect(only!.event).toMatchObject({
+      name: "pushed",
+      data: { asker: { ...asker, request: "d1" } },
+    });
     const made = yield* f.historyOf("fabrikalfa/" + job, f.root);
     expect(made.map(({ message }) => message)).toEqual(messages(commits));
   });
@@ -269,8 +297,7 @@ it.effect.prop(
               ...receipt,
               patchSet: 1,
               commit: head,
-              ...askerOf(1),
-              request: "d1",
+              asker: { ...askerOf(1), request: "d1" },
             }),
           );
           expect(yield* app.events(target, 1)).toEqual(wanted);
@@ -311,13 +338,18 @@ it.effect.prop(
               ...receipt,
               patchSet: set.number,
               commit: last,
-              ...askerOf(3),
-              request: "d3",
+              asker: { ...askerOf(3), request: "d3" },
             }),
           );
           expect(yield* app.events(target, 3)).toEqual(wanted);
 
           const found = yield* f.foreign(branch, last, "someone else");
+          // Nobody asked for this one, so the job that pushed last hears of it, and the next request still ends as moved.
+          const outside = { ...receipt, account: null, asker: null };
+          wanted.push(
+            stamped(b, "pushed", { ...outside, patchSet: set.number + 1, commit: found }),
+          );
+          expect(yield* app.events(target, 4)).toEqual(wanted);
           yield* send("d4", {
             _tag: "push",
             data: {
@@ -329,7 +361,7 @@ it.effect.prop(
             },
           });
           wanted.push(stamped(b, "moved", { ...askerOf(4), request: "d4", expected: last, found }));
-          expect(yield* app.events(target, 4)).toEqual(wanted);
+          expect(yield* app.events(target, 5)).toEqual(wanted);
           return { last, found };
         }),
       );
@@ -349,7 +381,7 @@ it.effect.prop(
       wanted.push(
         stamped(a, "refused", { ...askerOf(5), request: "d5", why: "moved", head: next.last }),
       );
-      expect(yield* app.events(target, 5)).toEqual(wanted);
+      expect(yield* app.events(target, 6)).toEqual(wanted);
       expect((yield* f.historyOf(branch, f.root)).at(-1)?.id).toBe(next.found);
       expect(yield* f.changesOf(branch)).toHaveLength(1);
     }).pipe(
@@ -379,6 +411,7 @@ const titled = Arbitrary.all({
 for (const [what, cuts] of [
   ["commits", ["read", "commit", "open", "opened"]],
   ["no commits", ["read", "open", "opened"]],
+  ["no commits, on a branch a person pushed", ["read", "open", "opened"]],
 ] as const)
   it.effect.prop(
     `A1 a propose with no title and no description, cut and resumed, makes one change with the title its request gives and an empty description (${what})`,
@@ -398,7 +431,9 @@ for (const [what, cuts] of [
         );
         const ids = yield* f.edits.accept(asker, f.root, proposed);
         const whole = { ...asker, base: f.root, commits: ids };
-        const before = what === "commits" ? 0 : 1;
+        const before = what === "no commits" ? 1 : 0;
+        const theirs = what === "no commits, on a branch a person pushed";
+        const pushed = theirs ? yield* f.foreign(branch, f.root, top.message, "new") : undefined;
         const target = yield* Effect.scoped(
           Effect.gen(function* () {
             const app = yield* f.open("caller");
@@ -408,7 +443,8 @@ for (const [what, cuts] of [
               expect(answer._tag).toBe("accepted");
             });
             let data: Schema.Json = whole;
-            // Only a publish that stopped halfway leaves a branch to open a change on with no commits.
+            // The commits are on the branch already: from a publish that stopped halfway, or from a person. A typed line has no `commits` key.
+            if (pushed) data = { ...asker, base: pushed };
             if (what === "no commits") {
               f.fail("denied");
               yield* send("halfway", whole);
@@ -429,14 +465,20 @@ for (const [what, cuts] of [
         const app = yield* f.open("caller");
         const event = (yield* app.events(target, before + 1))[before]?.event;
         const made = yield* f.historyOf(branch, f.root);
-        expect(made.map(({ message }) => message)).toEqual(messages(proposed));
+        expect(made.map(({ message }) => message)).toEqual(
+          theirs ? [top.message] : messages(proposed),
+        );
         const changes = yield* f.changesOf(branch);
         expect(changes.map(({ title, description }) => ({ title, description }))).toEqual([
           { title: what === "commits" ? top.title : branch, description: "" },
         ]);
         expect(event).toMatchObject({
           name: "pushed",
-          data: { ...asker, request: "d1", change: changes[0]!.number, commit: made.at(-1)!.id },
+          data: {
+            asker: { ...asker, request: "d1" },
+            change: changes[0]!.number,
+            commit: made.at(-1)!.id,
+          },
         });
       }).pipe(
         Effect.scoped,
@@ -445,6 +487,154 @@ for (const [what, cuts] of [
       ),
     depth,
   );
+
+/** What the room reads of an event. */
+const said = ({ event }: { readonly event: { readonly _tag: string } }) => {
+  const { name, data } = Schema.decodeUnknownSync(
+    Schema.Struct({ name: Schema.String, data: Schema.Json }),
+  )(event);
+  return Program.wordsFrom(changerequest.declaration, { name, data });
+};
+const failed = (why: string) => ({
+  _tag: "step",
+  result: "failed",
+  text: "failed to publish: " + why,
+});
+const short = (commit: string) => commit.slice(0, 7);
+
+// https://github.com/kamp-us/tea-fabrika/issues/4307. Plants: make `commits` required again; save each move, as before; say "someone else moved
+// the branch" of a base typed wrong.
+it.effect.prop(
+  "P5 and P6 a person pushes a branch, starts its writer and types the propose: each wrong base is told where the branch is, the right one after it opens the one change, and the saved request names no commits",
+  {
+    job: Arbitrary.schema(word),
+    wrong: Arbitrary.array(
+      Arbitrary.schema(Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u))),
+      { maxLength: 3 },
+    ),
+  },
+  ({ job, wrong }) =>
+    Effect.gen(function* () {
+      const f = yield* scene;
+      const branch = "fabrikalfa/" + job;
+      const COMMIT = yield* f.foreign(branch, f.root, "Say hello", "new");
+      const app = yield* f.open("caller");
+      const { target } = yield* app.start("change", branch);
+      const lineOf = (base: string) =>
+        `@change propose --job hand --turn 1 --base ${base} --title "My first change"`;
+      for (const [n, base] of wrong.entries()) {
+        expect(yield* app.type(lineOf(base))).toMatchObject({ _tag: "accepted" });
+        const events = yield* app.events(target, n + 1);
+        expect(events.at(-1)!.event).toMatchObject({
+          name: "moved",
+          data: { job: "hand", turn: "1", expected: base, found: COMMIT },
+        });
+        expect(said(events.at(-1)!)).toEqual(
+          failed(`the branch is at ${short(COMMIT)}, not at ${short(base)}`),
+        );
+        expect(yield* f.changesOf(branch)).toEqual([]);
+      }
+      expect(yield* app.type(lineOf(COMMIT))).toMatchObject({ _tag: "accepted" });
+      const events = yield* app.events(target, wrong.length + 1);
+      const changes = yield* f.changesOf(branch);
+      expect(changes).toMatchObject([
+        { title: "My first change", description: "", sets: [{ number: 1, commit: COMMIT }] },
+      ]);
+      const { number } = changes[0]!;
+      expect(events.at(-1)!.event).toMatchObject({
+        name: "pushed",
+        data: {
+          asker: { job: "hand", turn: "1" },
+          change: number,
+          patchSet: 1,
+          commit: COMMIT,
+          account,
+        },
+      });
+      expect(said(events.at(-1)!)).toEqual({
+        _tag: "notice",
+        text: `pushed ${short(COMMIT)}, patch set 1 of change ${number}`,
+      });
+      const asked = (yield* read(app.ledger, InboxLedger.streamOf(target.name))).flatMap(
+        ({ body }) => {
+          const mail = Schema.decodeUnknownOption(ProcessLedger.Addressed)(body);
+          return Option.toArray(Option.map(mail, ({ message }) => message));
+        },
+      );
+      expect(asked).toContainEqual({
+        _tag: "propose",
+        data: { job: "hand", turn: "1", base: COMMIT, title: "My first change" },
+      });
+      expect((yield* f.historyOf(branch, f.root)).map(({ id }) => id)).toEqual([COMMIT]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
+      TestClock.withLive,
+    ),
+  depth,
+);
+
+// Plants: hand a change from a branch to itself to the host, and it is told as a missing right; say "already open" of any change.
+it.effect.prop(
+  "P1 what a person reads after a propose on a pushed branch is true of where the branch was, whose it was and what was on it",
+  { job: Arbitrary.schema(word), other: Arbitrary.schema(word) },
+  ({ job, other }) =>
+    Effect.gen(function* () {
+      const f = yield* scene;
+      const app = yield* f.open("caller");
+      const rows = {
+        base: "",
+        gone: "there is nothing to publish",
+        moved: "",
+        claimed: "this program may not write that branch",
+        change: "the branch already has a change request",
+        outside: "this program may not write that branch",
+        itself: "a change cannot go from a branch to itself",
+      } as const;
+      for (const [row, why] of Object.entries(rows)) {
+        const branch = (row === "outside" ? "other/" : "fabrikalfa/") + job + "-" + row;
+        const at = row === "gone" ? branch + "-elsewhere" : branch;
+        const base = yield* f.foreign(at, f.root, other, "new");
+        const propose = { _tag: "propose", data: { job, turn: "turn", base } } as const;
+        const found = row === "moved" ? yield* f.foreign(branch, base, job + " more") : base;
+        if (row === "claimed" || row === "change") {
+          const first = yield* app.start("first-" + row, branch);
+          // One claims the branch and opens nothing. The other's change is there before anybody asks.
+          if (row === "claimed") f.fail("denied");
+          else yield* f.openBy(branch);
+          yield* app.submit(first.to, "d-first-" + row, propose);
+          yield* app.events(first.target, 1);
+          f.fail("none");
+        }
+        const { to, target } = yield* app.start(
+          "writer-" + row,
+          branch,
+          row === "itself" ? { target: branch } : {},
+        );
+        yield* app.submit(to, "d-" + row, propose);
+        const [event] = yield* app.events(target, 1);
+        const changes = yield* f.changesOf(branch);
+        expect(said(event!), row).toEqual(
+          row === "base"
+            ? {
+                _tag: "notice",
+                text: `pushed ${short(base)}, patch set 1 of change ${changes[0]!.number}`,
+              }
+            : failed(
+                row === "moved" ? `the branch is at ${short(found)}, not at ${short(base)}` : why,
+              ),
+        );
+        expect(changes, row).toHaveLength(row === "base" || row === "change" ? 1 : 0);
+        // The program answers this one by itself. No host is asked, so none can answer.
+        if (row === "itself") expect(yield* app.answersTo(target)).toEqual([]);
+      }
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
+      TestClock.withLive,
+    ),
+  depth,
+);
 
 for (const at of ["first commit", "later commit", "open"] as const)
   it.effect.prop(
@@ -512,8 +702,7 @@ for (const at of ["first commit", "later commit", "open"] as const)
               change: changes[0]!.number,
               patchSet: 1,
               commit: made.at(-1)!.id,
-              ...asker,
-              request: "d1",
+              asker: { ...asker, request: "d1" },
               account,
             },
           },
@@ -642,8 +831,7 @@ it.effect.prop(
                 change: change!.number,
                 patchSet: 1,
                 commit,
-                ...asker,
-                request: "ask" + n,
+                asker: { ...asker, request: "ask" + n },
                 account,
               },
             },
@@ -751,7 +939,7 @@ for (const at of ["message", "data"] as const)
           const head = (yield* f.historyOf(branch, f.root)).at(-1)?.id;
           expect(event).toMatchObject({
             name: "pushed",
-            data: { ...asker, request: "d" + n, commit: head },
+            data: { asker: { ...asker, request: "d" + n }, commit: head },
           });
           return head;
         });
@@ -792,7 +980,7 @@ for (const other of ["job", "message", "id", "process"] as const)
               const changed = {
                 ...data,
                 ...(other === "job" ? { job: data.job + "x" } : {}),
-                ...(other === "message" ? { commits: [...data.commits, f.root] } : {}),
+                ...(other === "message" ? { commits: [...(data.commits ?? []), f.root] } : {}),
               };
               const wrong = call({
                 ...input,
@@ -980,8 +1168,12 @@ for (const when of [
             expect(rows).toHaveLength(n);
             const { event, identity } = rows[n - 1]!;
             expect(identity).toEqual({ _tag: "stamped", senders: [f.caller] });
-            expect(event).toMatchObject({ data: { ...asker, request: "n" + n } });
-            if (event._tag === "event" && event.name === "pushed") return n;
+            const own = { ...asker, request: "n" + n };
+            if (event._tag === "event" && event.name === "pushed") {
+              expect(event).toMatchObject({ data: { asker: own } });
+              return n;
+            }
+            expect(event).toMatchObject({ data: own });
             expect(event).toMatchObject({
               name: "refused",
               data: { why: expect.stringMatching(/^(?:busy|none)$/u) },
@@ -1036,7 +1228,12 @@ for (const when of ["the first look", "the answer"] as const)
               ? { name: "refused", data: { ...asker, request: "d1", why: "denied", head: null } }
               : {
                   name: "pushed",
-                  data: { ...asker, request: "d1", change: change!.number, patchSet: 1, commit },
+                  data: {
+                    asker: { ...asker, request: "d1" },
+                    change: change!.number,
+                    patchSet: 1,
+                    commit,
+                  },
                 },
             identity: { _tag: "stamped", senders: [f.caller] },
           };
@@ -1102,8 +1299,7 @@ it.effect.prop(
             _tag: "event",
             name: "pushed",
             data: expect.objectContaining({
-              job: job + (n + 1),
-              request: "d" + (n + 1),
+              asker: expect.objectContaining({ job: job + (n + 1), request: "d" + (n + 1) }),
               patchSet: set.number,
               commit: set.commit,
             }),
@@ -1221,7 +1417,8 @@ for (const when of ["the first look", "the answer"] as const)
         ]);
         expect(yield* app.answersTo(lost.target)).toEqual([]);
         expect(f.writes()).toBe(early ? each : 2 * each);
-        expect(yield* app.outcomeOf(held.target, "d1"), "told").toBe(null);
+        // An answer that is sent may still not be taken in, so how it ended stays known until the next request.
+        expect(yield* app.outcomeOf(held.target, "d1"), "sent").toMatchObject(pushed);
         expect(yield* app.outcomeOf(lost.target, "d2"), "not told").toEqual(ended);
         // Closed for good, it is never told, so nothing is kept for it either.
         yield* app.close(lost.target);
@@ -1286,6 +1483,8 @@ it.effect.prop(
       yield* Deferred.succeed(down, undefined);
       yield* ask(other, "d2");
       expect(yield* told(other.target)).toMatchObject([{ request: "d2", answer: pushed }]);
+      // Its change is watched for as long as it runs, and this law counts the looks for the first one.
+      yield* app.close(other.target);
       if (again !== "once back") yield* resends[0]!;
       yield* Effect.sleep(Duration.times(poll, 8));
       const looks = app.looks();
@@ -1505,7 +1704,7 @@ it.effect.prop(
       const good = { _tag: "propose", data: { ...data, base: f.root } };
       expect((yield* app.submit(to, "d2", good))._tag).toBe("accepted");
       expect((yield* app.events(target, 1)).map(({ event }) => event)).toMatchObject([
-        { name: "pushed", data: { ...asker, request: "d2" } },
+        { name: "pushed", data: { asker: { ...asker, request: "d2" } } },
       ]);
     }).pipe(
       Effect.scoped,
@@ -1515,53 +1714,61 @@ it.effect.prop(
   { arbitrary: { ...depth.arbitrary, runs: runsFor({ fast: 3, full: 6 }) } },
 );
 
+/** A bare Git repository with one commit on main, and the project's own processes on it. */
+const processes = Effect.gen(function* () {
+  const root = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+  const git = (...args: string[]) =>
+    execFileSync("git", ["--git-dir", root + "/repo.git", ...args], {
+      encoding: "utf8",
+      input: "",
+    }).trim();
+  git("init", "--quiet", "--bare");
+  const identity = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"];
+  const tree = git("hash-object", "-w", "-t", "tree", "--stdin");
+  const base = git(...identity, "commit-tree", tree, "-m", "seed");
+  git("update-ref", "refs/heads/main", base);
+  // Node's own handle signals this one child and nothing else: no pid read back, and no process group.
+  const start = (mode: string) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const child = spawn(
+          process.execPath,
+          [import.meta.dirname + "/Changes.process.test-support.ts", mode, root, base],
+          { stdio: ["ignore", "inherit", "inherit"] },
+        );
+        const ended = new Promise<string>((resolve) => {
+          child.once("exit", (code, signal) => resolve(signal ?? String(code)));
+        });
+        const running = () => child.exitCode === null && child.signalCode === null;
+        return { child, ended, running };
+      }),
+      ({ child, ended, running }) =>
+        Effect.promise(async () => {
+          if (running()) child.kill("SIGKILL");
+          await ended;
+        }),
+    );
+  /** Runs one until it did its part, then kills it. */
+  const killed = Effect.fnUntraced(function* (mode: string) {
+    const { child, ended, running } = yield* start(mode);
+    yield* Effect.promise(async () => {
+      while (![`landed-${mode}`, "target"].every((key) => existsSync(root + "/" + key))) {
+        if (!running()) throw new Error(mode + " ended by itself");
+        await setTimeout(10);
+      }
+    });
+    expect(child.kill("SIGKILL")).toBe(true);
+    expect(yield* Effect.promise(() => ended)).toBe("SIGKILL");
+  });
+  return { root, git, base, start, killed };
+});
+
 it.live(
   "A3 scenario: killed after the branch, after a later commit and after the open, a publish still makes one change with one patch set",
   () =>
     Effect.gen(function* () {
-      const root = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
-      const git = (...args: string[]) =>
-        execFileSync("git", ["--git-dir", root + "/repo.git", ...args], {
-          encoding: "utf8",
-          input: "",
-        }).trim();
-      git("init", "--quiet", "--bare");
-      const identity = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"];
-      const tree = git("hash-object", "-w", "-t", "tree", "--stdin");
-      const base = git(...identity, "commit-tree", tree, "-m", "seed");
-      git("update-ref", "refs/heads/main", base);
-      // Node's own handle signals this one child and nothing else: no pid read back, and no process group.
-      const start = (mode: string) =>
-        Effect.acquireRelease(
-          Effect.sync(() => {
-            const child = spawn(
-              process.execPath,
-              [import.meta.dirname + "/Changes.process.test-support.ts", mode, root, base],
-              { stdio: ["ignore", "inherit", "inherit"] },
-            );
-            const ended = new Promise<string>((resolve) => {
-              child.once("exit", (code, signal) => resolve(signal ?? String(code)));
-            });
-            const running = () => child.exitCode === null && child.signalCode === null;
-            return { child, ended, running };
-          }),
-          ({ child, ended, running }) =>
-            Effect.promise(async () => {
-              if (running()) child.kill("SIGKILL");
-              await ended;
-            }),
-        );
-      for (const mode of Object.keys(kills)) {
-        const { child, ended, running } = yield* start(mode);
-        yield* Effect.promise(async () => {
-          while (![`landed-${mode}`, "target"].every((key) => existsSync(root + "/" + key))) {
-            if (!running()) throw new Error(mode + " ended by itself");
-            await setTimeout(10);
-          }
-        });
-        expect(child.kill("SIGKILL")).toBe(true);
-        expect(yield* Effect.promise(() => ended)).toBe("SIGKILL");
-      }
+      const { root, git, base, start, killed } = yield* processes;
+      for (const mode of Object.keys(kills)) yield* killed(mode);
       const last = yield* start("finish");
       expect(yield* Effect.promise(() => last.ended)).toBe("0");
 
@@ -1583,10 +1790,48 @@ it.live(
           {
             _tag: "event",
             name: "pushed",
-            data: { repository, change: 1, patchSet: 1, commit, ...asker, request: "d1", account },
+            data: {
+              repository,
+              change: 1,
+              patchSet: 1,
+              commit,
+              asker: { ...asker, request: "d1" },
+              account,
+            },
           },
         ],
       });
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+// O8. https://github.com/kamp-us/tea-fabrika/issues/3838. Plants: start each watch from the newest set and not from the last one told; start a
+// watch only from a publish.
+it.live(
+  "O8 scenario: a plain `git push` while the project is down is told once after it starts, and still once when it is killed right after that",
+  () =>
+    Effect.gen(function* () {
+      const { root, git, start, killed } = yield* processes;
+      yield* killed("opened");
+      const ours = git("rev-parse", "refs/heads/" + branch);
+      const run = (...args: string[]) => execFileSync("git", args, { encoding: "utf8", input: "" });
+      run("clone", "--quiet", "--branch", branch, root + "/repo.git", root + "/work");
+      const work = (...args: string[]) => run("-C", root + "/work", ...args).trim();
+      const identity = ["-c", "user.name=PRIVATE", "-c", "user.email=person@example.invalid"];
+      work(...identity, "commit", "--quiet", "--allow-empty", "-m", "by hand");
+      work("push", "--quiet", "origin", branch);
+      const theirs = work("rev-parse", "HEAD");
+      expect(git("rev-parse", "refs/heads/" + branch)).toBe(theirs);
+      yield* killed("told");
+      const last = yield* start("after");
+      expect(yield* Effect.promise(() => last.ended)).toBe("0");
+      const { events } = Schema.decodeUnknownSync(Seen)(readFileSync(root + "/seen", "utf8"));
+      const pushed = { repository, change: 1 };
+      expect(events).toEqual(
+        [
+          { ...pushed, patchSet: 1, commit: ours, asker: { ...asker, request: "d1" }, account },
+          { ...pushed, patchSet: 2, commit: theirs, asker: null, account: null },
+        ].map((data) => ({ _tag: "event", name: "pushed", data })),
+      );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
@@ -1598,12 +1843,17 @@ it.live(
       const probed = probe([
         { service: changerequest.Publish, contract: changerequest.publish },
         { service: changerequest.Outcome, contract: changerequest.outcome },
+        { service: changerequest.Outside, contract: changerequest.outside },
       ]);
       const f = yield* sceneOf(packWith([probed.file]));
       const app = yield* f.open("caller", { beside: yield* f.beside("probe") });
       yield* app.startOther("probe as p", "/public", "probe");
       const [keys] = yield* probed.found(1);
-      expect(app.ports).toEqual([changerequest.Publish.key, changerequest.Outcome.key]);
+      expect(app.ports).toEqual([
+        changerequest.Publish.key,
+        changerequest.Outcome.key,
+        changerequest.Outside.key,
+      ]);
       expect(keys).toContain(changerequest.Publish.key);
       expect(keys).not.toContain(BranchHosts.key);
       expect(keys).not.toContain(ChangeHosts.key);

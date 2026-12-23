@@ -5,7 +5,7 @@ import * as Ref from "@kalfa/git/Ref";
 import type { Edit } from "@kalfa/git/Repository";
 import type { TreeId } from "@kalfa/git/Tree";
 import type { ProjectId } from "@kalfa/identity";
-import { child, EntryId, EntryName, Ledger, type Transaction } from "@kalfa/ledger";
+import { EntryId, Ledger, type Transaction } from "@kalfa/ledger";
 import { Array, Effect, Equal, Match, Option, Redacted, Result, Schema } from "effect";
 
 import { type AcceptedEdit, AcceptedEdits, startIn } from "./AcceptedEdits.ts";
@@ -25,12 +25,17 @@ import {
   Answer,
   append,
   type Asked,
+  attemptOf,
   Cause,
   confirmed,
   get,
   issuerOf,
   keyOf,
+  madeBy,
+  nextCommit,
+  nextTry,
   ownerOf,
+  ownerOfRequest,
   pushedTo,
   requestsOf,
   type Row,
@@ -39,7 +44,8 @@ import { digest } from "./Send.ts";
 import { strict } from "./TreeLedger.ts";
 
 const from = { job: Schema.NonEmptyString, turn: Schema.NonEmptyString, target: Ref.BranchName };
-/** One accepted request of the change writer. It names the commits of an accepted edit, and never holds a file. A propose with no commits only opens the change. */
+/** One accepted request of the change writer. It names the commits of an accepted edit, and never holds a file. A propose with no commits only opens the change, on
+ * the commit the branch is at: one an earlier try left there, or one a person pushed, whose branch this process then takes over. */
 const Ask = Schema.TaggedUnion({
   propose: {
     ...from,
@@ -226,7 +232,7 @@ const changesOf = (b: Binding) =>
       Read.Read.changeRequests(b.repository, new ChangeRequest.Filter({ source: sourceOf(b) })),
     ),
   );
-const headOf = ({ repository, branch }: Binding) =>
+const headOf = ({ repository, branch }: Pick<Binding, "repository" | "branch">) =>
   BranchHosts.use((hosts) => hosts.head(repository, branch));
 
 type Change = ChangeRequest.ChangeRequest;
@@ -265,7 +271,9 @@ const accept = Effect.fnUntraced(function* (run: Run) {
   const { b, ask } = run;
   const start = Ask.match(ask, { propose: ({ base }) => base, push: ({ parent }) => parent });
   const last = yield* commit((tx) => confirmed(tx, placeOf(b)));
+  // This writer's own commit. The one a takeover goes on from is a person's until the claim is saved, so no refusal here names it.
   let head = Ask.guards.push(ask) || last === start ? start : null;
+  let branchIs: Asked["branchIs"] = "held";
   const edits = yield* AcceptedEdits;
   const { claimed, name } = yield* commit((tx) =>
     Result.gen(function* () {
@@ -291,13 +299,20 @@ const accept = Effect.fnUntraced(function* (run: Run) {
   let steps: readonly Step[];
   let title: string | null = null;
   if (Ask.guards.propose(ask)) {
+    // Such a change holds nothing, and its writer would claim a branch that others merge into.
+    if (ask.target === b.branch) return yield* refuse("denied", head);
     const at = yield* asking(headOf(b));
     // Our own branch from a publish that stopped halfway is the place to go on, never a branch to make.
     const goesOn = claimed && (Option.isSome(at) || last !== null);
-    if (goesOn && !Option.contains(at, start)) return yield* movedTo(Option.some(start), at, last);
+    // A branch a person pushed, with no writer yet. It is taken over at the exact commit they name, and at no other.
+    const takesOver = !claimed && !name && Option.isSome(at);
+    if ((goesOn || takesOver) && !Option.contains(at, start))
+      return yield* movedTo(Option.some(start), at, last);
     if (goesOn) head = start;
-    if (!name && head === null) return yield* refuse("empty", head);
+    else if (!takesOver) branchIs = "new";
+    if (!name && head === null && !takesOver) return yield* refuse("empty", head);
     const changes = yield* asking(changesOf(b));
+    // Only a writer that claimed the branch before may find its own change on it.
     if (changes.length && !goesOn) return yield* refuse("exists", head);
     steps = yield* reading;
     title = ask.title ?? titleOf(steps[0]?.message ?? "") ?? b.branch;
@@ -306,6 +321,11 @@ const accept = Effect.fnUntraced(function* (run: Run) {
       return yield* refuse("exists", head);
     // The title is compared after a read, so it must come back as it was asked.
     if (!isKept(title)) return yield* refuse("host", head, { _tag: "BadTitle" });
+    // A mistyped target would use the branch up: once it is claimed, no other process may have it.
+    if (takesOver) {
+      const target = yield* asking(headOf({ repository: b.repository, branch: ask.target }));
+      if (Option.isNone(target)) return yield* refuse("host", head, { _tag: "NoSuchBranch" });
+    }
   } else {
     const change = yield* asking(readChange(b, ask.change));
     if (!isLive(yield* ourChange(b, ask.change, change, start)))
@@ -328,7 +348,7 @@ const accept = Effect.fnUntraced(function* (run: Run) {
     senders: readersOf(b.senders),
     target: ask.target,
     title,
-    branchIs: head === null ? "new" : "held",
+    branchIs,
     parent: start,
     edit: name?.edit.edit ?? null,
     commits: steps.map(({ accepted, tree, message }) => ({ accepted, tree, message })),
@@ -363,7 +383,8 @@ const find = Effect.fnUntraced(function* ({ b }: Run, want: Expected) {
   const elsewhere = movedTo(want.at, found, Option.getOrNull(want.at));
   if (Option.isNone(found)) return yield* elsewhere;
   const made = yield* ChangeHosts.use((hosts) => hosts.commit(b.repository, found.value)).pipe(
-    Effect.mapError(wait),
+    // Nobody can ever read it, so to wait for it would be to wait for good.
+    Effect.mapError((error) => (error._tag === "NoText" ? elsewhere : wait(error))),
   );
   return made.parents.length === 1 &&
     made.parents[0] === want.parent &&
@@ -372,15 +393,6 @@ const find = Effect.fnUntraced(function* ({ b }: Run, want: Expected) {
     ? found
     : yield* elsewhere;
 });
-
-const attemptOf = ({ owner }: Run, step: number, count: number) =>
-  child(EntryName.make(["commit", step, count].join("-")), owner);
-/** Tries are numbered from 1 with no gap. */
-const nextTry = (tx: Transaction, stream: string, key: (count: number) => EntryId) => {
-  let count = 1;
-  while (Option.isSome(tx.get(stream, key(count)))) count++;
-  return count;
-};
 
 /** `files` is run only when the look at the branch shows that the commit must be made, so one that landed needs no file any more. */
 const land = Effect.fnUntraced(function* (
@@ -394,9 +406,7 @@ const land = Effect.fnUntraced(function* (
   if (Option.isSome(saved)) return saved.value.commit;
   const settle = (id: CommitId, recovered: boolean) =>
     Effect.as(save(run, { _tag: "settled", ...rowOf(run), step, commit: id, recovered }, step), id);
-  const count = yield* commit((tx) =>
-    Result.succeed(nextTry(tx, "os/branch-writes", (n) => attemptOf(run, step, n))),
-  );
+  const count = yield* commit((tx) => Result.succeed(nextCommit(tx, run.owner, step)));
   if (count > 1) {
     const ours = yield* find(run, want);
     if (Option.isSome(ours)) return yield* settle(ours.value, true);
@@ -410,7 +420,7 @@ const land = Effect.fnUntraced(function* (
     onSome: () => new HostCommit.OnBranch({ branch: b.branch, parent }),
   });
   const wrote = yield* Effect.result(
-    BranchWrites.bind({ ...b, attempt: attemptOf(run, step, count) }).commit({
+    BranchWrites.bind({ ...b, attempt: attemptOf(run.owner, step, count) }).commit({
       repository: b.repository,
       on,
       message: want.message,
@@ -572,7 +582,7 @@ const publish = Effect.fnUntraced(function* (b: Binding, ask: Ask) {
     ask,
     content: yield* digest(ask),
     claim: keyOf("claimed", EntryId.make(yield* digest([repository, branch]))),
-    owner: EntryId.make(yield* digest([project, name, id, request])),
+    owner: yield* ownerOfRequest({ project, name, id, request }),
   };
   const saved = yield* commit((tx) =>
     Result.all({
@@ -633,6 +643,7 @@ export const Publications = {
   bind,
   owned,
   pushed: pushedTo,
+  madeBy,
   requests: requestsOf,
   dates: commitDates,
 };

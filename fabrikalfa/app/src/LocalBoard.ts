@@ -2,7 +2,6 @@ import { ApplyLocal, local } from "@kalfa/fabrika/tickets/providers/local";
 import { brief } from "@kalfa/fabrika/tickets/read_ticket";
 import { Receipt } from "@kalfa/fabrika/tickets/sync_log";
 import type { Database } from "@kalfa/ledger/sqlite";
-import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
@@ -107,10 +106,7 @@ export const bindLocal = Effect.fn("LocalBoard.bind")(function* (
             Effect.catchTag(
               "TicketFailure",
               ({ reason }): Effect.Effect<typeof local.answer.Type> =>
-                // The program asks again for up to a minute. A project that opens must not wait for that.
-                reason === "unavailable"
-                  ? Effect.as(ProcessLedger.parked, { _tag: "unavailable" })
-                  : Effect.succeed(missed(reason)),
+                Effect.succeed(reason === "unavailable" ? { _tag: "unavailable" } : missed(reason)),
             ),
           ),
   });

@@ -48,12 +48,14 @@ A rule in a project's relationships that selects the branches a program may writ
 _Avoid_: branch prefix, naming convention, host protection
 
 **Delivery**:
-One request to land one commit, from the first message that asked for it to the verified merge.
+One request to land one commit, from the first message that asked for it to the verified merge, or to the end that
+came first: another commit took its place, somebody took it out of the queue, or it can no longer merge.
 _Avoid_: deployment, publish, release
 
 **Delivery attempt**:
 The saved intent to ask the host once to queue a **delivery**'s change. Every attempt of one delivery asks under the
-same name, so a host that keeps its first answer makes one entry only.
+same name, so a host that keeps its first answer makes one entry only. A delivery that ends without a merge takes that
+entry out before it says so.
 _Avoid_: retry, job
 
 **Root**:
@@ -94,6 +96,10 @@ The hint the project sends a computer when a **room** its person has joined gets
 else. Each open prompt there reads the room again, with its **access** checked then. A lost wake is caught by the
 prompt's own look every ten seconds, or at once when the computer's connection comes back.
 _Avoid_: notification, push, event, ping
+
+**Borrowed line**:
+A script's line that starts or ends at a process its caller gave it. It stays on that process's id.
+_Avoid_: lent route, remote edge, subscription
 
 **Watch**:
 What a computer keeps in memory for a script job that waits, and for each room's flow: it looks every ten seconds

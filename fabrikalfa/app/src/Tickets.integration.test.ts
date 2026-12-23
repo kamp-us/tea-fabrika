@@ -1,21 +1,22 @@
-// K1 to K8 of ticket 4206: people file and read tickets on a real project file, through the ticket host that the app installs.
+// K1 to K9 of tickets 4206 and 4493, and E1 to E6 of ticket 4320: people file, read, reserve and assign tickets, check their plans and hand in
+// a merge on a real project file, through the ticket host that the app installs.
 import dns from "node:dns";
 import { createRequire } from "node:module";
 
 import { NodeServices } from "@effect/platform-node";
-import { beforeAll, expect, it } from "@effect/vitest";
-import { EntryId, Ledger, Unreachable } from "@kalfa/ledger";
+import { beforeAll, expect, inject, it } from "@effect/vitest";
+import { plan } from "@kalfa/fabrika/tickets/read_ticket";
+import { EntryId, Ledger } from "@kalfa/ledger";
 import { SendFailed } from "@kalfa/os";
-import type { ProjectHost } from "@kalfa/os/node";
+import type { PayingHost } from "@kalfa/os/node";
 import { runsFor } from "@kalfa/quality/vitest";
 import {
   Arbitrary,
   Deferred,
   Effect,
   FileSystem,
-  Layer,
   Option,
-  Redacted,
+  Schedule,
   Schema,
   type Scope,
 } from "effect";
@@ -27,17 +28,25 @@ import type * as Support from "./Tickets.test-support.ts";
 import { TicketAdmission } from "./Tracker.ts";
 
 const load = createRequire(import.meta.url);
-const { briefOf, drawn, ending, filing, refused, stage, TRACKER }: typeof Support = load(
-  "./Tickets.test-support.ts",
-);
-const { buildPacks }: typeof import("./Packs.ts") = load("./Packs.ts");
+const {
+  away,
+  briefOf,
+  drawn,
+  ending,
+  filing,
+  losing,
+  refused,
+  repository,
+  stage,
+  TRACKER,
+  withHold,
+}: typeof Support = load("./Tickets.test-support.ts");
+const { loadPack }: typeof import("@kalfa/os/build") = load("@kalfa/os/build");
 
-let pack: Effect.Success<ReturnType<typeof buildPacks>>;
+let pack: Effect.Success<ReturnType<typeof loadPack>>;
 beforeAll(async () => {
   pack = await Effect.runPromise(
-    buildPacks("es2022").pipe(
-      Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
-    ),
+    loadPack(withHold(inject("pack"))).pipe(Effect.provide(Digest.layerWebCrypto)),
   );
 });
 
@@ -52,6 +61,8 @@ const depth = {
   arbitrary: { runs: runsFor({ fast: 3, full: 12 }), maxShrinks: 2 },
   timeout: 180_000,
 };
+/** A run of these waits for a script's ending, or for many tries, each of ten seconds or more. */
+const few = { ...depth, arbitrary: { runs: runsFor({ fast: 3, full: 5 }), maxShrinks: 2 } };
 const one = <const Values extends readonly [string, ...string[]]>(...values: Values) =>
   Arbitrary.schema(Schema.Literals(values));
 const upTo = (least: number, most: number) =>
@@ -68,36 +79,6 @@ const gate = Effect.gen(function* () {
     open: Deferred.succeed(opened, undefined),
   };
 });
-const away = () => new Unreachable({ cause: Redacted.make("away") });
-/** The project's Ledger, whose answer about the tickets is lost while `lost` says so. What it saved stays saved. */
-const losing =
-  (lost: () => boolean) =>
-  (host: ProjectHost): ProjectHost => ({
-    ...host,
-    ledger: Ledger.of({
-      ...host.ledger,
-      transaction: (step) =>
-        Effect.suspend(() => {
-          let asked = false;
-          return host.ledger
-            .transaction((tx) =>
-              step({
-                ...tx,
-                head: (name) => {
-                  asked ||= name === TRACKER;
-                  return tx.head(name);
-                },
-              }),
-            )
-            .pipe(
-              Effect.flatMap((answer) =>
-                asked && lost() ? Effect.fail(away()) : Effect.succeed(answer),
-              ),
-            );
-        }),
-    }),
-  });
-
 /** A joined computer finds the project's by its name, which only this computer knows here. */
 const named = Effect.acquireRelease(
   Effect.sync(() => {
@@ -213,6 +194,52 @@ for (const trouble of ["not saved", "answer lost"] as const)
           const after = yield* f.saved;
           expect(after).toHaveLength(2);
           expect(after.slice(0, stopped.length)).toEqual(stopped);
+        }),
+      ),
+    depth,
+  );
+
+// Plant: wait in the program's own recovery until each process is ready.
+for (const program of ["file_ticket", "unassign_ticket"] as const)
+  it.effect.prop(
+    `K9 property: a project opens at once while ${program} still asks over a damaged row of the tickets, and the job ends once the row is mended`,
+    { ticket: drawn },
+    ({ ticket }) =>
+      lab((f) =>
+        Effect.gen(function* () {
+          const mend = yield* f.damage;
+          const again = (answers: readonly { readonly _tag: string }[]) =>
+            Effect.repeat(Effect.sleep("10 millis"), { until: () => answers.length > 0 }).pipe(
+              Effect.timeout("20 seconds"),
+            );
+          const job = yield* Effect.gen(function* () {
+            const host = yield* f.open("b");
+            const filed = program === "file_ticket";
+            const { job } = yield* host.type("/team", program, filed ? filing(ticket) : program);
+            if (!filed)
+              yield* host.send(job, "/team", {
+                _tag: "unassign",
+                data: { ticket: 9, expected: { assignmentVersion: 1 } },
+              });
+            yield* again(host.answers);
+            return job;
+          }).pipe(Effect.scoped);
+          yield* Effect.gen(function* () {
+            const opened = yield* f.open("b").pipe(Effect.timeoutOption("10 seconds"));
+            if (Option.isNone(opened)) return yield* Effect.die("the project is still closed");
+            yield* again(opened.value.answers);
+            const { jobs } = (yield* opened.value.shown("/team")).requests;
+            expect(jobs.find(({ id }) => id === job.id)?.state).toBe("working");
+          }).pipe(Effect.scoped);
+          yield* mend;
+          const host = yield* f.open("b");
+          expect(yield* host.ended(program, job)).toEqual(
+            program === "file_ticket"
+              ? ending("filed", { ticket: 1, revision: 1 })
+              : // Any answer but `unavailable` ends it. B is not the ticket's assigner, and the tracker says so.
+                ending("rejected", { why: "Request refused" }),
+          );
+          expect(yield* host.filed).toHaveLength(program === "file_ticket" ? 1 : 0);
         }),
       ),
     depth,
@@ -379,7 +406,7 @@ const troubles = {
   "there is no row": "denied",
 } as const;
 type Trouble = keyof typeof troubles;
-const troubled = (trouble: Trouble, left: () => boolean, real: ProjectHost): ProjectHost => {
+const troubled = (trouble: Trouble, left: () => boolean, real: PayingHost): PayingHost => {
   const read =
     (alter: (body: Schema.Json) => Schema.Json): Ledger["Service"]["transaction"] =>
     (step) =>
@@ -392,11 +419,11 @@ const troubled = (trouble: Trouble, left: () => boolean, real: ProjectHost): Pro
             ),
         }),
       );
-  const bound = (bind: ProjectHost["bind"]): ProjectHost => ({
+  const bound = (bind: PayingHost["bind"]): PayingHost => ({
     ...real,
     bind: (...given) => (left() ? bind(...given) : real.bind(...given)),
   });
-  const stored = (transaction: Ledger["Service"]["transaction"]): ProjectHost => ({
+  const stored = (transaction: Ledger["Service"]["transaction"]): PayingHost => ({
     ...real,
     ledger: Ledger.of({
       ...real.ledger,
@@ -547,3 +574,421 @@ for (const held of ["before the answer", "after the answer"] as const)
       ),
     depth,
   );
+
+type Host = Effect.Success<ReturnType<Stage["open"]>>;
+type Job = Parameters<Host["ended"]>[1];
+type Ticket = Support.Drawn;
+const A = { _tag: "human", id: "a" } as const;
+const B = { _tag: "human", id: "b" } as const;
+/** A commit nobody merged. */
+const loose = "c".repeat(40);
+const criterion = (ticket: number) => `--ticket ${ticket} --criterion 1 --opening 1`;
+const evidenceFor = (ticket: number, reference = loose) => ({
+  project: "trial",
+  ticket,
+  criterion: 1,
+  opening: 1,
+  version: 1,
+  kind: "merge",
+  source: repository,
+  reference,
+});
+/** Every way to ask the five, in an order in which each can be answered, and what each says to it of a ticket nobody has touched. */
+const uses = (drawn: Ticket, ticket: number) => {
+  const filed = briefOf(drawn, ticket, "a");
+  const named = {
+    ...filed,
+    revision: 2,
+    assignmentVersion: 2,
+    assignee: A,
+    status: "in_progress",
+  };
+  const given = { ...named, revision: 3, assignmentVersion: 3, assignee: B };
+  // The host's word for a no, and what the program says of it.
+  const no = { _tag: "failed", reason: "denied" };
+  return {
+    take: {
+      program: "reserve",
+      slot: 0,
+      line: "hold",
+      data: { brief: filed },
+      says: ending("held", { brief: filed }),
+      no: { _tag: "failed", why: "Request refused" },
+      refuses: ending("failed", { why: "Request refused" }),
+    },
+    if_empty: {
+      program: "assign_ticket",
+      slot: 1,
+      line: "hold",
+      input: "name",
+      data: { brief: filed },
+      says: ending("assigned", { brief: named }),
+      no,
+      refuses: refused,
+    },
+    assign: {
+      program: "assign_ticket",
+      line: "assign_ticket",
+      data: { ticket, expected: { assignmentVersion: 2, assignee: A }, assignee: B },
+      says: ending("assigned", { brief: given }),
+      no,
+      refuses: refused,
+    },
+    check: {
+      program: "check_plan",
+      slot: 2,
+      line: "hold",
+      data: { brief: filed },
+      says: ending("blocked", { why: "There is no recorded plan." }),
+      no: { _tag: "wait", reason: "denied" },
+      refuses: ending("blocked", { why: "The plan check was refused." }),
+    },
+    verify: {
+      program: "verify_landing",
+      line: "verify_landing " + criterion(ticket),
+      data: { commit: loose },
+      says: ending("rejected", { why: "This commit is not a verified merge" }),
+      no: { _tag: "rejected", why: "No local ticket" },
+      refuses: ending("rejected", { why: "No local ticket" }),
+    },
+    record: {
+      program: "record_evidence",
+      line: "record_evidence " + criterion(ticket),
+      data: { evidence: evidenceFor(ticket) },
+      says: ending("rejected", { why: "Evidence does not fit this criterion" }),
+      no,
+      refuses: refused,
+    },
+  } as const;
+};
+type Use = keyof ReturnType<typeof uses>;
+const every = ["take", "if_empty", "assign", "check", "verify", "record"] as const;
+/** A ticket whose first criterion a merge can be offered for. */
+const withCriterion = Arbitrary.map(drawn, (ticket) => ({
+  ...ticket,
+  criteria: ["code", ...ticket.criteria],
+}));
+/** Starts what asks in this way, sends it its message, and gives the job and the one step that asks. */
+const asks = Effect.fnUntraced(function* (
+  host: Host,
+  room: string,
+  drawn: Ticket,
+  ticket: number,
+  use: Use,
+) {
+  const one = uses(drawn, ticket)[use];
+  const name = one.line === "hold" ? "hold" : one.program;
+  const { job } = yield* host.type(room, name, one.line);
+  yield* host.send(job, room, { _tag: "input" in one ? one.input : use, data: one.data });
+  const step = "slot" in one ? yield* host.stepOf(job, one.slot) : job;
+  return { job, step, events: host.ended(one.program, step) };
+});
+
+it.effect.prop(
+  "E1 property: each program gets the answer for its own request, and a saved row names who asked and the script it is for",
+  { ticket: withCriterion },
+  ({ ticket }) =>
+    lab((f) =>
+      Effect.gen(function* () {
+        const host = yield* f.open("a");
+        yield* host.files("/desk", ticket);
+        const jobs = new Map<Use, Job>();
+        const steps = new Map<Use, Job>();
+        for (const use of every) {
+          const { job, step, events } = yield* asks(host, "/desk", ticket, 1, use);
+          expect(yield* events, use).toEqual(uses(ticket, 1)[use].says);
+          jobs.set(use, job);
+          steps.set(use, step);
+        }
+        // Each script hands on what its step was told.
+        const { take, if_empty, check } = uses(ticket, 1);
+        const why = { why: "There is no recorded plan." };
+        expect([
+          yield* host.ended("hold", jobs.get("take")!),
+          yield* host.ended("hold", jobs.get("if_empty")!),
+          yield* host.ended("hold", jobs.get("check")!),
+        ]).toEqual([take.says, ending("held", if_empty.says[0]!.data), ending("refused", why)]);
+        expect(check.data).toEqual(take.data);
+
+        const about = (use: Use) => ({
+          id: jobs.get(use)!.id,
+          step: steps.get(use)!.name,
+          project: "trial",
+          ticket: 1,
+          revision: 1,
+        });
+        expect((yield* host.reserved).map(({ type, body }) => ({ type, body }))).toMatchObject([
+          { type: "take", body: { origin: { senders: [A] }, job: about("take"), work: "land" } },
+        ]);
+        const rows = yield* host.filed;
+        expect(rows.map(({ type }) => type)).toEqual(["file", "if_empty", "assign"]);
+        expect(rows[1]!.body).toMatchObject({
+          senders: [A],
+          mutation: { job: about("if_empty") },
+        });
+        expect(rows[2]!.body).toMatchObject({ senders: [A] });
+      }),
+    ),
+  few,
+);
+
+/** What a step asks with instead of what it was sent, each time something its sender could have asked for. */
+const swapped = (use: Use, input: Readonly<Record<string, unknown>>, other: Ticket) => {
+  const brief = briefOf(other, 2, "a");
+  switch (use) {
+    case "take":
+    case "check":
+      return { ...input, brief };
+    case "if_empty":
+      return { ...input, change: { _tag: "if_empty", brief } };
+    case "assign":
+      return { ...input, change: { ...uses(other, 1).assign.data, _tag: "assign", assignee: A } };
+    case "verify":
+      return { ...input, commit: "d".repeat(40) };
+    case "record":
+      return { ...input, evidence: evidenceFor(1, "d".repeat(40)) };
+  }
+};
+it.effect.prop(
+  "E2 property: a step that asks with something else than it was sent is refused, and nothing is saved",
+  { ticket: withCriterion, other: withCriterion },
+  ({ ticket, other }) =>
+    lab((f) =>
+      Effect.gen(function* () {
+        let use: Use = "take";
+        const host = yield* f.open("a", {
+          swap: (input, program) =>
+            program === uses(ticket, 1)[use].program ? swapped(use, input, other) : input,
+        });
+        yield* host.files("/desk", ticket);
+        yield* host.files("/desk", other);
+        const before = yield* host.filed;
+        for (const next of every) {
+          use = next;
+          host.answers.length = 0;
+          const { no, refuses } = uses(ticket, 1)[use];
+          const { events } = yield* asks(host, "/desk", ticket, 1, use);
+          expect(yield* events, use).toEqual(refuses);
+          // The one that is told a reason hears that its message was another.
+          expect(host.answers, use).toEqual([use === "record" ? { ...no, reason: "invalid" } : no]);
+        }
+        expect(yield* host.filed).toEqual(before);
+        expect(yield* host.reserved).toEqual([]);
+      }),
+    ),
+  depth,
+);
+
+/** A look at a room that moves meanwhile is cut off with "denied", so whoever waits for something there looks again. */
+const whole = <A, E, R>(look: Effect.Effect<A, E, R>) =>
+  Effect.retry(look, {
+    while: (cause) => Schema.is(SendFailed)(cause) && cause.reason === "denied",
+    schedule: Schedule.spaced("50 millis"),
+  }).pipe(Effect.timeout("20 seconds"));
+
+// Fixed: each is one path, and the end of B's script waits for a look that comes every ten seconds (4000).
+for (const [input, why] of [
+  ["take", "Request refused"],
+  ["name", "No local ticket"],
+  ["check", "The plan check was refused."],
+] as const)
+  it.effect(
+    `E3 scenario: B connects A's read of a closed room's ticket to B's own script, and the script gets no text (${input})`,
+    () =>
+      lab((f) =>
+        Effect.gen(function* () {
+          const ticket = { title: "qtitlebcd", body: "qbodyfgk", criteria: ["qfirstmpb"] };
+          const marks = [ticket.title, ticket.body, ...ticket.criteria];
+          const found = (shown: unknown) =>
+            marks.filter((mark) => JSON.stringify(shown).includes(mark));
+          const at = yield* gate;
+          let reading = false;
+          yield* named;
+          const host = yield* f.open("a", {
+            ask: (asked, program) =>
+              reading && program === "read_ticket" ? Effect.andThen(at.pass, asked) : asked,
+          });
+          yield* host.files("/desk", ticket);
+          const before = yield* host.filed;
+          const other = yield* host.laptop;
+          reading = true;
+          // A script, since `reserve` alone is refused for everyone. It hands on every brief it gets, so a leak shows in its ending.
+          yield* other.type("", "hold", "hold as mine");
+          const { job } = yield* host.type("", "read_ticket", "read_ticket --ticket 1 as lookup");
+          yield* at.reached;
+          const line = `@lookup: found -> @mine.${input}`;
+          expect(yield* other.line("", line)).toMatchObject({ _tag: "accepted" });
+          yield* Effect.repeat(Effect.andThen(Effect.sleep("50 millis"), whole(other.shown(""))), {
+            until: ({ rows }) => rows.some(({ text }) => text === "connected " + line),
+          }).pipe(Effect.timeout("20 seconds"));
+          yield* at.open;
+          const brief = briefOf(ticket, 1, "a");
+          expect(yield* host.ended("read_ticket", job)).toEqual(ending("found", { brief }));
+          // Only after the script's own ending can a search say that nothing came through.
+          const shown = yield* Effect.repeat(
+            Effect.andThen(Effect.sleep("250 millis"), whole(other.shown(""))),
+            {
+              until: ({ requests }) =>
+                requests.jobs.some(({ name, state }) => name === "mine" && state === "ended"),
+            },
+          ).pipe(Effect.timeout("45 seconds"));
+          const mine = shown.requests.team.filter(({ source }) => source === "hold as mine");
+          expect(found(shown)).toEqual([]);
+          expect(mine.map(({ outcome }) => outcome)).toEqual(ending("refused", { why }));
+          expect(yield* host.filed).toEqual(before);
+          expect(yield* host.reserved).toEqual([]);
+          // The same search finds every word for A, who read it.
+          expect(found(yield* whole(host.shown("")))).toEqual(marks);
+        }),
+      ),
+    180_000,
+  );
+
+// Fixed: each is one path, and the script's ending waits for a look that comes every ten seconds (4000).
+for (const use of ["take", "if_empty"] as const)
+  it.effect(
+    `E4 scenario: a project that closes after ${use} was saved and before its step heard so saves it once and tells it once`,
+    () =>
+      lab((f) =>
+        Effect.gen(function* () {
+          const ticket = { title: "Help link", body: "", criteria: ["code"] };
+          yield* Effect.scoped(Effect.flatMap(f.open("a"), (host) => host.files("/desk", ticket)));
+          const saved = Effect.all({ tickets: f.saved, reservations: f.reserved });
+          const { job, step } = yield* Effect.gen(function* () {
+            const host = yield* f.open("a", { host: losing(() => true) });
+            const asking = yield* asks(host, "/desk", ticket, 1, use);
+            yield* Effect.repeat(Effect.sleep("10 millis"), {
+              until: () => host.answers.length > 1,
+            }).pipe(Effect.timeout("20 seconds"));
+            return asking;
+          }).pipe(Effect.scoped);
+          const stopped = yield* saved;
+          expect({
+            tickets: stopped.tickets.map(({ type }) => type),
+            reservations: stopped.reservations.map(({ type }) => type),
+          }).toEqual(
+            use === "take"
+              ? { tickets: ["file"], reservations: ["take"] }
+              : { tickets: ["file", "if_empty"], reservations: [] },
+          );
+          const { program, says } = uses(ticket, 1)[use];
+          const told = (host: Host) =>
+            Effect.all([host.ended(program, step), host.ended("hold", job)]);
+          const all = [says, ending("held", says[0]!.data)];
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              expect(yield* told(yield* f.open("a"))).toEqual(all);
+            }),
+          );
+          // One more life of the project tells and saves nothing new.
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const host = yield* f.open("a");
+              yield* Effect.sleep("500 millis");
+              expect(yield* told(host)).toEqual(all);
+            }),
+          );
+          expect(yield* saved).toEqual(stopped);
+        }),
+      ),
+    180_000,
+  );
+
+/** Each trouble between a step and the project's own look at its request: where it is, what it is, and whether the step may ask again. */
+const unmade = () => Effect.fail(new SendFailed({ reason: "unavailable" }));
+const crash = () => Effect.die("crash");
+const astray = {
+  "the check cannot be made": { at: "bind", is: unmade, again: true },
+  "the check crashes": { at: "bind", is: crash, again: true },
+  "the script cannot be found": { at: "jobOf", is: unmade, again: true },
+  "the search for the script crashes": { at: "jobOf", is: crash, again: true },
+  "the sender may not": {
+    at: "bind",
+    is: () => Effect.fail(new SendFailed({ reason: "denied" })),
+    again: false,
+  },
+} as const;
+// Every program meets every trouble on each run: the drawn part is the ticket and how long the trouble stays.
+it.effect.prop(
+  "E5 property: each program is asked again while the project cannot check it, and hears its own refusal at once",
+  { ticket: withCriterion, times: upTo(1, 3) },
+  ({ ticket, times }) =>
+    lab((f) =>
+      Effect.gen(function* () {
+        let trouble: (typeof astray)[keyof typeof astray] = astray["the check crashes"];
+        let left = 0;
+        const now = (at: "bind" | "jobOf") => trouble.at === at && left > 0 && left-- > 0;
+        const host = yield* f.open("a", {
+          host: (real) => ({
+            ...real,
+            bind: (...given) =>
+              Effect.suspend(() => (now("bind") ? trouble.is() : real.bind(...given))),
+            jobOf: (request) =>
+              Effect.suspend(() => (now("jobOf") ? trouble.is() : real.jobOf(request))),
+          }),
+        });
+        let number = 0;
+        for (const [name, next] of Object.entries(astray)) {
+          trouble = next;
+          yield* host.files("/desk", ticket);
+          number++;
+          for (const use of every) {
+            // Only work that is reserved or given for a script asks which script that is.
+            if (next.at === "jobOf" && use !== "take" && use !== "if_empty") continue;
+            const about = name + ", " + use;
+            const { no, refuses, says } = uses(ticket, number)[use];
+            host.answers.length = 0;
+            left = next.again ? times : 1;
+            const { events } = yield* asks(host, "/desk", ticket, number, use);
+            expect(yield* events, about).toEqual(next.again ? says : refuses);
+            const later =
+              use === "record"
+                ? { _tag: "failed", reason: "unavailable" }
+                : { _tag: "unavailable" };
+            expect(host.answers.slice(0, next.again ? -1 : 1), about).toEqual(
+              next.again ? Array.from({ length: times }, () => later) : [no],
+            );
+          }
+        }
+      }),
+    ),
+  few,
+);
+
+it.effect.prop(
+  "E6 property: a kalfa without a planner says that there is no plan, and never that a plan fits",
+  { ticket: withCriterion, made: Arbitrary.schema(plan) },
+  ({ ticket, made }) =>
+    lab((f) =>
+      Effect.gen(function* () {
+        const says = Effect.fnUntraced(function* (host: Host, brief: unknown) {
+          const { job } = yield* host.type("/desk", "check_plan", "check_plan");
+          yield* host.send(job, "/desk", { _tag: "check", data: { brief } });
+          return yield* host.ended("check_plan", job);
+        });
+        const filed = briefOf(ticket, 1, "a");
+        yield* Effect.gen(function* () {
+          const host = yield* f.open("a");
+          yield* host.files("/desk", ticket);
+          expect(yield* says(host, filed)).toEqual(
+            ending("blocked", { why: "There is no recorded plan." }),
+          );
+        }).pipe(Effect.scoped);
+        expect(yield* f.planned(1, "desk", made)).toMatchObject({ _tag: "recorded", revision: 2 });
+        const host = yield* f.open("a");
+        const [read] = (yield* host.reads("/desk", 1)).events;
+        expect(read).toMatchObject({ data: { brief: { revision: 2, plan: made } } });
+        const { brief } = Schema.decodeUnknownSync(
+          Schema.Struct({ data: Schema.Struct({ brief: Schema.JsonObject }) }),
+        )(read).data;
+        // Asked with the ticket as it is now, and as it was before the plan.
+        for (const asked of [brief, filed])
+          expect(yield* says(host, asked)).toEqual(
+            ending("blocked", {
+              why: "This kalfa has no plan_work, so it cannot check the saved plan. Install a kalfa that has it.",
+            }),
+          );
+      }),
+    ),
+  depth,
+);

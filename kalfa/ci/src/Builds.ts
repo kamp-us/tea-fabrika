@@ -33,6 +33,7 @@ export const Outcome = Schema.TaggedUnion({
  */
 export const Trouble = Schema.Literals([
   "missing",
+  "service",
   "image",
   "foreign",
   "lost",

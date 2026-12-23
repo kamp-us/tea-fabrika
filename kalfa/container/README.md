@@ -39,6 +39,9 @@ end and say the same, so use `read` where running it twice would do harm.
 | `remove(spec)` | Deletes the container, then the volume with its files, then the network. Run it again after a crash.    |
 | `keep`, `kept` | Leave a container running for one job that outlives this process. See [below](#keep-a-job).             |
 
+`remove` answers `gone`, or `unsure` if none of the three was there and the spec's image is not there either. Then the
+service may run over [the wrong data folder](#the-container-service), and the files may still be in the right one.
+
 In one process these wait for each other on one name, and an open guest holds its name until its scope closes. A `keep`
 holds it until `ready` ends, and `kept` never waits. So do not open one name twice in one scope. Two processes do not wait. The later open stops the earlier one's guest, and when the
 earlier guest's scope closes, that stops the later one's container.
@@ -46,6 +49,44 @@ earlier guest's scope closes, that stops the later one's container.
 A label marks what is yours, so it has to come back from the tool as you gave it. A value is printable ASCII without `=`
 and is not empty. A key has up to 63 lowercase letters, digits and dashes, in parts with dots between them, and does not
 start with `com.apple.container.`. A spec with any other label is refused with `failed` before a command runs.
+
+### The container service
+
+After a restart of the Mac, Apple's container service does not run. Every call begins with a list. If that finds no
+service, the package starts it, says so in one logged sentence and goes on, each time the service is down.
+
+- **It starts a service only if there is none:** the list says so, `container system status` says `unregistered`, and no
+  `container-apiserver` of this account runs. If any of the three is unclear, nothing is started and the call is refused
+  with `failed`. A service that runs is left as it is, whatever folder it is over. One that hangs is never stopped.
+- **`data` is the [data folder](./GLOSSARY.md) to start it over,** as an absolute path. Give it on a Mac where the service
+  does not use its own default: `Container.make({ data: "/Volumes/One Disk/containers" })`. The service does not remember
+  the folder itself.
+- **Without `data` it starts the tool's default folder, if that exists.** On a Mac whose service uses a folder of its own,
+  that is the wrong one.
+- **It never makes a data folder.** Without one the refusal is `service`. On a Mac where the service never ran, a person
+  runs `container system start` once, and answers its question about a kernel.
+- **After a start that failed or did not answer in time,** none is tried for the `time` setting. A data folder on a disk
+  that does not answer is not asked for that long either. Callers that wait at the same moment share one
+  start.
+- **Before you update the tool, stop the processes that use this package.** An update needs the service to be stopped, and
+  a process that waits for a container would start it again.
+
+**The wrong data folder.** If somebody starts the service over another folder, all containers seem to be gone. They are
+still in the old one. The image is not in the new folder either, so an `open` or a `keep` is refused with `image` and
+not with `lost`, and a kept job is not told as `Gone`. See which folder it is with `container system status`, at
+`paths.appRoot`. To go back:
+
+1. Stop the processes that use this package. One that waits would start the service again, over the default folder or the
+   one in `data`, and your own start would then change nothing.
+2. Run `container system stop`.
+3. Run `container system start --app-root "<the right folder>"`.
+4. Start the processes again.
+
+- **A `remove` passes there, removes nothing and answers `unsure`.** The container and its files stay in the old folder. So
+  do not note them as removed: ask again once the service is back over that folder.
+- **A folder that has the image of the spec is not noticed.** That is the very same image in both folders, or one that was
+  built anew in the wrong folder and then approved. Then a kept job there is `Gone`, files are `lost`, and a `remove` answers
+  `gone` while the files are still in the old folder. So go back to the right folder before you build an image.
 
 ### Keep a job
 
@@ -67,7 +108,8 @@ yield * job.stop; // asks the job to end, and kills it after the `stopWait` sett
   a `run` may still be on its way, `Idle` says only that nothing has started yet.
 - **`Gone` is for good.** The container was stopped, restarted or removed, or the [keeper](./GLOSSARY.md) died before
   the job ended. In that last case the job itself may still run: `stop` does not reach it, and `remove` does. A tool that
-  does not answer is a refusal and never `Gone`: ask again.
+  does not answer is a refusal and never `Gone`: ask again. So is a container that is not there while its image is not
+  there either.
 - **The job cannot reach its result.** That is in a folder of root's in `/tmp`, which goes when the container stops. A
   program that `ready` left can stand in the way of a job, and `run` is then refused. It cannot fake one.
 - **The job runs as every guest's program does,** with `TMPDIR` on the volume. `/tmp` is in memory and has the size `tmp`
@@ -92,9 +134,51 @@ killed. A started container's first program is tried again until it runs, for th
 - **On a tool that is slow but answers,** the limits add up. An open runs at most 30 commands, and that many only where it
   makes the container twice: 15 minutes if each takes just under its time. The tries of the first program count as one,
   since they share one limit. `make` runs at most 8, and `remove` 6.
+- **A service that is down** adds up to three commands and the list once more, so 132 seconds if each hangs just short of
+  its limit. One that hangs ends the call as above.
 - **A kept job.** `look` runs 3 commands, `run` 2 and `stop` 3, where the last may take `stopWait` longer. `keep` takes as
   long as an open, one command and `ready` itself.
+- **In a container whose memory a job left full,** `look` and `stop` may be refused with `took too long`, since the
+  programs they start there find no room. On a computer with a busy disk, one look's program still ran after 38 seconds.
+  `remove` worked.
 - **Waiting for a name has no limit.** It ends when the guest that holds it ends.
+
+### How many programs may run
+
+`processes` in the spec is the most processes and threads that the agent's user may have at once in one container, 1,024
+unless you give another. Without a limit, one job that started endless programs kept Apple's tool from starting any
+program in any container for a minute and a half.
+
+- **It holds for all that runs there together:** the job, what `ready` left and every program of a guest. No program can
+  raise it. Root's own programs are not held to it, so `look`, `stop` and `remove` still start when it is used up.
+- **Beside programs that go on starting others, `look` and `stop` are slow,** since they wait for the processor: 5 to 31
+  seconds on a busy computer. With one processor and 1,024 programs both were refused with `took too long`, though the
+  job had been killed. So ask again. `remove` always worked, within 3 seconds.
+- **Threads count.** One Node program has about ten. The full type check and tests of this repository, with turbo's ten
+  tasks at once on 4 processors, had 754 at most. More processors start more, so a spec with more `cpus` may need a
+  higher number.
+- **Each program takes the number as it starts.** So a container that runs already takes a new number at its next program,
+  and it is not made again for it. What runs there keeps the number it had.
+- **Less than 128 is refused,** since the start test itself needs some: three for each address of this computer.
+- **More than the container's own machine allows is refused too,** with `failed` and a detail that names `prlimit`, by an
+  `open`, a `keep` or the `run` of a job. That job has not begun, and its start can still take one. A machine asked for
+  with 256M allows about 1,500.
+- **What a job says when it meets the limit.** The package cannot tell: Linux keeps no count of the starts it refused. So
+  the job ends as it chooses to, or goes on, and these words in its log are all there is. A guest's `read` gives only the
+  exit code. The words all mean that no more programs or threads could start at that moment:
+
+  | Who says it                         | The words                                                                                        |
+  | ----------------------------------- | ------------------------------------------------------------------------------------------------ |
+  | Bash                                | `fork: Resource temporarily unavailable`, after `fork: retry:` for 15 seconds, and exit code 254 |
+  | Node                                | `spawn <program> EAGAIN`, or `Error: EAGAIN` from a new worker                                   |
+  | Go, as `turbo` and `tsc`            | `failed to create new OS thread` and `may need to increase max user processes (ulimit -u)`       |
+  | `setpriv`, before the program began | `failed to execute /usr/bin/env: Resource temporarily unavailable`, and exit code 126            |
+
+  The last one means that other programs in the container held the limit already. The next `open` or `keep` restarts the
+  container and ends them.
+
+  Give the spec a higher number, or let the job run less at once. A program may also wait without end for a thread it
+  could not start, as Node did when it had room for 3. Then `stop` ends it.
 
 ## The image
 
@@ -119,9 +203,10 @@ an empty one in its place, and the refusal is `foreign`.
 | Reason      | What to do                                                                                                                                                                                           |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `missing`   | Install the `container` tool, or give its path as the `tool` setting.                                                                                                                                |
-| `image`     | Build the image again, or give the digest it has now.                                                                                                                                                |
+| `service`   | The container service was not there, and no start of it has worked yet. The logged sentence says what to do.                                                                                         |
+| `image`     | See that the service runs over [the right data folder](#the-container-service). Then build the image again, or give the digest it has now.                                                           |
 | `foreign`   | Something without your labels has the name. Look at it, then remove it or pick another name.                                                                                                         |
-| `lost`      | The volume is gone, and the files with it. To start empty, `remove` and then `make`.                                                                                                                 |
+| `lost`      | The volume is gone while the image is there, and the files with it. To start empty, `remove` and then `make`.                                                                                        |
 | `mounted`   | The container has a mount or a network that is not its own. Do not use this version of the tool.                                                                                                     |
 | `rights`    | The agent's user has rights it must not have. Do not use this image or this version of the tool.                                                                                                     |
 | `unproven`  | The container did not reach this computer before the rules, so there was nothing to test. Look at this computer's firewall.                                                                          |
@@ -186,8 +271,11 @@ KALFA_CONTAINER_TOOL=container pnpm exec vitest run --config vitest.integration.
 Another package's tests build the image through `@kalfa/container/test/image`, each under a name of its own.
 
 - **What ran on a Mac:** `Containers.integration.test.ts`. 12 laws pass there and 1 is skipped, whose title says that it
-  is for the stand-in alone. The laws of a kept job, in `Kept.integration.test.ts`, have not
-  run there yet.
+  is for the stand-in alone. The laws of a kept job, in `Kept.integration.test.ts`, passed there with a limit of 512
+  programs, but for one case that has changed since. The laws of the limit itself have not run there yet.
+- **The limit counts more in Docker.** There it is over the agent's user in every container of the computer. On Apple's
+  tool each container is a machine of its own. So a law that uses up its limit has a small one, and no pass in Docker
+  says that the other containers stay free on a Mac.
 - **For the stand-in alone:** a network taken from under a stopped container. Docker allows that and Apple's tool refuses
   it, which the law beside it checks. What can happen there runs on both: the container is gone, then the network is gone or
   made anew.

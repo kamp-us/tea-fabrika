@@ -14,7 +14,14 @@ const group = SettingGroup.make(
   ...Transport.all,
   Setting.make("fabsh.waiting", Preferences.fields.waiting.schema).pipe(
     Setting.withDefault(3),
-    Setting.withDescription("How many waiting questions to show above the prompt."),
+    Setting.withDescription(
+      "How many waiting questions to show above the prompt, and how many starts with no answer yet.",
+    ),
+    Setting.files(["user"]),
+  ),
+  Setting.make("fabsh.sent-after", Setting.DurationText).pipe(
+    Setting.withDefault("1 second"),
+    Setting.withDescription("How long a start may go unanswered before the prompt says so."),
     Setting.files(["user"]),
   ),
   Setting.make("fabsh.guess", Preferences.fields.guess).pipe(
@@ -123,6 +130,7 @@ export const settings = Effect.gen(function* () {
   const renew = Duration.toMillis(read(values.renewBefore));
   const wait = read(values.wait);
   const grace = read(values.grace);
+  const sentAfter = Duration.toMillis(read(values.sentAfter));
   const policy = yield* Effect.try({ try: () => policyOf(values.address), catch: storage });
   const { ping, connectWait } = Transport.durations(values);
   if (
@@ -133,13 +141,14 @@ export const settings = Effect.gen(function* () {
     Duration.toMillis(initial) < 1 ||
     Duration.toMillis(ping) < 1 ||
     Duration.toMillis(connectWait) < 1 ||
+    sentAfter < 1 ||
     Duration.toMillis(wait) < 1 ||
     Duration.toMillis(grace) < 1
   )
     return yield* storage();
   const { guess, place, open, waiting } = values;
   return {
-    preferences: { guess, place, open, waiting },
+    preferences: { guess, place, open, waiting, sentAfter: Math.round(sentAfter) },
     initial,
     maximum,
     authority,

@@ -44,6 +44,15 @@ export const Spec = Schema.Struct({
   ),
   memory: pattern(/^[1-9][0-9]*[MG]$/).pipe(Schema.withConstructorDefault(Effect.succeed("2G"))),
   /**
+   * How many processes and threads the agent's user may have at once in the container. Without it one job that starts
+   * endless programs can keep the tool from every other container. Each program takes the number as it starts, so a new
+   * one makes no new container. The start test alone runs three programs for each address of this computer, and 128
+   * leaves it room for about 40. More than the container's own machine allows is refused, and nothing starts.
+   */
+  processes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(128)).pipe(
+    Schema.withConstructorDefault(Effect.succeed(1024)),
+  ),
+  /**
    * How much `/tmp` may hold. It is in memory, so it has to be below `memory`, and well below is better: a program that
    * fills it leaves only the rest for the look at a job.
    */
@@ -110,10 +119,16 @@ export interface Settings {
   readonly bytes: number;
   /** How long a job that is stopped has to end by itself, before it is killed. */
   readonly stopWait: Duration.Duration;
+  /**
+   * The folder the container service keeps its data in, as an absolute path, where that is not the tool's own default. It
+   * is used only to start a service that is down.
+   */
+  readonly data?: string;
 }
 
 const MESSAGES = {
   missing: "The container tool did not start. Check that it is installed.",
+  service: "The container service was not there, and no start of it has worked yet.",
   image: "The container image is not on this computer, or it is not the approved one.",
   foreign: "Something else already has this container's name, so it was left alone.",
   lost: "The container's volume is gone, and with it the files. No empty one was made in its place.",
@@ -133,6 +148,7 @@ export class Refused extends Schema.TaggedError<Refused, { readonly brand: uniqu
   {
     reason: Schema.Literals([
       "missing",
+      "service",
       "image",
       "foreign",
       "lost",
@@ -231,6 +247,10 @@ export interface Containers {
   ) => Effect.Effect<{ readonly start: Start; readonly value: A }, Refused | E, R>;
   /** The job of a start that `keep` gave, in this process or in one before it. */
   readonly kept: (spec: Spec, start: Start) => Kept;
-  /** Removes the container, then the volume with its files, then the network. It can run again after a crash. */
-  readonly remove: (spec: Spec) => Effect.Effect<void, Refused>;
+  /**
+   * Removes the container, then the volume with its files, then the network. It can run again after a crash. `unsure` when
+   * there was nothing to remove and the spec's image is not there either: the service may run over another data folder, and
+   * the files may still be in the right one.
+   */
+  readonly remove: (spec: Spec) => Effect.Effect<"gone" | "unsure", Refused>;
 }

@@ -31,7 +31,7 @@ import { Deliveries } from "./Deliveries.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import { installFiles, type Local } from "./Files.ts";
 import { projectHost } from "./Gateway.ts";
-import { withoutTree } from "./Given.ts";
+import { known, withoutTree } from "./Given.ts";
 import { inspector } from "./Inspect.ts";
 import { bin, inspectHost } from "./InspectHost.ts";
 import { command, project } from "./InstalledBindings.ts";
@@ -40,6 +40,7 @@ import { mentionInstaller, type MentionTarget } from "./MentionAccess.ts";
 import { recovery } from "./Mentions.ts";
 import { messageBytes } from "./MessageSize.ts";
 import { failed, OpenFailed } from "./OpenFailed.ts";
+import { mismatch } from "./Pack.ts";
 import { type Binding as Asker, PaidTurns, type TurnHosts } from "./PaidTurns.ts";
 import { attachPersonal, directory } from "./Personal.ts";
 import { sqliteContent } from "./PostContent.ts";
@@ -55,6 +56,7 @@ import type { Binding, Call } from "./RoutingLedger.ts";
 import { scriptStart } from "./Script.ts";
 import { requestOf, ScriptHost, SendFailed } from "./Send.ts";
 import { AgentClaim, type StartupHost } from "./Start.ts";
+import { scriptOf } from "./StartFile.ts";
 import { Tree } from "./Tree.ts";
 import { treeAdmissions } from "./TreeAdmission.ts";
 import { stamped, rules } from "./Writers.ts";
@@ -113,6 +115,7 @@ export interface Runner<P extends Programs> extends Omit<
   | "sendFrom"
   | "scripts"
   | "bind"
+  | "wake"
   | "admit"
   | "prepare"
   | "observer"
@@ -321,6 +324,12 @@ export interface PublishingHost extends RootedHost {
    * deliver that answer.
    */
   readonly publish: ReturnType<typeof publisher>;
+  /**
+   * Tells the process that got a saved request that there is news, in the name of the people behind it. The process gets `@wake`, which
+   * holds nothing, and asks its host. Call it again for as long as there is news: one wake is under way at a time for each request, and one
+   * that was refused or failed leaves its place to the next. It fails as `bind` does.
+   */
+  readonly wake: ReturnType<typeof commands>["wake"];
 }
 /** The same host, which can also follow a change into the queue of its host. */
 export interface QueueingHost extends PublishingHost {
@@ -338,6 +347,11 @@ export interface PayingHost extends QueueingHost {
    * `status` and `facts` answer nothing to whoever may not read the room.
    */
   readonly turns: ReturnType<typeof payments>;
+  /**
+   * Done once the whole project is open. When it does not open, whoever waits is interrupted and hears no answer. Never wait for it while
+   * installing, or in a step's call: a step that was cut off runs again before its project is open, so either would wait forever.
+   */
+  readonly opened: Effect.Effect<void>;
   /** The outermost job that a step's saved request is for: the one its paid turn is counted for. No caller states it. */
   readonly jobOf: ReturnType<typeof jobs>;
 }
@@ -403,6 +417,7 @@ export const setUp = Effect.fn("os.node.setUp")(function* ({
 const install = Effect.fnUntraced(function* <P extends Programs, R>(
   options: Installation<P>,
   provide: Services<P, R>,
+  opened: PayingHost["opened"],
 ) {
   const computer = yield* Schema.decodeUnknownEffect(
     Computer,
@@ -430,7 +445,16 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   ]);
   const shell = (chosen: Fabsh = {}): Fabsh =>
     builtin
-      ? { ...chosen, direct: new Map([...(chosen.direct ?? []), ...builtin.direct]) }
+      ? {
+          ...chosen,
+          direct: new Map([...(chosen.direct ?? []), ...builtin.direct]),
+          packs: new Map([...(chosen.packs ?? []), ...(startup?.installation.packs ?? [])]),
+          script: (inspection) => {
+            const found = startup && scriptOf(startup.installation, inspection);
+            if (found) return Effect.succeed(found);
+            return chosen.script?.(inspection) ?? Effect.fail(mismatch());
+          },
+        }
       : chosen;
   const binding = yield* installedCommand;
   const db = yield* acquire(options.file);
@@ -564,6 +588,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     fabsh,
     scripts,
     bind,
+    wake,
   } = commands(
     runner,
     limited,
@@ -598,6 +623,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     root,
     ledger,
     bind,
+    wake,
     publish: publisher(runner, computer),
     queue: queuer(runner, computer, limited.messageBytes),
     turns: payments(
@@ -606,6 +632,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       root,
       Computer.guards.project(computer) && isAlone(senders) ? senders[0] : undefined,
     ),
+    opened,
     jobOf: jobs(runner, computer, root),
     messageBytes: limited.messageBytes,
     ...(applied
@@ -642,8 +669,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   // The registry's own needs. The clock, the log and the waits of its processes are those around it when it opens.
   // They live in this open's own scope, also when the installer's answer holds its caller's.
   const services = Context.mergeAll(
-    installer,
-    supplies.host,
+    known(supplies),
     provided,
     Context.make(Scope.Scope, yield* Effect.scope),
   );
@@ -819,10 +845,15 @@ export const openWith = <const P extends Programs, R>(
 > =>
   Effect.gen(function* () {
     const scope = yield* Scope.fork(yield* Effect.scope);
-    return yield* install(options, provide).pipe(
+    const opened = yield* Deferred.make<void>();
+    return yield* install(options, provide, Deferred.await(opened)).pipe(
       Scope.provide(scope),
       Effect.catchDefect((cause) => Effect.fail(failed("program")(cause))),
-      Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
+      Effect.tap(() => Deferred.succeed(opened, undefined)),
+      // The waiting go first: a host may close only once its callers are done.
+      Effect.onError((cause) =>
+        Effect.andThen(Deferred.interrupt(opened), Scope.close(scope, Exit.failCause(cause))),
+      ),
     );
   });
 

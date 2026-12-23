@@ -1,5 +1,7 @@
 /** A summoned agent is one signed join and one supervised child. */
 export {
+  Args,
+  Receipt,
   Request,
   Started,
   SummonRefused,
@@ -11,7 +13,7 @@ export {
 export { type Home, make } from "./program/lifecycle.ts";
 export { settingsOf } from "./program/receipts.ts";
 export { NotSigned, signatures } from "./program/signatures.ts";
-export { Turns, operation, type TurnOperation } from "./program/turn.ts";
-export { type Ask, type Decision, makeTurns } from "./program/host.ts";
+export { Prompt, Turns, operation, type TurnOperation } from "./program/turn.ts";
+export { type Ask, Decision, makeTurns } from "./program/host.ts";
 export type { Report } from "./program/reports.ts";
-export { key, type Origin, type PrivateRequest, type Reply } from "./program/work.ts";
+export { key, Origin, PrivateRequest, Reply, type Requested } from "./program/work.ts";

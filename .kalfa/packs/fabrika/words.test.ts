@@ -4,7 +4,7 @@
 import { expect, it } from "@effect/vitest";
 import { Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Effect, Schema } from "effect";
+import { Arbitrary, Effect, Result, Schema, SchemaAST } from "effect";
 
 import * as changerequest from "./changerequest.fab.ts";
 import * as ci from "./ci.fab.ts";
@@ -104,17 +104,24 @@ const because = (program: keyof typeof known, why: string) => {
 
 const publish = {
   mode: "an edit needs an executable file or a symlink",
-  exists: "the change request is already open",
+  // True of a change request that ended too, which stands in the way of a new one just as well.
+  exists: "the branch already has a change request",
   none: "there is no change request yet",
   busy: "another publish is still running",
-  stale: "it builds on an older commit of the branch",
+  stale: "it does not build on the commit it should",
   moved: "the branch was moved, and nobody has answered that yet",
   edit: "this is not a verified edit of this job",
   gone: "the accepted edit can no longer be read",
   empty: "there is nothing to publish",
   path: "a file path is not allowed",
   denied: "this program may not write that branch",
+  target: "a change cannot go from a branch to itself",
   host: "the code host refused it",
+} as const;
+/** The two ways a delivery ends that a repair can answer. */
+const undelivered = {
+  conflict: "it conflicts with the target branch",
+  checks: "a required check failed after it was queued",
 } as const;
 /** The approved sentence for each way a builder's edit is not taken. */
 const stuck = {
@@ -131,6 +138,13 @@ const stuck = {
   message: "a commit has no message",
   size: "the change is too large to read",
   worktree: "the worktree could not be read",
+  nothing: "there is no edit to fix yet",
+  no_planner_brief:
+    "the planner's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/planner.md, build kalfa again, restart the project, then start this job again.",
+  no_builder_brief:
+    "the builder's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/builder.md, build kalfa again, restart the project, then start this job again.",
+  no_reviewer_brief:
+    "the reviewer's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/reviewer.md, build kalfa again, restart the project, then start this job again.",
 } as const;
 const unverified = {
   other: "this is not an edit of this job",
@@ -155,8 +169,12 @@ const sentences = [
   "The plan check was refused.",
   "Verify the plan and its inputs before continuing.",
   "Choose which plan to check.",
+  "This kalfa has no plan_work, so it cannot check the saved plan. Install a kalfa that has it.",
 ];
-/** Why planning ended without a plan. The words are the approved table of ticket 3837, with the five of its second amendment last. */
+/**
+ * Why planning ended without a plan. The words are the approved table of ticket 3837, with the five of its second amendment and then the
+ * three of ticket 4442 last.
+ */
 const unplanned = [
   "The plan check was refused.",
   "Verify the plan and its inputs before continuing.",
@@ -173,6 +191,9 @@ const unplanned = [
   "The agent could not start. Look at its computer, then run plan again.",
   "This job no longer holds the ticket. Run plan again.",
   "This name is not an agent that can plan. Choose another with --by.",
+  "The planner's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/planner.md, build kalfa again, restart the project, then start this job again.",
+  "The builder's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/builder.md, build kalfa again, restart the project, then start this job again.",
+  "The reviewer's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/reviewer.md, build kalfa again, restart the project, then start this job again.",
 ];
 /** Why a review ended without a verdict. The words are the approved table of ticket 3842, with the three of its first amendment in the middle. */
 const undecided = [
@@ -209,19 +230,35 @@ const tables: Readonly<Record<string, Table>> = {
     unchecked: ({ commit }) => notice("no check found for " + short(commit)),
   }),
   changerequest: table(changerequest.declaration, {
-    pushed: ({ commit, patchSet, change }) =>
-      notice("pushed " + short(commit) + ", patch set " + patchSet + " of change " + change),
+    pushed: ({ commit, patchSet, change, asker, account }) => {
+      const set = " " + short(commit) + " to change " + change + ". It is patch set " + patchSet;
+      if (asker !== null)
+        return notice(
+          "pushed " + short(commit) + ", patch set " + patchSet + " of change " + change,
+        );
+      return notice(
+        account === null
+          ? "Someone pushed" +
+              set +
+              ". No job here asked for it, and the code host does not say who did."
+          : account + " pushed" + set + ". No job here asked for it.",
+      );
+    },
     refused: ({ why }) => failed("failed to publish: " + publish[why]),
-    moved: ({ found }) =>
+    // The branch may never have been where the request says, so the words blame nobody.
+    moved: ({ expected, found }) =>
       failed(
-        found === null
-          ? "failed to publish: the branch is gone"
-          : "failed to publish: someone else moved the branch to " + short(found),
+        "failed to publish: " +
+          (found === null
+            ? "the branch is gone"
+            : expected === null
+              ? "the branch is there already, at " + short(found)
+              : "the branch is at " + short(found) + ", not at " + short(expected)),
       ),
   }),
   deliver: table(deliver.declaration, {
     landed: ({ commit }) => notice("landed as " + short(commit)),
-    failed: () => failed("failed to deliver"),
+    failed: ({ why }) => failed("failed to deliver: " + undelivered[why]),
     replaced: ({ commit }) =>
       notice("another commit took its place in the queue: " + short(commit)),
     withdrawn: ({ account }) => by(account),
@@ -343,8 +380,7 @@ const tables: Readonly<Record<string, Table>> = {
       failed("failed to check the plan: " + (sentences.includes(why) ? why : hidden)),
   }),
   "work/edit": table(edit.declaration, {
-    edited: ({ edit: { commits } }) =>
-      notice("edited: " + commits.length + (commits.length === 1 ? " commit" : " commits")),
+    edited: ({ made }) => notice("edited: " + made + (made === 1 ? " commit" : " commits")),
     stuck: ({ why }) => notice("stuck: " + stuck[why]),
   }),
   "work/verify": table(verify.declaration, {
@@ -453,14 +489,35 @@ const vectors: readonly (readonly [path: string, name: string, data: Schema.Json
   [
     "changerequest",
     "pushed",
-    { ...asker, repository: "a/b", change: 14, patchSet: 2, commit, account: "bot" },
+    { repository: "a/b", change: 14, patchSet: 2, commit, asker, account: "bot" },
     notice("pushed 3f2a9c1, patch set 2 of change 14"),
+  ],
+  // No job asked for these two, https://github.com/kamp-us/tea-fabrika/issues/3838.
+  [
+    "changerequest",
+    "pushed",
+    { repository: "a/b", change: 14, patchSet: 3, commit, asker: null, account: "octocat" },
+    notice("octocat pushed 3f2a9c1 to change 14. It is patch set 3. No job here asked for it."),
+  ],
+  [
+    "changerequest",
+    "pushed",
+    { repository: "a/b", change: 14, patchSet: 3, commit, asker: null, account: null },
+    notice(
+      "Someone pushed 3f2a9c1 to change 14. It is patch set 3. No job here asked for it, and the code host does not say who did.",
+    ),
   ],
   [
     "changerequest",
     "moved",
     { ...asker, expected: commit, found: "9c1b2aa".padEnd(40, "0") },
-    failed("failed to publish: someone else moved the branch to 9c1b2aa"),
+    failed("failed to publish: the branch is at 9c1b2aa, not at 3f2a9c1"),
+  ],
+  [
+    "changerequest",
+    "moved",
+    { ...asker, expected: null, found: "9c1b2aa".padEnd(40, "0") },
+    failed("failed to publish: the branch is there already, at 9c1b2aa"),
   ],
   [
     "changerequest",
@@ -478,7 +535,18 @@ const vectors: readonly (readonly [path: string, name: string, data: Schema.Json
       ] as const,
   ),
   ["deliver", "landed", { commit }, notice("landed as 3f2a9c1")],
-  ["deliver", "failed", { why: "the queue refused it" }, failed("failed to deliver")],
+  [
+    "deliver",
+    "failed",
+    { why: "conflict" },
+    failed("failed to deliver: it conflicts with the target branch"),
+  ],
+  [
+    "deliver",
+    "failed",
+    { why: "checks" },
+    failed("failed to deliver: a required check failed after it was queued"),
+  ],
   ["deliver", "withdrawn", { account: "octocat" }, canceled("canceled by octocat")],
   [
     "deliver",
@@ -544,10 +612,16 @@ const vectors: readonly (readonly [path: string, name: string, data: Schema.Json
   [
     "work/edit",
     "edited",
-    { edit: { ...edited, commits: [made, made] } },
+    { edit: { ...edited, commits: [made, made] }, made: 2 },
     notice("edited: 2 commits"),
   ],
-  ["work/edit", "edited", { edit: { ...edited, commits: [made] } }, notice("edited: 1 commit")],
+  // A fix: the edit is the job's whole line, and the room hears of the turn's own commits alone.
+  [
+    "work/edit",
+    "edited",
+    { edit: { ...edited, commits: [made, made, made] }, made: 1 },
+    notice("edited: 1 commit"),
+  ],
   ...Object.entries(stuck).map(
     ([why, words]) => ["work/edit", "stuck", { why }, notice("stuck: " + words)] as const,
   ),
@@ -656,12 +730,13 @@ it("W4 vector: each listed reason and each example of the table has its own line
 
 // Plant (P1): show `why` as free text, so any reason fits.
 it.prop(
-  "P1 a reason that is not in the list of edit or verify is no reason at all",
+  "P1 a reason that is not in the list of edit, verify or deliver is no reason at all",
   { drawn: Schema.String },
   ({ drawn }) => {
     const lists = [
       [edit.declaration.events.stuck, stuck],
       [verify.declaration.events.failed, unverified],
+      [deliver.declaration.events.failed, undelivered],
     ] as const;
     for (const [event, list] of lists) {
       for (const why of [drawn, "", "constructor", ...Object.values(list)])
@@ -708,7 +783,6 @@ const planned = (data: Schema.Json, recorded: Schema.Json) => {
 const kept: Readonly<Record<string, readonly string[]>> = {
   ci: ["why"],
   changerequest: ["job", "turn", "request", "repository", "account"],
-  deliver: ["why"],
   review: ["notes", "why"],
   listener: ["why", "watch", "answer", "name"],
   "tickets/file_ticket": ["why"],
@@ -745,13 +819,15 @@ const kept: Readonly<Record<string, readonly string[]>> = {
   "work/reserve": ["title", "body", "words", "reference", "reason", "id", "text", "why"],
   "work/check_plan": ["title", "body", "source", "inputs", "result", "text", "why"],
   // Their reasons are a closed list, so no `why` of theirs can hold a free text. Nor can a commit: law P1 in `work/Edit.test.ts`.
+  deliver: [],
   "work/edit": ["job", "turn", "request", "tree"],
   "work/verify": ["job", "turn", "request", "tree", "check"],
   "work/plan_work": ["title", "body", "source", "inputs", "result", "text", "why"],
 };
-/** The free texts that may show: the account of whoever canceled, and a planner's question with its choices, which W7 limits. */
+/** The free texts that may show: the account of whoever canceled or of whoever pushed what no job asked for, and a planner's question with its choices, which W7 limits. */
 const shown = new Set([
   "ci canceled account",
+  "changerequest pushed account",
   "deliver withdrawn account",
   "work/plan_work asks id",
   "work/plan_work asks question",
@@ -786,7 +862,9 @@ for (const [path, { declaration }] of Object.entries(tables))
               if (data._tag === "None" || !fits(data.value)) continue;
               const words = Program.wordsFrom(declaration, { name, data: value });
               expect(words, JSON.stringify([name, value])).not.toBe("broken");
-              if (shown.has([path, name, field].join(" "))) continue;
+              // A job's own push names the job's request and nobody's account.
+              const asked = path === "changerequest" && isObject(value) && isObject(value["asker"]);
+              if (shown.has([path, name, field].join(" ")) && !asked) continue;
               expect(leaked(words), JSON.stringify([name, value, words])).toBe(false);
               reached.add(field);
             }
@@ -852,6 +930,33 @@ it.prop(
   depth,
 );
 
+// Before a person answers a script's question they read "deliver may queue this commit for merge.": the step, and this sentence. An input
+// whose name starts with @ is the program's own, so no line of a script sends to it.
+it("W6 each input that a line can send to says in one sentence what its actions do", () => {
+  for (const [path, { declaration }] of Object.entries(tables)) {
+    const { inputs } = Result.getOrThrow(Program.inspect(declaration));
+    for (const [name, { actions }] of Object.entries(inputs)) {
+      if (name.startsWith("@") || !actions.length) continue;
+      const says = SchemaAST.resolveAt<string>("description")(declaration.inputs[name]!.ast);
+      expect(says, path + " " + name).toMatch(/^[A-Z][a-z]+ [^.]+\.$/u);
+    }
+  }
+});
+
+// The word "turn" is what makes a question name who pays. The list is by hand: the inputs whose host asks for a paid turn.
+it("W6 each input that can buy a paid turn says so, and no other", () => {
+  const paid = Object.entries(tables).flatMap(([path, { declaration }]) =>
+    Object.entries(Result.getOrThrow(Program.inspect(declaration)).inputs).flatMap(
+      ([name, { actions }]) => (actions.includes("turn") ? [path + " " + name] : []),
+    ),
+  );
+  expect(paid.toSorted()).toEqual([
+    "review check",
+    "work/edit fix",
+    "work/edit write",
+    "work/plan_work prepare",
+  ]);
+});
 /** Characters a reader does not see, or that turn or break the line: control, direction, zero width, a tag, half a pair, line and paragraph ends. */
 const unseen = [
   ..."\u0000\u0007\t\n\r\u001b\u007f\u0085\u009b",

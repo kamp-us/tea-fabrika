@@ -17,6 +17,7 @@ import {
   type Route,
   type Send,
 } from "./routes.ts";
+import { keyOf, refillKey, start, tracesFrom, type Certain, type Trace } from "./walk.ts";
 import { spend, tooLarge, within, type Purse, type Work } from "./work.ts";
 
 interface Selection {
@@ -54,6 +55,10 @@ export interface Paths extends Script {
 interface Connection {
   readonly paths: Paths;
   readonly bindings?: ReadonlyMap<string, string>;
+  /** The program behind each role, where a start may choose another one than the file was checked with. Its lines must fit this one too. */
+  readonly programs?: ReadonlyMap<string, Selection>;
+  /** The running process whose lines these are. Another connection may name it as one of its roles. */
+  readonly process?: string;
   readonly counts?: readonly {
     readonly path: Path;
     readonly line: number;
@@ -155,8 +160,6 @@ function firstEnding(work: Purse, endings: readonly Route[], fresh: boolean) {
 
 type Endings = ReadonlyMap<string, ReadonlyMap<string, Route[]>>;
 type Surviving = ReadonlyMap<string, number>;
-const keyOf = ({ source, event }: Pick<Route, "source" | "event">) => source + "/" + event;
-const refillKey = (route: Route) => (route.limit?.refill ? keyOf(route.limit.refill) : "");
 
 function endingsOf(work: Purse, routes: readonly Route[], stops: (route: Route) => boolean) {
   spend(work, routes.length);
@@ -540,14 +543,25 @@ const apart =
     return { key, known: false, roles: apart(key) };
   };
 
-const rolesOf =
-  ({ bindings }: Connection, index: number): Roles =>
-  (role) => {
-    const id = bindings?.get(role);
-    if (id === undefined) return apart(root(index))(role);
-    const key = "process/" + id;
-    return { key, known: true, roles: apart(key) };
-  };
+/** Each connection's key and roles. A role that is another connection's process has the roles that process was given. */
+function startsOf(connections: readonly Connection[]) {
+  const running = new Map(
+    connections.flatMap(({ process }, i) => (process === undefined ? [] : [[process, i] as const])),
+  );
+  const starts = connections.map(({ process, bindings, programs }, index) => {
+    const key = process === undefined ? root(index) : "process/" + process;
+    const roles: Roles = (role) => {
+      const id = bindings?.get(role);
+      if (id === undefined) return apart(key)(role);
+      const at = running.get(id);
+      const own = "process/" + id;
+      const inner = at === undefined ? apart(own) : starts[at]!.roles;
+      return { key: own, selected: programs?.get(role), known: true, roles: inner };
+    };
+    return { key, roles };
+  });
+  return starts;
+}
 
 // A called script sees its own role names. Its caller can supply each one from an earlier step, another role of the
 // caller, or the role of the same name.
@@ -601,14 +615,17 @@ type Saved = Map<string, Map<number, number>>;
 
 // Resolve every supplied path before expanding any listener. A missing fact
 // is not a fresh allowance if another listener knows the saved counter.
-function savedCounts(work: Purse, connections: readonly Connection[]) {
+function savedCounts(
+  work: Purse,
+  connections: readonly Connection[],
+  starts: ReturnType<typeof startsOf>,
+) {
   const saved: Saved = new Map();
   for (const [index, connection] of connections.entries()) {
     for (const { path, line, remaining } of connection.counts ?? []) {
       spend(work);
       let paths: Paths | undefined = connection.paths;
-      let owner = root(index);
-      let roles = rolesOf(connection, index);
+      let { key: owner, roles } = starts[index]!;
       for (const slot of path) {
         if (!paths) break;
         spend(work);
@@ -813,7 +830,7 @@ const letters = once(({ inputs, events }: Program.Declaration) =>
 function expand(
   work: Purse,
   connection: Connection,
-  index: number,
+  start: ReturnType<typeof startsOf>[number],
   hops: Hop[],
   caps: Allowance[],
   emissions: Emissions,
@@ -1045,7 +1062,7 @@ function expand(
     for (const name of Object.keys(paths.declaration.events))
       emitted.set(name, summarize(work, key, last, contributions.get(name) ?? []));
   };
-  visit(connection.paths, [], root(index), rolesOf(connection, index));
+  visit(connection.paths, [], start.key, start.roles);
   return clash ?? Result.void;
 }
 
@@ -1067,46 +1084,6 @@ function carriesCommit(work: Purse, schema: Program.Declaration["events"][string
   });
 }
 
-interface Saying {
-  readonly owner: string;
-  readonly route: Route;
-  readonly to: string;
-}
-// What each occurrence of an event makes a listener say, and the occurrence that surely ends that listener.
-interface Certain {
-  readonly says: Map<string, Saying[]>;
-  readonly ends: Map<string, { readonly owner: string; readonly by: number }[]>;
-}
-
-// How often a line has surely taken this branch once its source has spoken n times.
-function timesTaken(route: Route, n: number) {
-  const { limit, otherwise } = route;
-  if (!limit || refillKey(route) === keyOf(route)) return n;
-  if (!otherwise) return Math.min(n, limit.remaining);
-  return limit.refill ? 0 : Math.max(0, n - limit.remaining);
-}
-// Two caps with one refill run down together, so the smaller is spent whenever the larger is.
-const spentWith = (a: Route, b?: Route) =>
-  !!a.otherwise &&
-  !!b?.otherwise &&
-  !!a.limit?.refill &&
-  refillKey(a) === refillKey(b) &&
-  a.limit.remaining <= b.limit!.remaining &&
-  a.limit.count <= b.limit!.count;
-
-type Said = ReadonlyMap<string, number>;
-interface Trace {
-  readonly at: string;
-  // How often each event has surely been said by now, this one included, and by the end of its turn.
-  readonly said: Said;
-  readonly turn: Said;
-  // Scripts that said this event, or an event behind it, in a turn that cannot be their last.
-  readonly spared: readonly string[];
-  readonly ended: readonly string[];
-  readonly via: readonly Range[];
-  readonly unverified: readonly Range[];
-}
-
 // A public input forwards through one slot per level until a native step
 // receives it. Every step on this chain must still be able to take the input.
 function recipients(work: Purse, at: string, hops: readonly Hop[]) {
@@ -1120,128 +1097,6 @@ function recipients(work: Purse, at: string, hops: readonly Hop[]) {
     at = next.to;
   }
   return owners;
-}
-
-function covers(work: Purse, a: Said, b: Said) {
-  spend(work, 1 + a.size);
-  return [...a].every(([event, n]) => n <= (b.get(event) ?? 0));
-}
-const start = (at: string) => ({
-  at,
-  said: new Map([[at, 1]]),
-  turn: new Map([[at, 1]]),
-  spared: [],
-});
-
-function follow(
-  work: Purse,
-  { says }: Certain,
-  prior: Trace,
-  { owner, from, to, route, notice }: Hop,
-) {
-  // A fallback waits for the turn after its last allowed one.
-  const wait = route?.otherwise ? route.limit!.remaining + 1 : 1;
-  const at = Math.max(prior.said.get(from)!, wait);
-  const relay = (events: Said, all: boolean) => {
-    const next = new Map(events);
-    spend(work, 2 * events.size);
-    for (const [event, n] of events) {
-      spend(work, says.get(event)?.length);
-      const sums = new Map<string, number>();
-      for (const s of says.get(event) ?? []) {
-        if (s.owner !== owner) continue;
-        let times = timesTaken(s.route, n);
-        if (event === from) {
-          // Notices go in line order and an ending goes last.
-          const ending = !!route && Target.guards.ending(route.target);
-          const below = !!route && s.route.line > route.line;
-          const later =
-            s.route !== route && !ending && (below || Target.guards.ending(s.route.target));
-          if (!all && later) times = timesTaken(s.route, n - 1);
-          else if (spentWith(s.route, route)) times = Math.max(times, 1);
-        }
-        sums.set(s.to, (sums.get(s.to) ?? 0) + times);
-      }
-      for (const [out, n] of sums) if (n) next.set(out, Math.max(n, next.get(out) ?? 0));
-    }
-    return next;
-  };
-  const turn = relay(new Map(prior.turn).set(from, Math.max(at, prior.turn.get(from)!)), true);
-  // A reply can only come back once the whole turn has been heard.
-  const said = notice ? relay(new Map(prior.said).set(from, at), false) : new Map(turn);
-  said.set(to, notice ? Math.max(1, said.get(to) ?? 0) : (said.get(to) ?? 0) + 1);
-  turn.set(to, Math.max(said.get(to)!, turn.get(to) ?? 0));
-  return { said, turn };
-}
-
-function tracesFrom(
-  work: Purse,
-  first: Trace,
-  hops: readonly Hop[],
-  certain: Certain,
-  followAnswers = false,
-) {
-  const reached = new Map<string, Trace[]>([[first.at, [first]]]);
-  const pending = [first];
-  const related: Range[] = [];
-  for (const prior of pending) {
-    spend(work, hops.length);
-    for (const hop of hops) {
-      if (
-        hop.from !== prior.at ||
-        (hop.question && !followAnswers) ||
-        prior.ended.includes(hop.owner) ||
-        // This branch waits until a script has said its last, and that script has not.
-        hop.closed?.some((c) => c.always && prior.spared.includes(c.owner))
-      )
-        continue;
-      related.push(hop.range);
-      spend(
-        work,
-        10 + 2 * prior.ended.length + prior.spared.length + prior.via.length + prior.said.size,
-      );
-      const ended = [
-        ...prior.ended,
-        ...(hop.closed ?? []).filter((c) => c.always).map((c) => c.owner),
-      ];
-      if (hop.terminal) ended.push(hop.owner);
-      const order = follow(work, certain, prior, hop);
-      for (const [event, n] of order.said) {
-        spend(work, 1 + (certain.ends.get(event)?.length ?? 0));
-        for (const { owner, by } of certain.ends.get(event) ?? [])
-          // Its own listener still takes the turn that hears this one.
-          if (n - (event === hop.to ? 1 : 0) >= by) ended.push(owner);
-      }
-      const spared = hop.notice ? [...prior.spared, ...(hop.spares ? [hop.owner] : [])] : [];
-      const seen = reached.get(hop.to) ?? [];
-      // Two routes can meet here with different children still alive.
-      // A prior visit covers this one only if it could take every remaining step.
-      if (
-        seen.some((t) => {
-          spend(work, 1 + t.ended.length * ended.length + t.spared.length * spared.length);
-          return (
-            t.ended.every((id) => ended.includes(id)) &&
-            covers(work, t.said, order.said) &&
-            covers(work, t.turn, order.turn) &&
-            t.spared.every((id) => spared.includes(id))
-          );
-        })
-      )
-        continue;
-      const next = {
-        at: hop.to,
-        ended,
-        ...order,
-        spared,
-        via: [...prior.via, hop.range],
-        unverified: hop.opaque ? [...prior.unverified, hop.range] : prior.unverified,
-      };
-      seen.push(next);
-      reached.set(hop.to, seen);
-      pending.push(next);
-    }
-  }
-  return { reached, related };
 }
 
 // A relay does not revive the step that reported an ending. Follow each
@@ -1258,13 +1113,13 @@ function liveAnswers(work: Purse, hops: readonly Hop[], certain: Certain) {
     for (const { owner, range } of closed ?? []) {
       spend(work, answers.length);
       if (!answers.some((a) => a.needed.has(owner))) continue;
-      const first = { ...start(end.to), ended: [owner], via: [range], unverified: [] };
+      const first = { ...start(end.to), ended: new Set([owner]), via: [range], unverified: [] };
       const { reached } = tracesFrom(work, first, hops, certain, true);
       for (const { hop, needed } of answers) {
         if (!needed.has(owner)) continue;
         spend(work, reached.get(hop.from)?.length);
         if (hop === end) return invalid(hop.range, [range]);
-        const path = reached.get(hop.from)?.find((t) => !t.ended.includes(hop.owner));
+        const path = reached.get(hop.from)?.find((t) => !t.ended.has(hop.owner));
         if (path) return invalid(hop.range, path.via);
       }
     }
@@ -1279,15 +1134,21 @@ function outcomesOf(
   certain: Certain,
   flows: readonly Flow[],
   triggers: readonly Trigger[],
+  own: string,
 ) {
   return Result.gen(function* () {
     const outcomes = new Map<string, readonly Outcome[]>();
     const { events, outputs } = paths.declaration;
     for (const [name, send] of paths.inputs) {
-      const first: Trace = { ...start(input(root(0), name)), via: [], unverified: [], ended: [] };
+      const first: Trace = {
+        ...start(input(own, name)),
+        via: [],
+        unverified: [],
+        ended: new Set(),
+      };
       const { reached, related } = tracesFrom(work, first, hops, certain);
       const possible = Object.keys(events).flatMap((out) => {
-        const trace = reached.get(event(root(0), out))?.[0];
+        const trace = reached.get(event(own, out))?.[0];
         if (!trace) return [];
         const { via, unverified } = trace;
         return [{ via, unverified, event: out, final: Object.hasOwn(outputs, out) }];
@@ -1300,8 +1161,8 @@ function outcomesOf(
       const results = Object.keys(outputs).filter((out) => carriesCommit(work, events[out]!));
       const required = recipients(work, first.at, hops);
       const pushed = reached
-        .get(event(root(0), "pushed"))
-        ?.find((t) => t.ended.every((id) => !required.has(id)));
+        .get(event(own, "pushed"))
+        ?.find((t) => [...t.ended].every((id) => !required.has(id)));
       const keeps =
         pushed &&
         fits(Schema.Struct({ notes: Schema.String }), send.schema, work) &&
@@ -1317,7 +1178,7 @@ function outcomesOf(
         );
       // Each hop of this route can happen. Only one run that takes a whole route shows that the fix can.
       const owed = {
-        owner: root(0),
+        owner: own,
         events: builder ? ["pushed"] : results,
         alive: builder ? required : new Set<string>(),
       };
@@ -1372,7 +1233,9 @@ export function checkWithin(paths: Paths, options: Options, work: Work) {
 function check(paths: Paths, options: Options, work: Work) {
   return Result.gen(function* () {
     const connections = [{ paths, ...options }, ...(options.existing ?? [])];
-    const counts = yield* savedCounts(work, connections);
+    spend(work, options.existing?.length ?? 0);
+    const starts = startsOf(connections);
+    const counts = yield* savedCounts(work, connections, starts);
     const expanded = (counting: boolean) =>
       Result.gen(function* () {
         const hops: Hop[] = [];
@@ -1386,7 +1249,7 @@ function check(paths: Paths, options: Options, work: Work) {
           yield* expand(
             work,
             connection,
-            index,
+            starts[index]!,
             hops,
             caps,
             emissions,
@@ -1413,7 +1276,7 @@ function check(paths: Paths, options: Options, work: Work) {
       rounds < Infinity && proved(work, flows, triggers, rounds)
         ? { _tag: "known" as const, rounds }
         : { _tag: "unknown" as const };
-    const outcomes = yield* outcomesOf(work, paths, hops, certain, flows, triggers);
+    const outcomes = yield* outcomesOf(work, paths, hops, certain, flows, triggers, starts[0]!.key);
     return { worstCase, outcomes, caps };
   });
 }

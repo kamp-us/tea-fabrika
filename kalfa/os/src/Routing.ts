@@ -2,7 +2,17 @@ import { type LineHost, type Range, read as parse, type Reply } from "@kalfa/fab
 import { Sender } from "@kalfa/identity";
 import { child, EntryId, EntryName, Ledger, type Transaction } from "@kalfa/ledger";
 import type { Program } from "@kalfa/program";
-import { type Array, Context, type Duration, Effect, Equal, Fiber, Result, Schema } from "effect";
+import {
+  type Array,
+  Clock,
+  Context,
+  type Duration,
+  Effect,
+  Equal,
+  Fiber,
+  Result,
+  Schema,
+} from "effect";
 
 import { door as permissions, readersOf } from "./Access.ts";
 import type { Link } from "./Connection.ts";
@@ -37,6 +47,7 @@ import {
   type Launch,
   programsOf,
   type Requests,
+  sentStarts,
   type Waiting,
   waitingRequests,
 } from "./Waiting.ts";
@@ -112,6 +123,14 @@ export function routing(settings: Settings) {
     root,
     senders,
   );
+  const starts = sentStarts();
+  /** The starts an earlier run sent and got no receipt for. They go out again when the connection is back. */
+  const restoreStarts = Effect.gen(function* () {
+    const outgoing = yield* saved.pending("outgoing");
+    const now = yield* Clock.currentTimeMillis;
+    for (const { call, decision, source } of outgoing.values())
+      if (!decision && source !== undefined && own(call)) starts.left(call, source, now);
+  });
   let stopped: ConnectionFailed["reason"] | undefined;
   const mount = Effect.fnUntraced(function* (path: string) {
     const found = mounts.filter((m) => m.path === path);
@@ -237,11 +256,13 @@ export function routing(settings: Settings) {
     if (answer._tag === "pending") return state(call);
     if (!Schema.is(Decision)(answer) || !validDecision(call, answer)) return yield* trust();
     yield* (yield* writer).put("answers", { call, decision: answer }).pipe(Effect.mapError(reason));
+    if (answer._tag === "refused")
+      starts.refuse(keyOf(send), answer.reason === "denied" ? "denied" : "invalid");
     return state(call, answer);
   });
   const sending = new Set<string>();
-  const posts = (link: Link) =>
-    postClient(
+  const posts = (link: Link) => {
+    const client = postClient(
       ledger,
       self,
       senders,
@@ -266,6 +287,17 @@ export function routing(settings: Settings) {
       settings.computer.messageBytes,
       sending,
     );
+    return {
+      ...client,
+      /** The reply also says which of this computer's starts it answers. */
+      followJobs: Effect.fnUntraced(function* (query: Parameters<typeof client.followJobs>[0]) {
+        const open = starts.open(query.read);
+        const reply = yield* client.followJobs({ ...query, open });
+        starts.heard(reply);
+        return reply;
+      }),
+    };
+  };
   type Typed = Pick<Parameters<LineHost["Service"]["prepare"]>[0], "source" | "entry">;
   const pausing = ({ source, entry }: Typed) => {
     const node = parse(source, entry).nodes[0];
@@ -274,14 +306,16 @@ export function routing(settings: Settings) {
   /** These say at once that they were not sent. The other lines keep waiting for an answer. */
   const tellsOffline = (line: Typed) => {
     const tag = parse(line.source, line.entry).nodes[0]?._tag;
-    return tag === "input" || tag === "edge" || pausing(line);
+    return tag === "input" || tag === "edge" || tag === "disconnect" || pausing(line);
   };
   // Lines whose own prompt waits for the reply, or has a pause or a resume answered. It hears that answer itself.
   const answering = new Set<EntryId>();
   const requests: Requests = {
     list: waits.list,
     cancel: waits.cancel,
-    lines: waits.lines,
+    lines: Effect.fnUntraced(function* (path, read, prompt) {
+      return [...(yield* waits.lines(path, read, prompt)), ...starts.lines(read, prompt)];
+    }),
     /** The launches of this prompt that waited and have left since, so it can say how they started. */
     sent: (prompt) =>
       Effect.gen(function* () {
@@ -374,7 +408,9 @@ export function routing(settings: Settings) {
       keep: true,
       reasons: true,
       names: true,
+      hosts: true,
       waits: true,
+      services: true,
       prompt,
       pin,
       path,
@@ -445,6 +481,7 @@ export function routing(settings: Settings) {
   const leave = Effect.fnUntraced(function* (reference: EntryId, call: Call, source: string) {
     const { check, with: beside } = waits.dispatch(reference);
     yield* (yield* writer).put("outgoing", { call, source }, check, beside);
+    starts.left(call, source, yield* Clock.currentTimeMillis);
   });
   const settle = Effect.fnUntraced(function* (link: Link) {
     for (const item of yield* waits.list) {
@@ -512,6 +549,8 @@ export function routing(settings: Settings) {
     delay: Duration.Duration,
     output: (line: string) => Effect.Effect<void>,
   ) {
+    yield* restoreStarts.pipe(Effect.mapError(reason));
+    starts.connection(true);
     const work = yield* Effect.forkScoped(
       Effect.gen(function* () {
         for (;;) {
@@ -536,7 +575,12 @@ export function routing(settings: Settings) {
       }),
     );
     return yield* Effect.raceFirst(Fiber.join(work), link.serve).pipe(
-      Effect.ensuring(Effect.sync(() => waits.roomless.clear())),
+      Effect.ensuring(
+        Effect.sync(() => {
+          waits.roomless.clear();
+          starts.connection(false);
+        }),
+      ),
     );
   });
   const stop = (error: ConnectionFailed) => {
@@ -853,7 +897,7 @@ export function routing(settings: Settings) {
               request: { routed: { reference: answer.reference, line: request } },
             } as const;
           }
-          if (node?._tag === "input" || node?._tag === "edge") {
+          if (node?._tag === "input" || node?._tag === "edge" || node?._tag === "disconnect") {
             if (!pin) return offline;
             // These never wait on this computer, so they do not ask the way a launch does.
             const result = yield* link.exchange({
@@ -868,6 +912,8 @@ export function routing(settings: Settings) {
             if (result._tag === "pending" || result._tag === "confirmationRequired")
               return { _tag: result._tag };
             if (result._tag === "lineRefused") return show(result);
+            if (result._tag === "lineTold")
+              return { _tag: "canceled", id: "disconnect:" + line.id, text: result.text } as const;
             const prepared = preparedCall(result, line);
             if (!prepared || !Equal.equals(prepared.checked.room, pin)) return fault;
             return {
@@ -960,7 +1006,10 @@ export function routing(settings: Settings) {
               if (left.failure.reason !== "conflict" || !item?.ending) return yield* left.failure;
               return waits.reply(item, { start: 0, end: source.length });
             }
-          } else yield* (yield* writer).put("outgoing", { call, source });
+          } else {
+            yield* (yield* writer).put("outgoing", { call, source });
+            starts.left(call, source, yield* Clock.currentTimeMillis);
+          }
           const old = yield* get(call.send);
           const answer = old.decision
             ? state(call, old.decision)

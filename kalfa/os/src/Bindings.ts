@@ -1,5 +1,14 @@
 import { Setting, SettingGroup } from "@kalfa/config";
-import { actorOf, type OperationUse, serves, type Step, type Traced } from "@kalfa/fabsh";
+import {
+  actorOf,
+  cannotAnswer,
+  type OperationUse,
+  type Provider,
+  serves,
+  type Step,
+  type Traced,
+  unserved,
+} from "@kalfa/fabsh";
 import type { Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
@@ -103,12 +112,53 @@ const launched = (read: Registered, { to, change }: Lone) => {
   return { program, version, moved: changes.at(-1)?.change !== change };
 };
 
+/** The version a script chose for the process behind a role. None when it was started without one. */
+export const versionOf = (read: Registered, entry: Borrowed | undefined) =>
+  entry?._tag === "process" ? launched(read, entry)?.version : entry?.version;
+
 /** A process as the provider of a role, with the version it runs now. Call it in the transaction that saves the choice. */
 export const lend = (tx: Reads, role: string, to: To): Lone => {
   const read = ProcessLedger.registration(tx, to.name, to.id);
   const change = Result.isSuccess(read) ? changesOf(read.success, to.id).at(-1)?.change : undefined;
   return { _tag: "process", role, to, ...(change !== undefined && { change }) };
 };
+
+/**
+ * Why `@by` cannot take this role of a script, or none when it can. A role nobody `chosen` means the program the script was checked with. A
+ * chosen one may be another, which then has to answer the arguments that ask it. Either has to serve what the steps need.
+ */
+export function cannotFill(
+  script: {
+    readonly actors: ReadonlyMap<string, Provider & { readonly room: string }>;
+    readonly uses: ReadonlyArray<Traced>;
+  },
+  role: string,
+  by: string,
+  target: Provider & { readonly room: string },
+  chosen = false,
+): string | undefined {
+  const actor = script.actors.get(role);
+  const differs =
+    actor && (["registration", "room", "version"] as const).find((of) => actor[of] !== target[of]);
+  if (differs && !chosen) {
+    const what = differs === "registration" ? "program" : differs;
+    return `Role "${role}" of this script means one program, and @${by} is not it. What differs: ${what}.`;
+  }
+  for (const use of script.uses) {
+    if (use.role !== role) continue;
+    if (!("need" in use)) {
+      // The project's own program was checked with the script.
+      for (const asked of (differs && use.defaults) || []) {
+        const why = cannotAnswer(asked, by, target.declaration);
+        if (why) return why;
+      }
+    } else if (use.choice._tag === "outstanding") {
+      const served = serves(use, target);
+      if (Result.isFailure(served)) return unserved(use, by, served.failure);
+    }
+  }
+  return undefined;
+}
 
 /** Why a role's provider is refused: none was given, its id never held its name, or it was started as another program. */
 export type RefusedCause = "missing" | "unknown" | "program";

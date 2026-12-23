@@ -1,7 +1,7 @@
 /**
  * A scripted `container` command and a scripted computer beside it, in memory. It keeps containers, volumes, networks
- * and one rule table for each running container. It proves order, refusals and arguments. It proves nothing about the
- * real tool, and nothing about what its rules close.
+ * and one rule table for each running container, all in the data folder its service runs over. It proves order, refusals
+ * and arguments. It proves nothing about the real tool, and nothing about what its rules close.
  */
 import { BlockList } from "node:net";
 
@@ -10,6 +10,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { TestClock } from "effect/testing";
 
 import { makeWith } from "./containers.ts";
+import samples from "./fixtures/container-1.8.0.json" with { type: "json" };
 import type { Computer } from "./internal/computer.ts";
 import { type Settings, Spec } from "./values.ts";
 
@@ -50,6 +51,9 @@ export type Step =
   | "delete network"
   | "filter"
   | "program"
+  | "status"
+  | "ps"
+  | "start service"
   | "other";
 
 export type Reply =
@@ -67,7 +71,32 @@ export type Reply =
 export const GONE = "kalfa: the rules are gone, so no program was started\n";
 export const THERE = "kalfa: the rules are there\n";
 
+/** What the tool answers while no service runs. The list of containers has words of its own before the ones it shares. */
+export const down = (step: Step): Reply => {
+  const { code, stderr } =
+    samples[
+      step === "list container"
+        ? "down-list"
+        : step === "list network"
+          ? "down-network"
+          : step === "image"
+            ? "down-image"
+            : "down-volume"
+    ];
+  return { code, err: stderr, by: "tool" };
+};
+/** What `system status` says then. */
+export const UNREGISTERED: Reply = { code: 1, out: JSON.stringify(samples["down-status"]) };
+/** The data folder of a service that was told no other. */
+export const USUAL = "/data/usual";
+
 type Kind = "container" | "volume" | "network";
+/** All that one data folder of the service holds. */
+interface Data {
+  readonly things: Record<Kind, Map<string, Thing>>;
+  /** The digest of its one image, if it has one. */
+  image: string | undefined;
+}
 interface Thing {
   readonly id: number;
   readonly labels: Record<string, string>;
@@ -164,12 +193,27 @@ export const RIGHTS = [
 ].join("\n");
 
 export const world = () => {
-  const things: Record<Kind, Map<string, Thing>> = {
-    container: new Map(),
-    volume: new Map(),
-    network: new Map(),
-  };
-  const calls: Array<{ readonly step: Step; readonly args: ReadonlyArray<string> }> = [];
+  const empty = (image?: string): Data => ({
+    things: { container: new Map(), volume: new Map(), network: new Map() },
+    image,
+  });
+  const folders = new Map([[USUAL, empty(DIGEST)]]);
+  /** Folders on a disk that is not connected, and on one that does not answer. */
+  const away = new Set<string>();
+  const stuck = new Set<string>();
+  /** Every folder that was asked for, each time. */
+  const looks: Array<string> = [];
+  /** The folder the service runs over, or ran over last, and what it holds. */
+  let folder = USUAL;
+  let data = folders.get(USUAL)!;
+  let { things } = data;
+  let up = true;
+  const calls: Array<{
+    readonly step: Step;
+    readonly args: ReadonlyArray<string>;
+    /** Whether it was given no input at all, so that a question ends it. */
+    readonly mute: boolean;
+  }> = [];
   /** What each command was given on stdin, in the order of `calls`. */
   const inputs: Array<string> = [];
   /** Answers one step in the tool's place, until it is cleared. */
@@ -178,7 +222,6 @@ export const world = () => {
   let word = "";
   let visitors = 0;
   let children = 0;
-  let removedImage = false;
 
   const add = (kind: Kind, name: string, args: ReadonlyArray<string>, network?: number): Reply => {
     const labels = LABELS[kind](args.filter((_, at) => args[at - 1] === "--label"));
@@ -209,8 +252,20 @@ export const world = () => {
     one.table = undefined;
   };
 
+  /** Where no service runs, one starts. It makes a folder that is not there, and one that runs is left as it is. */
+  const startService = (over: string) => {
+    if (up) return;
+    if (!folders.has(over) || away.delete(over)) folders.set(over, empty());
+    up = true;
+    folder = over;
+    data = folders.get(over)!;
+    ({ things } = data);
+  };
+
   const classify = (args: ReadonlyArray<string>): Step => {
     const [first, second] = args;
+    if (first === "system")
+      return second === "status" ? "status" : second === "start" ? "start service" : "other";
     const has = (arg: string) => args.includes(arg);
     if (first === "volume" || first === "network") {
       if (second === "list") return `list ${first}`;
@@ -241,6 +296,21 @@ export const world = () => {
     args.slice(0, args.indexOf("/usr/bin/setpriv")).find((arg) => arg.startsWith("kalfa_"));
 
   const usual = (step: Step, args: ReadonlyArray<string>, input: string): Reply => {
+    if (step === "ps")
+      return {
+        code: 0,
+        out: `/usr/sbin/distnoted\n${up ? "/usr/local/bin/container-apiserver\n" : ""}/bin/ps\n`,
+      };
+    if (step === "status")
+      return up
+        ? json({ ...samples.status, paths: { ...samples.status.paths, appRoot: folder } })
+        : UNREGISTERED;
+    if (step === "start service") {
+      startService(args.includes("--app-root") ? after(args, "--app-root") : USUAL);
+      // Without the flag it asks about a kernel, and nobody answers.
+      return { code: args.includes("--disable-kernel-install") ? 0 : 1 };
+    }
+    if (!up) return down(step);
     const name =
       args[0] === "exec" ? (args[args.indexOf("--user") + 2] ?? "") : (args.at(-1) ?? "");
     const one = things.container.get(name);
@@ -250,9 +320,9 @@ export const world = () => {
       case "list network":
         return list(step.slice(5) as Kind);
       case "image":
-        return removedImage
+        return data.image === undefined
           ? { code: 1 }
-          : json([{ configuration: { descriptor: { digest: DIGEST } } }]);
+          : json([{ configuration: { descriptor: { digest: data.image } } }]);
       case "create volume":
       case "create network":
         return add(step.slice(7) as Kind, name, args);
@@ -385,12 +455,12 @@ export const world = () => {
       if (!ChildProcess.isStandardCommand(command)) return yield* Effect.die("a pipe");
       // What is not whole Unicode does not survive the way to another program.
       const args = command.args.filter(Predicate.isString).map((arg) => text.decode(bytes(arg)));
-      const step = classify(args);
+      const step = command.command === "/bin/ps" ? "ps" : classify(args);
       const { stdin } = command.options;
       const input = text.decode(
         yield* Effect.orDie(Stream.mkUint8Array(Stream.isStream(stdin) ? stdin : Stream.empty)),
       );
-      calls.push({ step, args });
+      calls.push({ step, args, mute: stdin === "ignore" });
       inputs.push(input);
       // A real command takes a moment, so two at once can meet.
       yield* Effect.yieldNow;
@@ -426,6 +496,14 @@ export const world = () => {
     }),
   );
   const computer: Computer = {
+    data: USUAL,
+    there: (path) =>
+      Effect.suspend(() => {
+        looks.push(path);
+        return stuck.has(path)
+          ? Effect.never
+          : Effect.succeed(folders.has(path) && !away.has(path));
+      }),
     addresses: Effect.succeed([
       { address: GATEWAY, family: "IPv4", cidr: `${GATEWAY}/24` },
       { address: PUBLIC, family: "IPv4", cidr: `${PUBLIC}/16` },
@@ -440,7 +518,10 @@ export const world = () => {
   };
 
   return {
-    things,
+    /** What the folder of the service holds, also while the service is down. */
+    get things() {
+      return things;
+    },
     calls,
     inputs,
     steps: () => calls.map(({ step }) => step),
@@ -448,7 +529,25 @@ export const world = () => {
     visit: (more = 1) => (visitors += more),
     say: () => word,
     breakAt: (next: typeof fault) => (fault = next),
-    dropImage: () => (removedImage = true),
+    dropImage: () => (data.image = undefined),
+    service: {
+      /** The folder it runs over, or nothing while it is down. */
+      over: () => (up ? folder : undefined),
+      /** What a restart of the Mac does: it ends, and every container with it. */
+      stop: () => {
+        for (const one of things.container.values()) stop(one);
+        up = false;
+      },
+      /** What a person does with `container system start`. */
+      start: (over = USUAL) => startService(over),
+      /** A folder an earlier service used, which holds an image or nothing. */
+      folder: (path: string, image?: string) => folders.set(path, empty(image)),
+      /** Whether the disk with this folder is connected. */
+      connect: (path: string, there: boolean) => (there ? away.delete(path) : away.add(path)),
+      /** Whether that disk never answers. */
+      stick: (path: string, sticks = true) => (sticks ? stuck.add(path) : stuck.delete(path)),
+      looks,
+    },
     /** What a person at the computer does with the tool, past this package. */
     restart: (name: string) => {
       const one = things.container.get(name)!;

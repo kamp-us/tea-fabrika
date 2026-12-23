@@ -14,7 +14,7 @@ import { failure } from "./Store.ts";
 /** Where the containers come from, and what each one gets. */
 export interface ContainerOptions extends Pick<
   Container.Spec,
-  "image" | "size" | "cpus" | "memory" | "tmp"
+  "image" | "size" | "cpus" | "memory" | "processes" | "tmp"
 > {
   /**
    * The absolute path of the build host's file. The containers are marked with it, so the hosts of two projects leave each other's alone. Give the
@@ -27,6 +27,8 @@ export interface ContainerOptions extends Pick<
   readonly stopWait: Duration.Duration;
   /** The container tool's name or path. */
   readonly tool?: string;
+  /** The folder the container service keeps its data in, where that is not the tool's own default. */
+  readonly data?: string;
 }
 
 /** The checkout is one folder down, since the container keeps the job's temporary files beside it. */
@@ -80,7 +82,16 @@ const reader =
 /** The runner over these containers. */
 export const runnerOver = Effect.fnUntraced(function* (
   containers: Container.Containers,
-  { builds, gitDirectory, image, size, cpus, memory, tmp }: Omit<ContainerOptions, "stopWait">,
+  {
+    builds,
+    gitDirectory,
+    image,
+    size,
+    cpus,
+    memory,
+    processes,
+    tmp,
+  }: Omit<ContainerOptions, "stopWait">,
 ): Effect.fn.Return<
   JobRunner["Service"],
   HostError,
@@ -102,6 +113,7 @@ export const runnerOver = Effect.fnUntraced(function* (
       size,
       cpus,
       memory,
+      processes,
       tmp,
     }));
   // Said once at the start, and not as a refusal of each job.
@@ -185,10 +197,11 @@ export const containerRunner = (
   Layer.effect(
     JobRunner,
     Effect.gen(function* () {
-      const { tool, stopWait } = options;
+      const { tool, data, stopWait } = options;
       const containers = yield* Container.make({
         stopWait,
         ...(tool === undefined ? {} : { tool }),
+        ...(data === undefined ? {} : { data }),
       });
       return yield* runnerOver(containers, options);
     }),

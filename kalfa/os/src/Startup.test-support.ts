@@ -10,7 +10,7 @@ import { type Declarations, KnownPrograms } from "./Bindings.ts";
 import { assemble } from "./build-pack.ts";
 import { approvals } from "./Control.test-support.ts";
 import { controls } from "./Control.ts";
-import { none } from "./Given.test-support.ts";
+import { bare, none } from "./Given.test-support.ts";
 import { contextOf } from "./Given.ts";
 import { Script } from "./index.ts";
 import { copy } from "./node.test-support.ts";
@@ -439,10 +439,18 @@ export const lab = Effect.fnUntraced(function* (
             Context.add(ScriptHost, {
               ledger: runner,
               place: computer.place,
+              // No script here has a line on a process it borrowed.
+              reading: {
+                executable: bare(() => undefined),
+                contractOf: () => undefined,
+                standingOf: () => "live",
+                linesOf: () => ({ lines: [], connections: () => [] }),
+              },
               verify: () => Effect.succeed(true),
               permits: () => true,
               setAside: () => Effect.void,
               wasSetAside: () => false,
+              answers: () => Effect.succeed(undefined),
               // The real watch. The project's member tells the job, as they send it everything else here.
               watch: (job, _, wait) =>
                 watches.set(

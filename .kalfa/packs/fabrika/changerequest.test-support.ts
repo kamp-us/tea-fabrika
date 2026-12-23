@@ -14,6 +14,8 @@ import {
   type Ports,
   type PushReceipt,
   step,
+  type Found,
+  type Woken,
   type Why,
   type Writer,
 } from "./changerequest.fab.ts";
@@ -41,6 +43,8 @@ export const args: Args = {
   target: "main",
 };
 
+/** A change from a branch to itself. */
+export const itself: Args = { ...args, target: args.branch };
 /** A full commit id that holds the name, so each name has its own. */
 export const commitOf = (name: string) => Buffer.from(name).toString("hex").padEnd(40, "0");
 
@@ -78,7 +82,7 @@ const nonEmpty = <A>(items: ReadonlyArray<A>): readonly [A, ...Array<A>] => {
 };
 
 /** `count` commits of an accepted edit, by id. */
-export const goodCommits = (count: number, tag: string): Proposal["commits"] =>
+export const goodCommits = (count: number, tag: string): ReadonlyArray<string> =>
   Array.from({ length: count }, (_, n) => commitOf(`${tag}.${n + 1}`));
 
 interface Asker {
@@ -89,10 +93,11 @@ interface Asker {
 export const propose = (
   asker: Asker,
   base: string,
-  commits: Proposal["commits"],
+  /** Left out, the request holds no such key, as a typed line that names none. */
+  commits?: Proposal["commits"],
 ): Extract<Message, { _tag: "propose" }> => ({
   _tag: "propose",
-  data: { ...asker, base, title: "Brew tea", description: "", commits },
+  data: { ...asker, base, title: "Brew tea", description: "", ...(commits && { commits }) },
 });
 
 const push = (
@@ -141,23 +146,26 @@ export const writerOf = ({ opened, heads, patchSets, waiting, moved }: Model): W
   moved,
 });
 
-/** Every reason the model has to refuse a request, whatever order they are checked in. None means it must be published. */
-export const faultsOf = (model: Model, message: Message): ReadonlyArray<Why> => {
+/**
+ * Every reason the model has to refuse a request, whatever order they are checked in. None means it must be published. A writer that knows no
+ * commit of its own cannot say what the branch holds, so it judges no commit a request builds on, and no request that names none.
+ */
+export const faultsOf = (model: Model, message: Message, on = args): ReadonlyArray<Why> => {
   const faults: Array<Why> = [];
   const head = model.heads.at(-1);
   if (message._tag === "propose" && model.opened) faults.push("exists");
   else if (message._tag === "push" && !model.opened) faults.push("none");
-  else if (head === undefined ? message.data.commits.length === 0 : parentOf(message) !== head)
-    faults.push(head === undefined ? "empty" : "stale");
+  else if (head !== undefined && parentOf(message) !== head) faults.push("stale");
+  if (message._tag === "propose" && on.branch === on.target) faults.push("target");
   if (model.waiting !== undefined) faults.push("busy");
   if (model.moved !== null) faults.push("moved");
   return faults;
 };
 
 /** The model after a message. */
-const after = (model: Model, msg: Msg): Model => {
+const after = (model: Model, msg: Msg, on: Args): Model => {
   if (msg._tag === "Asked")
-    return faultsOf(model, msg.message).length > 0
+    return faultsOf(model, msg.message, on).length > 0
       ? model
       : { ...model, waiting: { request: msg.request, message: msg.message } };
   const { waiting } = model;
@@ -185,7 +193,8 @@ const after = (model: Model, msg: Msg): Model => {
       ],
     };
   const heads = answer.head === null ? model.heads : [...model.heads, answer.head];
-  return answer._tag === "refused"
+  // A move on a branch where this writer has no commit took nothing of its own, so it stops nobody.
+  return answer._tag === "refused" || heads.length === 0
     ? { ...settled, heads }
     : { ...settled, heads, moved: { ...asker, expected: answer.expected, found: answer.found } };
 };
@@ -261,10 +270,11 @@ const parentFor = (model: Model, parent: Move["parent"], unknown: string): strin
 
 /** An answer a host could give to the waiting request, as the plan's contract allows. */
 const answerFor = (model: Model, at: number, { reply, why, skipped, account }: Move): Answer => {
-  const commits = model.waiting?.message.data.commits ?? [];
+  const asked = model.waiting?.message;
   const head = model.heads.at(-1) ?? null;
-  // A `propose` with no commits opens the change on the commit the branch is at.
-  const landed = commits.length === 0 && head !== null ? head : commitOf(`c${at}`);
+  // A `propose` with no commits opens the change on the commit the branch is at: the one it names.
+  const on = asked && !asked.data.commits?.length ? parentOf(asked) : undefined;
+  const landed = on ?? commitOf(`c${at}`);
   switch (reply) {
     case "pushed":
       return {
@@ -281,7 +291,7 @@ const answerFor = (model: Model, at: number, { reply, why, skipped, account }: M
     case "moved":
       return {
         _tag: "moved",
-        expected: head,
+        expected: head ?? on ?? null,
         found: skipped === 0 ? null : commitOf(`x${at}`),
         head: skipped === 1 ? landed : null,
       };
@@ -310,7 +320,7 @@ const messageOf = (model: Model, at: number, past: ReadonlyArray<DeliveryId>, on
     request: id(`d${at}`),
     message: pushing
       ? push(one.asker, parent, nonEmpty(commits.length === 0 ? goodCommits(1, `d${at}`) : commits))
-      : propose(one.asker, parent, commits),
+      : propose(one.asker, parent, commits.length === 0 && one.skipped > 0 ? undefined : commits),
   };
 };
 
@@ -330,7 +340,7 @@ export const counts = ({ msg, model }: Played): boolean =>
   msg._tag === "Answered" && msg.request === model.waiting?.request;
 
 /** A writer on recording ports, beside its model. */
-export const started = () => {
+export const started = (on: Args = args) => {
   const { ports, take } = recording();
   let model = fresh;
   let writer = empty;
@@ -339,8 +349,8 @@ export const started = () => {
     Effect.gen(function* () {
       const before = writer;
       const held = model;
-      writer = yield* step(ports, args, writer, msg);
-      model = after(model, msg);
+      writer = yield* step(ports, on, writer, msg);
+      model = after(model, msg, on);
       if (msg._tag === "Asked") past.push(msg.request);
       return { msg, model: held, next: model, before, after: writer, ...take() };
     });
@@ -363,7 +373,7 @@ export const Standing = ["fresh", "halfway", "opened"] as const;
 export const requestOn = (
   { change, head }: Writer,
   from: Asker,
-  commits: Proposal["commits"],
+  commits: ReadonlyArray<string>,
 ): Message =>
   change === null
     ? propose(from, head ?? BASE, commits)
@@ -408,3 +418,129 @@ export const changed = (
   request: { request: id(`${receipt.request}x`) },
   turn: { turn: `${receipt.turn}x` },
 });
+
+// ---- (w) runs of a writer whose change people push to as well
+
+const newsMove = Arbitrary.all({
+  /** Ours, ours with the answer after the next request, or a wake: from its host with news, or from anybody with none. */
+  kind: pick(["own", "late", "late alone", "news", "news", "news", "nothing"] as const),
+  asker,
+  /** How many sets people made since the last move, which nobody has told yet. */
+  outside: between(0, 3),
+  /** Whether the host names older sets again, as one that knows less than the writer does. */
+  again: pick([true, false]),
+  account: pick(["octocat", null]),
+});
+export const moving = Arbitrary.all({
+  length: between(1, 8),
+  all: Arbitrary.array(newsMove, { minLength: 8, maxLength: 8 }),
+}).pipe(Arbitrary.map(({ length, all }) => all.slice(0, length)));
+
+/** One message to a writer, with every event it must tell. */
+interface Heard {
+  readonly msg: Msg | Woken;
+  /** What the host says when it is asked how a request ended. */
+  readonly known: ReadonlyMap<string, Answer>;
+  /** What the host says when it is asked what others pushed. */
+  readonly found: Found | null;
+  readonly events: ReadonlyArray<Event>;
+}
+
+/** The messages of a run, each made from what the writer must hold by then. The first push of ours opens the change. */
+export const play = (
+  run: ReadonlyArray<typeof newsMove extends Arbitrary.Arbitrary<infer A> ? A : never>,
+): ReadonlyArray<Heard> => {
+  const heard: Array<Heard> = [];
+  const none = { known: new Map<string, Answer>(), found: null };
+  let serial = 0;
+  let newest = 0;
+  let head = BASE;
+  let told = 0;
+  /** The sets that people made, as the host gives them. */
+  const outside: Array<Found["sets"][number]> = [];
+  const people = (count: number, account: string | null) => {
+    for (let n = 0; n < count; n++)
+      outside.push({ patchSet: ++newest, commit: commitOf(`x${newest}`), account });
+  };
+  const request = (from: Asker) => {
+    const id_ = id(`w${++serial}`);
+    const commits = goodCommits(1, id_);
+    const message =
+      head === BASE ? propose(from, BASE, commits) : push(from, head, nonEmpty(commits));
+    const answer: Extract<Answer, { _tag: "pushed" }> = {
+      _tag: "pushed",
+      change: CHANGE,
+      patchSet: ++newest,
+      commit: commitOf(`c${newest}`),
+      account: "fabrika-bot",
+    };
+    head = answer.commit;
+    const event: Event = {
+      ...answer,
+      repository: args.repository,
+      asker: { ...from, request: id_ },
+    };
+    const known = new Map([[String(id_), answer]]);
+    return { id: id_, message, answer, event, known };
+  };
+  for (const { kind, asker: from, outside: count, again, account } of run) {
+    // A wake can come at any time, also before there is a change.
+    if (kind === "nothing") {
+      heard.push({ ...none, msg: { _tag: "Woken" }, events: [] });
+      continue;
+    }
+    if (kind === "news" && head !== BASE) {
+      people(count, account);
+      const fresh = outside.filter(({ patchSet }) => patchSet > told);
+      told = fresh.at(-1)?.patchSet ?? told;
+      heard.push({
+        ...none,
+        msg: { _tag: "Woken" },
+        found: { change: CHANGE, sets: again ? [...outside] : fresh },
+        events: fresh.map((set) => ({
+          _tag: "pushed",
+          repository: args.repository,
+          change: CHANGE,
+          asker: null,
+          ...set,
+        })),
+      });
+      continue;
+    }
+    people(head === BASE ? 0 : count, account);
+    const a = request(from);
+    heard.push({
+      ...none,
+      msg: { _tag: "Asked", request: a.id, message: a.message },
+      events: [],
+    });
+    // A wake that comes while the request runs leaves it running.
+    if (again) heard.push({ ...none, msg: { _tag: "Woken" }, events: [] });
+    const answered = (one: typeof a) => ({
+      ...none,
+      msg: { _tag: "Answered", request: one.id, answer: one.answer } as const,
+      events: [one.event],
+    });
+    if (kind === "late") {
+      const b = request({ job: "J9", turn: "t9" });
+      heard.push({
+        ...none,
+        msg: { _tag: "Asked", request: b.id, message: b.message },
+        known: a.known,
+        events: [],
+      });
+      heard.push(answered(b));
+    } else if (kind === "late alone") {
+      const refused = { job: "J9", turn: "t9" };
+      const id_ = id(`w${++serial}`);
+      heard.push({
+        ...none,
+        msg: { _tag: "Asked", request: id_, message: propose(refused, BASE) },
+        known: a.known,
+        events: [{ _tag: "refused", ...refused, request: id_, why: "exists", head }],
+      });
+    }
+    heard.push(answered(a));
+  }
+  return heard;
+};

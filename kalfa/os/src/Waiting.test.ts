@@ -2,11 +2,13 @@
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { EntryId } from "@kalfa/ledger";
+import { ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { connect } from "./Connection.ts";
+import { status } from "./Fabsh.test-support.ts";
 import { projectHost } from "./Gateway.ts";
 import { delivery } from "./node.test-support.ts";
 import { laptop } from "./Project.test-support.ts";
@@ -18,7 +20,7 @@ import { routing } from "./Routing.ts";
 import { fingerprint } from "./RoutingLedger.ts";
 import { id, read } from "./Send.test-support.ts";
 import { keyOf } from "./Send.ts";
-import { activate } from "./ServiceCheck.test-support.ts";
+import { summon } from "./ServiceCheck.test-support.ts";
 import { enter, screen, type } from "./Terminal.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 import { SendDoor } from "./Tree.ts";
@@ -27,11 +29,13 @@ import { rowsOf, type Session, waitingLab, words } from "./Waiting.test-support.
 const waits = (text: string) => ({ _tag: "pending", request: { text } });
 const refused = (explanation: string) => ({ _tag: "refused", fault: { explanation } });
 const waitUntil = (done: () => boolean) => Effect.repeat(Effect.yieldNow, { until: done });
-/** The private lines a prompt shows now. */
+/** The private lines a prompt shows now. It has printed them, so an ending among them is told. */
 const shownIn = (session: Session, prompt: Effect.Success<ReturnType<Session["prompt"]>>) =>
   Effect.gen(function* () {
     const { waiting } = yield* prompt.display;
-    return (yield* session.run(waiting!)).map(({ text }) => text);
+    const lines = yield* session.run(waiting!);
+    for (const { told } of lines) if (told) yield* told;
+    return lines.map(({ text }) => text);
   });
 const endings = (session: Session) =>
   Effect.map(session.remote.requests.list, (items) => items.map(({ ending }) => ending?._tag));
@@ -446,7 +450,6 @@ it.effect.prop(
   (draw) =>
     Effect.gen(function* () {
       const f = yield* lab(draw, undefined, { role: "own", switches: true });
-      const at = { project: f.project, root: f.root, place: f.computer };
       const computer = { project: f.project, place: f.computer };
       const options = { rooms: f.rooms, options: f.options({}) };
       const host = yield* projectHost(f.ledger, computer, f.root, f.programs, options);
@@ -493,12 +496,18 @@ it.effect.prop(
         why: { name: "own", why: "no-line" },
       });
       expect(yield* f.sends).toEqual([]);
-      yield* activate(f.ledger, at, "named", "from . use config\nsummon config as own");
+      const { own } = yield* summon(f, "named", { own: ["frail"] });
+      const life = ProcessLedger.streamOf(own!.to.name);
+      status(yield* (yield* f.prompt({})).line("@own go"), "accepted");
+      yield* Effect.repeat(read(f.ledger, life), {
+        until: (rows) => rows.some(({ type }) => type === "exited"),
+      });
       expect(yield* wait("two")).toMatchObject({ _tag: "dispatched" });
       const [sent] = yield* remote.requests.sent(prompt);
       expect(yield* remote.requests.sent(id())).toEqual([]);
       expect((yield* f.sends).filter((row) => row.id === keyOf(sent!.send))).toHaveLength(1);
       expect(sent).toMatchObject({ send: { local: "two" }, checked: { shared: true } });
+      yield* f.stop(own!.to.name);
       yield* f.serve("own");
       expect(yield* wait("three")).toEqual({
         _tag: "refused",

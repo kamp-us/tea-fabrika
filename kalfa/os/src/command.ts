@@ -4,9 +4,16 @@ export { config, packs } from "./InstalledPacks.ts";
 export type { AgentDesk } from "./AgentDesk.ts";
 export { ProgramVersion } from "./version.ts";
 export {
+  type ListedHost,
   type ProjectAgents,
   type ProjectHosts,
   type ProjectPrograms,
   ProjectRefused,
 } from "./Project.ts";
-export { type ProjectPlace, settingsRefused } from "./ProjectSetup.ts";
+export type { Line, OpenProcess, ProjectCancel, ProjectProcess } from "./ProjectProcess.ts";
+export {
+  type ApprovedPlace,
+  fileRefused,
+  type ProjectPlace,
+  settingsRefused,
+} from "./ProjectSetup.ts";

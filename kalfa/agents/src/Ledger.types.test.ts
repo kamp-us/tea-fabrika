@@ -22,7 +22,7 @@ it("type: H9 only the local adapter requires a transaction and no call leaks Led
   type Local = ReturnType<typeof makeHistory>;
   type History = Effect.Success<Local>;
   type Write = AgentsRefused | AgentsUnavailable;
-  type Turn = Write | NoSession | HarnessFailed | UnknownTurn | TurnIdReused;
+  type Turn = Write | NoSession | SignedOut | HarnessFailed | UnknownTurn | TurnIdReused;
   type Setup = SignedOut | NotOffered | HarnessFailed | AgentsUnavailable | NoSession;
   expectTypeOf<Parameters<typeof makeHistory>[0]>().toEqualTypeOf<Ledger["Service"]>();
   expectTypeOf<Effect.Services<Local>>().toEqualTypeOf<Agents | Scope.Scope>();

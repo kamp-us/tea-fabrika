@@ -3,19 +3,20 @@ import { expect, it } from "@effect/vitest";
 import type { Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect } from "effect";
+import { Context, Effect } from "effect";
 
 import { connect } from "./Connection.ts";
 import { status } from "./Fabsh.test-support.ts";
 import { projectHost } from "./Gateway.ts";
 import { delivery, waitFor } from "./node.test-support.ts";
 import { laptop } from "./Project.test-support.ts";
+import { failed } from "./ProjectFile.ts";
 import { lab, line } from "./PromptBinding.test-support.ts";
 import { decisions, facts } from "./RoomFlow.test-support.ts";
 import { pinOf, place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
 import { id, read } from "./Send.test-support.ts";
-import { activate, words } from "./ServiceCheck.test-support.ts";
+import { activate, summon as serving, words } from "./ServiceCheck.test-support.ts";
 import { summoned } from "./StartLedger.ts";
 import {
   both,
@@ -67,7 +68,8 @@ it.effect.prop(
       yield* activate(f.ledger, at, "gone", "from . use config");
       yield* no(words.missing("own"));
       status(yield* p.line(line("own", "chosen", "named")), "accepted");
-      yield* activate(f.ledger, at, "back", config + "own");
+      // A line counts once its process runs.
+      yield* serving(f, "back", { own: [] });
       status(yield* p.line("named as next"), "accepted");
       expect(yield* decisions(f.ledger, 2)).toMatchObject([
         { result: { _tag: "started" } },
@@ -93,10 +95,11 @@ it.effect.prop(
       const at = { project: f.project, root: f.root, place: f.computer };
       const p = yield* f.prompt({});
       for (const [i, name] of names.entries()) {
-        yield* activate(f.ledger, at, "only" + i, config + name);
+        yield* serving(f, "only" + i, { [name]: [] });
         expect(yield* p.line("named as job")).toMatchObject(refused(words.missing(names[1 - i]!)));
       }
       expect(yield* f.sends).toEqual([]);
+      // Both run by now, each from a line that the last file did not have beside the other's.
       yield* activate(f.ledger, at, "both", names.map((name) => config + name).join("\n"));
       status(yield* p.line("named as job"), "accepted");
       const filled = yield* lab(draw, {
@@ -178,13 +181,13 @@ it.effect.prop(
   depth,
 );
 
-// Plant: ask for the needs of the steps too.
+// Without the project's own service the same line is refused: R9 in StartFileRoles.test.ts. Plant: ask for every need of a step.
 it.effect.prop(
-  "V1 property: a step's own need under a role the script does not use asks for no start line",
+  "V1 property: a step's own need that the project supplies, under a role the script does not use, asks for no start line",
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* lab(draw, undefined, { role: "changes" });
+      const f = yield* lab(draw, undefined, { role: "changes", supplies: true });
       status(yield* (yield* f.prompt({})).line("task as job"), "accepted");
     }).pipe(Effect.scoped),
   depth,
@@ -197,7 +200,6 @@ it.effect.prop(
   (draw) =>
     Effect.gen(function* () {
       const f = yield* lab(draw, undefined, { role: "own", switches: true });
-      const at = { project: f.project, root: f.root, place: f.computer };
       const host = yield* projectHost(
         f.ledger,
         { project: f.project, place: f.computer },
@@ -241,12 +243,101 @@ it.effect.prop(
         expect(yield* read(f.ledger, "os/prepared")).toEqual([]);
       });
       yield* no(words.missing("own"));
-      yield* activate(f.ledger, at, "named", config + "own");
+      const { own } = yield* serving(f, "named", { own: [] });
       expect(yield* typed).toMatchObject({ _tag: "dispatch" });
+      yield* f.stop(own!.to.name);
       yield* f.serve("own");
       const rows = (yield* read(f.ledger, "os/prepared")).length;
       expect(yield* typed).toMatchObject(refused(words.taken("own")));
       expect(yield* read(f.ledger, "os/prepared")).toHaveLength(rows);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: send the reason to every laptop; leave the role out; say in the waiting line that nothing was started.
+it.effect.prop(
+  "N4 property: a laptop hears which service a program lacks when it says that it knows the reason, also for a launch that waited, and an older one gets the answer it knows",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw, undefined, { services: Context.empty() });
+      const host = yield* projectHost(
+        f.ledger,
+        { project: f.project, place: f.computer },
+        f.root,
+        f.programs,
+        { rooms: f.rooms, options: f.options({}) },
+      );
+      const a = yield* laptop(f.owner);
+      const prepared = yield* a.home.prepare(f.project, f.owner, f.device);
+      const binding = yield* host.register(prepared);
+      const live = yield* connect(yield* wire(host), prepared, yield* a.home.signer(prepared));
+      let down = false;
+      const link: typeof live = {
+        ...live,
+        exchange: (op) =>
+          Effect.suspend(() => (down ? Effect.fail(failed("temporary")()) : live.exchange(op))),
+      };
+      const calls = routing({
+        ledger: a.ledger,
+        computer: { project: f.project, place },
+        root: prepared.issuer,
+        binding,
+        programs: [],
+        senders: [binding.sender],
+      });
+      const remote = calls.remote(link);
+      const pin = yield* pinOf(host, binding, "/public");
+      const prompt = id();
+      const line = (key: string, source: string) => ({
+        id: delivery(key),
+        entry: "prompt" as const,
+        source,
+        choices: [{ room: "/packs/sample", name: "push", origin: { start: 0, end: 4 } }],
+      });
+      const launch = "push as job" + draw.word;
+      const says = 'push needs "changes", and this project does not supply it.';
+      yield* remote.prepare(prompt, "/public", line("use", "from /packs/sample use push"), pin);
+      expect(yield* remote.prepare(prompt, "/public", line("typed", launch), pin)).toMatchObject({
+        _tag: "refused",
+        fault: {
+          explanation: says + " Nothing was started.",
+          range: { start: 0, end: launch.length },
+        },
+      });
+      const plain = { _tag: "failed", reason: "invalid" };
+      const kept = { _tag: "launchRefused", reason: "invalid" };
+      const reasons = { reasons: true } as const;
+      const waits = { ...reasons, waits: true } as const;
+      for (const [knows, answer] of [
+        [{}, plain],
+        [reasons, plain],
+        [{ ...reasons, names: true }, plain],
+        [waits, kept],
+        [{ ...waits, names: true }, kept],
+      ] as const)
+        expect(
+          yield* live.exchange({
+            _tag: "prepare",
+            keep: true,
+            pin,
+            prompt: id(),
+            path: "/public",
+            line: line("older", launch),
+            ...knows,
+          }),
+          JSON.stringify(knows),
+        ).toEqual(answer);
+      down = true;
+      expect(yield* remote.prepare(prompt, "/public", line("late", launch), pin)).toMatchObject({
+        _tag: "pending",
+      });
+      down = false;
+      yield* calls.sync(link);
+      const { unsent } = yield* remote.inspect({ read: pin });
+      expect(unsent!.map(({ detail }) => detail)).toEqual(["r1 not sent · " + says]);
+      for (const stream of ["os/prepared", "os/sends"])
+        expect(yield* read(f.ledger, stream)).toEqual([]);
     }).pipe(Effect.scoped),
   depth,
 );
