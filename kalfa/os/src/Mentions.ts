@@ -229,6 +229,14 @@ function decide(
   return save(placeMail(tx, claim, to, message, { post: operation }));
 }
 
+/** What the writer reads for a name that nobody holds. A mention whose process they may not know of reads as this very value. */
+const unheld = ({ name, send }: Mention, { _tag }: MentionResult) => ({
+  name,
+  send,
+  target: { _tag: "missing" as const },
+  result: _tag === "waiting" ? waiting : ({ _tag: "refused", reason: "NoProcess" } as const),
+});
+
 export function projectMentions(
   tx: Transaction,
   gate: RoomDoor["Service"],
@@ -246,11 +254,16 @@ export function projectMentions(
   const mentions = [];
   for (const m of request.mentions) {
     let hidden = false;
+    let known = m.target._tag !== "missing";
     if (m.target._tag === "found") {
       const { to, addressee } = m.target;
       const scope = scopeOf(tx, request.project, m.target, row.position);
+      known = (["read", "use"] as const).some((action) =>
+        Result.isSuccess(gate.check(to.room, action)),
+      );
       if (
         !row.removed &&
+        (known || !author) &&
         addressee &&
         readers.every((r) => r._tag === "human" && r.id === addressee)
       )
@@ -259,8 +272,10 @@ export function projectMentions(
     }
     if (!contributor) continue;
     const result = resultOf(tx, request, m, after, row);
-    if (author || result._tag === "refused")
-      mentions.push(hidden ? { send: m.send, state: result._tag } : { ...m, result });
+    if (!author && result._tag !== "refused") continue;
+    // A delivery was told to its writer when they still had their right, so it stays told.
+    if (!known && result._tag !== "received") mentions.push(unheld(m, result));
+    else mentions.push(hidden ? { send: m.send, state: result._tag } : { ...m, result });
   }
   return {
     ...row,
