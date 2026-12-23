@@ -5,89 +5,14 @@ import { inspect } from "node:util";
 import { expect, it } from "@effect/vitest";
 import { Refused } from "@kalfa/container";
 import { AgentId } from "@kalfa/identity";
-import { Unreachable } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
-import { Effect, Option, Redacted } from "effect";
+import { Effect, Option } from "effect";
 import { SecureRandom } from "effect/crypto";
-import { TestClock } from "effect/testing";
 
-import { unavailable } from "./ledger/history.ts";
-import { fixture, type Install } from "./Mac.test-support.ts";
 import * as Mac from "./mac.ts";
+import { apart, minute } from "./MacApart.test-support.ts";
 import { inputs, runs, services } from "./Program.test-support.ts";
 import { Turns } from "./program.ts";
-import { rest } from "./ProgramTurnStart.test-support.ts";
-
-type Draw = Parameters<typeof fixture>[0];
-/** Time for one more look at every turn that waits. */
-const look = Effect.andThen(TestClock.adjust("5 seconds"), rest);
-const minute = Effect.gen(function* () {
-  yield* TestClock.adjust("56 seconds");
-  yield* rest;
-  yield* look;
-  yield* look;
-});
-const shut = unavailable(new Unreachable({ cause: Redacted.make("the project is away") }));
-
-/** The usual world, with the project behind a door. */
-const apart = Effect.fnUntraced(function* (draw: Draw) {
-  const door = {
-    /** The questions whose answer does not arrive. */
-    shut: [] as (keyof Mac.ProjectSide)[],
-    /** While false, the agent's own process has not come back yet. */
-    up: true,
-    asks: [] as Mac.Ask[],
-    /** What the question about rooms was asked about: a job's room, and the agent whose own room counts too. */
-    rooms: [] as { readonly room: string; readonly agent: string }[],
-    /** Each sentence as it arrived. */
-    told: [] as { readonly reference: string; readonly why: string }[],
-    /** How many of the next sentences do not arrive. */
-    lose: 0,
-    side: undefined as Omit<Mac.ProjectSide, "refuse"> | undefined,
-  };
-  const through = <A, E, R>(what: keyof Mac.ProjectSide, answer: Effect.Effect<A, E, R>) =>
-    Effect.suspend((): Effect.Effect<A, E | typeof shut, R> =>
-      door.shut.includes(what) ? shut : answer,
-    );
-  const install: Install = Effect.fnUntraced(function* (book, host, { current, mayUse, ...local }) {
-    const side = yield* Mac.projectSide({
-      current: ({ origin, action }) => current(origin, action),
-      mayUse: (sender, origin) =>
-        Effect.suspend(() => {
-          door.rooms.push({ room: origin.work.room, agent: origin.work.agent });
-          return mayUse(sender, origin);
-        }),
-    });
-    door.side = side;
-    return yield* Mac.makeApart(book, host, local, {
-      allowed: (ask) =>
-        through(
-          "allowed",
-          Effect.suspend(() => {
-            door.asks.push(ask);
-            return Effect.map(side.allowed(ask), (is) => ({ ...is, up: is.up && door.up }));
-          }),
-        ),
-      summoned: (ask) => through("summoned", side.summoned(ask)),
-      refuse: (told) =>
-        through(
-          "refuse",
-          Effect.suspend(() => {
-            if (door.lose > 0) {
-              door.lose--;
-              return shut;
-            }
-            return Effect.sync(() => void door.told.push(told));
-          }),
-        ),
-    });
-  });
-  const f = yield* fixture(draw, undefined, 2, "window", undefined, install);
-  const prompts = () => f.p.calls.filter((c) => c.method === "session/prompt").length;
-  const answers = (reference: string) =>
-    f.replies.filter((r) => r.reference === reference).map((r) => r.outcome);
-  return { ...f, door, prompts, answers };
-});
 
 it.effect.prop(
   "A2 a turn goes through the two halves: one session, one prompt, one answer",

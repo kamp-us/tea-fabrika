@@ -1,0 +1,216 @@
+// What a job keeps while the project is away for one question, or a first start fails. The two halves run as in MacApart.test.ts.
+import { expect, it } from "@effect/vitest";
+import { Effect, Schema } from "effect";
+
+import { NoSession } from "./index.ts";
+import { normal } from "./Ledger.test-support.ts";
+import { apart, minute, type Question } from "./MacApart.test-support.ts";
+import type { Wire } from "./Peer.test-support.ts";
+import { inputs, runs, services } from "./Program.test-support.ts";
+import { reach } from "./ProgramTurn.test-support.ts";
+import { rest } from "./ProgramTurnStart.test-support.ts";
+
+type World = Effect.Success<ReturnType<typeof apart>>;
+const few = { arbitrary: { runs: 2 } };
+
+/** A harness that offers one model. `turns` answers the calls a law wants to answer itself. */
+const harness = (n: number, turns: (method: string, wire: Wire) => boolean = () => false) => {
+  const model = "model-" + n;
+  const configOptions = [
+    {
+      type: "select",
+      id: model,
+      name: model,
+      category: "model",
+      currentValue: model,
+      options: [{ value: model, name: model }],
+    },
+  ];
+  const world: { f?: World } = {};
+  const answer = (wire: Wire) => {
+    const { method } = world.f!.p.calls.at(-1)!;
+    if (turns(method, wire)) return;
+    if (method === "initialize") return wire.respond({ protocolVersion: 1 });
+    if (method === "session/new")
+      return wire.respond({ sessionId: world.f!.p.remote, configOptions });
+    wire.respond(method === "session/prompt" ? normal : { configOptions });
+  };
+  return {
+    model,
+    script: Array.from({ length: 40 }, () => answer),
+    /** Known before any harness starts. */
+    in: (f: World) => {
+      world.f = f;
+      return f;
+    },
+  };
+};
+const sets = (f: World) => f.p.calls.filter((c) => c.method === "session/set_config_option").length;
+/** Issues a change of the settings, to be sent later. */
+const change = Effect.fnUntraced(function* (f: World, model: string) {
+  const { reference } = yield* f.host.issue(f.origin, { _tag: "config", model });
+  f.origins.set(reference, f.origin);
+  return {
+    reference,
+    deliver: f.process.send(f.address, { _tag: "config", data: { reference } }, { id: reference }),
+  };
+});
+
+for (const how of ["away", "a fault"] as const)
+  it.effect.prop(
+    "A8 an answer that could not be told is told later, once: " + how,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        for (const action of ["accept", "turn", "deliver"] as const) {
+          yield* Effect.gen(function* () {
+            const f = yield* apart(draw);
+            f.harness.prompt = () => {};
+            const reference = yield* f.send();
+            yield* reach("the prompt", () => f.job.wires.length > 0);
+            let lost = 0;
+            f.door.lost = (question) =>
+              question.action === action && lost++ === 0 ? how : undefined;
+            f.job.wires[0]!.respond(normal);
+            yield* rest;
+            expect(lost, action).toBeGreaterThan(0);
+            yield* minute;
+            expect(f.answers(reference), action).toEqual(["ended"]);
+            expect(
+              f.calls.filter((c) => c._tag === "consume"),
+              action,
+            ).toHaveLength(1);
+            expect(f.prompts(), action).toBe(1);
+          }).pipe(Effect.scoped, Effect.provide(services));
+        }
+      }),
+    few,
+  );
+
+for (const first of [true, false])
+  it.effect.prop(
+    "A9 a change of the settings waits while the project is away for one question, and is then set once: " +
+      (first ? "it opens the session" : "the session is open"),
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const questions: Question[] = [];
+        // Each run loses the next answer, until there is none left to lose.
+        for (let nth = 0; nth <= questions.length; nth++) {
+          yield* Effect.gen(function* () {
+            const h = harness(draw.n);
+            const f = h.in(yield* apart(draw, h.script));
+            if (!first) {
+              yield* f.send();
+              yield* minute;
+              expect(f.prompts()).toBe(1);
+            }
+            const settings = yield* change(f, h.model);
+            const next = yield* f.issue();
+            questions.length = 0;
+            f.door.lost = (question) => (questions.push(question) === nth + 1 ? "away" : undefined);
+            yield* settings.deliver;
+            yield* f.deliver(next);
+            yield* minute;
+            yield* minute;
+            const { what, action } = questions[nth] ?? { what: "nothing" };
+            const why = `lost: ${nth}, ${what} ${action ?? ""}`;
+            expect(f.answers(settings.reference), why).toEqual(["set"]);
+            expect(sets(f), why).toBe(1);
+            expect(f.answers(next), why).toEqual(["ended"]);
+            expect(f.prompts(), why).toBe(first ? 1 : 2);
+          }).pipe(Effect.scoped, Effect.provide(services));
+        }
+        expect(questions.length).toBeGreaterThan(10);
+      }),
+    few,
+  );
+
+it.effect.prop(
+  "A9 a change of the settings that finds its agent not up yet waits, and is then set",
+  { ...inputs, first: Schema.Boolean },
+  (draw) =>
+    Effect.gen(function* () {
+      const h = harness(draw.n);
+      const f = h.in(yield* apart(draw, h.script));
+      if (!draw.first) {
+        yield* f.send();
+        yield* minute;
+      }
+      const { reference, deliver } = yield* change(f, h.model);
+      f.door.up = false;
+      yield* deliver;
+      yield* minute;
+      expect(f.answers(reference)).toEqual([]);
+      f.door.up = true;
+      yield* minute;
+      expect(f.answers(reference)).toEqual(["set"]);
+      expect(sets(f)).toBe(1);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+it.effect.prop(
+  "A9 a no to a change of the settings stays a no, and the next prompt goes on",
+  { ...inputs, first: Schema.Boolean },
+  (draw) =>
+    Effect.gen(function* () {
+      const h = harness(draw.n);
+      const f = h.in(yield* apart(draw, h.script));
+      if (!draw.first) {
+        yield* f.send();
+        yield* minute;
+      }
+      const { reference, deliver } = yield* change(f, h.model);
+      const next = yield* f.issue();
+      f.door.people = (ask, usual) => (ask.action === "set" ? { ...usual, payer: f.other } : usual);
+      yield* deliver;
+      yield* minute;
+      f.door.people = undefined;
+      yield* f.deliver(next);
+      yield* minute;
+      expect(f.answers(reference)).toEqual(["refused"]);
+      expect(sets(f)).toBe(0);
+      expect(f.answers(next)).toEqual(["ended"]);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+/** Each way a first start can end in a no that a later start need not get. */
+const causes = ["no files", "the harness failed", "signed out", "access lost meanwhile"] as const;
+for (const cause of causes)
+  it.effect.prop(
+    "A10 after a start that failed, the next prompt of the job starts again: " + cause,
+    { ...inputs, restart: Schema.Boolean },
+    (draw) =>
+      Effect.gen(function* () {
+        let broken = true;
+        const h = harness(draw.n, (method, wire) => {
+          if (!broken || method !== "session/new") return false;
+          if (cause === "the harness failed") wire.reject(-32603);
+          else if (cause === "signed out") wire.reject(-32000);
+          else {
+            f.door.people = (_, usual) => ({ ...usual, payer: f.other });
+            return false;
+          }
+          return true;
+        });
+        const f: World = h.in(yield* apart(draw, h.script));
+        if (cause === "no files")
+          f.parts.fill = () => (broken ? Effect.fail(new NoSession()) : Effect.void);
+        const refused = yield* f.send();
+        yield* minute;
+        expect(f.answers(refused)).toEqual(["refused"]);
+        broken = false;
+        f.door.people = undefined;
+        // A refused start is tried again after a minute.
+        yield* minute;
+        if (draw.restart) yield* f.life();
+        const next = yield* f.send();
+        yield* minute;
+        expect(f.answers(next)).toEqual(["ended"]);
+        expect(f.answers(refused)).toEqual(["refused"]);
+        expect(f.prompts()).toBe(1);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
