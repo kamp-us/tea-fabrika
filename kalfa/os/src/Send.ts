@@ -1149,7 +1149,7 @@ export function commands(
     },
     Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
   );
-  const prepare = (options: Fabsh, path: string) => shell(options).host(path);
+  const prepare = (options: Fabsh, path: string, pin: Read) => shell(options).host(path, pin);
   const client = (options: Fabsh) => {
     const { prompt, exec, command } = shell(options);
     return { prompt, exec, command };
