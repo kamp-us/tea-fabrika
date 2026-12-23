@@ -10,7 +10,9 @@ import type * as ci from "@kalfa/fabrika/ci";
 import * as Git from "@kalfa/git/process";
 import type { Settings as GitSettings } from "@kalfa/git/Settings";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
+import { TurnSettings } from "@kalfa/os";
 import {
+  config,
   packs,
   type ProjectHosts,
   type ProjectPlace,
@@ -19,10 +21,13 @@ import {
   settingsRefused,
 } from "@kalfa/os/command";
 import { Program } from "@kalfa/program";
+import { answers } from "@kampus/etc/settings";
 import { Effect, Layer, Schema } from "effect";
 
+import { turnHosts } from "./AgentTurns.ts";
 import { ciServices, whyBytes } from "./CI.ts";
 import { ticketHosts } from "./Tickets.ts";
+import { tracker } from "./Tracker.ts";
 
 const group = SettingGroup.make(
   "kalfa",
@@ -125,7 +130,30 @@ const ciHost: ProjectHosts<ProjectPlace> = {
   }, Effect.provide(NodeServices.layer)),
 };
 
+const paying = SettingGroup.make("kalfa", TurnSettings.budget);
+const tickets = tracker();
 export const programs: ProjectPrograms<ProjectPlace> = {
   packs,
-  hosts: [ciHost, ticketHosts((path) => Effect.map(inPack(path), ({ version }) => version))],
+  // Only the kalfa of a build holds the project's config.
+  ...(config && {
+    config: {
+      file: config,
+      answers: (place, version) =>
+        answers({ repo: place.settings, version }).pipe(
+          Effect.mapError(settingsRefused),
+          Effect.provide(NodeServices.layer),
+        ),
+    },
+  }),
+  hosts: [
+    ciHost,
+    ticketHosts((path) => Effect.map(inPack(path), ({ version }) => version), tickets),
+  ],
+  turns: (place) =>
+    paying.pipe(
+      Effect.provide(SettingGroup.layer(paying, { version: "0.0.0", repo: place.settings })),
+      Effect.mapError(settingsRefused),
+      Effect.map(({ budget }) => turnHosts(tickets, budget)),
+      Effect.provide(NodeServices.layer),
+    ),
 };

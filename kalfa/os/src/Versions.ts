@@ -1,7 +1,7 @@
 import { EntryId, type Ledger, Revision } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Equal, Option, Schema, Stream } from "effect";
+import { Context, Effect, Equal, Option, Schema, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { declaration as Launch } from "./InterpreterBuild.ts";
@@ -51,6 +51,12 @@ export const readChoice = (start: Start) => {
     : undefined;
 };
 
+/** The same reader, for the jobs that wait for a version too. */
+export const waitingOf = (executable: ReturnType<typeof installation>["executable"]) =>
+  Object.assign((start: Start) => executable(start, { waiting: true }), {
+    given: executable.given,
+  });
+
 export function installation(
   programs: readonly Program.Any[],
   versions: ReadonlyMap<Program.Any, string>,
@@ -69,6 +75,9 @@ export function installation(
   const builds = new Map<object, typeof Build.Type>();
   const waiting = new Set<typeof Process.Id.Type>();
   const where = deployment === undefined ? {} : { deployment };
+  let givenOf = (_program: object): Context.Context<never> => Context.empty();
+  /** What this program is given. Nothing before the registry opens. */
+  const given = (program: object) => givenOf(program);
   const candidates = (name: string, version?: string) => byName.get(key(name, version)) ?? [];
   for (const item of entries) {
     const { name, version, program, script } = item;
@@ -110,6 +119,7 @@ export function installation(
       version: child.version,
       program,
       declaration,
+      given: () => given(program),
       ...(child.uses ? { uses: child.uses } : {}),
       ...(script ? { choice: script.choice, nested: script.spec, validate: script.validate } : {}),
     };
@@ -131,8 +141,12 @@ export function installation(
     return !script || Equal.equals(script.selections, readChoice(start)?.selections);
   };
   // A job waits when any version in it is missing. Its own build can still be read.
-  const executable = (start: Start, options?: { readonly waiting: true }) =>
-    !options?.waiting && waiting.has(start.id) ? undefined : resolve(start);
+  const executable = Object.assign(
+    (start: Start, options?: { readonly waiting: true }) =>
+      !options?.waiting && waiting.has(start.id) ? undefined : resolve(start),
+    // Whoever reads a process with its program also runs what the program shows.
+    { given },
+  );
   const build = (program: object | undefined) => (program ? builds.get(program) : undefined);
   const inspect = Effect.fnUntraced(
     function* (ledger: Ledger["Service"], held: ReadonlySet<typeof Process.Id.Type> = new Set()) {
@@ -365,6 +379,9 @@ export function installation(
     resolveChild,
     build,
     waiting,
+    opened: (told: typeof givenOf) => {
+      givenOf = told;
+    },
     accepts,
     select,
     candidates,

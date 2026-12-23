@@ -314,5 +314,9 @@ it.effect(
       const missing = { _tag: "missing" };
       const refused = { _tag: "refused", reason: "NoProcess" };
       expect(yield* results(f)).toEqual([{ name, send, target: missing, result: refused }]);
+      // Only their own access changes, and now they read what the author reads.
+      yield* allow(f, ["reader", "user"]);
+      const denied = { _tag: "refused", reason: "denied" };
+      expect(yield* results(f)).toEqual([{ name, send, target, result: denied }]);
     }).pipe(Effect.scoped),
 );

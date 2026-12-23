@@ -25,6 +25,49 @@ export const Outcome = Schema.TaggedUnion({
   Concluded: { conclusion: Schema.NonEmptyString },
 });
 
+/**
+ * Why a job could not start: what the container tool refused, in the words of `@kalfa/container`, or `checkout` when the commit's files did not get into
+ * the job's container.
+ *
+ * @category models
+ */
+export const Trouble = Schema.Literals([
+  "missing",
+  "service",
+  "image",
+  "foreign",
+  "lost",
+  "mounted",
+  "rights",
+  "unproven",
+  "rules",
+  "reachable",
+  "failed",
+  "checkout",
+]);
+
+export type Trouble = typeof Trouble.Type;
+
+/**
+ * Why a running build does not go on.
+ *
+ * @category models
+ */
+export const Note = Schema.TaggedUnion({
+  /** This job has not started yet. The host tries it again by itself. */
+  NotStarted: { job: JobName, reason: Trouble },
+  /** Nobody can say how this job ended, or whether it did. The host never runs it again, so the build is over only once somebody cancels it. */
+  ResultLost: { job: JobName },
+  /** The start of this job was saved, and the container tool has not answered about it for a while. The host asks on, and the note goes once it answers. */
+  NoAnswer: { job: JobName, reason: Trouble },
+  /** The host's settings name no command for this job. Nothing starts until a host has one, or somebody cancels the build. */
+  NoCommand: { job: JobName },
+  /** A signal that no cancel asked for ended this job, as when it is out of memory. That is no verdict, so the build waits for a cancel. */
+  Killed: { job: JobName, signal: Schema.NonEmptyString },
+});
+
+export type Note = typeof Note.Type;
+
 /** The submitted request and what the host can prove about its execution. */
 export const Evidence = Schema.Struct({
   request: Schema.Struct({
@@ -38,6 +81,8 @@ export const Evidence = Schema.Struct({
   logs: Schema.optionalKey(Schema.Record(JobName, Schema.String)),
   /** The account that first asked to cancel. It proves nothing until the state is `HostCanceled`. */
   cancelAccount: Schema.optionalKey(Schema.NonEmptyString),
+  /** Only while the build runs, about the job that holds it up. */
+  note: Schema.optionalKey(Note),
   state: HostBuild,
 });
 

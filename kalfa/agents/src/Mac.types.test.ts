@@ -35,15 +35,16 @@ it("type: M1 the Mac entry needs host authority and containers, and nobody hands
   expectTypeOf<ReturnType<typeof make>>().toEqualTypeOf<
     Effect.Effect<Answers, NoSession, RequiredServices>
   >();
-  expectTypeOf<Omit<Answers, "home">>().toEqualTypeOf<
-    Effect.Success<ReturnType<typeof makeTurns>>
+  // Only `finish` closes a session, so the call that does it stays inside.
+  expectTypeOf<Omit<Answers, "home" | "finish" | "kept">>().toEqualTypeOf<
+    Omit<Effect.Success<ReturnType<typeof makeTurns>>, "release">
   >();
   expectTypeOf<Exclude<keyof Turns, keyof Given>>().toEqualTypeOf<"exited">();
   expectTypeOf<
     Exclude<keyof ReturnType<Turns["open"]>, keyof ReturnType<Given["open"]>>
   >().toEqualTypeOf<"folder">();
   expectTypeOf<keyof Sessions>().toEqualTypeOf<
-    "current" | "mayUse" | "containers" | "spec" | "harnesses" | "fill"
+    "current" | "mayUse" | "containers" | "spec" | "harnesses" | "fill" | "unpublished"
   >();
   expectTypeOf<keyof Effect.Success<ReturnType<Sessions["current"]>>>().toEqualTypeOf<
     "refuse" | "origin" | "senders" | "owner" | "payer"
@@ -71,6 +72,22 @@ it("type: M1 a session home is two folders and one way to read, given to fill, s
   >();
   expectTypeOf<Answers["home"]>().toEqualTypeOf<
     (origin: Origin) => Effect.Effect<SessionHome<Refused | NoSession>, NoSession>
+  >();
+});
+
+it("type: S7 finish says removed or why the home stays, and kept gives what finish takes", () => {
+  type Leftover = "commits" | "changes" | "branches" | "unread";
+  type Finished =
+    | { readonly _tag: "removed" }
+    | { readonly _tag: "kept"; readonly why: Leftover | Refused["reason"] | "open" };
+  expectTypeOf<Sessions["unpublished"]>().toEqualTypeOf<
+    (origin: Origin, home: SessionHome) => Effect.Effect<Leftover | undefined, Refused>
+  >();
+  expectTypeOf<Answers["finish"]>().toEqualTypeOf<
+    (origin: Origin) => Effect.Effect<Finished, NoSession | AgentsUnavailable>
+  >();
+  expectTypeOf<Answers["kept"]>().toEqualTypeOf<
+    Effect.Effect<readonly Origin[], AgentsUnavailable>
   >();
 });
 

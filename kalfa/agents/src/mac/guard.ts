@@ -95,7 +95,7 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
   sessions: Sessions,
 ) {
   const may = yield* access((...asked) => sessions.mayUse(...asked));
-  return guardOver(book, host, sessions, ({ origin, action }) =>
+  return yield* guardOver(book, host, sessions, ({ origin, action }) =>
     Effect.map(sessions.current(origin, action), ({ refuse, ...people }) => ({
       refuse,
       allowed: may(origin, people),
@@ -119,14 +119,14 @@ export const guardApart = <D extends Program.Declaration, S>(
       allowed: project.allowed(ask),
     }),
   );
-const guardOver = <D extends Program.Declaration, S, E>(
+const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S, E>(
   book: Ledger["Service"],
   host: Host<D, S>,
   local: Local,
   ask: Authority<E>,
-) => {
+) {
   const harnesses = new Map(Object.entries(local.harnesses));
-  const homes = makeHomes(book, local);
+  const homes = yield* makeHomes(book, local);
   const ready = new Map<string, ReturnType<Turns<D, S>["open"]>>();
   const launches = new Map<
     string,
@@ -363,5 +363,6 @@ const guardOver = <D extends Program.Declaration, S, E>(
     verify: (...asked: Parameters<typeof verify>) => Effect.asVoid(verify(...asked)),
     protect,
     home: homes.home,
+    homes,
   };
-};
+});
