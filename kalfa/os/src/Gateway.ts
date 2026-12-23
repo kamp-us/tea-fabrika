@@ -11,6 +11,7 @@ import { Operation as Passkeys } from "./ApprovalWire.ts";
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
 import { type Lacking, lackingOf, Request, type Fabsh } from "./Fabsh.ts";
+import type { MentionStates } from "./MentionTurns.ts";
 import { oversize } from "./MessageSize.ts";
 import { memoryContent } from "./PostContent.ts";
 import { postedIn } from "./PostLedger.ts";
@@ -61,6 +62,7 @@ export const projectHost = Effect.fnUntraced(function* (
     readonly rooms: Rooms;
     readonly options: Fabsh;
     readonly host?: Schema.Json;
+    readonly states?: MentionStates;
   },
   content = memoryContent(),
 ) {
@@ -406,6 +408,7 @@ export const projectHost = Effect.fnUntraced(function* (
           installed?.rooms,
           computer.messageBytes,
           computer.pageRows,
+          installed?.states,
         )
           .exchange(op)
           .pipe(Effect.provideService(SendDoor, door));

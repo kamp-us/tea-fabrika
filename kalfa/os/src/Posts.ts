@@ -10,6 +10,7 @@ import { jobRows } from "./JobRows.ts";
 import { membership } from "./Membership.ts";
 import { address, scopeOf } from "./MentionAccess.ts";
 import { projectMentions } from "./Mentions.ts";
+import type { MentionStates } from "./MentionTurns.ts";
 import { oversize } from "./MessageSize.ts";
 import { named } from "./Names.ts";
 import type { Content } from "./PostContent.ts";
@@ -82,6 +83,7 @@ export function projectPosts(
   limit?: number,
   /** The most rows of the room that one page covers. */
   pageRows?: number,
+  states?: MentionStates,
 ) {
   const { project, root: owner } = origin;
   const computer = { project, place };
@@ -321,6 +323,7 @@ export function projectPosts(
               op.request,
               gate,
               pageRows,
+              states?.(tx, prefix),
             );
           const { members, lastRemoval } = current;
           if ("change" in op) {

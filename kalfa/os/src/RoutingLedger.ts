@@ -77,8 +77,29 @@ export const MentionResult = Schema.TaggedUnion({
   refused: { reason: Schema.Literals(["NoProcess", "invalid", "denied", "removed"]) },
 });
 export type MentionResult = typeof MentionResult.Type;
+/** How the paid turn of a received mention stands. No reason with a name or an amount leaves the project. */
+export const MentionTurn = Schema.Literals([
+  "working",
+  /** An earlier message of the same talk is not finished. */
+  "queued",
+  /** The budget holds it. */
+  "held",
+  /** It never started, so it cost nothing. */
+  "unstarted",
+  /** It started and has no answer. */
+  "cut",
+  "answered",
+  /** Its post was removed before it started. */
+  "removed",
+]);
+export type MentionTurn = typeof MentionTurn.Type;
 const Report = Schema.Union([
-  Schema.Struct({ ...Mention.fields, result: MentionResult }),
+  Schema.Struct({
+    ...Mention.fields,
+    result: MentionResult,
+    /** Only in a reply to a pull with `answers`. */
+    turn: Schema.optionalKey(MentionTurn),
+  }),
   Schema.Struct({ send: Send, state: Schema.Literals(["waiting", "received", "refused"]) }),
 ]);
 const Content = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u));
@@ -96,6 +117,8 @@ export const PostAttempt = Schema.Struct({
   content: Content,
   mentions: Schema.Array(Mention),
   reserved: Schema.optionalKey(Schema.Literal(true)),
+  /** The mention that an agent answers with this post. Only the project's own turns can say it. */
+  answers: Schema.optionalKey(Schema.Struct({ post: Send, send: Send })),
 });
 export type PostAttempt = typeof PostAttempt.Type;
 export const PostDecision = Schema.TaggedUnion({
@@ -118,6 +141,8 @@ export const PostRow = Schema.TaggedUnion({
     ...PostDecision.cases.posted.fields,
     mentions: Schema.optionalKey(Schema.Array(Report)),
     mentioned: Schema.optionalKey(Schema.Literal(true)),
+    /** It answers a post of this reader. Only in a reply to a pull with `answers`. */
+    answer: Schema.optionalKey(Schema.Literal(true)),
   },
   refused: { ...fields, reason: Schema.Literal("denied") },
   notPosted: fields,
@@ -136,7 +161,13 @@ export const ChangeResult = Schema.TaggedUnion({
   kept: { state: Membership },
   obsolete: { state: Membership },
 });
-const range = { read: Read, after: Revision, head: Schema.optionalKey(Revision) };
+const range = {
+  read: Read,
+  after: Revision,
+  head: Schema.optionalKey(Revision),
+  /** The computer knows `answer` and `turn`. Any other gets neither, and no answer to its own post before it joins. */
+  answers: Schema.optionalKey(Schema.Literal(true)),
+};
 const Pull = Schema.TaggedUnion({
   history: range,
   personal: range,

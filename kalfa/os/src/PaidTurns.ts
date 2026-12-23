@@ -10,11 +10,13 @@ import { type Array, Clock, Effect, Equal, Option, Redacted, Result, Schema } fr
 
 import { barred, standing } from "./BranchWrites.ts";
 import { ownerOf } from "./JobOwner.ts";
+import type { MentionHost, MentionStates, Said } from "./MentionTurns.ts";
 import { pauses, waiting } from "./Pause.ts";
+import type { PostDecision } from "./RoutingLedger.ts";
 import { strict, stream as tree } from "./TreeLedger.ts";
 import {
   Ask,
-  Asked,
+  type Asked,
   type Book,
   book,
   Budget,
@@ -23,6 +25,9 @@ import {
   type Evidence,
   facts,
   gateOf,
+  JobAsked,
+  jobOf,
+  type MentionAsked,
   micros,
   open,
   outside,
@@ -35,6 +40,7 @@ import {
   type Turn,
   turns,
   type Why,
+  type Words,
 } from "./TurnRows.ts";
 
 export class TurnRefused extends Schema.TaggedError<TurnRefused>()("TurnRefused", {
@@ -50,7 +56,7 @@ const unavailable = (cause: unknown) =>
 export interface TurnHosts {
   readonly current: (
     tx: Transaction,
-    asked: Asked,
+    asked: JobAsked,
   ) => Result.Result<
     {
       /** Who holds the work now. Null when it is free. */
@@ -123,7 +129,7 @@ const dollars = (amount: number) =>
 const digits = (amount: number) => (String(amount).split(".")[1] ?? "").length;
 function lineOf(
   why: Held,
-  asked: Asked,
+  asked: JobAsked,
   { known, missing }: Pick<Evidence["spend"], "known" | "missing">,
   amount: number | undefined,
   /** How many of the missing nobody looked at yet. */
@@ -167,6 +173,7 @@ function lineOf(
 /** Every fact is read before any is judged, so a no keeps the same evidence as a yes. */
 function look(tx: Transaction, scope: Scope, hosts: TurnHosts, all: Book["all"], turn: Turn) {
   const { asked } = turn;
+  if (asked._tag === "mention") return Result.fail(new Error("not built yet"));
   const { step, budget } = asked;
   return Result.gen(function* () {
     const facts = yield* hosts.current(tx, asked);
@@ -179,6 +186,7 @@ function look(tx: Transaction, scope: Scope, hosts: TurnHosts, all: Book["all"],
       (other) =>
         other !== turn &&
         open(other) &&
+        other.asked._tag === "job" &&
         (other.asked.budget.key === budget.key || other.asked.work === asked.work),
     );
     const head = (name: string) => tx.head(name).revision;
@@ -247,7 +255,7 @@ function look(tx: Transaction, scope: Scope, hosts: TurnHosts, all: Book["all"],
           spent,
           amount,
           unpriced.count,
-          !running.some((other) => other.unknown && !other.end && other.asked.job === asked.job),
+          !running.some((other) => other.unknown && !other.end && jobOf(other.asked) === asked.job),
         ),
       } as const,
     };
@@ -271,7 +279,8 @@ const decode = <S extends Schema.ConstraintDecoder<unknown>>(schema: S, input: u
     refused("invalid", cause),
   );
 
-function make(scope: Scope, hosts: TurnHosts) {
+/** `mentions` is where the project keeps its posts. Without it no mention gets a turn. */
+function make(scope: Scope, hosts: TurnHosts, _mentions?: MentionHost) {
   /** A step that throws keeps none of its rows, and answers nothing. */
   const step = <A>(run: (tx: Transaction, at: number) => Result.Result<A, unknown>) =>
     Effect.gen(function* () {
@@ -306,7 +315,7 @@ function make(scope: Scope, hosts: TurnHosts) {
           return yield* Result.fail(refused("denied"));
         const { job, person } = ownerOf(tx, scope, binding);
         const payer = request.agent.actsFor;
-        const asked = Asked.make({
+        const asked = JobAsked.make({
           _tag: "job",
           ...request,
           project: scope.project,
@@ -325,7 +334,7 @@ function make(scope: Scope, hosts: TurnHosts) {
           return Equal.equals(prior.asked, asked)
             ? undefined
             : yield* Result.fail(refused("changed"));
-        yield* put(tx, turns, EntryId.make(request.reference), Schema.encodeSync(Asked)(asked));
+        yield* put(tx, turns, EntryId.make(request.reference), Schema.encodeSync(JobAsked)(asked));
         return undefined;
       }),
     );
@@ -471,8 +480,22 @@ function make(scope: Scope, hosts: TurnHosts) {
         Effect.timeoutOption(recheck),
       );
     });
+  const unbuilt = Effect.fail(refused("unavailable", "not built yet"));
+  /** Save the turn that a mention in an agent's inbox asks for, and say what was saved. It starts nothing. A repeat says the same. */
+  const mention = (_binding: Binding): Effect.Effect<MentionAsked, TurnRefused, Ledger> => unbuilt;
+  /** The words of the post, for the computer and the attempt that heard yes. Everything about the post is checked again. */
+  const words = (_owner: Sender, _input: unknown): Effect.Effect<Words, TurnRefused, Ledger> =>
+    unbuilt;
+  /** Save what the agent said as one post under the mention, or that it said nothing. A repeat finds the first answer. */
+  const answer = (_said: Said): Effect.Effect<PostDecision, TurnRefused, Ledger> => unbuilt;
+  /** How the turns of mentions stand, for the lines under their posts. Every row is read at most once for one use of it. */
+  const states: MentionStates = () => () => undefined;
   return {
     ask,
+    mention,
+    words,
+    answer,
+    states,
     admit,
     status,
     record,
@@ -495,5 +518,11 @@ const Raise = Schema.Struct({
 });
 /** What a turn was asked for with, by its reference: who is behind it and who pays come from here, and never from whoever asks. */
 const asked = (tx: Pick<Transaction, "read" | "head">, reference: string) =>
-  Result.map(book(tx), ({ all }) => Option.fromUndefinedOr(all.get(reference)?.asked));
+  Result.map(book(tx), ({ all }) =>
+    Option.map(Option.fromUndefinedOr(all.get(reference)?.asked), (asked) => ({
+      ...asked,
+      /** The process it is counted for. For a mention that is the agent's own, as `jobOf` says of the same request. */
+      job: jobOf(asked),
+    })),
+  );
 export const PaidTurns = { make, outside, facts, asked };

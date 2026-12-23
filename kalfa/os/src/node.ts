@@ -38,6 +38,7 @@ import { command, project } from "./InstalledBindings.ts";
 import { ownerOf } from "./JobOwner.ts";
 import { mentionInstaller, type MentionTarget } from "./MentionAccess.ts";
 import { recovery } from "./Mentions.ts";
+import { type MentionHost, type MentionStates, mentionTurns, type Said } from "./MentionTurns.ts";
 import { messageBytes } from "./MessageSize.ts";
 import { failed, OpenFailed } from "./OpenFailed.ts";
 import { mismatch } from "./Pack.ts";
@@ -228,9 +229,11 @@ const payments =
     computer: typeof Computer.Type,
     root: typeof Process.Id.Type,
     sender: typeof Sender.cases.command.Type | undefined,
+    mentions: MentionHost | undefined,
+    opened: (turns: ReturnType<typeof PaidTurns.make>) => void,
   ) =>
   (hosts: TurnHosts) => {
-    const { ask, raise, admit, status, record, changed, facts } = PaidTurns.make(
+    const turns = PaidTurns.make(
       {
         project: computer.project,
         computer: computer.place,
@@ -238,7 +241,10 @@ const payments =
         ...(sender ? { own: sender.key } : {}),
       },
       hosts,
+      mentions,
     );
+    opened(turns);
+    const { ask, mention, words, answer, raise, admit, status, record, changed, facts } = turns;
     const on = <A, E>(run: Effect.Effect<A, E, Ledger>) =>
       Effect.provideService(run, Ledger, runner);
     const asked =
@@ -259,6 +265,10 @@ const payments =
         );
     return {
       ask: asked(ask),
+      /** Saves the turn that a mention asks for. The saved message alone says which one, so there is nothing to state. */
+      mention: (request: Request) => asked(mention)(request, undefined),
+      /** Saves what an agent said in that turn as its one post under the mention. */
+      answer: (said: Said) => on(answer(said)),
       raise: asked(raise),
       admit: (...args: Parameters<typeof admit>) => on(admit(...args)),
       status: asked(status),
@@ -271,6 +281,8 @@ const payments =
         admit: (ask: unknown) => on(admit(sender, ask)),
         changed: (after: Parameters<typeof changed>[0]) => on(changed(after)),
         record: (report: unknown) => on(record(sender, report)),
+        /** The words of a mention, once its attempt heard yes and before it claims its turn. */
+        words: (ask: unknown) => on(words(sender, ask)),
       },
     };
   };
@@ -561,6 +573,9 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   const content = Computer.guards.project(computer)
     ? yield* Effect.try({ try: () => sqliteContent(db), catch: failed("storage") })
     : undefined;
+  // The installer says what a turn may cost only once it is there, and a room is read before that too.
+  let paid: ReturnType<typeof PaidTurns.make> | undefined;
+  const states: MentionStates = (...step) => paid?.states(...step) ?? (() => undefined);
   const posts = content
     ? (shell: Fabsh) =>
         projectPosts(
@@ -572,6 +587,8 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
           shell,
           rooms,
           limited.messageBytes,
+          undefined,
+          states,
         ).client
     : undefined;
   const {
@@ -613,6 +630,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
           host: build,
           ...(authority ? { authority } : {}),
           options: shell(options.shell),
+          states,
         },
         content,
       )
@@ -630,6 +648,18 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       computer,
       root,
       Computer.guards.project(computer) && isAlone(senders) ? senders[0] : undefined,
+      content &&
+        mentionTurns({
+          project: computer.project,
+          root,
+          content,
+          limit: limited.messageBytes,
+          as: (agent) =>
+            Effect.map(Effect.scoped(stamped(raw, [agent], build)), ({ runner }) => runner),
+        }),
+      (turns) => {
+        paid = turns;
+      },
     ),
     opened,
     jobOf: jobs(runner, computer, root),
