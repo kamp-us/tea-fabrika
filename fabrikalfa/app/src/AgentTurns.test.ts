@@ -3,7 +3,7 @@ import { Revision } from "@kalfa/ledger";
 import { TurnRefused } from "@kalfa/os";
 import { Process } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Deferred, Effect, Exit, Fiber, Schema } from "effect";
+import { Deferred, Effect, Exit, Fiber, Schema } from "effect";
 
 import { agentTurns, turnFor, turnHosts } from "./AgentTurns.ts";
 import { member } from "./Work.test-support.ts";
@@ -73,14 +73,13 @@ const after = {
   turns: Revision.make(2),
   budgets: Revision.make(3),
 };
-// Plants: answer at once; leave the wait out of one of the three.
-it.effect.prop(
-  "W1 the project's side of a worker answers no question before the project is open, and none when it never opens",
-  {
-    call: Arbitrary.schema(Schema.Literals(["admit", "changed", "record"])),
-    opens: Schema.Boolean,
-    fails: Schema.Boolean,
-  },
+// Plants: leave the wait out of one of the three; pass a refusal on as it is.
+it.effect.each(
+  (["admit", "changed", "record"] as const).flatMap((call) =>
+    [true, false].flatMap((opens) => [true, false].map((fails) => ({ call, opens, fails }))),
+  ),
+)(
+  "W1 the project's side of a worker answers no question before the project is open, and none when it never opens: %o",
   ({ call, opens, fails }) =>
     Effect.gen(function* () {
       const opened = yield* Deferred.make<void>();
@@ -123,5 +122,4 @@ it.effect.prop(
       if (call !== "changed" && fails) expect(said).toEqual(Exit.fail("again: ended"));
       else expect(said).toEqual(Exit.succeed(call === "admit" ? { _tag: "yes" } : undefined));
     }),
-  { arbitrary: { runs: runsFor({ fast: 30, full: 200 }) } },
 );

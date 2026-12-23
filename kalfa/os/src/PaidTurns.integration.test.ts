@@ -172,68 +172,69 @@ it.effect.prop(
 );
 
 const dollars = Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 9 })));
-// Plants: buy with the budget of a second `turns` for each host; let a project that says nothing have a budget and every reservation.
-it.effect.prop(
-  "T0 two hosts that buy for one job share the project's one budget, and a project that says nothing of turns buys none",
-  { ...draws, budget: dollars, cost: dollars, silent: Arbitrary.schema(Schema.Boolean) },
-  ({ budget, cost, silent, ...draw }) =>
-    Effect.gen(function* () {
-      const { f, open, live, sample } = yield* site(draw);
-      type Install = ProjectHosts<string>["install"];
-      const given: Parameters<Install>[1][] = [];
-      const buyer: ProjectHosts<string> = {
-        admissions: [],
-        install: (_place, host) =>
-          Effect.sync(() => {
-            given.push(host);
-            return Context.empty();
-          }),
-      };
-      const programs: ProjectPrograms<string> = {
-        packs: [],
-        hosts: [buyer, buyer],
-        ...(silent ? {} : { turns: () => Effect.succeed(facts(budget)) }),
-      };
-      const prepared = yield* prepare(programs, { restart: ProcessLedger.restartAfter([]) });
-      yield* Effect.gen(function* () {
-        const p = yield* open([f.host], (host) =>
-          prepared.install("here", host).pipe(Effect.orDie),
-        );
-        const [one, two] = given.map(({ turns }) => turns);
-        const job = yield* sample(p, "job");
-        const { mine: first } = yield* job.ask(one!);
-        const tags = Effect.map(read(given[0]!.ledger, "os/turns"), (rows) =>
-          rows.map(({ type }) => type),
-        );
-        expect(yield* tags).toEqual(["job"]);
-        if (silent) {
-          for (const { own } of [one!, two!])
-            expect(yield* Effect.flip(own.admit(first))).toMatchObject({ reason: "unavailable" });
+// Plants: take another budget than the one the project said; let a project that says nothing have a budget and every reservation.
+for (const silent of [false, true])
+  it.effect.prop(
+    `T0 two hosts that buy for one job share the project's one budget, and a project that says nothing of turns buys none (${silent ? "it says nothing" : "it names a budget"})`,
+    { ...draws, budget: dollars, cost: dollars },
+    ({ budget, cost, ...draw }) =>
+      Effect.gen(function* () {
+        const { f, open, live, sample } = yield* site(draw);
+        type Install = ProjectHosts<string>["install"];
+        const given: Parameters<Install>[1][] = [];
+        const buyer: ProjectHosts<string> = {
+          admissions: [],
+          install: (_place, host) =>
+            Effect.sync(() => {
+              given.push(host);
+              return Context.empty();
+            }),
+        };
+        const programs: ProjectPrograms<string> = {
+          packs: [],
+          hosts: [buyer, buyer],
+          ...(silent ? {} : { turns: () => Effect.succeed(facts(budget)) }),
+        };
+        const prepared = yield* prepare(programs, { restart: ProcessLedger.restartAfter([]) });
+        yield* Effect.gen(function* () {
+          const p = yield* open([f.host], (host) =>
+            prepared.install("here", host).pipe(Effect.orDie),
+          );
+          const [one, two] = given.map(({ turns }) => turns);
+          const job = yield* sample(p, "job");
+          const { mine: first } = yield* job.ask(one!);
+          const tags = Effect.map(read(given[0]!.ledger, "os/turns"), (rows) =>
+            rows.map(({ type }) => type),
+          );
           expect(yield* tags).toEqual(["job"]);
-          return;
-        }
-        if (budget === 0) {
-          expect(yield* one!.own.admit(first)).toMatchObject({ _tag: "wait", why: "unset" });
-          return;
-        }
-        expect(yield* one!.own.admit(first)).toEqual({ _tag: "yes" });
-        yield* one!.own.record({ _tag: "ended", ...first, reason: "end_turn" });
-        const paid = { amount: cost, currency: "USD" };
-        yield* one!.own.record({ _tag: "cost", ...first, count: 0, cost: paid });
-        const { mine: second } = yield* job.ask(two!);
-        expect(yield* two!.own.admit(second)).toMatchObject(
-          cost < budget
-            ? { _tag: "yes" }
-            : {
-                _tag: "wait",
-                why: "spent",
-                line: expect.stringMatching(`^\\$${cost} of \\$${budget} is`),
-              },
-        );
-      }).pipe(live, Effect.scoped);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-  { ...depth, timeout: 60_000 },
-);
+          if (silent) {
+            for (const { own } of [one!, two!])
+              expect(yield* Effect.flip(own.admit(first))).toMatchObject({ reason: "unavailable" });
+            expect(yield* tags).toEqual(["job"]);
+            return;
+          }
+          if (budget === 0) {
+            expect(yield* one!.own.admit(first)).toMatchObject({ _tag: "wait", why: "unset" });
+            return;
+          }
+          expect(yield* one!.own.admit(first)).toEqual({ _tag: "yes" });
+          yield* one!.own.record({ _tag: "ended", ...first, reason: "end_turn" });
+          const paid = { amount: cost, currency: "USD" };
+          yield* one!.own.record({ _tag: "cost", ...first, count: 0, cost: paid });
+          const { mine: second } = yield* job.ask(two!);
+          expect(yield* two!.own.admit(second)).toMatchObject(
+            cost < budget
+              ? { _tag: "yes" }
+              : {
+                  _tag: "wait",
+                  why: "spent",
+                  line: expect.stringMatching(`^\\$${cost} of \\$${budget} is`),
+                },
+          );
+        }).pipe(live, Effect.scoped);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    { ...depth, timeout: 60_000 },
+  );
 
 // Plants: answer `opened` at once; leave out the end on a failure; end it only after the project's hosts have closed.
 for (const how of [
