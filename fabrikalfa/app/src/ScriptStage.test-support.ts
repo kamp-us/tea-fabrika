@@ -174,13 +174,13 @@ export const stage = Effect.fnUntraced(function* <E, R>(
         .prompt("/public"),
     );
     const type = (line: string, id: string) => live(prompt.line(line, Program.DeliveryId.make(id)));
+    // Before anything else starts, since the helper waits for the first process there is.
+    if (!isNamed) yield* nameScribe(type, ledger, scribe);
+    isNamed = true;
     if (startFile) {
       const reports = yield* runner.startup!.deploySource(startFile.source, startFile.answers);
       if (reports.some(({ actual }) => !actual)) return yield* Effect.die(reports);
     }
-    // Before anything else starts, since the helper waits for the first process there is.
-    if (!isNamed) yield* nameScribe(type, ledger, scribe);
-    isNamed = true;
     /** Types the one line that starts a program, and gives the process it started. */
     const start = Effect.fnUntraced(function* (path: string, line: string, id: string) {
       const at = path.lastIndexOf("/");
@@ -215,9 +215,9 @@ export const stage = Effect.fnUntraced(function* <E, R>(
       return until(
         "step " + slot,
         Effect.map(rowsOf(ledger, ProcessLedger.streamOf(name)), (rows) => {
-          // A process that is only starting takes no message yet.
-          const up = rows.map(({ body }) => body).find(Schema.is(ProcessLedger.Started));
-          return up && Target.make({ name, id: up.id, owner: owner.id });
+          // A process that is still starting takes no message, so its `starting` row is not enough.
+          const id = rows.map(({ body }) => body).find(Schema.is(ProcessLedger.Started))?.id;
+          return id && Target.make({ name, id, owner: owner.id });
         }),
       );
     };
