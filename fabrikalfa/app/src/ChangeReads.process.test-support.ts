@@ -71,7 +71,7 @@ const filing = (actsFor: string) => {
   };
   return { id, entry: { type: "file", body } };
 };
-const first = (repository: string) => `from . use changerequest
+export const first = (repository: string) => `from . use changerequest
 from ./work use reserve
 
 inputs  take slot.take
