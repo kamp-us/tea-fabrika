@@ -96,7 +96,7 @@ const readAnswer = Schema.decodeUnknownSync(
 );
 
 /** The container's own no, which no law may tell from another fault there. */
-class Closed extends Schema.TaggedError<Closed>()("Closed", {}) {}
+export class Closed extends Schema.TaggedError<Closed>()("Closed", {}) {}
 
 /** Runs this, and gives as text every span and every log line it made, at each level. */
 export const overheard = Effect.fnUntraced(function* <A, E, R>(run: Effect.Effect<A, E, R>) {
@@ -130,8 +130,24 @@ export const overheard = Effect.fnUntraced(function* <A, E, R>(run: Effect.Effec
   return { answer, spans: spans.map(({ name }) => name), lines, heard };
 });
 
+/** Git and folders of a real computer, in the place of the ones in memory. */
+export interface Real {
+  readonly base: CommitId;
+  readonly git: Repository.Repository["Service"];
+  readonly disk: FileSystem.FileSystem;
+  /** Opens a session before its first turn, each read of it through `port`. */
+  readonly open: (
+    origin: Origin,
+    ledger: Ledger["Service"],
+    port: <A, E>(name: string, run: Effect.Effect<A, E>) => Effect.Effect<A, E>,
+  ) => Effect.Effect<void>;
+  /** What the turn does in the open session. */
+  readonly work: (origin: Origin) => Effect.Effect<void>;
+  readonly home: Builders<Closed>["home"];
+}
+
 /** One world, and as many lives of the service in it as a law starts. */
-export const building = Effect.gen(function* () {
+export const buildingOn = Effect.fnUntraced(function* (real?: Real) {
   const env = yield* setup(true);
   const { db, origin, before } = env;
   const op = operations(env, db);
@@ -157,10 +173,12 @@ export const building = Effect.gen(function* () {
     message: "base\n",
   }).pipe(Effect.provideContext(digest));
   const store = yield* Effect.fromResult(Git.add(start.store, base));
-  const git = Context.get(
-    yield* Layer.build(Git.layer(store, gitSettings)).pipe(Effect.provideContext(digest)),
-    Repository.Repository,
-  );
+  const git =
+    real?.git ??
+    Context.get(
+      yield* Layer.build(Git.layer(store, gitSettings)).pipe(Effect.provideContext(digest)),
+      Repository.Repository,
+    );
 
   // ---- where a life stops
   /** Every call that leaves the service, in order. */
@@ -192,6 +210,8 @@ export const building = Effect.gen(function* () {
     outcome?: Outcome;
   }
   const turns = new Map<string, Turn>();
+  /** What each request was answered, once it is. */
+  const told = new Map<string, Deferred.Deferred<Schema.Json>>();
   const paid: string[] = [];
   const issued: { readonly job: string; readonly kind: string }[] = [];
   /** The last commit of each session's worktree, with what its index and files hold on top. */
@@ -204,7 +224,7 @@ export const building = Effect.gen(function* () {
     refusal: undefined as TurnRefused["reason"] | undefined,
     builder: true,
     /** The commit the caller says a job starts from. */
-    base: base.id,
+    base: real?.base ?? base.id,
     asker: "Live" as "Live" | "Lost" | "Held",
   };
   const write = Effect.fnUntraced(function* (
@@ -238,6 +258,11 @@ export const building = Effect.gen(function* () {
     worktrees.set(job, yield* write([staged], "files", files));
   }, Effect.withTracerEnabled(false));
 
+  /** A defect in a real session ends the law with its words. The service itself would only look again. */
+  const loud = <A>(run: Effect.Effect<A>) =>
+    Effect.tapDefect(run, (defect) =>
+      Effect.forEach(told.values(), (each) => Deferred.die(each, defect)),
+    );
   const builders: Builders<Closed> = {
     base: () =>
       port(
@@ -282,13 +307,15 @@ export const building = Effect.gen(function* () {
         Effect.gen(function* () {
           const turn = turns.get(reference)!;
           if (turn.sent) return;
-          turn.sent = true;
           if (!turn.asked) {
+            turn.sent = true;
             turn.outcome = { how: "refused" };
             return;
           }
+          if (real) yield* loud(real.open(turn.origin, db.ledger, port));
+          turn.sent = true;
           paid.push(reference);
-          yield* leave(turn.origin.work.job, script.left);
+          yield* real ? loud(real.work(turn.origin)) : leave(turn.origin.work.job, script.left);
           if (script.outcome !== "running") turn.outcome = script.outcome;
         }).pipe(Effect.orDie),
       ),
@@ -305,18 +332,20 @@ export const building = Effect.gen(function* () {
         "outcome",
         Effect.sync(() => turns.get(reference)?.outcome),
       ),
-    home: ({ work }) =>
+    home: (origin) =>
       port(
         "home",
-        Effect.succeed({
-          folder: "/session/" + MARK,
-          scratch: "/session/scratch",
-          read: () =>
-            port(
-              "read",
-              Effect.suspend(() => printed(work.job)),
-            ),
-        }),
+        real
+          ? real.home(origin)
+          : Effect.succeed({
+              folder: "/session/" + MARK,
+              scratch: "/session/scratch",
+              read: () =>
+                port(
+                  "read",
+                  Effect.suspend(() => printed(origin.work.job)),
+                ),
+            }),
       ),
   };
   const printed = (job: string): Effect.Effect<Uint8Array, Closed | NoSession> => {
@@ -351,8 +380,9 @@ export const building = Effect.gen(function* () {
   let fetched: CommitId | undefined;
   const repository = Repository.Repository.of({
     ...git,
-    fetch: () =>
+    fetch: (from) =>
       Effect.suspend((): ReturnType<typeof git.fetch> => {
+        if (real) return git.fetch(from);
         const hitch = fetching;
         fetching = undefined;
         if (hitch === "late")
@@ -378,13 +408,15 @@ export const building = Effect.gen(function* () {
         ),
       ),
   });
-  const disk = FileSystem.layerNoop({
-    makeTempDirectoryScoped: () => Effect.succeed("/private/bundle"),
-    writeFile: (_, bytes) =>
-      Effect.sync(() => {
-        fetched = new TextDecoder().decode(bytes).split("\n")[2]!.slice(0, 40) as CommitId;
-      }),
-  });
+  const disk =
+    real?.disk ??
+    FileSystem.makeNoop({
+      makeTempDirectoryScoped: () => Effect.succeed("/private/bundle"),
+      writeFile: (_, bytes) =>
+        Effect.sync(() => {
+          fetched = new TextDecoder().decode(bytes).split("\n")[2]!.slice(0, 40) as CommitId;
+        }),
+    });
 
   // ---- the service
   const ledger: Ledger["Service"] = {
@@ -393,7 +425,6 @@ export const building = Effect.gen(function* () {
   };
   const messages = new Map<string, Schema.Json>();
   const answers: { readonly id: string; readonly answer: Schema.Json }[] = [];
-  const told = new Map<string, Deferred.Deferred<Schema.Json>>();
   const uses: string[] = [];
   /** The id of a request's one use of its tool. A new life is handed the same one. */
   const useOf = (id: string) => {
@@ -410,11 +441,12 @@ export const building = Effect.gen(function* () {
       // Longer than any wait here, so that no law ends by it.
       limit: { bytes: 1_000_000, time: Duration.days(1000), commits: 10 },
       tries: 3,
-      pause: Duration.seconds(70),
+      // A law on real programs waits in real time.
+      pause: real ? Duration.millis(20) : Duration.seconds(70),
       poll: Duration.seconds(1),
     }).pipe(
       Effect.provideService(Repository.Repository, repository),
-      Effect.provide(disk),
+      Effect.provideService(FileSystem.FileSystem, disk),
       Effect.provideContext(digest),
     );
     return yield* install({
@@ -551,7 +583,7 @@ export const building = Effect.gen(function* () {
     env,
     op,
     git,
-    base: base.id,
+    base: script.base,
     before,
     data: { brief: before, plan },
     job,
@@ -583,3 +615,4 @@ export const building = Effect.gen(function* () {
     },
   };
 });
+export const building = buildingOn();
