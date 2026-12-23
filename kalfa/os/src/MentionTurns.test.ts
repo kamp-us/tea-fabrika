@@ -133,6 +133,9 @@ it.effect.prop(
       yield* deny(f.answer(uuid(), "nobody's"));
       expect(yield* f.decided).toEqual(before);
       expect(yield* f.admit(mine)).toEqual(yes);
+      // The step's own no, from a step that was cut and ran again, does not end a turn that has its yes.
+      const { reference } = held;
+      yield* deny(f.end({ reference, turn: reference, attempt: reference }, "refused"));
       for (const input of [
         { ...mine, attempt: uuid() },
         { ...mine, turn: "other" },
@@ -537,35 +540,37 @@ it.effect.prop(
   inputs,
   (draw: Draw) =>
     Effect.gen(function* () {
-      for (const named of [false, true])
-        for (const from of ["agent", "shared"] as const) {
-          const f = yield* talk(draw);
-          const line = named ? withheldLine : unnamed(withheldLine);
-          const working = named ? "@scout is working" : "Mention 1 is working";
-          if (named) yield* f.grant(f.home.room, "reader", f.me, "Write", f.guest);
-          const [room, by] = from === "agent" ? [f.home.room, f.guest] : [f.shared.room, f.host];
-          const use = (type: "Write" | "Delete") => f.grant(room, "user", f.me, type, by);
-          const reads = () => lines(f, [f.host]);
-          const turn = yield* f.ask("hi" + draw.text, f.shared, [f.host]);
-          yield* f.admit(turn.mine);
-          yield* use("Delete");
-          expect(yield* reads()).toEqual([line]);
-          yield* f.end(turn.mine);
-          yield* f.cost(turn.mine, 1);
-          expect(yield* reads()).toEqual([line]);
-          yield* use("Write");
-          expect(yield* reads()).toEqual([working]);
-          for (const words of ["there", "again"]) yield* f.answer(turn.held.reference, words);
-          expect(yield* reads()).toEqual([]);
-          const { rows } = yield* (yield* f.reader([f.host])).pull("history", f.shared.path);
-          expect(said(rows)).toEqual(["there"]);
-          // An answer that is there stays, and a turn that was cut has none to keep back.
-          const cut = yield* f.ask("then" + draw.text, f.shared, [f.host]);
-          yield* f.admit(cut.mine);
-          yield* use("Delete");
-          yield* f.end(cut.mine, "stuck");
-          expect(yield* reads()).toEqual([named ? cutLine : unnamed(cutLine)]);
-        }
+      // Noor loses the agent's own room, without and with its name to read. Ada loses the room of the post.
+      for (const who of ["Noor", "Noor, a reader", "Ada"]) {
+        const f = yield* talk(draw);
+        const chain = who === "Ada" ? ([f.guest] as const) : ([f.host] as const);
+        const as = who === "Noor" ? unnamed : (line: string) => line;
+        if (who === "Noor, a reader") yield* f.grant(f.home.room, "reader", f.me, "Write", f.guest);
+        const use = (type: "Write" | "Delete") =>
+          who === "Ada"
+            ? f.grant(f.shared.room, "user", f.them, type)
+            : f.grant(f.home.room, "user", f.me, type, f.guest);
+        const reads = lines(f, [...chain]);
+        const turn = yield* f.ask("hi" + draw.text, f.shared, [...chain]);
+        yield* f.admit(turn.mine);
+        yield* use("Delete");
+        expect(yield* reads, who).toEqual([as(withheldLine)]);
+        yield* f.end(turn.mine);
+        yield* f.cost(turn.mine, 1);
+        expect(yield* reads, who).toEqual([as(withheldLine)]);
+        yield* use("Write");
+        expect(yield* reads, who).toEqual([as("@scout is working")]);
+        for (const words of ["there", "again"]) yield* f.answer(turn.held.reference, words);
+        expect(yield* reads, who).toEqual([]);
+        const { rows } = yield* (yield* f.reader([...chain])).pull("history", f.shared.path);
+        expect(said(rows), who).toEqual(["there"]);
+        // An answer that is there stays, and a turn that was cut has none to keep back.
+        const cut = yield* f.ask("then" + draw.text, f.shared, [...chain]);
+        yield* f.admit(cut.mine);
+        yield* use("Delete");
+        yield* f.end(cut.mine, "stuck");
+        expect(yield* reads, who).toEqual([as(cutLine)]);
+      }
     }).pipe(Effect.scoped),
   slow,
 );
@@ -577,6 +582,7 @@ it.effect.prop(
   (draw: Draw) =>
     Effect.gen(function* () {
       const f = yield* talk(draw);
+      yield* f.ask("first" + draw.text, f.elsewhere);
       const other = yield* f.start("other");
       const { request } = yield* f.say("and @other" + draw.text);
       yield* f.settle(request);
