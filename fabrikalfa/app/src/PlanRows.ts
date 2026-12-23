@@ -1,10 +1,12 @@
 /**
- * A plan's own rows in the project's history: what the planner's turn read, then each numbered part, then corrections. The ticket's
- * recorded plan points to them, and the plan check reads them back. Only the tracker's guard lets a row in.
+ * A plan's own rows in the project's history: the planner's turn and how it ended, then what the turn read, each numbered part, and
+ * corrections. The ticket's recorded plan points to them, and the plan check reads them back. Only the tracker's guard lets a row in.
  */
+import { Work } from "@kalfa/agents/program";
 import { Positive } from "@kalfa/fabrika/tickets/read_ticket";
+import { prepared, Question } from "@kalfa/fabrika/work/plan_work";
 import { BlobId, Path } from "@kalfa/git/Tree";
-import type { ProjectId } from "@kalfa/identity";
+import { type ProjectId, Sender } from "@kalfa/identity";
 import {
   child,
   type Entry,
@@ -13,7 +15,7 @@ import {
   type LedgerAdmission,
   type Transaction,
 } from "@kalfa/ledger";
-import { Program } from "@kalfa/program";
+import { Process, Program } from "@kalfa/program";
 import { Equal, Option, Result, Schema } from "effect";
 
 import { split } from "./PlanAnswer.ts";
@@ -25,6 +27,8 @@ import {
   idOf,
   strict,
   type TicketFailure,
+  unavailable,
+  type View,
 } from "./TicketHistory.ts";
 
 const Words = Program.NonBlankString;
@@ -40,12 +44,59 @@ const Files = Schema.TaggedUnion({
   known: { files: Schema.NonEmptyArray(Schema.Struct({ path: Path, held: Held })) },
   unknown: { why: Schema.Literals(["missing", "unreadable", "many", "mismatch"]) },
 });
-const about = { ticket: Positive, revision: Positive, inputs: Words, reads: Reads, files: Files };
+export type Files = typeof Files.Type;
+const read = { ticket: Positive, revision: Positive, inputs: Words, reads: Reads };
+const about = { ...read, files: Files };
 const { request, turn, result } = Origin.cases.planned.fields;
 /** What the planner's host knows: the ticket's revision it read, the request that bought the turn, and what the turn had to go on. */
 const Turned = Schema.Struct({ ...about, request, turn, result });
 export type Turned = typeof Turned.Type;
+/** One planning turn and what became of it. No row holds its prompt, or an answer that could not be read. */
+const turnRows = {
+  /** Saved before the prompt is sent. A repeat of the request finds the same turn here, and never buys another. */
+  asked: {
+    ...read,
+    id: Program.DeliveryId,
+    request,
+    job: Process.Id,
+    agent: Sender.cases.agent,
+    session: Schema.Struct({ start: Process.Id, work: Work }),
+    reservation: Schema.Struct({ work: Words, version: Positive }),
+    reference: turn,
+  },
+  /** How the request ended. It is saved before anyone is told. */
+  answered: {
+    id: Program.DeliveryId,
+    ticket: Positive,
+    job: Process.Id,
+    outcome: Schema.TaggedUnion({
+      /** The ticket's plan already fit, so no turn was bought. The program can send the request again, and that buys none either. */
+      ready: {},
+      plan: { text: Words, files: Files },
+      question: {
+        question: Question.fields.question,
+        choices: Schema.Array(
+          Schema.Struct({
+            ...Question.fields.choices.value.fields,
+            prepared: Schema.optionalKey(Words),
+          }),
+        ),
+        text: Words,
+        files: Files,
+      },
+      ended: { why: prepared.success.fields.outcome.cases.blocked.fields.why },
+    }),
+  },
+  /** A person's answer to the question of the request `id`. The first one counts. */
+  chosen: { id: Program.DeliveryId, ticket: Positive, question: Words, choice: Words },
+  /** The question of `question` was shown again, under the id of the answer that no choice fitted. */
+  reasked: { id: Program.DeliveryId, question: Program.DeliveryId },
+};
+const TurnRow = Schema.TaggedUnion(turnRows);
+export type TurnRow = typeof TurnRow.Type;
+const encodeTurn = Schema.encodeSync(TurnRow);
 const Row = Schema.TaggedUnion({
+  ...turnRows,
   planned: { ...about, plan: Words, origin: Origin.cases.planned },
   part: { plan: Words, number: Positive, of: Positive, text: Words },
   /** Text added after the last part. The later one counts. */
@@ -95,6 +146,7 @@ function rebuild(entries: readonly Entry[], version: string) {
   for (const { id, type, arrivedAt, body } of entries) {
     const row = decode(body);
     if (Result.isFailure(row) || row.success._tag !== type) return undefined;
+    if (Row.isAnyOf(["asked", "answered", "chosen", "reasked"])(row.success)) continue;
     if (row.success.plan === version) mine.push({ id, arrivedAt, row: row.success });
   }
   const [head, ...rest] = mine;
@@ -160,6 +212,62 @@ export const planRows = (append: Append) => ({
   },
   read: (tx: Transaction, project: ProjectId, version: string) =>
     Result.map(entriesOf(tx, stream(project)), (entries) => rebuild(entries, version)?.plan),
+});
+
+type Kind = TurnRow["_tag"];
+type Of<K extends Kind> = Extract<TurnRow, { readonly _tag: K }>;
+const isLike = <K extends Kind>(row: Of<K>, saved: typeof Row.Type): saved is Of<K> =>
+  saved._tag === row._tag && "id" in saved && saved.id === row.id;
+/** Every planning turn of the project, each kind of row by its own request's id, oldest first. */
+type Turns = { readonly [K in Kind]: ReadonlyMap<string, Of<K>> };
+
+/**
+ * The rows of the planner's turns. They ask for nobody's rights: only the host that runs the turns writes them, also for someone who
+ * lost access, so that nobody pays again.
+ */
+export const planTurns = (append: Append) => ({
+  /** The row that this request already has, or this one from now on. */
+  first: <K extends Kind>(
+    tx: Transaction,
+    project: ProjectId,
+    row: Of<K>,
+  ): Result.Result<Of<K>, TicketFailure> =>
+    Result.gen(function* () {
+      const id = child(EntryName.make(row._tag), EntryId.make(row.id));
+      const saved = tx.get(stream(project), id);
+      if (Option.isNone(saved)) {
+        const body = encodeTurn(row);
+        yield* append(tx, { stream: stream(project), id, type: row._tag, body, metadata: {} });
+        return row;
+      }
+      const found = decode(saved.value.body);
+      if (Result.isFailure(found) || !isLike(row, found.success))
+        return yield* Result.fail(unavailable("a row that is not what its id says"));
+      return found.success;
+    }),
+  all: (view: View, project: ProjectId): Result.Result<Turns, TicketFailure> =>
+    Result.gen(function* () {
+      const all = {
+        asked: new Map<string, Of<"asked">>(),
+        answered: new Map<string, Of<"answered">>(),
+        chosen: new Map<string, Of<"chosen">>(),
+        reasked: new Map<string, Of<"reasked">>(),
+      };
+      for (const { type, body } of yield* entriesOf(view, stream(project))) {
+        const row = yield* Result.mapError(decode(body), unavailable);
+        if (row._tag !== type) return yield* Result.fail(unavailable("a row of another type"));
+        Row.match(row, {
+          asked: (row) => void all.asked.set(row.id, row),
+          answered: (row) => void all.answered.set(row.id, row),
+          chosen: (row) => void all.chosen.set(row.id, row),
+          reasked: (row) => void all.reasked.set(row.id, row),
+          planned: () => undefined,
+          part: () => undefined,
+          correction: () => undefined,
+        });
+      }
+      return all;
+    }),
 });
 
 /**

@@ -1,4 +1,6 @@
 // What the delivery laws share: the real `deliver` program on a real project runner, over the local host's own queue, rules and reviews.
+import { randomUUID } from "node:crypto";
+
 import {
   ChangeRequest,
   Check,
@@ -150,7 +152,7 @@ export const deliveryHost = Effect.fnUntraced(function* (
     setRule: (...paths: [string, ...string[]]) =>
       rules.set(repository, main, { checks: [ci], needs: [need(...paths)] }),
     approve: (change: ChangeRequest.ChangeRequestId, commit: CommitId, reviewer = starter) =>
-      reviews.add(change, new Review.Approve({ reviewer, commit })),
+      reviews.add(change, new Review.Approve({ reviewer, commit }), randomUUID()),
     /** The host's own merge of the next entry: the merge commit, or none. */
     merge: Effect.map(queue.merge(repository), (made) => Option.getOrUndefined(made)?.mergedAs),
     /** How many entries the host keeps, waiting or merged. */
