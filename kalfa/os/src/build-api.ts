@@ -2,10 +2,10 @@ import { pathToFileURL } from "node:url";
 
 import { Effect } from "effect";
 
-import type { Resolutions } from "./build-inputs.ts";
+import { batch, entriesIn } from "./build-batch.ts";
 import { assemble, readFiles, reserve } from "./build-pack.ts";
 import { bindings, companion } from "./build-states.ts";
-import { reexportFrom, versionExport, versioned } from "./build.ts";
+import { reexportFrom, versionExport } from "./build.ts";
 import { remember } from "./BuiltProof.ts";
 import { mismatch } from "./Pack.ts";
 
@@ -17,16 +17,14 @@ export { assemble } from "./build-pack.ts";
  * change in between. Use an absolute re-export because an in-memory ESM wrapper has no directory of its own.
  */
 export const compilePack = Effect.fnUntraced(function* (source: URL, target: string) {
-  // On one read-only checkout the same imports recur across native entries.
-  // Each entry still checks the resolution against its own compiler graph.
-  const resolutions: Resolutions = new Map();
+  const look = yield* batch(yield* entriesIn(source), target);
   return yield* readFiles(
     source,
     Effect.fnUntraced(function* (entry) {
       const {
         program: { version },
         inputs,
-      } = yield* versioned({ entry, target }, resolutions);
+      } = yield* look(entry);
       const source = pathToFileURL(entry).href;
       const url = (text: string) =>
         "data:text/javascript;charset=utf-8," + encodeURIComponent(text);

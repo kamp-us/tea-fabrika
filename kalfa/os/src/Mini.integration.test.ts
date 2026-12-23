@@ -574,3 +574,71 @@ it("scenario: a mini build refuses an input that changes after its bundle is wri
     await rm(temp, { recursive: true, force: true });
   }
 });
+
+// Once the bundle is written, the second look at the inputs reads mini-bin.ts. The helper gains its line then, after
+// the last run of the compiler that writes the bundle, so only a new look at the pack can see that the helper now runs.
+const grow = `
+import fs from "node:fs";
+import {syncBuiltinESMExports} from "node:module";
+const {readFileSync}=fs;
+let grown=false;
+fs.readFileSync=(file,...args)=>{
+  if(!grown && String(file).endsWith("/src/mini-bin.ts") && fs.existsSync(process.argv[2]+"/kalfa")){
+    grown=true;
+    fs.appendFileSync(process.env.HELPER,process.env.EXTRA);
+  }
+  return readFileSync(file,...args);
+};
+syncBuiltinESMExports();
+`;
+it("scenario: a mini build looks at its packs again, and refuses one whose helper changed", async () => {
+  const temp = await realpath(await mkdtemp(join(tmpdir(), "mini-pack-")));
+  const build = async (name: string, extra: string) => {
+    const pack = join(temp, name);
+    const install = join(temp, name + "-install");
+    await mkdir(pack);
+    await writeFile(
+      join(pack, "package.json"),
+      '{"name":"pack","version":"1.0.0","type":"module"}',
+    );
+    await writeFile(join(pack, "helper.ts"), "export const spare = 1;\n");
+    // Two programs, as one alone never shares a run of the compiler.
+    for (const program of ["ci", "review"])
+      await writeFile(
+        join(pack, program + ".fab.ts"),
+        'import "./helper.ts";\nexport const declaration = 1;\nexport const implementation = 2;\n',
+      );
+    const child = spawn(
+      process.execPath,
+      ["--import", join(temp, "grow.mjs"), "src/build-mini.ts", install, "--pack", pack],
+      {
+        cwd: join(import.meta.dirname, ".."),
+        env: { ...process.env, EXTRA: extra, HELPER: join(pack, "helper.ts") },
+        stdio: ["ignore", "inherit", "pipe"],
+      },
+    );
+    let errors = "";
+    child.stderr.on("data", (data) => {
+      errors += data;
+    });
+    const [code] = await once(child, "close");
+    expect((await lstat(join(install, "kalfa"))).isFile(), errors).toBe(true);
+    expect(await readFile(join(pack, "helper.ts"), "utf8")).toBe(
+      "export const spare = 1;\n" + extra,
+    );
+    return { code, errors };
+  };
+  try {
+    await writeFile(join(temp, "grow.mjs"), grow);
+    const [same, changed] = await Promise.all([
+      // The program does not use this line, so its version and the build stand.
+      build("same", "export const more = 2;\n"),
+      build("changed", "globalThis.grown = 1;\n"),
+    ]);
+    expect(same.code, same.errors).toBe(0);
+    expect(changed.code, "a changed helper must stop the build").toBe(1);
+    expect(changed.errors).toMatch(/_tag: 'BuildError',\s+reason: 'input'/u);
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+});
