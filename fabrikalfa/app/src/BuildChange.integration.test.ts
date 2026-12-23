@@ -237,6 +237,9 @@ it.effect(
 for (const [what, stops] of [
   ["the job goes on", undefined],
   ["the job is stopped once its change is open, and `land` is typed again", "open"],
+  // Red: its writer is gone before it opened the change, and no later job may finish that branch. The second `land` waits for good, as in
+  // https://github.com/kamp-us/tea-fabrika/issues/4595.
+  ["the job is stopped at once, and `land` is typed again", "once"],
 ] as const)
   it.effect(
     `L10 a project is killed after its push reached the branch and before it knew. Opened again, ${what}: nothing is pushed, opened, paid or built twice`,
