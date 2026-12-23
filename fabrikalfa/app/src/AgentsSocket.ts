@@ -99,15 +99,18 @@ const serve = <R extends Rpc.AnyWithProps>(
 const LONG = Duration.toMillis("1 minute");
 /** What goes on is asked again at least each minute or so. After this long without a try, the next failure is a new one. */
 const OVER = Duration.toMillis("2 minutes");
+/** A try that was open for this long was well until then: the end that says nothing is cut off sooner, by the socket's own ping. */
+const WELL = Duration.toMillis("30 seconds");
 /** Which calls get no answer from an end that is there. Each is known by all it asks, so that no other call's answer hides it. */
 const unanswered = (stuck: Effect.Effect<void>) => {
   const calls = new Map<string, { readonly since: number; last: number; long: boolean }>();
   return {
     clear: () => calls.clear(),
     answered: (call: string) => void calls.delete(call),
-    /** `stuck` runs once for as long as any call goes on without an answer. */
-    failed: (call: string) =>
+    /** `stuck` runs once for as long as any call goes on without an answer. `began` is when this try did. */
+    failed: (call: string, began: number) =>
       Effect.flatMap(Clock.currentTimeMillis, (now) => {
+        if (now - began >= WELL) return Effect.sync(() => void calls.delete(call));
         for (const [name, { last }] of calls) if (now - last > OVER) calls.delete(name);
         const known = [...calls.values()].some(({ long }) => long);
         const { since } = calls.get(call) ?? { since: now };
@@ -174,21 +177,23 @@ const connect = Effect.fnUntraced(function* <R extends Rpc.Any>(
   );
   const ask = (name: string) => (input: unknown) => {
     const call = name + JSON.stringify(input);
-    return Effect.suspend(() => send(name, input)).pipe(
-      RpcClient.withHeaders({ [header]: version }),
-      Effect.tap(() => Effect.sync(() => open.answered(call))),
-      Effect.catchCause((cause): Effect.Effect<never, AgentsUnavailable | NoSession> => {
-        if (Option.contains(Cause.findErrorOption(cause), "no")) {
-          open.answered(call);
-          return Effect.fail(new NoSession());
-        }
-        const again = new AgentsUnavailable({
-          reason: new Unreachable({ cause: Redacted.make(cause) }),
-        });
-        return Effect.andThen(there && !told ? open.failed(call) : Effect.void, Effect.fail(again));
-      }),
-      hidden,
-    );
+    return Effect.flatMap(Clock.currentTimeMillis, (began) =>
+      // It throws at once for an input that cannot be sent.
+      Effect.suspend(() => send(name, input)).pipe(
+        Effect.tap(() => Effect.sync(() => open.answered(call))),
+        Effect.catchCause((cause): Effect.Effect<never, AgentsUnavailable | NoSession> => {
+          if (Option.contains(Cause.findErrorOption(cause), "no")) {
+            open.answered(call);
+            return Effect.fail(new NoSession());
+          }
+          const again = new AgentsUnavailable({
+            reason: new Unreachable({ cause: Redacted.make(cause) }),
+          });
+          const noted = there && !told ? open.failed(call, began) : Effect.void;
+          return Effect.andThen(noted, Effect.fail(again));
+        }),
+      ),
+    ).pipe(RpcClient.withHeaders({ [header]: version }), hidden);
   };
   return Object.fromEntries([...group.requests.keys()].map((name) => [name, ask(name)])) as Asks<R>;
 });

@@ -1,4 +1,5 @@
 /** The words the agents process says to the person who started it. They change here alone. */
+import { UnknownTurn } from "@kalfa/agents/ledger";
 import * as Mac from "@kalfa/agents/mac";
 import { Refused } from "@kalfa/container";
 import * as Worktree from "@kalfa/git/Worktree";
@@ -64,15 +65,13 @@ export const saying = (line: Line) => {
     trouble,
     /** A cause may hold a prompt, so none of its text is said. */
     failure: (cause: Cause.Cause<unknown>) => {
-      const [first] = cause.reasons.flatMap((reason) => {
-        const error =
-          reason._tag === "Fail" ? reason.error : reason._tag === "Die" ? reason.defect : undefined;
-        return [error];
-      });
-      if (isRefused(first)) return trouble(first);
-      return isUnreachable(first) || Cause.hasInterruptsOnly(cause)
-        ? Effect.void
-        : once(lines.failed);
+      const loud = cause.reasons
+        .filter((reason) => !Cause.isInterruptReason(reason))
+        .map((reason) => (reason._tag === "Fail" ? reason.error : reason.defect))
+        .filter((error) => !isUnreachable(error) && !isUnknown(error));
+      if (loud.length === 0) return Effect.void;
+      const refused = loud.find(isRefused);
+      return refused ? trouble(refused) : once(lines.failed);
     },
   };
 };
@@ -83,3 +82,5 @@ const isUnreachable = Schema.is(
     reason: Schema.Struct({ _tag: Schema.Literal("Unreachable") }),
   }),
 );
+/** The end of a turn that was cut is not known yet. It is held and looked at again by itself. */
+const isUnknown = Schema.is(UnknownTurn);
