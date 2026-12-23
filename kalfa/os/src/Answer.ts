@@ -180,7 +180,7 @@ function roomOf(on: Machines, job: To): Level["parent"] {
   const { tx, host, executable } = on;
   const name = roomName(job.room);
   const { parent } = holderOf(on, job) ?? {};
-  if (parent?.process !== name || !parent.id) return;
+  if (!parent?.id) return;
   const flow = { ...job, name, id: parent.id };
   const live = liveOf(tx, host, flow);
   const ends = new Map<Id, End & { readonly actor: string }>();
