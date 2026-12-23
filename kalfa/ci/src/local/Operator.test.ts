@@ -129,11 +129,11 @@ it.effect.prop(
       if (up) yield* project.serve(world.runner);
       yield* tick;
       for (const [nth, stand] of stands.entries()) {
-        // The host ended it in the meantime, or holds on to a job that does not end.
         const before = project.rows(nth);
         const others = project.rows().map((rows) => rows.length);
         const answer = yield* project.cancel(nth);
-        const expected = STANDS[stand];
+        // A host that runs has ended the asked one in the meantime.
+        const expected = up && stand === "asked to end" ? "canceled" : STANDS[stand];
         if (expected === "Done" || expected === "Asked") {
           expect(answer, stand).toEqual({ _tag: expected });
           if (expected === "Done") {
@@ -208,6 +208,44 @@ it.effect.prop(
           ...(lost ? [{ _tag: "ResultLost", job: JOB } as const] : []),
         ].map((note) => [project.buildOf(0), note]),
       );
+    }),
+  check,
+);
+
+// Plant: remember a note that is gone, and so tell the same one no second time.
+it.effect.prop(
+  "a trouble that comes back is told again",
+  { ...draw, times: between(1, 3), reason: pick(Trouble.literals) },
+  ({ times, reason, ...input }) =>
+    Effect.gen(function* () {
+      const project = yield* scene(input);
+      let silent = false;
+      const world = memoryRunner({
+        ending: () => ended(exited(0)),
+        stubborn: true,
+        around: (moment) =>
+          Effect.suspend(() =>
+            silent && moment === "before look" ? refusal(reason) : Effect.void,
+          ),
+      });
+      const told: Note[] = [];
+      yield* project.serve(world.runner, {
+        ready: Effect.void,
+        note: (_, note) => Effect.sync(() => void told.push(note)),
+      });
+      yield* project.start(0);
+      yield* tick;
+      yield* tick;
+      for (let i = 0; i < times; i++) {
+        silent = true;
+        yield* TestClock.adjust(RETRY);
+        yield* tick;
+        yield* tick;
+        silent = false;
+        yield* tick;
+        yield* tick;
+      }
+      expect(told).toEqual(Arr.makeBy(times, () => ({ _tag: "NoAnswer", job: JOB, reason })));
     }),
   check,
 );
