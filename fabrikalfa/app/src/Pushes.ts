@@ -330,12 +330,40 @@ const isAbout = (
   (answer?._tag === "pushed" &&
     (answer.commit === commit || (answer.change === change && answer.patchSet === patchSet)));
 
-/** What the records say of one report. */
+const readReport = Schema.decodeUnknownOption(
+  Schema.toCodecJson(
+    Schema.Union([
+      Schema.TaggedStruct("pushed", { data: check.declaration.inputs.pushed }),
+      Schema.TaggedStruct("refused", { data: check.declaration.inputs.refused }),
+      Schema.TaggedStruct("moved", { data: check.declaration.inputs.moved }),
+    ]),
+  ),
+);
+const sameReport = Schema.toEquivalence(check.records.input.fields.report);
+/** Whether a saved message, event or answer says what a report says. What else it says does not count. */
+const isReport = (saved: unknown, report: Report) =>
+  Option.exists(readReport(saved), ({ _tag, data }) =>
+    sameReport({ _tag, ...data } as Report, report),
+  );
+
+/**
+ * Every event that the writer of this script's last request saved. It refuses some requests by itself, and the host can end one before it
+ * saves an `asked` row. Then these are the only record of that end.
+ */
+const eventsOf = (tx: Transaction, writer: Loaded, script: Id) =>
+  Effect.map(
+    sentTo(tx, writer).sent.findLast(({ issuer }) => issuer === script)?.to.journal ??
+      Effect.succeedNone,
+    Option.match({ onNone: () => [], onSome: ({ events }) => events.map(({ event }) => event) }),
+  );
+
+/** What the records say of one report. A saved event never goes away, so `said` may be read just before. */
 const reported = (
   tx: Transaction,
   options: Options & Where & { readonly writer: Loaded },
   { id, report }: Question,
   { script }: Asker,
+  said: Effect.Success<ReturnType<typeof eventsOf>>,
 ) =>
   Result.gen(function* () {
     const { project, repository } = options;
@@ -344,6 +372,13 @@ const reported = (
     const again = pushes.find(({ end }) => end?.request === request)?.end;
     if (again) return say(lookOf(again));
     const newest = pushes.at(-1);
+    /** Whether an end, or the host's answer to our newest request, is what this report says. */
+    const isSaid = (saved: { readonly _tag: string } | undefined) =>
+      !!saved &&
+      isReport(
+        { _tag: saved._tag, data: { ...saved, repository, request: newest?.send?.id } },
+        report,
+      );
     /** Saves the end of the newest push, before anybody is told. */
     const end = (row: Given, end: Ended["end"]) =>
       Result.map(
@@ -354,26 +389,17 @@ const reported = (
       // No fix makes it true, and nobody can wait for it: a report comes after its request is saved.
       if (!newest || newest.end || newest.send?.id !== report.request) return say({ _tag: "over" });
       const { row, publish } = newest;
-      if (publish && !publish.answer) return say({ _tag: "unproven" });
       const answer = publish?.answer;
-      // The writer can refuse a request by itself, before the host has a row of it.
-      const agrees =
-        !answer ||
-        (answer._tag === report._tag &&
-          (answer._tag !== "refused" || report._tag !== "refused" || answer.why === report.why));
-      if (!agrees) return other(newest);
+      if (answer && !isSaid(answer)) return other(newest);
+      const isSaying = (event: (typeof said)[number]) =>
+        "data" in event && isReport({ _tag: event.name, data: event.data }, report);
+      if (!answer && !said.some(isSaying)) return say({ _tag: "unproven" });
       return yield* end(
         row,
         report._tag === "refused" ? { _tag: "refused", why: report.why } : { _tag: "moved" },
       );
     }
     const { change, patchSet, commit } = report;
-    const isSaid = (saved: { readonly _tag: string } | undefined) =>
-      report.repository === repository &&
-      isPushed(saved) &&
-      saved.change === change &&
-      saved.patchSet === patchSet &&
-      saved.commit === commit;
     if (pushes.some(({ end }) => isSaid(end?.end))) return say({ _tag: "over" });
     // Its publish has the job, the turn and the commits that `given` has, and this script sent it. So it is the push of that one edit.
     if (newest && !newest.end && isSaid(newest.publish?.answer))
@@ -386,7 +412,6 @@ const reported = (
       pushes.find(({ publish }) => publish && about.includes(publish)) ?? { publish: about[0] },
     );
   });
-const isPushed = Schema.is(Row.cases.ended.fields.end.cases.pushed);
 const other = (records: Side): Found => ({
   look: { _tag: "contradicted" },
   records: factsOf(records),
@@ -396,19 +421,9 @@ const lookOf = ({ end }: Ended): Look =>
     ? { _tag: "pushed", commit: end.commit }
     : { _tag: "stuck", why: end._tag === "refused" ? end.why : "moved" };
 
-const Sent = {
-  submit: Schema.TaggedStruct("submit", { data: push.declaration.inputs.submit }),
-  report: Schema.Union([
-    Schema.TaggedStruct("pushed", { data: check.declaration.inputs.pushed }),
-    Schema.TaggedStruct("refused", { data: check.declaration.inputs.refused }),
-    Schema.TaggedStruct("moved", { data: check.declaration.inputs.moved }),
-  ]),
-};
-const readSubmit = Schema.decodeUnknownOption(Schema.toCodecJson(Sent.submit));
-const sameSubmit = Schema.toEquivalence(Sent.submit);
-const readReport = Schema.decodeUnknownOption(Schema.toCodecJson(Sent.report));
-const Reported = check.records.input.fields.report;
-const sameReport = Schema.toEquivalence(Reported);
+const SentEdit = Schema.TaggedStruct("submit", { data: push.declaration.inputs.submit });
+const readSubmit = Schema.decodeUnknownOption(Schema.toCodecJson(SentEdit));
+const sameSubmit = Schema.toEquivalence(SentEdit);
 
 /** Runs both programs on the project's own rows. */
 export const installPushes = Effect.fn("fabrikalfa.pushes.install")(function* (
@@ -517,12 +532,14 @@ export const installPushes = Effect.fn("fabrikalfa.pushes.install")(function* (
     );
     const looking = serve<Question>(
       checking,
-      (message, { report }) =>
-        Option.exists(readReport(message), ({ _tag, data }) =>
-          sameReport({ _tag, ...data } as Report, report),
-        ),
+      (message, { report }) => isReport(message, report),
       Effect.fnUntraced(function* (input: Question, asker: Asker) {
-        const found = yield* on((tx) => reported(tx, options, input, asker));
+        // The host always has a row of what landed, so only the other two ends need the writer's own word.
+        const said =
+          input.report._tag === "pushed"
+            ? []
+            : yield* yield* on((tx) => Result.succeed(eventsOf(tx, writer, asker.script)));
+        const found = yield* on((tx) => reported(tx, options, input, asker, said));
         const { look } = found;
         // Until the first answer the step shows that it waits for proof already.
         if (check.isSameLook(input.seen ?? { _tag: "unproven" }, look)) return;
