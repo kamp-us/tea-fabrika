@@ -86,109 +86,114 @@ const draws = {
 
 // Plants: show `why`, the notes, the agent's name or the process it meant in a line; show the whole commit; count the notes one too low; leave
 // `reviewMaxAge`, the metadata, `to` or a part of it out of the request; ask under a new id; answer a check without waiting for its host.
-it.effect.prop(
-  "V4 each answer gives its one event and line, nothing shows before it, and a restart or a second answer adds none",
-  draws,
-  ({ first, second, by, stamp, seconds, notes: drawn }) =>
-    Effect.gen(function* () {
-      const name = secret + by;
-      // The host finds the reviewer by `to`, the process that `@name` meant when it was typed. A name typed before there was a lookup has none.
-      const to = {
-        name: name + "/process",
-        id: name + "/id",
-        computer: name + "/computer",
-        room: name + "/room",
-      };
-      const metadata = { job: secret, stamp };
-      const asked: Asking[] = [];
-      /** One life of the process, on the journal of the lives before it. */
-      const life = (args: Asking["args"], ...messages: readonly (readonly [string, Message])[]) =>
-        Stream.fromIterable(messages).pipe(
-          Stream.rechunk(1),
-          Stream.map(([id, message]) =>
-            Program.deliver(message, { id: Program.DeliveryId.make(id), metadata }),
-          ),
-          start(args),
-          Stream.runDrain,
-          Effect.provideService(review.Review, {
-            contract: review.review,
-            call: (input) =>
-              Effect.sync(() => {
-                asked.push(input);
-              }),
-          }),
-          Effect.provide(JournalLedger.layer()),
+for (const named of ["alone", "with its process"] as const)
+  it.effect.prop(
+    "V4 each answer gives its one event and line, nothing shows before it, and a restart or a second answer adds none (a name " +
+      named +
+      ")",
+    draws,
+    ({ first, second, by, stamp, seconds, notes: drawn }) =>
+      Effect.gen(function* () {
+        const name = secret + by;
+        // The host finds the reviewer by `to`, the process that `@name` meant when it was typed. A name typed before there was a lookup has none.
+        const to = {
+          name: name + "/process",
+          id: name + "/id",
+          computer: name + "/computer",
+          room: name + "/room",
+        };
+        const args = {
+          by: named === "alone" ? { name } : { name, to },
+          reviewMaxAge: Duration.seconds(seconds),
+        };
+        const metadata = { job: secret, stamp };
+        const asked: Asking[] = [];
+        /** One life of the process, on the journal of the lives before it. */
+        const run = (...messages: readonly (readonly [string, Message])[]) =>
+          Stream.fromIterable(messages).pipe(
+            Stream.rechunk(1),
+            Stream.map(([id, message]) =>
+              Program.deliver(message, { id: Program.DeliveryId.make(id), metadata }),
+            ),
+            start(args),
+            Stream.runDrain,
+            Effect.provideService(review.Review, {
+              contract: review.review,
+              call: (input) =>
+                Effect.sync(() => {
+                  asked.push(input);
+                }),
+            }),
+            Effect.provide(JournalLedger.layer()),
+          );
+        const lines = Effect.map(published, (events) =>
+          events.map((event) => Program.wordsFrom(review.declaration, event)),
         );
-      const lines = Effect.map(published, (events) =>
-        events.map((event) => Program.wordsFrom(review.declaration, event)),
-      );
-      const check = (commit: string) => ({ _tag: "check", data: { commit } }) as const;
+        const check = (commit: string) => ({ _tag: "check", data: { commit } }) as const;
 
-      const notes = drawn.map(({ text, drawn }) => secret + drawn + "\n" + text);
-      const n = notes.length;
-      const whole = (n === 1 ? "1 note" : n + " notes") + "\n\n## Note\n\n";
-      const answers = (commit: string): readonly (readonly [Reviewed, unknown, string])[] => [
-        [
-          { _tag: "approved", commit },
-          { name: "approved", data: { commit } },
-          "approved " + commit.slice(0, 7),
-        ],
-        [
-          { _tag: "changes", commit, notes: [notes[0]!, ...notes.slice(1)] },
-          { name: "changes", data: { commit, notes: whole + notes.join("\n\n## Note\n\n") } },
-          "asked for changes on " + commit.slice(0, 7) + ": " + n + (n === 1 ? " note" : " notes"),
-        ],
-        ...reasons.map(
-          (why) =>
-            [
-              { _tag: "stuck", why },
-              { name: "stuck", data: { why: stuck[why].slice("stuck: ".length) } },
-              stuck[why],
-            ] as const,
-        ),
-      ];
-      const cases = [{ name }, { name, to }].flatMap((by) =>
-        answers(first).map((each, i) => [by, i, each] as const),
-      );
-      for (const [by, i, [answer, event, line]] of cases)
-        yield* Effect.gen(function* () {
-          asked.length = 0;
-          const args = { by, reviewMaxAge: Duration.seconds(seconds) };
-          const run = (...messages: readonly (readonly [string, Message])[]) =>
-            life(args, ...messages);
-          const label = JSON.stringify([Object.keys(by), answer]);
-          yield* run(["a", check(first)], ["b", check(second)]);
-          // The host has nothing to say yet, so nobody hears anything.
-          expect(yield* published).toEqual([]);
-          const requests = [
-            { id: "a", metadata, args, commit: first },
-            { id: "b", metadata, args, commit: second },
-          ];
-          expect(
-            asked.map(({ token: _token, ...rest }) => rest),
-            label,
-          ).toEqual(requests);
-          const [a, b] = asked.splice(0);
-          expect(a!.token).not.toEqual(b!.token);
-          // The next life asks the same two questions again, and its host can tell that they are the same.
-          yield* run();
-          expect(yield* published).toEqual([]);
-          expect(asked.splice(0)).toEqual([a, b]);
-          const reply = (to: Asking, value: Reviewed) =>
-            ({ _tag: "@reviewed", data: Tool.succeed(to.token, value) }) as const;
-          const others = answers(second);
-          const [late, lateEvent, lateLine] = others[(i + 1) % others.length]!;
-          yield* run(["1", reply(b!, late)], ["2", reply(a!, answer)], ["3", reply(a!, late)]);
-          yield* run(["4", reply(b!, answer)]);
-          expect(yield* published, label).toEqual([lateEvent, event]);
-          expect(yield* lines, label).toEqual([
-            { _tag: "notice", text: lateLine },
-            { _tag: "notice", text: line },
-          ]);
-          asked.length = 0;
-          yield* run();
-          expect(asked, label).toEqual([]);
-        }).pipe(Effect.provide(Memory.layer()));
-    }),
-  { arbitrary: { seed: 3842, runs: runsFor({ fast: 4, full: 40 }) } },
-);
+        const notes = drawn.map(({ text, drawn }) => secret + drawn + "\n" + text);
+        const n = notes.length;
+        const whole = (n === 1 ? "1 note" : n + " notes") + "\n\n## Note\n\n";
+        const answers = (commit: string): readonly (readonly [Reviewed, unknown, string])[] => [
+          [
+            { _tag: "approved", commit },
+            { name: "approved", data: { commit } },
+            "approved " + commit.slice(0, 7),
+          ],
+          [
+            { _tag: "changes", commit, notes: [notes[0]!, ...notes.slice(1)] },
+            { name: "changes", data: { commit, notes: whole + notes.join("\n\n## Note\n\n") } },
+            "asked for changes on " +
+              commit.slice(0, 7) +
+              ": " +
+              n +
+              (n === 1 ? " note" : " notes"),
+          ],
+          ...reasons.map(
+            (why) =>
+              [
+                { _tag: "stuck", why },
+                { name: "stuck", data: { why: stuck[why].slice("stuck: ".length) } },
+                stuck[why],
+              ] as const,
+          ),
+        ];
+        for (const [i, [answer, event, line]] of answers(first).entries())
+          yield* Effect.gen(function* () {
+            asked.length = 0;
+            const label = JSON.stringify(answer);
+            yield* run(["a", check(first)], ["b", check(second)]);
+            // The host has nothing to say yet, so nobody hears anything.
+            expect(yield* published).toEqual([]);
+            const requests = [
+              { id: "a", metadata, args, commit: first },
+              { id: "b", metadata, args, commit: second },
+            ];
+            expect(
+              asked.map(({ token: _token, ...rest }) => rest),
+              label,
+            ).toEqual(requests);
+            const [a, b] = asked.splice(0);
+            expect(a!.token).not.toEqual(b!.token);
+            // The next life asks the same two questions again, and its host can tell that they are the same.
+            yield* run();
+            expect(yield* published).toEqual([]);
+            expect(asked.splice(0)).toEqual([a, b]);
+            const reply = (to: Asking, value: Reviewed) =>
+              ({ _tag: "@reviewed", data: Tool.succeed(to.token, value) }) as const;
+            const others = answers(second);
+            const [late, lateEvent, lateLine] = others[(i + 1) % others.length]!;
+            yield* run(["1", reply(b!, late)], ["2", reply(a!, answer)], ["3", reply(a!, late)]);
+            yield* run(["4", reply(b!, answer)]);
+            expect(yield* published, label).toEqual([lateEvent, event]);
+            expect(yield* lines, label).toEqual([
+              { _tag: "notice", text: lateLine },
+              { _tag: "notice", text: line },
+            ]);
+            asked.length = 0;
+            yield* run();
+            expect(asked, label).toEqual([]);
+          }).pipe(Effect.provide(Memory.layer()));
+      }),
+    { arbitrary: { seed: 3842, runs: runsFor({ fast: 4, full: 40 }) } },
+  );
