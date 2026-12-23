@@ -332,6 +332,7 @@ export const publishing = Effect.gen(function* () {
         Effect.provideService(Tree, tree),
       );
     const seen = publicationsOf(ledger, ...known.get("/packs/fabrika/changerequest")!);
+    const scripts = publicationsOf(ledger, ...known.get("/packs/fabrika/job")!);
 
     const Started = Schema.Struct({ _tag: Schema.Literal("starting"), id: Process.Id });
     /** The process of one step, counted in the order its script starts them. */
@@ -362,7 +363,7 @@ export const publishing = Effect.gen(function* () {
       )!;
       const step = yield* eventually("the start", runner.step(sent.send));
       if (step.result._tag !== "started") return yield* Effect.die(step.result);
-      return step.result.to;
+      return { to: step.result.to, by: step.to.id };
     });
     // `--by @worker` must name somebody in the room. `builders` knows its worker by that name alone, so any program will do.
     if (!worker)
@@ -377,7 +378,7 @@ export const publishing = Effect.gen(function* () {
         const branches = { job: `fabrikalfa/${alias}`, inner: "", deep: "" };
         branches.inner = branches.job + "-inner";
         branches.deep = branches.job + "-deep";
-        const to = yield* typed(
+        const { to, by } = yield* typed(
           "from /packs/fabrika use job",
           `job --ticket 1 --by @worker --branch ${branches.job} --deeper ${branches.inner} --deepest ${branches.deep} as ${alias}`,
         );
@@ -385,6 +386,7 @@ export const publishing = Effect.gen(function* () {
         const deep = yield* stepOf(inner.id, 1);
         return {
           to,
+          by,
           alias,
           branches,
           ids: { job: to.id, inner: inner.id, deep: deep.id },
@@ -472,9 +474,32 @@ export const publishing = Effect.gen(function* () {
       );
       return Schema.decodeUnknownSync(Said)(events[count - 1]!.event);
     });
+    /**
+     * Waits until the job has said again each answer its writers gave. A script passes on what its steps said once it has had no input for
+     * 10 seconds, and takes no input while it does.
+     */
+    const passed = ({ to: { id, name }, by, writers }: Job) =>
+      eventually(
+        "the job's own word",
+        Effect.map(scripts.events({ id, name, owner: by }), (events) => {
+          const answers = events.filter(({ event }) => Schema.is(Said)(event));
+          const given = Object.values(writers).map((writer) => told.get(writer.id) ?? 0);
+          return answers.length === Array.reduce(given, 0, (sum, count) => sum + count)
+            ? true
+            : undefined;
+        }),
+      );
+    /** The requests that have come to the writer of this job or of a step in it. */
+    const arrived = ({ writers }: Job, from: Depth) =>
+      Effect.map(
+        read(ledger, "inbox/" + writers[from].name),
+        (all) => all.filter(({ body }) => Schema.is(Request)(body)).length,
+      );
     return {
       ledger,
       root,
+      passed,
+      arrived,
       start,
       write,
       check,
@@ -523,6 +548,9 @@ export const publishing = Effect.gen(function* () {
     /** Takes the builder's own folder away. */
     forget: (job: Id) => on.inside(originOf(job), "cd ..; rm -rf tree"),
   };
+});
+const Request = Schema.Struct({
+  message: Schema.Struct({ _tag: Schema.Literals(["propose", "push"]) }),
 });
 const Made = Schema.Array(Schema.Tuple([CommitId, TreeId]));
 const Said = Schema.Union([

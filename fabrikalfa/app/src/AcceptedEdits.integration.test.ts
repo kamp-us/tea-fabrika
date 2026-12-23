@@ -335,7 +335,11 @@ it.live(
           "the starting commit",
           "the starting commit before ours",
         ];
-        /** Each kind of request that this job's steps may not make. The law above crosses all that they can name. */
+        /**
+         * One request of each kind that this job's steps may not make. Only the law above crosses each wrong job and turn with each list of
+         * commits, and has a sender that has ended, an unknown sender, the turn in another project, a commit named twice, one of another
+         * branch and one of a turn without an end. Over real scripts that is more than 3 minutes of requests.
+         */
         const refusals = (from: Job) => [
           ...wrong.map(([job, turn]) => ({ job, turn, commits: named["the last"]! })),
           ...mixed.map((list) => ({ job: a.ids.job, turn: turns.fixed, commits: named[list]! })),
@@ -349,39 +353,48 @@ it.live(
               }))),
         ];
         yield* Effect.forEach(
-          [a, b].flatMap((job) => DEPTHS.map((from) => ({ job, from }))),
-          Effect.fnUntraced(function* ({ job, from }) {
-            const who = `${job.alias} ${from}`;
-            const branch = job.branches[from];
-            for (const each of refusals(job))
-              expect(
-                yield* ask(job, from, { _tag: "propose", data: { ...each, base } }),
-                `${who} proposes ${JSON.stringify(each)}`,
-              ).toMatchObject({ name: "refused", data: { why: "edit", turn: each.turn } });
-            expect(yield* ours(`git for-each-ref refs/heads/${branch}`), who).toBe("");
-            const own =
-              job === a
-                ? { job: a.ids.job, turn: turns.first, commits: named["the first two"]! }
-                : { job: b.ids.job, turn: turns.beas, commits: named["all of another"]! };
-            const opened = yield* ask(job, from, { _tag: "propose", data: { ...own, base } });
-            expect(opened, who).toMatchObject({ name: "pushed", data: { turn: own.turn } });
-            const parent = (opened as { data: { commit: string } }).data.commit;
-            for (const each of refusals(job))
-              expect(
-                yield* ask(job, from, { _tag: "push", data: { ...each, parent } }),
-                `${who} pushes ${JSON.stringify(each)}`,
-              ).toMatchObject({ name: "refused", data: { why: "edit", turn: each.turn } });
-            expect(yield* tip(branch), who).toEqual(job === a ? trees(0) : trees(4));
-            if (job !== a) return;
-            // The later edit holds the first one's commits, and only what is new is named.
-            const fix = { job: a.ids.job, turn: turns.again, commits: named["the last"]!, parent };
-            expect(yield* ask(job, from, { _tag: "push", data: fix }), who).toMatchObject({
-              name: "pushed",
-              data: { turn: turns.again },
-            });
-            expect(yield* tip(branch), who).toEqual(trees(1));
+          [a, b],
+          Effect.fnUntraced(function* (job) {
+            for (const from of DEPTHS) {
+              // So that no request waits behind what the scripts still have to pass on.
+              yield* life.passed(job);
+              const who = `${job.alias} ${from}`;
+              const branch = job.branches[from];
+              for (const each of refusals(job))
+                expect(
+                  yield* ask(job, from, { _tag: "propose", data: { ...each, base } }),
+                  `${who} proposes ${JSON.stringify(each)}`,
+                ).toMatchObject({ name: "refused", data: { why: "edit", turn: each.turn } });
+              expect(yield* ours(`git for-each-ref refs/heads/${branch}`), who).toBe("");
+              const own =
+                job === a
+                  ? { job: a.ids.job, turn: turns.first, commits: named["the first two"]! }
+                  : { job: b.ids.job, turn: turns.beas, commits: named["all of another"]! };
+              const opened = yield* ask(job, from, { _tag: "propose", data: { ...own, base } });
+              expect(opened, who).toMatchObject({ name: "pushed", data: { turn: own.turn } });
+              const parent = (opened as { data: { commit: string } }).data.commit;
+              for (const each of refusals(job))
+                expect(
+                  yield* ask(job, from, { _tag: "push", data: { ...each, parent } }),
+                  `${who} pushes ${JSON.stringify(each)}`,
+                ).toMatchObject({ name: "refused", data: { why: "edit", turn: each.turn } });
+              expect(yield* tip(branch), who).toEqual(job === a ? trees(0) : trees(4));
+              if (job !== a) continue;
+              // The later edit holds the first one's commits, and only what is new is named.
+              const fix = {
+                job: a.ids.job,
+                turn: turns.again,
+                commits: named["the last"]!,
+                parent,
+              };
+              expect(yield* ask(job, from, { _tag: "push", data: fix }), who).toMatchObject({
+                name: "pushed",
+                data: { turn: turns.again },
+              });
+              expect(yield* tip(branch), who).toEqual(trees(1));
+            }
           }),
-          { concurrency: 1 },
+          { concurrency: "unbounded" },
         );
         // Each publish points back at the request that made its edit.
         const asked = (yield* life.outcomes).filter(({ type }) => type === "asked");
@@ -397,22 +410,21 @@ it.live(
           type: "later",
           body: { _tag: "later" },
         });
+        // The third job has sent nothing yet, so its scripts have nothing to pass on and each request comes to its writer at once.
         const before = (yield* life.outcomes).length;
-        const parent = (yield* ours(`git rev-parse refs/heads/${b.branches.job}`)).trim();
-        const late = {
-          job: b.ids.job,
-          turn: turns.beas,
-          commits: named["all of another"]!,
-          parent,
-        };
-        yield* submit(b, { _tag: "push", data: late });
-        yield* submit(a, {
-          _tag: "push_inner",
-          data: {
-            ...late,
-            parent: (yield* ours(`git rev-parse refs/heads/${a.branches.inner}`)).trim(),
-          },
-        });
+        const late = { job: b.ids.job, turn: turns.beas, commits: named["all of another"]!, base };
+        for (const from of DEPTHS)
+          yield* submit(jobs.c, {
+            _tag: from === "job" ? "propose" : "propose_" + from,
+            data: late,
+          });
+        yield* eventually(
+          "the three requests",
+          Effect.map(
+            Effect.forEach(DEPTHS, (from) => life.arrived(jobs.c, from)),
+            (counts) => (counts.every((count) => count === 1) ? true : undefined),
+          ),
+        );
         // The host looks every 20 milliseconds.
         yield* Effect.sleep("2 seconds");
         expect((yield* life.outcomes).length).toBe(before);
@@ -437,6 +449,8 @@ echo more >> run
 git add -A
 git commit -q -m change
 `;
+// Both stops are clean ones: the runner's scope closes in this process. `LocalPrograms.integration.test.ts` kills a real project between the
+// check and the publish, and A3 in `Changes.integration.test.ts` kills one inside a publish.
 // Plants: keep no ref for an accepted edit; name the commits' files against the edit's parent; send a publish again as a new one after a stop.
 it.live(
   "N12 whole: a large edit is written, checked and published with the project stopped between the check and the publish and in the middle of the publish, and with Git's own clean-up each time, and the branch then holds exactly the accepted files",

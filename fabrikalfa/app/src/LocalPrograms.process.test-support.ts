@@ -34,8 +34,11 @@ import { Place } from "./LocalHosts.ts";
 import { localPrograms } from "./LocalPrograms.ts";
 import { handsOn } from "./Runner.test-support.ts";
 
-/** What this process does: ask for a change to land, ask for a red one, or only come back after it was killed. */
-export const Mode = Schema.Literals(["green", "red", "back"]);
+/**
+ * What this process does: ask for a change to land, ask for a red one, or only come back after it was killed. `checked` only saves a checked
+ * edit, and `publish` comes back after that and asks for it to be published.
+ */
+export const Mode = Schema.Literals(["green", "red", "back", "checked", "publish"]);
 export const Seen = Schema.fromJsonString(
   Schema.Struct({
     built: Schema.Json,
@@ -72,6 +75,10 @@ const reviewed = assemble("fabrika", [
   },
 ]);
 const saved = Schema.fromJsonString(Target);
+/** What the process that publishes an edit must know of the one that saved it. */
+const Ready = Schema.fromJsonString(
+  Schema.Struct({ writer: Target, commits: Schema.Array(CommitId) }),
+);
 
 const run = Effect.fnUntraced(function* (
   mode: typeof Mode.Type,
@@ -83,7 +90,11 @@ const run = Effect.fnUntraced(function* (
   const inside = (name: string) => `${root}/${name}`;
   const file = inside("project.db");
   const pack = yield* reviewed;
-  const { caller, alternate, device } = yield* mounted(file, pack, mode !== "back");
+  const { caller, alternate, device } = yield* mounted(
+    file,
+    pack,
+    mode !== "back" && mode !== "publish",
+  );
   const { repository } = place;
   const tree = Tree.layer({ project, computer: at, senders: [caller] }).pipe(
     Layer.provide(Sqlite.layer(Sqlite.fromNodeSqlite(yield* database(file)))),
@@ -163,6 +174,17 @@ const run = Effect.fnUntraced(function* (
   }
 
   const writer = hands("changerequest");
+  if (mode === "publish") {
+    const ready = Schema.decodeUnknownSync(Ready)(readFileSync(inside("ready"), "utf8"));
+    const { name, id } = ready.writer;
+    const { _tag } = yield* writer.submit({ name, id, computer: at, room: "public" }, "propose", {
+      _tag: "propose",
+      data: { job: person, turn: "1", base, commits: ready.commits },
+    });
+    if (_tag !== "accepted") return yield* Effect.die(_tag);
+    const events = yield* eventsOf("changerequest", ready.writer);
+    return yield* tell({ built: null, events, shown: null } as Omit<typeof Seen.Type, "ports">);
+  }
   const change = yield* writer.start(
     `changerequest --repository ${repository} --branch ${BRANCH} --target main as change`,
   );
@@ -170,13 +192,14 @@ const run = Effect.fnUntraced(function* (
   // A line a person types is sent by the project itself, so that is the job here.
   const first = { job: person, turn: "1" };
   const added = [{ message: "Add tea", edit }];
+  const commits = yield* accept(first, CommitId.make(base), added);
+  if (mode === "checked") {
+    put(inside("ready"), Schema.encodeSync(Ready)({ writer: change.target, commits }));
+    return yield* Effect.never;
+  }
   yield* writer.submit(change.to, "propose", {
     _tag: "propose",
-    data: {
-      ...first,
-      base,
-      commits: yield* accept(first, CommitId.make(base), added),
-    },
+    data: { ...first, base, commits },
   });
   const [pushed] = yield* eventsOf("changerequest", change.target);
   const { commit } = Schema.decodeUnknownSync(
