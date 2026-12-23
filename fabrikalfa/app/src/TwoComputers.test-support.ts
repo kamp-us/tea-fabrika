@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 
 import { Setting, SettingGroup } from "@kalfa/config";
-import { Effect, FileSystem, Layer, Path, Schema } from "effect";
+import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from "effect";
 
 import { CheckStopped, type Names, ProductWrong } from "./TwoComputers.results.test-support.ts";
 
@@ -45,6 +45,10 @@ export const given = () =>
           Layer.provide([
             FileSystem.layerNoop({ readFileString: () => Effect.succeed("") }),
             Path.layer,
+            // Read now. Effect's own provider keeps the variables of its first use.
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({ env: { ...process.env } as Record<string, string> }),
+            ),
           ]),
         ),
       ),

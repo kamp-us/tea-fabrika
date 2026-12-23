@@ -83,7 +83,11 @@ beforeAll(async () => {
   process.kill = never;
   ChildProcess.prototype.kill = never;
 });
-beforeEach(() => rm(at("lost"), { force: true }));
+/** What a law that failed left, so the next one starts from nothing. */
+beforeEach(async () => {
+  await rm(at("lost"), { force: true });
+  for (const home of ["near", "far"]) await rm(at(home, FOLDER), { recursive: true, force: true });
+});
 afterAll(async () => {
   Object.assign(process.env, before);
   process.kill = kills[0];
@@ -221,6 +225,7 @@ it("a lost ssh is a fault of the check, and the program there ends by itself", a
   const check = await pretended();
   const project = await check.start("project", "project serve");
   await writeFile(at("lost"), "");
+  await expect.poll(() => project.running()).toBe(false);
   await expect(project.stop()).rejects.toMatchObject({ name: "the check stopped" });
   await expect.poll(() => existsSync(join(check.other, "project/ended"))).toBe(true);
   await rm(at("lost"));
