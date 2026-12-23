@@ -155,6 +155,27 @@ it.effect(
     ),
 );
 
+// The checker takes a file where one of these ends elsewhere. Then `check_push` never hears how the push ended, and the push of the next fix
+// waits behind it for good. Plant: `@writer: refused -> stuck`.
+it.effect("B1 all that the writer says of a push goes to `check_push`, and nowhere else", () =>
+  law(
+    Effect.gen(function* () {
+      const { paths } = yield* (yield* checker())(BUILDER);
+      const heard = paths.reading.nodes.flatMap((node) =>
+        node._tag === "edge" && node.from.actor.text === "writer"
+          ? [[node.from.event.text, node.to]]
+          : [],
+      );
+      expect(heard).toMatchObject(
+        ["pushed", "refused", "moved"].map((event) => [
+          event,
+          { _tag: "send", actor: { text: "receipts" }, input: { text: event } },
+        ]),
+      );
+    }),
+  ),
+);
+
 const Refused = Schema.Struct({ range: Schema.Struct({ start: Schema.Int, end: Schema.Int }) });
 /** `at` is what the checker points at. */
 const wrong: readonly (Change & { readonly what: string; readonly at: string })[] = [
