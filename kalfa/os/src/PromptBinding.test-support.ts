@@ -198,6 +198,8 @@ export const lab = Effect.fnUntraced(function* (
     starts: undefined as Deferred.Deferred<void> | undefined,
     /** Runs when a prompt has just looked for a room's step, before it hears what it found. */
     looked: Effect.void as Effect.Effect<void>,
+    /** The asker's own agents by name, as the project would answer them. None unless a law says so. */
+    agents: {} as Record<string, Binding | "missing">,
   };
   /** The room's writer, which saves the start of a job only once nothing holds `held.starts`. Every line behind it is accepted and waits. */
   const slow: typeof runner = {
@@ -243,6 +245,7 @@ export const lab = Effect.fnUntraced(function* (
     const rooms: typeof real = {
       ...real,
       local: (...of) => Effect.tap(real.local(...of), () => Effect.suspend(() => held.looked)),
+      agent: (_, name) => Effect.sync(() => held.agents[name]),
       // `boundCalls` gives a step a service for every need, so the product would find one here even when the project itself has none.
       ...(bound && {
         answersItself: (need: Program.Declaration["needs"][number]) =>

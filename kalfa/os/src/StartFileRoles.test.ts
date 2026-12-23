@@ -212,6 +212,41 @@ it.effect.prop(
   depth,
 );
 
+// Plants: go on to the start file when nobody can reach the agent; fill a role with the asker's agent; ask the start file before the agent.
+it.effect.prop(
+  "R2 property: a typed @name is the asker's own agent before the start file's process, also when nobody can reach it, and a role nobody chose is never that agent",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw, { source: holds, roles: [] }, { role: "own", switches: true });
+      const { own, x } = yield* summon(f, "first", { own: [], x: [] });
+      const mine = yield* f.serve("mine");
+      const p = yield* f.prompt({});
+      f.held.agents = { own: mine, x: mine };
+      status(yield* p.line("named with { own: @x } as typed"), "accepted");
+      expect((yield* f.accepted(1)).bindings).toEqual([{ role: "own", to: mine.to }]);
+      for (const [i, agent] of ([mine, "missing"] as const).entries()) {
+        f.held.agents = { own: agent };
+        status(yield* p.line("named as filled" + i), "accepted");
+        expect((yield* f.accepted(2 + i)).bindings).toEqual([
+          { role: "own", to: own!.to, project: true },
+        ]);
+      }
+      yield* f.job(3);
+      f.held.agents = { x: "missing" };
+      for (const line of [
+        (name: string) => `named with { own: @${name} } as job`,
+        (name: string) => `@${name} go`,
+        (name: string) => `@typed: ended -> @${name}.go`,
+      ])
+        expect(said(yield* nothing(f, p.line(line("x"))), "x")).toEqual(
+          said(yield* p.line(line("ghost"))),
+        );
+      expect(yield* read(f.ledger, InboxLedger.streamOf(x!.to.name))).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 // Plants: put the role into `chosen` and skip the check; compare the program alone; skip what the steps need.
 for (const differs of ["program", "version", "room", "operation"] as const)
   it.effect.prop(
@@ -287,6 +322,46 @@ for (const rights of ["neither read nor use", "read", "use", "both"] as const)
         const reply = yield* filled;
         if (rights === "neither read nor use") expect(said(reply)).toEqual(plain);
         else expect(reply).toMatchObject(fault(words.down("own")));
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+// Plants: ask `use` of the room it is typed in when the process cannot be had; ask `run` of the process's room; leave either check out.
+for (const how of ["typed", "filled"] as const)
+  it.effect.prop(
+    `R4 property: a start asks the right to start jobs in the room it is typed in, and only use of the room of a ${how} process`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* lab(draw, { source: direct, roles: [] }, { switches: true });
+        const shut = yield* vaultWith(f, draw.id, "read");
+        // Every member may use what runs in /packs, and start nothing there.
+        const { own } = yield* summon(f, "first", {
+          own: ["listener", "packs"],
+          shut: ["listener", shut],
+        });
+        const at = Effect.fnUntraced(function* (path: string) {
+          const { line } = yield* f.run(f.p.fabsh(f.options({})).prompt(path));
+          status(yield* f.run(line("from /packs/sample use named")), "local");
+          return (source: string) => f.run(line(source));
+        });
+        const [open, packs] = [yield* at("/public"), yield* at("/packs")];
+        const start = `named${how === "typed" ? " with { own: @own }" : ""} as job`;
+        expect(yield* nothing(f, packs(start))).toMatchObject(refused("denied"));
+        status(yield* open(start), "accepted");
+        expect((yield* f.accepted(1)).bindings).toMatchObject([{ role: "own", to: own!.to }]);
+        const { job } = yield* launchOf(f, 1);
+        yield* f.appended(ProcessLedger.streamOf(Script.childName(job.id, 0)));
+        // Here the sender may start jobs, and may not use the process.
+        expect(yield* nothing(f, open("named with { own: @shut } as other"))).toMatchObject(
+          refused("denied"),
+        );
+        if (how === "typed") return;
+        // What is wrong with the process is no business of a person who may not start the job.
+        yield* f.stop(own!.to.name);
+        expect(yield* nothing(f, packs(start))).toMatchObject(refused("denied"));
+        yield* f.use("packs");
+        expect(yield* nothing(f, packs(start))).toMatchObject(fault(words.down("own")));
       }).pipe(Effect.scoped),
     depth,
   );
@@ -663,6 +738,12 @@ for (const which of [
           _tag: "launchRefused",
           reason: which === "denied" ? "denied" : "invalid",
         });
+        // One that knows unknown names, and none of our newer reasons, hears what it heard before them.
+        expect(yield* link.exchange({ ...ask, reasons: true, waits: true, names: true })).toEqual(
+          which.startsWith("that")
+            ? { _tag: "launchRefused", lacking: { name: "Own", why: "unknown-actor" } }
+            : older,
+        );
         // The connection still answers.
         expect(yield* link.exchange({ ...ask, reasons: true, waits: true })).toEqual(older);
         expect(yield* read(f.ledger, "os/prepared")).toEqual([]);
