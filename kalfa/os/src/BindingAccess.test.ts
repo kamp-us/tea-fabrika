@@ -424,6 +424,9 @@ it.effect.prop(
           yield* f.start("svc", true, far);
           yield* TestClock.adjust(waits.recheck);
           expect(yield* reached(f, Deferred.await(cut), "cut")).toBe("cut");
+          // The first message is answered and saved before the host stops, or its step would rightly ask again.
+          const leaf = yield* f.child(job.step(slots.p1));
+          yield* f.quiet({ name: job.step(slots.p1), id: leaf.id! });
           hold = Effect.void;
           shut = false;
           yield* f.up;
