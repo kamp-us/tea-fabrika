@@ -26,7 +26,7 @@ export interface Agent {
 }
 
 /** One builder's edit, as `edits/<project>` keeps it. */
-export const editRows = (append: Append) => {
+export const editRows = (append: Append, of = project) => {
   let serial = 0;
   return Effect.fnUntraced(function* (
     agent: Agent,
@@ -40,7 +40,7 @@ export const editRows = (append: Append) => {
     const request = "edit" + n;
     const turn = "turn-of-edit-" + n;
     const row = (tag: string, more: Schema.JsonObject) =>
-      append("edits/" + project, tag + n, tag, { _tag: tag, request, ...more });
+      append("edits/" + of, tag + n, tag, { _tag: tag, request, ...more });
     yield* row("asked", {
       job,
       step: uuid("8000", 800 + n),

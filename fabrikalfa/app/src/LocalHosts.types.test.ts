@@ -5,6 +5,7 @@ import type { Builds } from "@kalfa/ci/local";
 import type * as changerequest from "@kalfa/fabrika/changerequest";
 import type * as ci from "@kalfa/fabrika/ci";
 import type * as deliver from "@kalfa/fabrika/deliver";
+import type * as review from "@kalfa/fabrika/review";
 import type * as reader from "@kalfa/fabrika/work/read_change_request";
 import type { CommitId } from "@kalfa/git/CommitId";
 import type { Repository } from "@kalfa/git/Repository";
@@ -45,7 +46,7 @@ it("R1 type: no process can be started with an account, since the project's file
 type Services = ReturnType<Effect.Success<ReturnType<typeof localPrograms>>["services"]>;
 type Ports<A> = A extends Context.Context<infer R> ? R : never;
 // Plant: add the hosts to what the runner is given.
-it("T1 type: a runner gets the ports of the four programs and no host, and needs no host to get them", () => {
+it("T1 type: a runner gets the ports of the five programs and no host, and needs no host to get them", () => {
   expectTypeOf<Ports<Effect.Success<Services>>>().toEqualTypeOf<
     | ci.Observe
     | ci.Check
@@ -53,6 +54,7 @@ it("T1 type: a runner gets the ports of the four programs and no host, and needs
     | changerequest.Outcome
     | deliver.Follow
     | reader.Follow
+    | review.Review
   >();
   expectTypeOf<Effect.Services<Services>>().toEqualTypeOf<Scope.Scope>();
 });

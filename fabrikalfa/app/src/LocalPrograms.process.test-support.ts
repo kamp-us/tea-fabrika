@@ -6,6 +6,7 @@ import { NodeServices } from "@effect/platform-node";
 import * as changerequest from "@kalfa/fabrika/changerequest";
 import * as ci from "@kalfa/fabrika/ci";
 import * as deliver from "@kalfa/fabrika/deliver";
+import * as review from "@kalfa/fabrika/review";
 import * as reader from "@kalfa/fabrika/work/read_change_request";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Tree } from "@kalfa/os";
@@ -29,6 +30,7 @@ import {
 } from "./CI.test-support.ts";
 import { Place } from "./LocalHosts.ts";
 import { localPrograms } from "./LocalPrograms.ts";
+import { unreviewed } from "./Reviews.process.test-support.ts";
 import { handsOn } from "./Runner.test-support.ts";
 
 /** What this process does: ask for a change to land, ask for a red one, or only come back after it was killed. */
@@ -62,6 +64,7 @@ const reviewed = assemble("fabrika", [
   { path: "changerequest.fab.ts", version, load: Effect.succeed({ ...changerequest, version }) },
   { path: "ci.fab.ts", version, load: Effect.succeed({ ...ci, version }) },
   { path: "deliver.fab.ts", version, load: Effect.succeed({ ...deliver, version }) },
+  { path: "review.fab.ts", version, load: Effect.succeed({ ...review, version }) },
   {
     path: "work/read_change_request.fab.ts",
     version,
@@ -85,14 +88,19 @@ const run = Effect.fnUntraced(function* (
   const tree = Tree.layer({ project, computer: at, senders: [caller] }).pipe(
     Layer.provide(Sqlite.layer(Sqlite.fromNodeSqlite(yield* database(file)))),
   );
-  const { programs, versions, services } = yield* localPrograms(pack, place, [
-    {
-      subject: "program:fabrika/changerequest",
-      relation: "pusher",
-      object: `branches:${repository}/fabrikalfa/**`,
-    },
-    { subject: "program:fabrika/deliver", relation: "queuer", object: `queue:${repository}` },
-  ]).pipe(Effect.provide(tree));
+  const { programs, versions, services } = yield* localPrograms(
+    pack,
+    place,
+    [
+      {
+        subject: "program:fabrika/changerequest",
+        relation: "pusher",
+        object: `branches:${repository}/fabrikalfa/**`,
+      },
+      { subject: "program:fabrika/deliver", relation: "queuer", object: `queue:${repository}` },
+    ],
+    unreviewed,
+  ).pipe(Effect.provide(tree));
   let ledger: Node.ProjectHost["ledger"] | undefined;
   let ports: string[] = [];
   const runner = yield* Node.openWith(

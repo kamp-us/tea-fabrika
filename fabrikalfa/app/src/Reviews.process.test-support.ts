@@ -1,0 +1,415 @@
+// The project's own process in the whole-run laws of `review`. Node runs this file directly: a fresh runner over the reviewed programs, with
+// every host coming from `localPrograms`. The reviewer is a stand-in that keeps its book in files, so it outlives the process: a turn that was paid is a line, and its answer is there
+// once the law has written it. The process
+// ends itself at the point it is told, as one does that lost its power, and never by a signal.
+import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+
+import { NodeServices } from "@effect/platform-node";
+import type { Origin } from "@kalfa/agents/program";
+import * as changerequest from "@kalfa/fabrika/changerequest";
+import * as ci from "@kalfa/fabrika/ci";
+import * as deliver from "@kalfa/fabrika/deliver";
+import * as review from "@kalfa/fabrika/review";
+import { brief } from "@kalfa/fabrika/tickets/read_ticket";
+import * as reader from "@kalfa/fabrika/work/read_change_request";
+import * as reserve from "@kalfa/fabrika/work/reserve";
+import { EntryId, Ledger } from "@kalfa/ledger";
+import * as Sqlite from "@kalfa/ledger/sqlite";
+import { Script, SendDoor, Tree } from "@kalfa/os";
+import { assemble } from "@kalfa/os/build";
+import * as Node from "@kalfa/os/node";
+import { ProgramVersion } from "@kalfa/os/version";
+import { Process, Program } from "@kalfa/program";
+import { Cause, Context, Effect, Layer, Result, Schema } from "effect";
+import { Digest } from "effect/crypto";
+
+import { editRows } from "./Authors.test-support.ts";
+import { eventually, filing, holds } from "./ChangeReads.process.test-support.ts";
+import { write } from "./Changes.test-support.ts";
+import {
+  computer,
+  database,
+  mounted,
+  place,
+  project,
+  publicationsOf,
+  read,
+  Target,
+} from "./CI.test-support.ts";
+import { Place } from "./LocalHosts.ts";
+import { localPrograms } from "./LocalPrograms.ts";
+import { agentOf } from "./ReviewRows.test-support.ts";
+import type { Said } from "./ReviewRows.ts";
+import type { Reviewers } from "./Reviews.ts";
+import { history } from "./TicketHistory.ts";
+import { plan, request } from "./Tracker.test-support.ts";
+import { TicketAdmission, tracker } from "./Tracker.ts";
+
+/** Where a life ends: before the prompt is sent, right after it, or once a row of this kind is saved. `never` works until it is told to stop. */
+export const Stop = Schema.Literals(["send", "sent", "verdict", "looked", "never"]);
+const Living = Schema.Struct({
+  /** The first life files the ticket and starts the job. A later one only comes back. */
+  first: Schema.Boolean,
+  stop: Stop,
+  by: Schema.String,
+  /** Whether the project's file lets `review` publish. */
+  may: Schema.Boolean,
+});
+export const Life = Schema.fromJsonString(Living);
+export const BRANCH = "fabrikalfa/tea";
+const version = ProgramVersion.make("c".repeat(64));
+const agents = { forge: agentOf("a-forge", "forge"), scout: agentOf("a-scout", "scout") };
+
+const job = (repository: string, by: string) => `from . use changerequest, ci, review
+from ./work use reserve
+
+inputs  take slot.take
+        propose writer.propose
+        push writer.push
+        build builds.check
+        check reviewer.check
+outputs busy { why }
+        failed { why }
+
+reserve --work land as slot
+changerequest --repository ${repository} --branch ${BRANCH} --target main as writer
+ci as builds
+review --by @${by} --reviewMaxAge 60sec as reviewer
+
+@slot: held         -> held
+@slot: busy         -> busy!
+@slot: failed       -> failed!
+@writer: pushed     -> pushed
+@writer: refused    -> refused
+@writer: moved      -> moved
+@builds: passed     -> passed
+@builds: failed     -> red
+@builds: canceled   -> canceled
+@builds: unchecked  -> unchecked
+@reviewer: approved -> approved
+@reviewer: changes  -> changes
+@reviewer: stuck    -> stuck
+`;
+const packed = (repository: string, by: string) =>
+  assemble("fabrika", [
+    ...Object.entries({
+      changerequest,
+      ci,
+      deliver,
+      review,
+      "work/read_change_request": reader,
+      "work/reserve": reserve,
+    }).map(([path, module]) => ({
+      path: path + ".fab.ts",
+      version,
+      load: Effect.succeed({ ...module, version }),
+    })),
+    { path: "job.fab", bytes: new TextEncoder().encode(job(repository, by)) },
+  ]);
+/** For a process whose laws are about other programs. Nobody may ask it for a review. */
+export const unreviewed: Parameters<typeof localPrograms>[3] = {
+  tracker: tracker(),
+  reviewers: {
+    find: () => Effect.fail({ _tag: "NoReviewer" }),
+    issue: () => Effect.die("no reviewer"),
+    send: () => Effect.die("no reviewer"),
+    said: () => Effect.die("no reviewer"),
+  },
+};
+
+const run = Effect.fnUntraced(function* (
+  root: string,
+  hosts: Place,
+  base: string,
+  { first, stop, by, may }: typeof Living.Type,
+) {
+  const inside = (name: string) => `${root}/${name}`;
+  const tell = (name: string, value: unknown) => {
+    writeFileSync(inside(name + ".part"), JSON.stringify(value));
+    renameSync(inside(name + ".part"), inside(name));
+  };
+  const has = (name: string) => existsSync(inside(name));
+  const crash = Effect.sync(() => process.exit(0));
+  const { repository } = hosts;
+  const pack = yield* packed(repository, by);
+  const file = inside("project.db");
+  const { caller } = yield* mounted(file, pack, first);
+  const senders = [caller] as const;
+  let ledger: Ledger["Service"] | undefined;
+  const reading = <A, E>(use: (tree: Tree["Service"]) => Effect.Effect<A, E>) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const from = ledger
+          ? Layer.succeed(Ledger, ledger)
+          : Sqlite.layer(Sqlite.fromNodeSqlite(yield* database(file)));
+        const layer = Tree.layer({ project, computer: place, senders }).pipe(Layer.provide(from));
+        return yield* use(Context.get(yield* Effect.orDie(Layer.build(layer)), Tree));
+      }),
+    );
+  const tree = Tree.of({
+    open: (...args) => reading((at) => at.open(...args)),
+    resume: (...args) => reading((at) => at.resume(...args)),
+    check: (...args) => reading((at) => at.check(...args)),
+  });
+
+  // ---- the reviewer
+  const reviewers: Reviewers = {
+    find: ({ name }) =>
+      Object.hasOwn(agents, name)
+        ? Effect.succeed({
+            agent: agents[name as keyof typeof agents],
+            origin: {} as Origin,
+            brief: null,
+          })
+        : Effect.fail({ _tag: "NoReviewer" }),
+    issue: () =>
+      Effect.sync(() => {
+        appendFileSync(inside("issued"), "turn\n");
+        return {
+          reference: `turn-${readFileSync(inside("issued"), "utf8").split("\n").length - 1}`,
+        };
+      }),
+    send: ({ reference, basis }) =>
+      Effect.gen(function* () {
+        if (stop === "send") return yield* crash;
+        if (!has(reference)) {
+          appendFileSync(inside("paid"), basis.commit + "\n");
+          writeFileSync(inside(reference), "");
+        }
+        if (stop === "sent") return yield* crash;
+        return undefined;
+      }),
+    said: (reference) =>
+      Effect.sync(() =>
+        has(reference) && has("says-" + reference)
+          ? (JSON.parse(readFileSync(inside("says-" + reference), "utf8")) as Said)
+          : undefined,
+      ),
+  };
+
+  const { id, entry } = filing(caller.actsFor);
+  // The guard refuses this row once the runner has the file.
+  if (first)
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const raw = Sqlite.layer(Sqlite.fromNodeSqlite(yield* database(file)));
+        const store = Context.get(yield* Layer.build(raw), Ledger);
+        yield* store.append("tracker/" + project, id, entry);
+      }),
+    );
+  const own = tracker();
+  const { installed, script } = yield* Effect.gen(function* () {
+    return {
+      installed: yield* localPrograms(
+        pack,
+        hosts,
+        [
+          {
+            subject: "program:fabrika/changerequest",
+            relation: "pusher",
+            object: `branches:${repository}/fabrikalfa/**`,
+          },
+          ...(may
+            ? [
+                {
+                  subject: "program:fabrika/review",
+                  relation: "checker",
+                  object: `checks:${repository}`,
+                } as const,
+              ]
+            : []),
+        ],
+        { tracker: own, reviewers },
+      ),
+      script: yield* Script.prepare(pack, "/packs/fabrika", "job"),
+    };
+  }).pipe(Effect.provideService(Tree, tree));
+  const known = new Map<string, readonly [Program.Any, string]>();
+  for (const [program, at] of [...installed.versions, ...script.versions])
+    if (!known.has(Program.binding(program).name))
+      known.set(Program.binding(program).name, [program, at]);
+  const runner = yield* Node.openWith(
+    {
+      file,
+      computer,
+      programs: [...known.values()].map(([program]) => program),
+      versions: new Map(known.values()),
+      senders,
+      admissions: [
+        {
+          tag: TicketAdmission,
+          // The stand-in for `reserve` saves its own rows. The rows of a review go through the project's guard.
+          admission: {
+            admit: (entry, tx) =>
+              entry.stream.startsWith("reservations/")
+                ? Result.void
+                : own.admission.admit(entry, tx),
+          },
+        },
+      ],
+    },
+    (host) => {
+      ledger = host.ledger;
+      return Effect.map(installed.services(host), Context.merge(holds(host, caller.actsFor)));
+    },
+  ).pipe(Effect.provideService(Tree, tree));
+  const held = ledger ?? (yield* Effect.die("installer missing"));
+  const rowsOf = (kind: string) =>
+    Effect.map(read(held, "reviews/" + project), (rows) =>
+      rows.filter(({ type }) => type === kind),
+    );
+  if (stop === "verdict" || stop === "looked")
+    yield* rowsOf(stop).pipe(
+      Effect.tap((rows) => (rows.length ? crash : Effect.sleep("1 millis"))),
+      Effect.forever,
+      Effect.forkScoped,
+    );
+  const door = SendDoor.bound(project, place, senders);
+  const live = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(Effect.provideService(SendDoor, door), Effect.provideService(Tree, tree));
+  const target = Schema.fromJsonString(Target);
+  const wait = (...names: string[]) =>
+    Effect.repeat(Effect.sleep("20 millis"), { until: () => names.some(has) });
+  /** Keeps what the job has said so far in a file of its own. */
+  const telling = Effect.suspend(() => {
+    const at = Schema.decodeUnknownSync(target)(readFileSync(inside("target"), "utf8"));
+    const [program, by] = known.get("/packs/fabrika/job")!;
+    return publicationsOf(held, program, by)
+      .events(at)
+      .pipe(
+        Effect.tap((rows) =>
+          Effect.sync(() =>
+            tell(
+              "events",
+              rows.flatMap(({ event }) => (event._tag === "event" ? [event] : [])),
+            ),
+          ),
+        ),
+        Effect.andThen(Effect.sleep("20 millis")),
+        Effect.forever,
+        Effect.forkScoped,
+      );
+  });
+
+  if (first) {
+    const { computer: at, room, writer, sentAt } = entry.body;
+    const recipient = Process.Id.make(entry.body.recipient);
+    const origin = { project, computer: at, room, recipient, writer, sentAt };
+    yield* live(
+      own.recordPlan(
+        { ...origin, request: request("plan"), senders: [caller] },
+        {
+          ticket: 1,
+          expected: 1,
+          plan: plan(""),
+        },
+      ),
+    ).pipe(Effect.provideService(Ledger, held));
+    const about = yield* held.transaction((tx) => {
+      const { tickets } = Result.getOrThrow(history(tx, { project, computer: place }));
+      return tickets.get(1)!.brief;
+    });
+    const to = yield* Effect.scoped(
+      live(
+        Effect.gen(function* () {
+          const prompt = yield* runner
+            .fabsh({
+              packs: new Map([["fabrika", pack]]),
+              script: () => Effect.succeed(script.declaration),
+            })
+            .prompt("/public");
+          const imported = yield* prompt.line("from /packs/fabrika use job");
+          if (imported._tag !== "local") return yield* Effect.die(imported);
+          const reply = yield* prompt.line("job as land");
+          if (reply._tag !== "accepted") return yield* Effect.die(reply);
+          const sent = (yield* runner.find()).find(
+            ({ decision }) => decision._tag === "accepted" && decision.entry === reply.entry,
+          )!;
+          const step = yield* eventually("the start", runner.step(sent.send));
+          if (step.result._tag !== "started") return yield* Effect.die(step.result);
+          writeFileSync(
+            inside("target"),
+            Schema.encodeSync(target)({
+              name: step.result.to.name,
+              id: step.result.to.id,
+              owner: step.to.id,
+            }),
+          );
+          return step.result.to;
+        }),
+      ),
+    );
+    yield* telling;
+    const send = Effect.fnUntraced(function* (id: string, message: Schema.Json) {
+      const { _tag } = yield* live(runner.submit(to, Program.DeliveryId.make(id), message));
+      if (_tag !== "accepted") return yield* Effect.die(`${id}: ${_tag}`);
+    });
+    yield* send("take", {
+      _tag: "take",
+      data: Schema.encodeSync(Schema.Struct({ brief }))({ brief: about }),
+    });
+    yield* eventually(
+      "the reservation",
+      Effect.map(read(held, "reservations/" + project), (rows) => rows[0]),
+    );
+    const edit = editRows(
+      (stream, id, type, body) => held.append(stream, EntryId.make(id), { type, body }),
+      project,
+    );
+    /** One commit of a builder of this job, pushed by its writer and built. The parent process gives the tree that the commit has. */
+    const publish = Effect.fnUntraced(function* (n: number, message: Schema.Json) {
+      yield* send("publish" + n, message);
+      const commit = yield* eventually(
+        "push " + n,
+        Effect.map(read(held, "os/branch-outcomes"), (rows) => {
+          const row = rows.filter(({ type }) => type === "answered")[n - 1];
+          return row && (row.body as { answer: { commit: string } }).answer.commit;
+        }),
+      );
+      tell("pushed" + n, commit);
+      const tree = yield* eventually(
+        "the tree",
+        Effect.sync(() => (has("tree" + n) ? readFileSync(inside("tree" + n), "utf8") : undefined)),
+      );
+      yield* edit(agents.forge, 1, base, [tree as never], to.id);
+      yield* send("build" + n, { _tag: "build", data: { commit } });
+      yield* send("check" + n, { _tag: "check", data: { commit } });
+      return commit;
+    });
+    const asker = { job: to.id, turn: "1" };
+    const parent = yield* publish(1, {
+      _tag: "propose",
+      data: { ...asker, base, commits: [{ message: "Add tea", edit: write("tea", "1") }] },
+    });
+    if (stop === "never") {
+      yield* wait("next", "stop");
+      if (has("next"))
+        yield* publish(2, {
+          _tag: "push",
+          data: { ...asker, parent, commits: [{ message: "More tea", edit: write("tea", "2") }] },
+        });
+    }
+  }
+  if (!first) yield* telling;
+  yield* wait("stop");
+});
+
+if (import.meta.main) {
+  const [root = "", place, base = "", life] = process.argv.slice(2);
+  await Effect.runPromise(
+    run(
+      root,
+      Schema.decodeUnknownSync(Schema.fromJsonString(Place))(place),
+      base,
+      Schema.decodeUnknownSync(Life)(life),
+    ).pipe(
+      Effect.tapCause((cause) =>
+        Effect.sync(() => {
+          writeFileSync(root + "/error", Cause.pretty(cause));
+        }),
+      ),
+      Effect.scoped,
+      Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
+    ),
+  );
+}

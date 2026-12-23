@@ -8,6 +8,7 @@ import { Read } from "@kalfa/codehost";
 import * as changerequest from "@kalfa/fabrika/changerequest";
 import * as ci from "@kalfa/fabrika/ci";
 import * as deliver from "@kalfa/fabrika/deliver";
+import * as review from "@kalfa/fabrika/review";
 import * as reader from "@kalfa/fabrika/work/read_change_request";
 import { CommitId } from "@kalfa/git/CommitId";
 import { ChangeHosts } from "@kalfa/os";
@@ -86,6 +87,7 @@ it.live(
             changerequest.Outcome,
             deliver.Follow,
             reader.Follow,
+            review.Review,
           ]
             .map(({ key }) => key)
             .toSorted(),

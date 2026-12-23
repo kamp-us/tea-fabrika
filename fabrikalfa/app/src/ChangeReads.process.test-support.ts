@@ -7,9 +7,11 @@ import { RepositoryPath } from "@kalfa/codehost";
 import * as changerequest from "@kalfa/fabrika/changerequest";
 import * as ci from "@kalfa/fabrika/ci";
 import * as deliver from "@kalfa/fabrika/deliver";
+import * as review from "@kalfa/fabrika/review";
 import { brief } from "@kalfa/fabrika/tickets/read_ticket";
 import * as reader from "@kalfa/fabrika/work/read_change_request";
 import * as reserve from "@kalfa/fabrika/work/reserve";
+import type { HumanId } from "@kalfa/identity";
 import { child, EntryId, EntryName, Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Script, SendDoor, Tree } from "@kalfa/os";
@@ -35,6 +37,7 @@ import {
 import { Place } from "./LocalHosts.ts";
 import { localPrograms } from "./LocalPrograms.ts";
 import { reservations } from "./Reservations.ts";
+import { unreviewed } from "./Reviews.process.test-support.ts";
 import { history, unavailable } from "./TicketHistory.ts";
 
 /** What the first job does before it is stopped: ask for a change that the host refuses, publish one, or push a second time as well. */
@@ -47,7 +50,7 @@ const version = ProgramVersion.make("c".repeat(64));
 const text = (value: string) => new TextEncoder().encode(value);
 
 /** The one row that files the ticket, as Tracker saves it. A project file has no Tracker yet, so it is put there by hand: 4206. */
-const filing = (actsFor: string) => {
+export const filing = (actsFor: string) => {
   const request = { issuer: "00000000-0000-4000-8000-000000000001", local: "file" };
   const id = child(EntryName.make(request.issuer), EntryId.make(request.local));
   const at = { ticket: 1, revision: 1 };
@@ -120,6 +123,7 @@ const packed = (repository: string) =>
       changerequest,
       ci,
       deliver,
+      review,
       "work/read_change_request": reader,
       "work/reserve": reserve,
     }).map(([path, module]) => ({
@@ -131,12 +135,12 @@ const packed = (repository: string) =>
     { path: "next.fab", bytes: text(next) },
   ]);
 const saved = Schema.fromJsonString(Target);
-const Started = Schema.Struct({
+export const Started = Schema.Struct({
   id: Process.Id,
   parent: Schema.Struct({ id: Process.Id }),
 });
 
-const eventually = <A, E, R>(what: string, look: Effect.Effect<A | undefined, E, R>) =>
+export const eventually = <A, E, R>(what: string, look: Effect.Effect<A | undefined, E, R>) =>
   Effect.repeat(Effect.andThen(Effect.sleep("10 millis"), look), {
     until: (found): found is A & {} => found !== undefined,
   }).pipe(
@@ -145,6 +149,45 @@ const eventually = <A, E, R>(what: string, look: Effect.Effect<A | undefined, E,
       orElse: () => Effect.die(what + " never came"),
     }),
   );
+
+/** Holds the ticket for the job by the real rule, over the project's own rows. The host itself would name the request the same way. */
+export const holds = ({ ledger }: Node.QueueingHost, actsFor: HumanId) =>
+  Context.make(reserve.Reserve, {
+    contract: reserve.reserve,
+    call: ({ brief, args }) =>
+      Effect.gen(function* () {
+        const step = (yield* ProcessLedger.currentDelivery)!;
+        const [started] = yield* read(ledger, ProcessLedger.streamOf(step.name));
+        const { id, parent } = Schema.decodeUnknownSync(Started)(started!.body);
+        const answer = yield* ledger.transaction((tx) => {
+          const inbox = InboxLedger.streamOf(step.name);
+          const row = Option.getOrThrow(tx.get(inbox, EntryId.make(step.id)));
+          const { send, to } = Schema.decodeUnknownSync(ProcessLedger.Addressed)(row.body);
+          const origin = {
+            project,
+            computer: place,
+            room: to.room,
+            recipient: id,
+            writer: version,
+            sentAt: row.arrivedAt,
+            request: { issuer: send.issuer, local: EntryId.make(send.local) },
+            senders: [{ _tag: "human", id: actsFor }] as const,
+          };
+          const { ticket, revision } = brief;
+          const job = { id: parent.id, step: step.name, project, ticket, revision };
+          const { take } = reservations((inside, { stream, id, ...entry }) =>
+            Result.mapBoth(inside.append(stream, id, entry), {
+              onFailure: unavailable,
+              onSuccess: () => undefined,
+            }),
+          );
+          return Result.getOrThrow(
+            take(tx, { origin, brief, job, work: args.work }, () => Result.void),
+          );
+        });
+        return answer;
+      }).pipe(Effect.orDie),
+  });
 
 const run = Effect.fnUntraced(function* (
   mode: typeof Mode.Type,
@@ -187,14 +230,19 @@ const run = Effect.fnUntraced(function* (
   });
   const { installed, plans } = yield* Effect.gen(function* () {
     return {
-      installed: yield* localPrograms(pack, { ...hosts, repository }, [
-        {
-          subject: "program:fabrika/changerequest",
-          relation: "pusher",
-          object: `branches:${repository}/fabrikalfa/**`,
-        },
-        { subject: "program:fabrika/deliver", relation: "queuer", object: `queue:${repository}` },
-      ]),
+      installed: yield* localPrograms(
+        pack,
+        { ...hosts, repository },
+        [
+          {
+            subject: "program:fabrika/changerequest",
+            relation: "pusher",
+            object: `branches:${repository}/fabrikalfa/**`,
+          },
+          { subject: "program:fabrika/deliver", relation: "queuer", object: `queue:${repository}` },
+        ],
+        unreviewed,
+      ),
       plans: {
         first: yield* Script.prepare(pack, "/packs/fabrika", "first"),
         next: yield* Script.prepare(pack, "/packs/fabrika", "next"),
@@ -210,44 +258,6 @@ const run = Effect.fnUntraced(function* (
     if (!known.has(Program.binding(program).name))
       known.set(Program.binding(program).name, [program, at]);
 
-  /** Holds the ticket for the job by the real rule, over the project's own rows. The host itself would name the request the same way. */
-  const holds = ({ ledger }: Node.QueueingHost) =>
-    Context.make(reserve.Reserve, {
-      contract: reserve.reserve,
-      call: ({ brief, args }) =>
-        Effect.gen(function* () {
-          const step = (yield* ProcessLedger.currentDelivery)!;
-          const [started] = yield* read(ledger, ProcessLedger.streamOf(step.name));
-          const { id, parent } = Schema.decodeUnknownSync(Started)(started!.body);
-          const answer = yield* ledger.transaction((tx) => {
-            const inbox = InboxLedger.streamOf(step.name);
-            const row = Option.getOrThrow(tx.get(inbox, EntryId.make(step.id)));
-            const { send, to } = Schema.decodeUnknownSync(ProcessLedger.Addressed)(row.body);
-            const origin = {
-              project,
-              computer: place,
-              room: to.room,
-              recipient: id,
-              writer: version,
-              sentAt: row.arrivedAt,
-              request: { issuer: send.issuer, local: EntryId.make(send.local) },
-              senders: [{ _tag: "human", id: caller.actsFor }] as const,
-            };
-            const { ticket, revision } = brief;
-            const job = { id: parent.id, step: step.name, project, ticket, revision };
-            const { take } = reservations((inside, { stream, id, ...entry }) =>
-              Result.mapBoth(inside.append(stream, id, entry), {
-                onFailure: unavailable,
-                onSuccess: () => undefined,
-              }),
-            );
-            return Result.getOrThrow(
-              take(tx, { origin, brief, job, work: args.work }, () => Result.void),
-            );
-          });
-          return answer;
-        }).pipe(Effect.orDie),
-    });
   const runner = yield* Node.openWith(
     {
       file,
@@ -258,7 +268,7 @@ const run = Effect.fnUntraced(function* (
     },
     (host) => {
       ledger = host.ledger;
-      return Effect.map(installed.services(host), Context.merge(holds(host)));
+      return Effect.map(installed.services(host), Context.merge(holds(host, caller.actsFor)));
     },
   ).pipe(Effect.provideService(Tree, tree));
   const held = ledger ?? (yield* Effect.die("installer missing"));
