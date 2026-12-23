@@ -1,4 +1,3 @@
-import type { ScriptFile } from "@kalfa/fabsh";
 import type { JobRequest, PauseRequest } from "@kalfa/kernel";
 import { TreeRefused } from "@kalfa/kernel";
 import { Ledger, RemoteLedger, type Transaction, Unreachable } from "@kalfa/ledger";

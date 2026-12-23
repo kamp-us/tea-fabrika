@@ -4,7 +4,7 @@ import { Effect, Result, Schema } from "effect";
 
 import { type Lent, sliceFor } from "./Bindings.ts";
 import { Script, Tree } from "./index.ts";
-import { install, native, root, script, version } from "./Pack.test-support.ts";
+import { install, native, root, script } from "./Pack.test-support.ts";
 import { scriptStart } from "./Script.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
