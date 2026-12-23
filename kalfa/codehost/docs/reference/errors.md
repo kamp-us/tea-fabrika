@@ -50,12 +50,11 @@ has no failure under it, holds no cause.
 
 ## The queue errors
 
-| Error           | Fields              | Means                                                                                                                    |
-| --------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `NotReady`      | `missing`, `cause?` | The host's rule or the ask's terms do not allow the commit now. `missing` is one [`Missing`](values.md#refrule) or more. |
-| `AlreadyQueued` | `entry`, `cause?`   | The change request already waits in the queue. `entry` says at which commit, and which request put it there.             |
-
-| `EntryWithdrawn` | `entry`, `cause?` | The entry this very request asked for was taken out of the queue, so the request makes none. |
+| Error            | Fields              | Means                                                                                                                    |
+| ---------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `NotReady`       | `missing`, `cause?` | The host's rule or the ask's terms do not allow the commit now. `missing` is one [`Missing`](values.md#refrule) or more. |
+| `AlreadyQueued`  | `entry`, `cause?`   | The change request already waits in the queue. `entry` says at which commit, and which request put it there.             |
+| `EntryWithdrawn` | `entry`, `cause?`   | The entry this very request asked for was taken out of the queue, so the request makes none.                             |
 
 All three queued nothing.
 
