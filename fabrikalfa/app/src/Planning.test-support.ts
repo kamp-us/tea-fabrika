@@ -59,7 +59,7 @@ import { turnHosts } from "./AgentTurns.ts";
 import { gitSettings } from "./Changes.test-support.ts";
 import { connectCriteria } from "./Criteria.test-support.ts";
 import { type Desk, NoPlanner, plannerHost, type Planners } from "./Planning.ts";
-import { briefs } from "./RoleBriefs.test-support.ts";
+import { briefs, texts, versionOf } from "./RoleBriefs.test-support.ts";
 import { sources, target } from "./SessionFiles.test-support.ts";
 import {
   help,
@@ -743,7 +743,7 @@ export const scene = Effect.fnUntraced(function* ({
         agent,
         work: JSON.stringify({ ticket: 1, kind: job.work }),
         reservation: reserved!.version,
-        about: JSON.stringify({ ticket: 1, revision: 1 }),
+        about: JSON.stringify({ ticket: 1, revision: 1, roleBrief: versionOf(texts.planner) }),
       };
       const pay = <A, E>(use: Effect.Effect<A, E, Ledger>) =>
         Effect.provideService(use, Ledger, raw);

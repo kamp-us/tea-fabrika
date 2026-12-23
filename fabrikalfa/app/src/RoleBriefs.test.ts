@@ -19,7 +19,7 @@ const Words = Arbitrary.map(
     Arbitrary.schema(Schema.String),
     Arbitrary.schema(Schema.Literals(["", "\n", "\r\n"])),
   ]),
-  ([start, words, end]) => start + "Be brief. " + words.toWellFormed() + end,
+  ([start, words, end]) => start + "Be brief. " + words.replaceAll(/\p{Cs}/gu, "") + end,
 );
 const Texts = Arbitrary.all({ planner: Words, builder: Words, reviewer: Words });
 const Order = Arbitrary.schema(

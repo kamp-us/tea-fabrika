@@ -340,7 +340,7 @@ it.effect.prop(
       (point) =>
         Effect.gen(function* () {
           const place = yield* scene();
-          const planner = "Plan. " + words.toWellFormed();
+          const planner = "Plan. " + words.replaceAll(/\p{Cs}/gu, "");
           place.law.briefs = roleBriefs(documents({ ...texts, planner }));
           const { at, job, brief } = yield* place.begin(point);
           at.planner.state.says = ended(planText());
