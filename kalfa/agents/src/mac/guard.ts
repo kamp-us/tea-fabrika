@@ -102,8 +102,9 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
     })),
   );
 });
-/** The check, with the project in another process. That one knows by itself whom it refused, so it is told only what it cannot
- * know: why this computer started no container. */
+/** The check, with the project in another process. It is told only why this computer started no container. It knows its own no by
+ * itself. A no that is made here is not told to it: a harness that is signed out or not in the settings, the host's own
+ * `authorize`, a home of someone else. Its person then hears only that the step was refused. */
 export const guardApart = <D extends Program.Declaration, S>(
   book: Ledger["Service"],
   host: Host<D, S>,
