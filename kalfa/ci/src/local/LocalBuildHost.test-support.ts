@@ -11,6 +11,7 @@ import { ChildProcess, ChildProcessSpawner as Process } from "effect/process";
 import type { JobName } from "../Build.ts";
 import { toJob } from "../BuildHost.test-support.ts";
 import * as Local from "./index.ts";
+import { processRunner } from "./ProcessRunner.test-support.ts";
 
 const writer = new Signature({ name: "", email: "", at: { seconds: 1, offset: "+0000" } });
 export const poll = Duration.seconds(1);
@@ -163,11 +164,11 @@ export const platform = (options: {
       Local.serve({
         database,
         poll,
-        gitDirectory: "/repo",
         commands: new Map(jobs.map((job) => [job, [job, "one argument"] as const])),
         logBytes: 1024,
         logWait: Duration.seconds(1),
+        retry: Duration.seconds(30),
         ...options.host,
-      }).pipe(Effect.provide(layer), Effect.forkScoped),
+      }).pipe(Effect.provide(processRunner("/repo").pipe(Layer.provide(layer))), Effect.forkScoped),
   };
 };

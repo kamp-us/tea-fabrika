@@ -285,7 +285,7 @@ export const sceneOf = Effect.fnUntraced(function* (text: string) {
       },
       (given) => {
         host = given;
-        return installed.services(given);
+        return Effect.map(installed.services(given), Context.add(Tree, tree));
       },
     ).pipe(Effect.provideService(Tree, tree));
     const { ledger } = host!;
@@ -314,16 +314,29 @@ export const sceneOf = Effect.fnUntraced(function* (text: string) {
               script: () => Effect.succeed(job.declaration),
             })
             .prompt("/public");
-          const imported = yield* prompt.line("from /packs/fabrika use build");
-          if (imported._tag !== "local") return yield* Effect.die(imported);
-          const line = yield* prompt.line("build --ticket 1 --by @worker as job");
-          if (line._tag !== "accepted") return yield* Effect.die(line);
-          const sent = (yield* runner.find()).find(
-            ({ decision }) => decision._tag === "accepted" && decision.entry === line.entry,
-          )!;
-          const step = yield* Effect.repeat(runner.step(sent.send), { until: (value) => !!value });
-          if (step?.result._tag !== "started") return yield* Effect.die("not started");
-          const { to } = step.result;
+          /** Types a line that starts a process, and waits until it has started. */
+          const started = Effect.fnUntraced(function* (text: string) {
+            const line = yield* prompt.line(text);
+            if (line._tag !== "accepted") return yield* Effect.die(line);
+            const sent = (yield* runner.find()).find(
+              ({ decision }) => decision._tag === "accepted" && decision.entry === line.entry,
+            )!;
+            const step = yield* Effect.repeat(runner.step(sent.send), {
+              until: (value) => !!value,
+            });
+            if (step?.result._tag !== "started") return yield* Effect.die("not started");
+            return { to: step.result.to, by: step.to.id };
+          });
+          for (const use of [
+            "from /packs/fabrika/work use verify",
+            "from /packs/fabrika use build",
+          ]) {
+            const imported = yield* prompt.line(use);
+            if (imported._tag !== "local") return yield* Effect.die(imported);
+          }
+          // `--by @worker` must name somebody in the room. `builders` knows its worker by that name alone, so any program will do.
+          yield* started("verify as worker");
+          const { to, by } = yield* started("build --ticket 1 --by @worker as job");
           holder = to;
           const messages = {
             write: { _tag: "write", data: { brief, plan: brief.plan! } },
@@ -331,7 +344,7 @@ export const sceneOf = Effect.fnUntraced(function* (text: string) {
           } as const;
           for (const send of sends)
             yield* runner.submit(to, Program.DeliveryId.make(send), messages[send]);
-          return Target.make({ name: to.name, id: to.id, owner: step.to.id });
+          return Target.make({ name: to.name, id: to.id, owner: by });
         }).pipe(live),
       /** Hands a fix under this id to the job, or straight to its builder. */
       fix: (job: typeof Target.Type, as: string, straight = false) =>

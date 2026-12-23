@@ -7,6 +7,8 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Arbitrary, Context, Effect, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
+import { Writer } from "./Given.test-support.ts";
+import { version } from "./Pack.test-support.ts";
 import { lines } from "./ProjectLines.ts";
 import {
   acts,
@@ -541,7 +543,13 @@ it.effect.prop(
       Effect.exit(
         Context.getUnsafe(p.given(), needs[0].service)
           .call(7)
-          .pipe(Effect.provideService(ProcessLedger.Recipient, Process.Id.make(id))),
+          .pipe(
+            Effect.provideService(ProcessLedger.Recipient, Process.Id.make(id)),
+            Effect.provideService(Writer, {
+              registration: "/packs/sample/ci",
+              version: version(1),
+            }),
+          ),
       );
     const answered = () => f.seen.calls.splice(0).map((call) => call.by);
     expect((yield* ask(ci!.id))._tag).toBe("Success");

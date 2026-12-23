@@ -96,7 +96,7 @@
       "name": "kalfa-ci",
       "layer": 2,
       "paths": ["kalfa/ci/src"],
-      "imports": ["kalfa-git", "kalfa-config", "kalfa-ledger"]
+      "imports": ["kalfa-git", "kalfa-config", "kalfa-container", "kalfa-ledger"]
     },
     {
       "name": "kalfa-secrets-permissions",

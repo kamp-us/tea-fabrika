@@ -24,8 +24,6 @@ export const SEED = 3828;
 type DeliveryId = typeof Program.DeliveryId.Type;
 type Proposal = Extract<Message, { _tag: "propose" }>["data"];
 type Addition = Extract<Message, { _tag: "push" }>["data"];
-type NewCommit = Proposal["commits"][number];
-type Edit = NewCommit["edit"];
 
 export const id = (text: string): DeliveryId => Program.DeliveryId.make(text);
 
@@ -76,17 +74,9 @@ const nonEmpty = <A>(items: ReadonlyArray<A>): readonly [A, ...Array<A>] => {
   return [first, ...rest];
 };
 
-/** A plain edit the writer has no reason to refuse. */
-const plain = (path: string, text: string): Edit => ({
-  [path]: Buffer.from(text).toString("base64"),
-});
-
-/** `count` commits with no fault. Each writes one path and removes another. */
-export const goodCommits = (count: number, tag: string): ReadonlyArray<NewCommit> =>
-  Array.from({ length: count }, (_, n) => ({
-    message: `${tag} ${n + 1}`,
-    edit: { ...plain(`${tag}/a.ts`, `${tag}${n}`), [`${tag}/b.ts`]: "absent" },
-  }));
+/** `count` commits of an accepted edit, by id. */
+export const goodCommits = (count: number, tag: string): Proposal["commits"] =>
+  Array.from({ length: count }, (_, n) => `${tag}.${n + 1}`);
 
 interface Asker {
   readonly job: string;
@@ -151,13 +141,10 @@ export const writerOf = ({ opened, heads, patchSets, waiting, moved }: Model): W
 /** Every reason the model has to refuse a request, whatever order they are checked in. None means it must be published. */
 export const faultsOf = (model: Model, message: Message): ReadonlyArray<Why> => {
   const faults: Array<Why> = [];
-  const commits: ReadonlyArray<NewCommit> = message.data.commits;
   const head = model.heads.at(-1);
-  for (const { edit } of commits)
-    if (Object.values(edit).some((file) => typeof file === "object")) faults.push("mode");
   if (message._tag === "propose" && model.opened) faults.push("exists");
   else if (message._tag === "push" && !model.opened) faults.push("none");
-  else if (head === undefined ? commits.length === 0 : parentOf(message) !== head)
+  else if (head === undefined ? message.data.commits.length === 0 : parentOf(message) !== head)
     faults.push(head === undefined ? "empty" : "stale");
   if (model.waiting !== undefined) faults.push("busy");
   if (model.moved !== null) faults.push("moved");
@@ -217,7 +204,17 @@ const Reply = [
   "moved",
 ] as const;
 /** What a host can refuse with. */
-const hostWhys = ["exists", "empty", "path", "denied", "host"] as const satisfies readonly Why[];
+const hostWhys = [
+  "exists",
+  "empty",
+  "path",
+  "denied",
+  "host",
+  "mode",
+  "stale",
+  "edit",
+  "gone",
+] as const satisfies readonly Why[];
 
 const asker: Arbitrary.Arbitrary<Asker> = Arbitrary.all({
   job: pick(["J1", "J2", "J3"]),
@@ -230,7 +227,6 @@ const move = Arbitrary.all({
   asker,
   parent: pick(Parent),
   count: pick([0, 1, 1, 2, 3]),
-  bad: between(0, 9).pipe(Arbitrary.map((one) => one === 0)),
   target: pick(Target),
   reply: pick(Reply),
   why: pick(hostWhys),
@@ -262,7 +258,7 @@ const parentFor = (model: Model, parent: Move["parent"], unknown: string): strin
 
 /** An answer a host could give to the waiting request, as the plan's contract allows. */
 const answerFor = (model: Model, at: number, { reply, why, skipped, account }: Move): Answer => {
-  const commits: ReadonlyArray<NewCommit> = model.waiting?.message.data.commits ?? [];
+  const commits = model.waiting?.message.data.commits ?? [];
   const head = model.heads.at(-1) ?? null;
   // A `propose` with no commits opens the change on the commit the branch is at.
   const landed = commits.length === 0 && head !== null ? head : `c${at}`;
@@ -304,10 +300,7 @@ const messageOf = (model: Model, at: number, past: ReadonlyArray<DeliveryId>, on
     return { _tag: "Answered", request, answer: answerFor(model, at, one) };
   }
   const parent = parentFor(model, one.parent, `u${at}`);
-  const good = goodCommits(one.count, `d${at}`);
-  const commits: ReadonlyArray<NewCommit> = one.bad
-    ? spoiled(good, one.count - 1, "symlink", "last")
-    : good;
+  const commits = goodCommits(one.count, `d${at}`);
   const pushing = one.kind === "misfit" ? !model.opened : model.opened;
   return {
     _tag: "Asked",
@@ -367,7 +360,7 @@ export const Standing = ["fresh", "halfway", "opened"] as const;
 export const requestOn = (
   { change, head }: Writer,
   from: Asker,
-  commits: ReadonlyArray<NewCommit>,
+  commits: Proposal["commits"],
 ): Message =>
   change === null
     ? propose(from, head ?? BASE, commits)
@@ -391,48 +384,6 @@ export const standing = (from: (typeof Standing)[number]) =>
     });
     return made;
   });
-
-// ---- (e) commits with one bad edit
-
-/** The commits with one file that needs more than bytes put into the commit at `at`, before or after its other files. */
-export const spoiled = (
-  commits: ReadonlyArray<NewCommit>,
-  at: number,
-  needs: "executable" | "symlink",
-  inside: "first" | "last",
-): ReadonlyArray<NewCommit> =>
-  commits.map((commit, n) => {
-    if (n !== at) return commit;
-    const bad: Edit = { odd: { needs } };
-    return {
-      ...commit,
-      edit: inside === "first" ? { ...bad, ...commit.edit } : { ...commit.edit, ...bad },
-    };
-  });
-
-/** The commits as JSON, with the commit at `at` broken so that no schema may take it: it names no path, or one more file is wrong. */
-export const malformed = (
-  commits: ReadonlyArray<NewCommit>,
-  at: number,
-  wrong: "none" | Readonly<Record<string, Schema.Json>>,
-): ReadonlyArray<Schema.Json> =>
-  commits.map(({ message, edit }, n) => ({
-    message,
-    edit: n !== at ? edit : wrong === "none" ? {} : { ...edit, ...wrong },
-  }));
-
-/** Text that is not base64: a letter outside its alphabet, the URL-safe one's included, a letter short, or padding inside. */
-export const notBase64: Arbitrary.Arbitrary<string> = Arbitrary.all({
-  bytes: Arbitrary.schema(Schema.String),
-  wrong: pick(["*tea", "te-a", "te_a", "t a=", "tea", "t", "te==tea=", "\u00e9tea"]),
-  before: Arbitrary.schema(Schema.Boolean),
-}).pipe(
-  Arbitrary.map(({ bytes, wrong, before }) => {
-    // Whole groups of four, so the added text is the only fault.
-    const good = Buffer.from(bytes).toString("base64").replaceAll("=", "A");
-    return before ? wrong + good : good + wrong;
-  }),
-);
 
 // ---- (r) receipts
 
