@@ -174,7 +174,7 @@ const unplanned = [
   "This job no longer holds the ticket. Run plan again.",
   "This name is not an agent that can plan. Choose another with --by.",
 ];
-/** Why a review ended without a verdict. The words are the approved table of ticket 3842, with the three of its first amendment in the middle and one of its fourth. */
+/** Why a review ended without a verdict. The words are the approved table of ticket 3842, with the three of its first amendment in the middle, one of its fourth, and the line for `ticket` as approved later. */
 const undecided = [
   "the reviewer worked on this ticket's code, so another agent has to review it",
   "could not tell who wrote this change",
