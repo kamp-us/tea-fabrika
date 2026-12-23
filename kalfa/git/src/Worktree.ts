@@ -5,7 +5,7 @@
  *
  * `seed` and `check` run on the caller's side, `open` and `take` where the worktree is, which may be another machine: each program goes through a `Read` the caller gives, and everything goes in and out as arguments, stdin and stdout. A take prints one bundle: the worktree's commits, and on top of them two commits more, whose trees are what the index and what the files held. The caller's `check` reads that bundle into its own repository by a strict fetch and believes nothing else.
  *
- * The caller's side needs git 2.38 and the worktree's side 2.41, each its own.
+ * The caller's side needs git 2.38 for `seed` and 2.39 for `check`, and the worktree's side 2.41, each its own.
  *
  * What is promised is exact for what leaves: a `Snapshot` names commits this side fetched and checked itself, and no later change of the worktree changes them. For the rest of the worktree, that nothing is left over in it, the promise is as good as the account that runs the script: a program with the same rights that still runs during a take can hide a file from it.
  */

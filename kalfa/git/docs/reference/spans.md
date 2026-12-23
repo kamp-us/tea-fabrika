@@ -30,7 +30,7 @@ carries no environment and no secret.
 | `git.commitEdit`                                           | `vcs.ref.base.revision` (parent), `kalfa.git.changes`, `kalfa.git.commit`                                                                                                                                  |
 | `git.seedWorktree`, `git.openWorktree`, `git.takeWorktree` | none                                                                                                                                                                                                       |
 | `git.checkWorktree`                                        | `vcs.ref.base.revision` (parent), `kalfa.git.commits` (how many) on an answer                                                                                                                              |
-| `git.open`                                                 | `kalfa.git.version`                                                                                                                                                                                        |
+| `git.open`, `git.check`                                    | `kalfa.git.version`                                                                                                                                                                                        |
 | `git.sweep`                                                | `kalfa.git.removed`, `kalfa.git.failed`, `kalfa.git.ended` (`swept`, `unlisted`, `cut` or `skipped`)                                                                                                       |
 
 `kalfa.git.replayed` is `true` when `git replay`'s commits were the answer and `false` otherwise, a conflict, a refusal
