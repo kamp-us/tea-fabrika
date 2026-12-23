@@ -238,6 +238,11 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
   book: Ledger["Service"],
   host: Host<D, S>,
   summons: Summons<R>,
+  /** Whether this start is over for good. A project in this process tells `retire` itself, so it has nothing to add. */
+  over: (
+    agent: AgentId,
+    start: Origin["start"],
+  ) => Effect.Effect<boolean, AgentsUnavailable> = () => Effect.succeed(false),
 ) {
   const owner = yield* Scope.Scope;
   const agents = yield* Agents;
@@ -1234,11 +1239,11 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
       const { reference } = b;
       const receipt = yield* log.savedReply(reference);
       if (receipt) {
-        if (receipt.outcome === "denied" && b.request._tag === "config") continue;
         if (receipt.outcome === "set" && b.request._tag === "config") {
           const { _tag, ...to } = b.request;
           selection = { ...selection, ...to };
         }
+        // A denied change is none here: it leaves the job as it was.
         if (yield* spentOn(b, receipt.outcome)) prior.add(name);
         if (again?.has("retry") && owed.has(reference)) {
           // One that cannot be read now, or whose check died, holds up no other.
@@ -1492,6 +1497,44 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
     yield* Fiber.await(found);
     return true;
   }, hidden);
+  /** For each start in the book that was not stopped. One that fails holds up no other, and the private log says why. */
+  const each = <E>(use: (start: Origin["start"]) => Effect.Effect<void, E>) =>
+    persist(log.starts).pipe(
+      Effect.flatMap(
+        Effect.forEach(
+          (start) =>
+            Effect.flatMap(persist(own.stopped(start)), (stopped) =>
+              stopped || retired.has(start) ? Effect.void : use(start),
+            ).pipe(Effect.catchCause(report)),
+          { discard: true },
+        ),
+      ),
+      Effect.catchCause(report),
+      hidden,
+    );
+  /** What a new process does once it can be reached. It goes on at once with every request that has no answer yet, and tells every
+   * saved answer again, since no row says which one was heard. Each keeps its id, so its step takes it once. A new worker that is
+   * not told to do this begins at its first request. */
+  const takeUp = each(
+    Effect.fnUntraced(function* (start) {
+      const state = yield* group(start);
+      for (const { binding } of yield* persist(log.admissions(start)))
+        if (yield* persist(log.savedReply(binding.reference))) state.owed.add(binding.reference);
+      yield* sweep(state, start, ["retry"]);
+    }),
+  );
+  /** Stop each start that is over, as `retire` would have if its call had not been lost. Ask at the start and then now and again.
+   * One that is only down goes on, and so does one nobody can be asked about: the next time says more. */
+  const stopOver = each(
+    Effect.fnUntraced(function* (start) {
+      const [first] = yield* log.admissions(start);
+      if (!first) return;
+      const gone = over(first.binding.work.agent, start).pipe(
+        Effect.catchTag("AgentsUnavailable", () => Effect.succeed(false)),
+      );
+      if (yield* gone) yield* retire(start, "stop");
+    }),
+  );
   const provider = Turns.of({
     contract: operation,
     retire,
@@ -1537,6 +1580,8 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
     outcome: settled,
     bindPickup,
     pending,
+    takeUp,
+    stopOver,
     release,
   };
 });

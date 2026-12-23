@@ -69,7 +69,7 @@ export const key = ({
   work: { starter, room, agent, role, job },
 }: Pick<Origin, "start" | "work">) => JSON.stringify([start, starter, room, agent, role, job]);
 const strict = { onExcessProperty: "error" } as const;
-const stream = (start: Origin["start"]) => "agents/queue/" + start;
+const stream = (start: Origin["start"] | "") => "agents/queue/" + start;
 const requests = "agents/issued";
 const same = Schema.toEquivalence(Binding);
 const Session = Schema.Struct({ session: SessionId, work: Work });
@@ -126,6 +126,11 @@ export const store = (book: Ledger["Service"]) => {
     return { ...saved, reference };
   });
 
+  /** Every start that a request ever came in for. */
+  const starts = Stream.runCollect(book.streams(stream(""))).pipe(
+    Effect.mapError(unavailable),
+    Effect.flatMap(Effect.forEach((name) => decode(Process.Id, name.slice(stream("").length)))),
+  );
   const admissions = Effect.fnUntraced(function* (start: Origin["start"]) {
     const name = stream(start);
     const rows = yield* book
@@ -270,6 +275,7 @@ export const store = (book: Ledger["Service"]) => {
     issue,
     issued,
     admitted,
+    starts,
     admissions,
     admit,
     bindControl,
