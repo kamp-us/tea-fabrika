@@ -321,7 +321,10 @@ export const publishing = Effect.gen(function* () {
       (given) => {
         host = given;
         return Effect.gen(function* () {
-          return Context.merge(yield* publishes.services(given), yield* writing.services(given));
+          return Context.merge(
+            yield* publishes.services(given),
+            yield* writing.services(given),
+          ).pipe(Context.add(Tree, tree));
         });
       },
     ).pipe(Effect.provideService(Tree, tree));
