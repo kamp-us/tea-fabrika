@@ -17,6 +17,7 @@ import {
   Effect,
   Exit,
   Layer,
+  Option,
   Redacted,
   Result,
   Schema,
@@ -556,7 +557,11 @@ for (const inInit of [false, true])
               ledger,
               Effect.gen(function* () {
                 const p = yield* root ? installed(program) : recover(program);
-                if (inInit) yield* Effect.exit(p.send(name, 1, { id: "go" }));
+                if (inInit) {
+                  // The open does not wait for its `init`, so it may start after the open.
+                  if (!ends) yield* untilEffect(p.whereis(name), Option.isSome, "it starts");
+                  yield* Effect.exit(p.send(name, 1, { id: "go" }));
+                }
                 yield* settle(1_000);
               }),
             );
