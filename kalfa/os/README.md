@@ -188,7 +188,7 @@ lint = { counts = true }
 2. Run `kalfa project serve`. It applies the approved file before anything starts, and prints one line with state `room` for each room that it made or changed, as it was saved. Then it prints one line with state `program` for each line of the start file, then `ready`. A started program shows `started` and its process id.
 3. Kill the `kalfa` process, then run `kalfa project serve` again. Expect the same id, now `running`, and no `room` line.
 
-A project keeps its repository for good. The start file and the rows of `kalfa.toml` may change: stop `kalfa`, run step 1 again with the new commit and SHA-256, and the next `serve` applies the difference and starts each new name once. A refused line of the start file shows its reason and does not stop `serve`. A missing setting, such as `ci.jobs`, stops it before anything starts. So does a copy that is not the approved one.
+A project keeps its repository for good. The start file and the rows of `kalfa.toml` may change: stop `kalfa`, run step 1 again with the new commit and SHA-256, and the next `serve` applies the difference and starts each new name once. A refused line of the start file shows its reason and does not stop `serve`. Nor does a job whose saved record cannot be read: before `ready`, one line shows it as `waiting` with the reason, and that job alone does not run. A missing setting, such as `ci.jobs`, stops it before anything starts. So does a copy that is not the approved one.
 
 ## Name the rooms and who may use them
 
