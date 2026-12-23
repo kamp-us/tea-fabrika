@@ -186,7 +186,8 @@ export function resolve(
     if (Result.isFailure(served) && !(moved && served.failure === "version"))
       return { _tag: "refused", role, cause: "program" };
   }
-  if (!holder || life.closing || life.fate._tag !== "live") return { _tag: "waiting", role };
+  if (!holder || life.closing || life.stopping || life.fate._tag !== "live")
+    return { _tag: "waiting", role };
   const to = {
     name,
     id: holder.id,
@@ -313,8 +314,16 @@ export const BindingRecheck = Context.Reference<Duration.Duration>("@kalfa/os/Bi
   defaultValue: () => Duration.seconds(5),
 });
 
+/** Where each job's one recovery deadline is kept, by its outermost runner's id. Only the runner writes here. */
+export const DEADLINES = "os/binding-deadlines";
+/** Where each provider call is kept, in a stream of its own under this. Only the runner writes here. */
+export const CALLS = "os/provider-calls/";
+
 /** How a job ends when its borrowed service was not back by its recovery deadline. */
 export const BindingExpired = { _tag: "defect", class: "BindingExpired" } as const;
+
+/** How a job ends when the process a provider call was sent to has ended for good. A replacement never gets that call. */
+export const BindingLost = { _tag: "defect", class: "BindingLost" } as const;
 
 /** How a job ends when a step asks for fresher answers than the running process can give. The log says which step, and the shortest age it can ask. */
 export const AgeRefused = { _tag: "defect", class: "AgeRefused" } as const;
