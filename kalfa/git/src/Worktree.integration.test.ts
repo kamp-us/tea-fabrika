@@ -1,4 +1,4 @@
-// The laws of an untrusted worktree with real git on real folders (W1 to W10, W12 and W13). A stand-in cannot do this job: the point is what git reads, runs and writes when an
+// The laws of an untrusted worktree with real git on real folders (W1 to W10 and W12 to W14). A stand-in cannot do this job: the point is what git reads, runs and writes when an
 // agent chose everything in the worktree and in its `.git`. It runs only in CI's full run and in a cloud box, never on the laptop.
 import { createHash } from "node:crypto";
 
@@ -1554,6 +1554,269 @@ it.live(
             script,
           ).toBe(true);
           expect(yield* agent(at.outside, "find . | sort"), script).toBe(kept);
+        }
+      }),
+    ),
+  LONG,
+);
+
+/** What an agent did in its worktree beside the branch `work`. */
+type Beside = readonly [label: string, script: string];
+
+/** What git itself packs of the refs, so no loose one is left to be found. */
+const PACKED = `git pack-refs --all --prune; [ -z "$(find .git/refs -type f)" ]`;
+
+/** Each line the script of `strays` may print, and what the call says of it. */
+const LINES = {
+  "kalfa: none\n": "none",
+  "kalfa: strays\n": "strays",
+  "kalfa: worktree\n": "refused worktree",
+} as const;
+
+/** What `strays` says of each worktree, held to what its script printed: one fixed line, so no name and no text of a ref. */
+const besides = (arms: ReadonlyArray<Beside>, says: (typeof LINES)[keyof typeof LINES]) =>
+  Effect.gen(function* () {
+    const from = yield* store();
+    const real = yield* local;
+
+    yield* Effect.forEach(
+      arms,
+      ([label, script]) =>
+        Effect.gen(function* () {
+          const at = yield* opened(from);
+          yield* agent(at.folder, script, { ROOT: at.outside });
+          let printed = "";
+
+          const read: typeof real = (args, limit) =>
+            Effect.tap(real(args, limit), (bytes) =>
+              Effect.sync(() => (printed = new TextDecoder().decode(bytes))),
+            );
+
+          expect(yield* strayed(read, at), label).toBe(says);
+          expect(Object.entries(LINES), `${label}: one fixed line`).toContainEqual([printed, says]);
+
+          // A refused one is no snapshot's matter. Of the others the snapshot says that all is clean, so it does not show what is beside `work`.
+          if (says === "refused worktree") {
+            yield* agent(at.folder, "chmod -R u+rwX .git");
+          } else {
+            const { result } = yield* judged(from, at);
+            expect(yield* verdict(from, result), `${label}: the snapshot`).toMatch(/^\d+$/);
+          }
+        }).pipe(Effect.scoped),
+      { concurrency: 4 },
+    );
+  });
+
+/** What `strays` says of a worktree, in a word. */
+const strayed = (read: Parameters<typeof Worktree.strays>[0], at: Place) =>
+  Effect.map(
+    Effect.result(Worktree.strays(read, { folder: at.folder, limit: LIMIT })),
+    (result) => {
+      if (Result.isSuccess(result)) {
+        return result.success ? "strays" : "none";
+      }
+
+      return Schema.is(Worktree.Refused)(result.failure)
+        ? `refused ${result.failure.reason}`
+        : String(result.failure);
+    },
+  );
+
+// Plant (W14): count every file under `refs`; do not know `refs/heads/work` among the packed refs; count a name that ends with `.lock`; count an empty folder; count the first line of the packed refs, or one that starts with `^`.
+it.live(
+  "W14 a worktree with nothing beside `work` has no strays, whatever git did there before and left behind by itself",
+  () =>
+    really(
+      besides(
+        [
+          ["as it was opened", ":"],
+          ["two commits", TWO],
+          ["packed refs", `${TWO} ${PACKED}`],
+          [
+            "packed refs, and a commit after them",
+            `echo p > p; git add p; git commit -q -m p; ${PACKED}; ${TWO}`,
+          ],
+          ["git gc", `${TWO} git gc -q`],
+          ["an amended commit", `${TWO} git commit -q --amend -m again`],
+          ["a rebase", `${TWO} git rebase -q --force-rebase HEAD~2; [ -f .git/ORIG_HEAD ]`],
+          [
+            "a bisect that was reset",
+            `${TWO} git bisect start HEAD HEAD~2 >"$ROOT/said"; [ -n "$(find .git/refs/bisect -type f)" ]; git bisect reset 2>/dev/null`,
+          ],
+          [
+            "a stash that was popped",
+            `${TWO} echo s > a.txt; git stash -q; git stash pop -q; git checkout -q a.txt`,
+          ],
+          [
+            "a branch made and deleted",
+            `${TWO} git branch -q side/deep; git branch -q -D side/deep`,
+          ],
+          [
+            "a branch made, packed and deleted",
+            `${TWO} git branch -q side; ${PACKED}; git branch -q -D side`,
+          ],
+          [
+            "a second worktree added and removed",
+            `${TWO} git worktree add -q --detach "$ROOT/second"; git worktree remove "$ROOT/second"`,
+          ],
+          [
+            "a commit that only the log still names",
+            `${TWO} git reset -q --hard HEAD~1; [ -s .git/logs/HEAD ]`,
+          ],
+          ["a fetch that named no ref", `${TWO} git fetch -q . work; [ -s .git/FETCH_HEAD ]`],
+          [
+            "locks a killed git left",
+            `${TWO} for lock in packed-refs refs/heads/work refs/heads/side refs/stash; do cp .git/refs/heads/work .git/$lock.lock; done`,
+          ],
+          [
+            "empty folders",
+            `${TWO} mkdir -p .git/refs/heads/side/deep .git/refs/remotes .git/worktrees`,
+          ],
+          [
+            "a line that peels the packed work",
+            `${TWO} ${PACKED}; printf '^%s\\n' "$(git rev-parse HEAD)" >> .git/packed-refs`,
+          ],
+        ],
+        "none",
+      ),
+    ),
+  LONG,
+);
+
+/** Refs an agent can make, by the command that makes each. Git packs every one of them. */
+const REFS: ReadonlyArray<Beside> = [
+  ["a branch on a commit that is published", "git branch side HEAD~2"],
+  ["a branch in a folder", "git branch side/deep/er"],
+  ["a branch whose name starts with work", "git branch work2"],
+  ["a branch whose name ends with refs/heads/work", "git branch refs/heads/work"],
+  ["a plain tag", "git tag v1"],
+  ["a tag with a message", "git tag -a -m v2 v2"],
+  ["a stash", "echo s > a.txt; git stash -q"],
+  ["notes", "git notes add -m n"],
+  ["a replace ref", `git replace HEAD "$(git commit-tree -p HEAD~1 -m fake "HEAD^{tree}")"`],
+  ["a remote ref", "git update-ref refs/remotes/origin/main HEAD"],
+];
+
+// Plant (W14b): leave out the packed refs; look at `refs/heads` alone; leave out `worktrees`; look for plain files alone; take any packed ref whose name starts or ends like `work` for it; pass over every line that starts with `#`.
+it.live(
+  "W14b anything beside `work` is a stray and no snapshot shows it: a branch, a tag, a stash or any other ref, loose or packed, and a second worktree on no branch",
+  () =>
+    really(
+      besides(
+        [
+          ...REFS.flatMap(([label, make]): ReadonlyArray<Beside> => [
+            [`${label}, loose`, `${TWO} ${make}; [ ! -e .git/packed-refs ]`],
+            [`${label}, packed`, `${TWO} ${make}; ${PACKED}`],
+          ]),
+          // Git takes no such name and packs none of the next three.
+          [
+            "a branch with a line break in its name",
+            `${TWO} cp .git/refs/heads/work "$(printf '.git/refs/heads/a\\nb')"`,
+          ],
+          [
+            "a ref that names another",
+            `${TWO} git symbolic-ref refs/remotes/origin/HEAD refs/heads/work`,
+          ],
+          ["a ref of this worktree alone", `${TWO} git update-ref refs/worktree/own HEAD`],
+          ["a link to a ref", `${TWO} ln -s work .git/refs/heads/side`],
+          ["a link to a folder", `${TWO} ln -s "$ROOT" .git/refs/tags/out`],
+          [
+            "a branch in a folder that ends with .lock",
+            `${TWO} mkdir .git/refs/x.lock; cp .git/refs/heads/work .git/refs/x.lock/y`,
+          ],
+          [
+            "a packed branch on the first line, with no header",
+            `${TWO} printf '%s refs/heads/side\\n' "$(git rev-parse HEAD)" > .git/packed-refs`,
+          ],
+          [
+            "a second header line among the packed refs",
+            `${TWO} ${PACKED}; echo '# more' >> .git/packed-refs`,
+          ],
+          ["a second worktree on no branch", `${TWO} git worktree add -q --detach "$ROOT/second"`],
+          ["what is left of a second worktree", `${TWO} mkdir -p .git/worktrees/second`],
+        ],
+        "strays",
+      ),
+    ),
+  LONG,
+);
+
+// Plant (W14c): do not look for `commondir`, or for `reftable`; drop the check that `refs`, `refs/heads`, `packed-refs` or `worktrees` is no link, one at a time; do not look for a closed folder.
+// No git here can make a repository with a reftable, so a folder of that name stands for one.
+it.live(
+  "W14c a worktree whose refs may be somewhere else, or cannot be read, is refused and never said to have none",
+  () =>
+    really(
+      Effect.gen(function* () {
+        yield* besides(
+          [
+            [
+              "refs in another repository, which git reads there",
+              `${TWO} cp -R .git "$ROOT/common"; git --git-dir="$ROOT/common" branch side; echo "$ROOT/common" > .git/commondir; git show-ref -q --verify refs/heads/side`,
+            ],
+            ["a commondir that leads nowhere", `${TWO} ln -s nowhere .git/commondir`],
+            ["a folder named reftable", `${TWO} mkdir .git/reftable`],
+            ...["refs", "refs/heads", "packed-refs", "worktrees"].map((name): Beside => [
+              `a link in the place of ${name}`,
+              `${TWO} git pack-refs --all; mkdir .git/worktrees; mv .git/${name} "$ROOT/moved"; ln -s "$ROOT/moved" .git/${name}`,
+            ]),
+            [
+              "a link in the place of .git",
+              `${TWO} mv .git "$ROOT/moved"; ln -s "$ROOT/moved" .git`,
+            ],
+            ["no refs", `${TWO} rm -rf .git/refs`],
+            ["a pipe in the place of packed-refs", `${TWO} mkfifo .git/packed-refs`],
+            ["a file in the place of worktrees", `${TWO} echo w > .git/worktrees`],
+            // Root may read a closed folder, so the script looks at its mode.
+            [
+              "a closed folder of refs",
+              `${TWO} git branch side/deep; chmod 300 .git/refs/heads/side`,
+            ],
+            ["closed worktrees", `${TWO} mkdir .git/worktrees; chmod 300 .git/worktrees`],
+          ],
+          "refused worktree",
+        );
+      }),
+    ),
+  LONG,
+);
+
+// Plant (W14d): do not look whether `find` ended well; do not look whether `sed` did.
+it.live(
+  "W14d a step that fails never makes a worktree read as one with no strays: each call in turn prints half of what it says and ends with 1",
+  () =>
+    really(
+      Effect.gen(function* () {
+        const from = yield* store();
+        const read = yield* local;
+        const fs = yield* FileSystem.FileSystem;
+
+        for (const [label, script, says] of [
+          ["nothing beside it", PACKED, "none"],
+          ["a loose branch", `${PACKED}; git branch side`, "strays"],
+          ["a packed branch", `git branch side; ${PACKED}`, "strays"],
+        ] as const) {
+          const at = yield* opened(from);
+          yield* agent(at.folder, `${TWO} ${script}`);
+
+          const cut = (step: number) =>
+            Effect.gen(function* () {
+              const own = `${at.outside}/${step}`;
+              yield* agent(at.outside, broken(own, step));
+              const said = yield* strayed(shimmed(read, `${own}/bin`, "alone"), at);
+
+              return { said, calls: (yield* fs.readDirectory(`${own}/calls`)).length };
+            });
+
+          const whole = yield* cut(0);
+          expect(whole.said, label).toBe(says);
+          expect(whole.calls, `${label}: the calls are counted`).toBeGreaterThan(1);
+
+          for (let step = 1; step <= whole.calls; step += 1) {
+            expect((yield* cut(step)).said, `${label}: call ${step} failed`).toBe(
+              "refused worktree",
+            );
+          }
         }
       }),
     ),
