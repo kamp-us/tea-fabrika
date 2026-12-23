@@ -1,6 +1,7 @@
-import { expectTypeOf, it } from "@effect/vitest";
-import type { pending } from "@kalfa/fabrika/tickets/pending_updates";
-import type { Link, Update } from "@kalfa/fabrika/tickets/sync_log";
+import { expect, expectTypeOf, it } from "@effect/vitest";
+import { pending } from "@kalfa/fabrika/tickets/pending_updates";
+import { type Link, log, Update } from "@kalfa/fabrika/tickets/sync_log";
+import { Schema } from "effect";
 
 import type { Standing } from "./TicketSync.ts";
 
@@ -35,4 +36,15 @@ it("S type: a confirmed change has its receipt, and no other standing has one", 
 it("S type: what `pending_updates` hands out is what `sync_log` settles, though each declares it", () => {
   type Handed = (typeof pending.events.pending.Type)["update"];
   expectTypeOf<Handed>().toEqualTypeOf<Update>();
+});
+
+// Plants: take any string as an id, or any integer as a revision, in one of the two.
+it("S type: both declarations check the same things, not only the same fields", () => {
+  const { update } = pending.events.pending.fields;
+  const { confirm, record_failure } = log.input.fields.answer.cases;
+  const wanted = Schema.toJsonSchemaDocument(Update);
+  // The checks a compiler can't see are in the document.
+  expect(JSON.stringify(wanted)).toMatch(/minLength.*exclusiveMinimum/);
+  for (const copy of [update, confirm.fields.update, record_failure.fields.update])
+    expect(Schema.toJsonSchemaDocument(copy)).toEqual(wanted);
 });

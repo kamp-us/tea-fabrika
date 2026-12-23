@@ -190,6 +190,8 @@ export const bench = Effect.fnUntraced(function* (given?: Store) {
   const standing = (id: string) =>
     Effect.map(standings, (all) => all.find((each) => each.id === id)!.standing);
 
+  /** The names of the processes a law starts besides the first two. */
+  const others = new Map<string, typeof Process.Name.Type>();
   /** One life of the project. It ends with `close`, and the next one opens on the same rows. */
   const open = Effect.fnUntraced(function* ({
     by = provider,
@@ -223,7 +225,7 @@ export const bench = Effect.fnUntraced(function* (given?: Store) {
       Effect.gen(function* () {
         const process = yield* ProcessLedger.Recipient;
         if (!process) return yield* Effect.die("no process");
-        const name = names[which];
+        const name = others.get(process) ?? names[which];
         return yield* use({ project, computer, process, name, delivery, writer, provider: by });
       }).pipe(Effect.provideService(Ledger, wrap(store.ledger, which)), Effect.orDie);
     const registry = yield* ProcessLedger.recoverOn(store.ledger, {
@@ -252,6 +254,13 @@ export const bench = Effect.fnUntraced(function* (given?: Store) {
     yield* registry.start({ name: names.updates, program: waiting }, { id: "updates" });
     yield* registry.start({ name: names.log, program: settling }, { id: "log" });
     return {
+      /** Starts a second process of `pending_updates` beside the first, as a new start of its script does. */
+      another: Effect.fnUntraced(function* (name: typeof Process.Name.Type) {
+        const started = yield* registry.start({ name, program: waiting }, { id: name });
+        if (started._tag !== "started" || !started.id) return yield* Effect.die(started);
+        others.set(started.id, name);
+        return started.id;
+      }, Effect.orDie),
       confirm: (update: Update, receipt: Receipt, id = "confirm-" + ++count) =>
         registry
           .send(names.log, { _tag: "confirm", data: { update, receipt } }, { id })

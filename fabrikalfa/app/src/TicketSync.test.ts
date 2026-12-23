@@ -248,6 +248,55 @@ for (const kind of ["create", "edit", "criterion"] as const)
     depth,
   );
 
+// Plants: take an answer from any process; take an update that was not the offered one.
+it.effect.prop(
+  "S3 a provider's host saves an answer only for its own process and for exactly what was offered",
+  {
+    kind: Schema.Literals(["create", "assign", "plan", "add", "reword", "settle", "meet"]),
+    why: Schema.NullOr(WhyAt),
+  },
+  ({ kind, why }) =>
+    Effect.gen(function* () {
+      const b = yield* bench();
+      let owed = yield* b.file();
+      const app = yield* b.open();
+      yield* tick;
+      if (kind !== "create") {
+        yield* b.apply(app, updateFor(owed));
+        owed = yield* b.change({ kind, at: 0 });
+        yield* tick;
+        yield* tick;
+      }
+      const update = updateFor(owed);
+      const before = yield* b.facts;
+      const standing = { _tag: "offered", update, offers: 1 };
+      expect(yield* b.standing(owed.id)).toEqual(standing);
+      const outcome = (about: Update, by?: string) =>
+        why === null
+          ? ({ _tag: "applied", receipt: receiptOf(about, by) } as const)
+          : ({ _tag: "missed", why: whys[why]! } as const);
+      const refused = { reason: "denied" };
+      const stranger = b.answer(update, outcome(update, replacement), replacement);
+      expect(yield* Effect.flip(stranger)).toMatchObject(refused);
+      const others: Update[] = [
+        { ...update, id: update.id + "x" },
+        { ...update, ticket: update.ticket + 1 },
+        { ...update, revision: update.revision + 1 },
+      ];
+      if (update._tag !== "create")
+        others.push({ ...update, link: { ...update.link, id: "another" } });
+      if (update._tag === "criterion") others.push({ ...update, opening: update.opening + 1 });
+      for (const other of others)
+        expect(
+          yield* Effect.flip(b.answer(other, outcome(other))),
+          JSON.stringify(other),
+        ).toMatchObject(refused);
+      expect(yield* b.facts).toEqual(before);
+      expect(yield* b.standing(owed.id)).toEqual(standing);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 // Plants: count `unknown` as confirmed; let a failure nobody at the provider saved block a ticket.
 it.effect.prop(
   "S4 refused, unknown and different stay apart and owed, and only a true `different` holds back the ticket's later changes",
@@ -299,6 +348,113 @@ it.effect.prop(
   depth,
 );
 
+// Plants: let the last answer win; let any failure lift `different`; let nothing lift it.
+it.effect.prop(
+  "S4 after `different` no other failure sends the update again, and only the provider's `applied` does",
+  {
+    more: Schema.Array(WhyAt).check(Schema.isMinLength(1), Schema.isMaxLength(3)),
+    stop: Schema.Boolean,
+  },
+  ({ more, stop }) =>
+    Effect.gen(function* () {
+      const b = yield* bench();
+      const owed = yield* b.file();
+      const update = updateFor(owed);
+      let app = yield* b.open();
+      // A slow provider: the update has gone out twice before the first answer comes.
+      yield* TestClock.adjust("70 seconds");
+      expect(yield* b.sent).toEqual([update, update]);
+      const why: Why = { _tag: "different" };
+      yield* b.answer(update, { _tag: "missed", why });
+      yield* app.fail(update, why);
+      yield* tick;
+      for (const each of more) {
+        yield* b.answer(update, { _tag: "missed", why: whys[each]! });
+        yield* app.fail(update, whys[each]!);
+        yield* tick;
+        expect(yield* b.standing(owed.id)).toEqual({ _tag: "different", update });
+      }
+      if (stop) {
+        yield* app.close;
+        app = yield* b.open();
+      }
+      yield* TestClock.adjust("3 hours");
+      expect(yield* b.sent).toEqual([update, update]);
+      const receipt = receiptOf(update);
+      yield* b.answer(update, { _tag: "applied", receipt });
+      expect((yield* b.standing(owed.id))._tag).toBe("failed");
+      yield* tick;
+      expect(yield* b.sent).toHaveLength(3);
+      yield* app.confirm(update, receipt);
+      yield* tick;
+      expect((yield* b.standing(owed.id))._tag).toBe("confirmed");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: hold the update as soon as the provider's answer is saved.
+for (const moment of ["none", "before", "after"] as const)
+  it.effect.prop(
+    `S4 a lost \`different\` goes out again until the room was told, and a held ticket has its line once (stop: ${moment})`,
+    { lost: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3 })) },
+    ({ lost }) =>
+      Effect.gen(function* () {
+        const b = yield* bench();
+        const owed = yield* b.file();
+        const update = updateFor(owed);
+        const why: Why = { _tag: "different" };
+        let app = yield* b.open(moment === "none" ? {} : { wrap: cut("log", moment) });
+        yield* tick;
+        for (let n = 1; n <= lost; n++) {
+          yield* b.answer(update, { _tag: "missed", why });
+          expect(yield* b.standing(owed.id)).toEqual({ _tag: "offered", update, offers: n });
+          yield* TestClock.adjust(Duration.minutes(2 ** (n - 1)));
+          yield* tick;
+          expect(yield* b.sent).toHaveLength(n + 1);
+        }
+        yield* b.answer(update, { _tag: "missed", why });
+        yield* app.fail(update, why);
+        yield* tick;
+        if (moment !== "none") {
+          yield* app.close;
+          app = yield* b.open();
+          yield* tick;
+        }
+        expect(yield* b.standing(owed.id)).toEqual({ _tag: "different", update });
+        yield* TestClock.adjust("3 hours");
+        expect(yield* b.sent).toHaveLength(lost + 1);
+        expect(yield* b.events("log")).toMatchObject([
+          { name: "outstanding", data: { ticket: 1, revision: 1, why } },
+        ]);
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+// Plant: count the offers of every process in the wait.
+it.effect.prop(
+  "S4 a new process of `pending_updates` offers at once what an earlier one offered, and keeps its own wait",
+  { offers: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3 })) },
+  ({ offers }) =>
+    Effect.gen(function* () {
+      const b = yield* bench();
+      const update = updateFor(yield* b.file());
+      const app = yield* b.open();
+      yield* tick;
+      yield* TestClock.adjust(Duration.minutes(2 ** (offers - 1) - 1));
+      yield* tick;
+      const before = yield* b.facts;
+      expect(before).toHaveLength(offers);
+      const process = yield* app.another(Process.Name.make("again"));
+      yield* tick;
+      const added = (yield* b.facts).slice(offers);
+      expect(added).toMatchObject([{ update, step: { process } }]);
+      expect(before.map(({ step }) => step.process)).not.toContain(process);
+      yield* TestClock.adjust("30 seconds");
+      expect(yield* b.facts).toHaveLength(offers + 1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 // Plants: offer again at each look; stop doubling; drop the limit of one step.
 it.effect.prop(
   "S4 an update nobody answers goes again after a wait that doubles, up to the longest, and one step takes only so many",
@@ -344,7 +500,7 @@ it.effect.prop(
   depth,
 );
 
-// Plant: compare the provider's name and not its id.
+// Plants: compare the provider's name and not its id; remember only the newest held changes.
 it.effect.prop(
   "S5 a process that took the provider's name gets nothing that went to the first one, and that is said once",
   { change: Later, stop: Schema.Boolean },
@@ -379,6 +535,12 @@ it.effect.prop(
       const held = [next, offered].map(({ ticket, revision }) => ({ ticket, revision }));
       expect(tagged(yield* b.events("updates"), "held").map(({ data }) => data)).toEqual(held);
       expect((yield* b.sent).slice(before)).toHaveLength(1);
+      // Another ticket makes the step answer again, and what it said stays said.
+      const last = yield* b.file();
+      yield* tick;
+      yield* tick;
+      expect((yield* b.sent).slice(before + 1)).toEqual([updateFor(last, replacement)]);
+      expect(tagged(yield* b.events("updates"), "held").map(({ data }) => data)).toEqual(held);
       expect(yield* b.standing(offered.id)).toMatchObject({
         _tag: "offered",
         update: { provider },
@@ -429,6 +591,29 @@ for (const moment of ["none", "before", "after"] as const)
       }).pipe(Effect.scoped),
     depth,
   );
+
+// Plant: check the provider before the step's own saved row.
+it.effect(
+  "S6 a confirmation that was saved is told as confirmed, though the step runs again under another provider",
+  () =>
+    Effect.gen(function* () {
+      const b = yield* bench();
+      const owed = yield* b.file();
+      const update = updateFor(owed);
+      const app = yield* b.open({ wrap: cut("log", "after") });
+      yield* tick;
+      yield* b.apply(app, update);
+      yield* tick;
+      expect((yield* b.standing(owed.id))._tag).toBe("confirmed");
+      expect(yield* b.events("log")).toEqual([]);
+      yield* app.close;
+      yield* b.open({ by: replacement });
+      yield* tick;
+      expect(yield* b.events("log")).toMatchObject([
+        { name: "confirmed", data: { ticket: 1, revision: 1 } },
+      ]);
+    }).pipe(Effect.scoped),
+);
 
 /** A store whose own guard a law can open, to put a row there that only a fault could write. */
 const unguarded = Effect.gen(function* () {
@@ -535,6 +720,37 @@ for (const [what, rows] of Object.entries(bad))
         expect(yield* b.events("log")).toEqual([]);
         expect(yield* b.api.brief()).toEqual(brief);
       }).pipe(Effect.scoped),
+  );
+
+// Plant: retry without `parked`.
+for (const what of Object.keys(bad))
+  it.effect.prop(
+    `S7 after ${what} an answer nobody could settle keeps no project from opening, and its tickets read`,
+    { why: Schema.NullOr(WhyAt), closed: Schema.Boolean },
+    ({ why, closed }) =>
+      Effect.gen(function* () {
+        const { store, door } = yield* unguarded;
+        const b = yield* bench(store);
+        const update = updateFor(yield* b.file());
+        const app = yield* b.open();
+        yield* tick;
+        const brief = yield* b.api.brief();
+        door.open = true;
+        for (const [id, type, body] of bad[what]!(update))
+          yield* store.ledger.append(syncing, EntryId.make(id), { type, body });
+        door.open = false;
+        // The project closes before the step has its first answer, or after some.
+        yield* why === null ? app.confirm(update, receiptOf(update)) : app.fail(update, whys[why]!);
+        if (!closed) yield* TestClock.adjust("1 minute");
+        yield* app.close;
+        const again = yield* reopen(b);
+        expect(yield* b.api.brief()).toEqual(brief);
+        yield* b.file();
+        yield* again.close;
+        yield* reopen(b);
+        expect(yield* b.events("log")).toEqual([]);
+      }).pipe(Effect.scoped),
+    depth,
   );
 
 // Plant: owe only what a sync row names.
