@@ -220,6 +220,24 @@ lint = { counts = true }
 
 A project keeps its repository for good. The start file and the rows of `kalfa.toml` may change: stop `kalfa`, run step 1 again with the new commit and SHA-256, and the next `serve` applies the difference and starts each new name once. A refused line of the start file shows its reason and does not stop `serve`. A missing setting, such as `ci.jobs`, stops it before anything starts. So does a copy that is not the approved one.
 
+## Start a program from a room
+
+A member can also start any program of the project's pack by its name, from a room where they may start jobs. The room's `from` line comes first, once per prompt:
+
+```text
+from /packs/fabrika/tickets use file_ticket
+file_ticket --title "Help link" --body "Link to support" --criteria "[\"Keyboard access\"]" as filing
+```
+
+The job runs on the project computer and says what it did in the room, so everyone who reads the room sees it, also after the prompt was closed or the project was started again.
+
+| What you read                                                                         | What it means                                                                                                |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `deliver needs "codehost", and this project does not supply it. Nothing was started.` | The pack has the program, and this `kalfa` has no host for what it needs. Build a `kalfa` that has the host. |
+| `The project could not accept this line.`                                             | There is no such name, or you may not start jobs in this room. It does not say which.                        |
+
+A laptop on an older `kalfa` reads the second line for a missing host too. Update the project computer first, then the laptops.
+
 ## Name the rooms and who may use them
 
 The table `[access]` names every room under `/public` and every right in it.
