@@ -65,7 +65,15 @@ const settingsTypes = (
   expectTypeOf<Exclude<keyof typeof Read.Read, "prototype">>().toEqualTypeOf<ReadName>();
   expectTypeOf<keyof CodeHost.CodeHost["Service"]>().toEqualTypeOf<"get" | "watch">();
   expectTypeOf<Exclude<keyof typeof Write.Write, "prototype">>().toEqualTypeOf<
-    "commit" | "deleteBranch" | "comment" | "open" | "close" | "closeNote" | "postCheck" | "queue"
+    | "commit"
+    | "deleteBranch"
+    | "comment"
+    | "open"
+    | "close"
+    | "closeNote"
+    | "postCheck"
+    | "queue"
+    | "withdraw"
   >();
   return [
     // @ts-expect-error the repository must be a branded path

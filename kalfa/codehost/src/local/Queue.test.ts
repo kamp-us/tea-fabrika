@@ -1084,12 +1084,10 @@ describe("the local host's queue: taking an entry out", () => {
                   yield* queue(askOf(at));
                   yield* after(
                     cut,
-                    Effect.gen(function* () {
-                      count("QW1", `asked: ${yield* ask(label)}`);
+                    Effect.flatMap(ask(label), (said) => {
+                      count("QW1", `asked: ${said}`);
 
-                      if (isKilled) {
-                        yield* killed;
-                      }
+                      return isKilled ? killed : Effect.void;
                     }),
                     moment,
                   );
@@ -1158,9 +1156,56 @@ describe("the local host's queue: taking an entry out", () => {
     120_000,
   );
 
+  // QW1, a turn that settles on an old look. Plant: put the row as out without looking whether it is still the one the turn read.
+  it.effect(
+    "QW1 scenario: a turn that saw the target elsewhere never takes out an entry that another turn finished as merged meanwhile, the target forced back and the late move landed",
+    () =>
+      Effect.gen(function* () {
+        const { world } = fixed;
+        let raced = 0;
+
+        for (let cut = 1; raced === cut - 1; cut += 1) {
+          yield* Effect.gen(function* () {
+            const held = yield* World;
+            const at = yield* allowed(fixed);
+            yield* queue(askOf(at));
+            yield* held.hook({ trouble: Option.some({ _tag: "Unclear", applies: false }) });
+            yield* merge(world);
+            yield* held.hook({ trouble: Option.none() });
+            const [left] = yield* onTheirWay;
+            yield* withdraw(withdrawalOf(at));
+            yield* pushTarget(world, "one");
+            yield* after(
+              cut,
+              Effect.gen(function* () {
+                raced += 1;
+                yield* pointBranch(world.repository, world.target, Option.some(world.base));
+
+                if (left !== undefined) {
+                  yield* land(at, left);
+                }
+
+                yield* merge(world);
+              }),
+            );
+            yield* merge(world);
+
+            if (raced === cut) {
+              expect(yield* mergesOf(world, at.c1), `after ${cut}`).toEqual([left?.as]);
+              expect((yield* mergedEntry(at.id))?.request, `after ${cut}: merged`).toBe("ask-1");
+              expect(yield* withdrawn(at.id), `after ${cut}: and not out`).toEqual([]);
+            }
+          }).pipe(Effect.provide(hostAndWorld(world.seed, settings)));
+        }
+
+        expect(raced, "the turn was caught in the middle").toBeGreaterThan(2);
+      }),
+  );
+
   const STEPS = [
     "turn",
     "killed turn",
+    "killed as it moves",
     "ask",
     "late move",
     "push the target",
@@ -1187,6 +1232,7 @@ describe("the local host's queue: taking an entry out", () => {
     { drawn: queueScene, steps },
     ({ drawn, steps: all }) =>
       Effect.gen(function* () {
+        const held = yield* World;
         const at = yield* allowed(queueWorld(drawn));
         const { world } = at;
         const { ask, asked, look, settled } = taking(at);
@@ -1194,7 +1240,7 @@ describe("the local host's queue: taking an entry out", () => {
         let pushes = 0;
         yield* queue(askOf(at));
         const small = Effect.fnUntraced(function* (
-          name: Exclude<(typeof STEPS)[number], "turn" | "killed turn">,
+          name: Exclude<(typeof STEPS)[number], "turn" | "killed turn" | "killed as it moves">,
           pick: number,
         ) {
           switch (name) {
@@ -1240,13 +1286,19 @@ describe("the local host's queue: taking an entry out", () => {
               moment,
             );
             const ended = yield* Effect.exit(merge(world));
-            yield* World.use((held) => held.hook({ cut: Option.none() }));
+            yield* held.hook({ cut: Option.none() });
 
             // Whatever is on its way when its process dies may have been moving.
             if (Exit.isFailure(ended)) {
               moves.push(...(yield* onTheirWay));
               count("QW1 any", "killed");
             }
+          } else if (step === "killed as it moves") {
+            // The move is under way and nobody knows its end.
+            yield* held.hook({ trouble: Option.some({ _tag: "Unclear", applies: false }) });
+            yield* merge(world);
+            yield* held.hook({ trouble: Option.none() });
+            moves.push(...(yield* onTheirWay));
           } else {
             yield* small(step, pick);
           }
@@ -1488,7 +1540,8 @@ describe("the local host's queue: taking an entry out", () => {
       }).pipe(Effect.provide(hostAndWorld(fixed.world.seed, settings))),
   );
 
-  // QW4, who did it. Plant: answer with this host's own account; keep the last asker of an entry on its way.
+  // QW4, who did it. Plant: answer with this host's own account; keep the last asker of an entry on its way; forget the asker when the
+  // merge is saved again.
   it.effect(
     "QW4 scenario: the host says which account and which request took an entry out, waiting or on its way, and keeps the first; a row that names neither reads as nobody known",
     () =>
@@ -1514,6 +1567,10 @@ describe("the local host's queue: taking an entry out", () => {
 
             if (state === "on its way") {
               expect(yield* withdrawn(at.id), "not out yet").toEqual([]);
+              // One more turn dies as it moves. What was asked stays asked.
+              yield* held.hook({ trouble: Option.some({ _tag: "Unclear", applies: false }) });
+              expect(wordOf(yield* merge(world))).toBe("WriteMayHaveApplied");
+              yield* held.hook({ trouble: Option.none() });
               yield* pushTarget(world, "one");
               yield* merge(world);
             }
