@@ -153,11 +153,12 @@ const take = Effect.fnUntraced(function* (
       const answer = yield* tickets.editCriterion(again(), edit);
       expect(answer).toMatchObject({ revision: expected + 1 });
     }).pipe(Effect.provideContext(live)),
-    /** Somebody gives the ticket to the project's first member. */
+    /** Somebody gives the ticket to the project's first member, or on to the second one. */
     assign: Effect.gen(function* () {
-      const { assignmentVersion, revision } = yield* today;
-      const assignee = { _tag: "human", id: "member" } as const;
-      const expected = { assignmentVersion };
+      const { assignee: before, assignmentVersion, revision } = yield* today;
+      const id = before?.id === "member" ? "friend" : "member";
+      const assignee = { _tag: "human", id } as const;
+      const expected = { assignmentVersion, ...(before ? { assignee: before } : {}) };
       const change = { _tag: "assign", ticket, expected, assignee } as const;
       const { senders: chain, ...origin } = again();
       const { assigning } = yield* tickets.bind({
@@ -334,7 +335,7 @@ it.effect.prop(
         expect(yield* now).toEqual({ _tag: "yes" });
         const done = new Set<string>();
         // Every run hears each of the three answers, unless its job ended early.
-        for (const move of ["assign", ...moves, "reword", "release"] as const) {
+        for (const move of ["assign", "assign", ...moves, "reword", "release"] as const) {
           yield* job.moves[move];
           done.add(move);
           expect(yield* now).toEqual(
