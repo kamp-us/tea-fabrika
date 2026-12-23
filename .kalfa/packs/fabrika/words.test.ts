@@ -157,6 +157,7 @@ const sentences = [
   "The plan check was refused.",
   "Verify the plan and its inputs before continuing.",
   "Choose which plan to check.",
+  "This kalfa has no plan_work, so it cannot check the saved plan. Install a kalfa that has it.",
 ];
 /** Why planning ended without a plan. The words are the approved table of ticket 3837, with the five of its second amendment last. */
 const unplanned = [

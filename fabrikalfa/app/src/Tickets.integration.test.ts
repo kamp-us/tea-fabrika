@@ -938,7 +938,9 @@ it.effect.prop(
         // Asked with the ticket as it is now, and as it was before the plan.
         for (const asked of [brief, filed])
           expect(yield* says(host, asked)).toEqual(
-            ending("blocked", { why: "Verify the plan and its inputs before continuing." }),
+            ending("blocked", {
+              why: "This kalfa has no plan_work, so it cannot check the saved plan. Install a kalfa that has it.",
+            }),
           );
       }),
     ),
