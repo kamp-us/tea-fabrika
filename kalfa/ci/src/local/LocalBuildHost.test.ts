@@ -13,7 +13,6 @@ import {
   Effect,
   Fiber,
   Exit,
-  type FileSystem,
   Layer,
   Logger,
   Option,
@@ -21,7 +20,6 @@ import {
   Scope,
   Stream,
 } from "effect";
-import type { ChildProcessSpawner } from "effect/process";
 import { TestClock } from "effect/testing";
 
 import { type BuildId, JobName, Report } from "../Build.ts";
@@ -54,12 +52,13 @@ import {
 } from "./LocalBuildHost.test-support.ts";
 import * as Store from "./Store.ts";
 
-it("P1 type: the client needs the repository and the independent host needs process and file services", () => {
+// Plant: give `serve` a runner of its own.
+it("P1 R9 type: the client needs the repository, and the independent host needs a runner for its jobs and gives none", () => {
   expectTypeOf<ReturnType<typeof Local.layer>>().toEqualTypeOf<
     Layer.Layer<BuildHost | Local.Builds, HostError, Repository>
   >();
   expectTypeOf<ReturnType<typeof Local.serve>>().toEqualTypeOf<
-    Effect.Effect<never, HostError, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem>
+    Effect.Effect<never, HostError, Local.JobRunner>
   >();
 });
 

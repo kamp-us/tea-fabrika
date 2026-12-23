@@ -1,10 +1,7 @@
 import { Program, Tool } from "@kalfa/program";
 
 const { Schema } = Program;
-// A full commit id, as git prints it. The pack depends on the program package alone, so the form is written here.
-const Commit = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u)).annotate({
-  identifier: "commit",
-});
+const Commit = Program.CommitId;
 // Null means the host could not say who canceled.
 const Account = Schema.NullOr(Schema.NonEmptyString).annotate({ identifier: "account" });
 const CommitBody = Schema.Struct({ commit: Commit });

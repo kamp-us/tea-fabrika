@@ -1,6 +1,6 @@
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import { ChangeRequest, Check, CodeHost } from "@kalfa/codehost";
+import { ChangeRequest, Check, CodeHost, Errors } from "@kalfa/codehost";
 import * as Local from "@kalfa/codehost/local";
 import { source } from "@kalfa/fabrika";
 import * as changerequest from "@kalfa/fabrika/changerequest";
@@ -19,11 +19,19 @@ import * as Identity from "@kalfa/identity/ledger";
 import { child, EntryId, EntryName, Ledger, RemoteLedger, Revision } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { BranchHosts, ChangeHosts, QueueHosts, Script, SendDoor, Tree } from "@kalfa/os";
+import {
+  AcceptedEdits,
+  BranchHosts,
+  ChangeHosts,
+  QueueHosts,
+  Script,
+  SendDoor,
+  Tree,
+} from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
-import { Program } from "@kalfa/program";
+import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import {
   Context,
@@ -32,6 +40,7 @@ import {
   FileSystem,
   Layer,
   Option,
+  Redacted,
   Result,
   Schema,
   Stream,
@@ -39,7 +48,7 @@ import {
 import { Digest } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
-import { gitSettings, repository, write } from "./Changes.test-support.ts";
+import { editsOf, gitSettings, repository, write } from "./Changes.test-support.ts";
 import { installChanges } from "./Changes.ts";
 import {
   computer,
@@ -54,6 +63,7 @@ import {
 import { deliveryHost, main, seeder } from "./Delivery.test-support.ts";
 import { installDelivery } from "./Delivery.ts";
 import { mergesOf } from "./Merges.ts";
+import { isWithin } from "./Reservations.ts";
 import { TicketAdmission, tracker } from "./Tracker.ts";
 
 const poll = Duration.millis(20);
@@ -205,6 +215,7 @@ const scene = Effect.gen(function* () {
     Git.point(Result.getOrThrow(Git.add(seeded.store, root)), Ref.toRef(main), root.id),
   );
   const git = Context.get(yield* Layer.build(Git.layer(store, gitSettings)), Repository);
+  const edits = editsOf(git);
   const host = yield* deliveryHost(git, Sqlite.fromNodeSqlite(yield* database(":memory:")));
   yield* host.setRule(".github/**");
   const { local } = host;
@@ -221,6 +232,16 @@ const scene = Effect.gen(function* () {
         opener: Effect.succeed(Context.get(local, CodeHost.OpenWriter)),
       }),
     ),
+    // The job a request names is its script's own process, and the request comes from a step inside it.
+    Context.add(AcceptedEdits, {
+      find: (tx, asked) =>
+        isWithin(tx, Process.Id.make(asked.job), asked.issuer).pipe(
+          Result.mapError(
+            () => new Errors.HostUnreadable({ cause: Redacted.make("no process rows") }),
+          ),
+          Result.flatMap((inside) => (inside ? edits.service.find(tx, asked) : Result.succeedNone)),
+        ),
+    }),
   );
   const pack = yield* packed;
   const { caller, device } = yield* mounted(file, pack, true);
@@ -419,7 +440,7 @@ const scene = Effect.gen(function* () {
           return Context.merge(
             yield* changes.services(opened),
             yield* delivery.services(opened),
-          ).pipe(Context.merge(ticketServices(opened)));
+          ).pipe(Context.merge(ticketServices(opened)), Context.add(Tree, tree));
         }),
     ).pipe(Effect.provideService(Tree, tree));
     yield* Effect.addFinalizer(() => Effect.sync(() => void (holder = undefined)));
@@ -528,7 +549,7 @@ const scene = Effect.gen(function* () {
     Check.postCheck(repository, commit, { name: Check.CheckName.make("ci"), state: "Passed" }).pipe(
       Effect.provideContext(local),
     );
-  return { ...host, open, rows, file: file1, passes, tickets, base: root.id };
+  return { ...host, edits, open, rows, file: file1, passes, tickets, base: root.id };
 });
 const Started = Schema.Struct({
   id: Target.fields.id,
@@ -559,18 +580,22 @@ for (const down of [true, false])
                 (all) => all[0],
               ),
             );
-            const commits = [{ message: "help", edit: write("help", "1") }];
+            const asker = { job: to.id, turn: "t1" };
+            const made = [{ message: "help", edit: write("help", "1") }];
+            const commits = yield* f.edits.accept(asker, f.base, made);
             const opened = { title: "Help", description: "", base: f.base, commits };
-            yield* app.send(to, "go", "go", { job: to.id, turn: "t1", ...opened });
+            yield* app.send(to, "go", "go", { ...asker, ...opened });
             return { to, target, first: yield* app.pushed(1) };
           }),
         );
         // Another sender answers the fix, and nobody has a prompt open from here on.
         const life = Effect.gen(function* () {
           const app = yield* f.open("second");
-          const commits = [{ message: "fix", edit: write("help", "2") }];
+          const asker = { job: to.id, turn: "t2" };
           const parent = first.commit;
-          yield* app.send(to, "more", "more", { job: to.id, turn: "t2", parent, commits });
+          const made = [{ message: "fix", edit: write("help", "2") }];
+          const commits = yield* f.edits.accept(asker, parent, made);
+          yield* app.send(to, "more", "more", { ...asker, parent, commits });
           const { commit } = yield* app.pushed(2);
           expect(yield* app.askers).toEqual([["member"], ["second"]]);
           yield* f.passes(commit);

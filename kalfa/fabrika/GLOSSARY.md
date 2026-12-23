@@ -17,6 +17,11 @@ _Avoid_: chunk, page, section
 Text added after a plan's last **Part**. The later one counts.
 _Avoid_: edit, amendment, patch
 
+**Verdict**:
+What an agent answered after it read one commit: approved, or changes with notes. An answer that is not clearly one of
+them is no verdict.
+_Avoid_: review (that is a person's), approval
+
 **Reservation**:
 The exclusive right of one job to hold a kind of work on a ticket until that job ends.
 _Avoid_: assignment, lease

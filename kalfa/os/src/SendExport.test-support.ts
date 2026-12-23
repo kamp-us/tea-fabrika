@@ -20,6 +20,7 @@ import {
 import { TestClock } from "effect/testing";
 
 import { job, line } from "./Confirmation.test-support.ts";
+import { bare } from "./Given.test-support.ts";
 import { SendDoor, Tree } from "./index.ts";
 import { delivery, started } from "./node.test-support.ts";
 import { lab, nameOf } from "./Pause.test-support.ts";
@@ -227,7 +228,7 @@ export const rig = Effect.fnUntraced(function* (
       id(),
       undefined,
       undefined,
-      () => worker,
+      bare(() => worker),
     );
     /** What `ps` answers this reader. */
     const jobs = Effect.gen(function* () {

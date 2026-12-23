@@ -182,6 +182,7 @@ const agentsSide = Effect.fnUntraced(function* (
     containers: containers(folder, spawner),
     spec: { image },
     fill: () => Effect.void,
+    unpublished: () => Effect.succeed("unread"),
     harnesses: {
       first: {
         harness: {

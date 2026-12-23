@@ -4,17 +4,19 @@ import type { Program } from "@kalfa/program";
 import { Effect, Layer } from "effect";
 
 import { Agents } from "./Agents.ts";
+import type { AgentsUnavailable } from "./ledger/history.ts";
+import { digestOf } from "./mac/binding.ts";
 import { guard, guardApart, type Host, type Local, type Sessions } from "./mac/guard.ts";
-import type { SessionHome } from "./mac/homes.ts";
+import type { Finished, SessionHome } from "./mac/homes.ts";
 import { type ProjectSide, summonsFrom } from "./mac/project.ts";
 import { summonsHere, type Summons, turnsOver } from "./program/host.ts";
 import { type Origin, type PrivateRequest, prepareIssue } from "./program/work.ts";
 import type { NoSession } from "./values.ts";
 
 export type { Host, Local, Sessions } from "./mac/guard.ts";
-export type { SessionHome } from "./mac/homes.ts";
+export type { Finished, Leftover, SessionHome } from "./mac/homes.ts";
 export { Allowed, Ask, projectSide, type ProjectSide, Summoned } from "./mac/project.ts";
-export { Sentence } from "./mac/words.ts";
+export { keptWords, Sentence } from "./mac/words.ts";
 export type { Origin, Requested } from "./program/work.ts";
 
 /** Install once for the process that starts the agents, with a private book. Each job gets a home of its own when its first
@@ -35,15 +37,18 @@ export const makeApart = <D extends Program.Declaration, S>(
   host: Host<D, S>,
   local: Local,
   project: ProjectSide,
-) => joined(book, guardApart(book, host, local, project), summonsFrom(project));
+) =>
+  Effect.flatMap(guardApart(book, host, local, project), (checked) =>
+    joined(book, checked, summonsFrom(project)),
+  );
 
 const joined = Effect.fnUntraced(function* <D extends Program.Declaration, S, R>(
   book: Ledger["Service"],
-  checked: ReturnType<typeof guardApart<D, S>>,
+  checked: Effect.Success<ReturnType<typeof guardApart<D, S>>>,
   summons: Summons<R>,
 ) {
   const agents = yield* Effect.provide(Agents, yield* Layer.build(Agents.layer(checked.rows)));
-  const turns = yield* turnsOver(book, checked.callbacks, summons).pipe(
+  const { release, ...turns } = yield* turnsOver(book, checked.callbacks, summons).pipe(
     Effect.provideService(Agents, checked.protect(agents)),
   );
   const issue = Effect.fnUntraced(function* (origin: Origin, request: PrivateRequest) {
@@ -63,5 +68,31 @@ const joined = Effect.fnUntraced(function* <D extends Program.Declaration, S, R>
         Effect.catchTag(["AgentsUnavailable", "AgentsRefused"], Effect.die),
         Effect.withTracerEnabled(false),
       );
-  return { ...turns, issue, home };
+  /** A home that is going away has no session to open again. Without this its start would fail with a reason that says less. */
+  const reopen: typeof turns.reopen = (origin, reference) =>
+    Effect.flatMap(digestOf(origin), (digest) =>
+      checked.homes.standing(digest, turns.reopen(origin, reference)),
+    ).pipe(Effect.withTracerEnabled(false));
+  /**
+   * The end of a job: removes its container and its files once all its work is published, and else says why they stay. It
+   * closes a session that has nothing to do, so a kept job needs `reopen` before its next prompt. Right after a turn that
+   * takes up to a minute, for a cost that comes late. Ask again whenever you like: a removal that was cut goes on, and a home
+   * that is `lost` stays on the list, since nobody can prove what was in it. Jobs may finish at the same time, but each opens
+   * a container for a moment, so limit how many do. `NoSession` for a job without a home, and for another caller. Like `home`,
+   * it does not ask who may, and it tells nobody.
+   */
+  const finish = (origin: Origin): Effect.Effect<Finished, NoSession | AgentsUnavailable> =>
+    checked.homes
+      .finish(origin, release(origin))
+      .pipe(Effect.catchTag("AgentsRefused", Effect.die), Effect.withTracerEnabled(false));
+  /** The jobs whose home is still on this computer, each as `finish` takes it. Why one stays only `finish` can say. */
+  const kept: Effect.Effect<readonly Origin[], AgentsUnavailable> = checked.homes.kept.pipe(
+    // A read asks the book to keep nothing, so there is nothing to refuse.
+    Effect.catchTag("AgentsRefused", Effect.die),
+    Effect.withTracerEnabled(false),
+  );
+  yield* checked.homes
+    .goOn(checked.callbacks.failure)
+    .pipe(Effect.withTracerEnabled(false), Effect.forkScoped);
+  return { ...turns, reopen, issue, home, finish, kept };
 });
