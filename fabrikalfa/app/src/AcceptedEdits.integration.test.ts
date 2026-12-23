@@ -6,7 +6,7 @@ import { type Entry, EntryId, Revision, type Transaction } from "@kalfa/ledger";
 import { Script } from "@kalfa/os";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Array, Effect, Option, Result } from "effect";
+import { Array, Effect, Option, Record, Result } from "effect";
 import { Digest } from "effect/crypto";
 
 import {
@@ -20,6 +20,7 @@ import { project } from "./CI.test-support.ts";
 import { acceptedEdits } from "./Edits.ts";
 import { really } from "./EditsReal.test-support.ts";
 import { gitSettings } from "./LocalGit.ts";
+import { isWithin } from "./Reservations.ts";
 
 type Job = Effect.Success<ReturnType<Life["start"]>>;
 type Asked = Parameters<typeof acceptedEdits.find>[1];
@@ -200,7 +201,8 @@ const copy = (tx: Transaction, name: string, rows: readonly Pick<Entry, "type" |
 const LONG = 600_000;
 
 // Plants: compare with the message's `job` alone; leave out the look for a `verified` row; find by the commits alone; find by the job alone; take an edit
-// that holds one of the commits; read one project's rows whichever is named; give nothing for a row that does not read.
+// that holds one of the commits; read one project's rows whichever is named; give nothing for a row that does not read; give nothing for a named edit
+// that does not read; take a sender that the job runs inside.
 it.live(
   "N12 the edit a sender may name is the checked one of its own job's named turn, with each named commit in it, also once its process has ended, and a row that does not read is a failure and never a no",
   () =>
@@ -240,6 +242,8 @@ it.live(
           commits: Array.map(is.commits, ({ commit }) => commit),
         };
         const others = all.filter((each) => each !== accepted);
+        const answers: Record<string, unknown> = {};
+        // The row's own check stops all of these but the last, whose tree only the read of the named edit checks.
         for (const [n, [what, rows]] of Object.entries({
           "a row of no kind": [...all, { type: "accepted", body: { _tag: "later" } }],
           "a row with a field nobody knows": [
@@ -265,6 +269,16 @@ it.live(
               },
             },
           ],
+          "a tree that is none": [
+            ...others,
+            {
+              type: "accepted",
+              body: {
+                ...row,
+                edit: { ...edit, commits: edit.commits.map((each) => ({ ...each, tree: "main" })) },
+              },
+            },
+          ],
         } as Record<string, readonly Pick<Entry, "type" | "body">[]>).entries()) {
           const broken = `broken-${n}` as typeof project;
           const answer = yield* ledger.transaction((tx) => {
@@ -273,12 +287,38 @@ it.live(
               found: acceptedEdits.find(tx, { ...mine, project: broken, issuer: jobs.a.ids.deep }),
             };
           });
-          expect(answer.found, what).toMatchObject({
-            _tag: "Failure",
-            failure: { _tag: "HostUnreadable" },
+          answers[what] = Result.match(answer.found, {
+            onFailure: ({ _tag }) => _tag,
+            onSuccess: ({ _tag }) => _tag,
           });
         }
-        // The same for a step of the job that does not read.
+        expect(answers).toEqual(Record.map(answers, () => "HostUnreadable"));
+        // A process that the job itself runs inside is not in the job. No real job of a builder has one, so its row is made here.
+        const around = Process.Id.make("00000000-0000-4000-8000-0000000000bb");
+        const outer = yield* ledger.transaction((tx) => {
+          const step = "steps/made";
+          const starting = { id: jobs.a.ids.job, parent: { id: around } };
+          copy(tx, step, [{ type: "starting", body: starting }]);
+          const own = ProcessLedger.streamOf(Script.childName(around, 0));
+          const at = (stream: string) => (stream === own ? step : stream);
+          const made: Transaction = {
+            ...tx,
+            head: (stream) => tx.head(at(stream)),
+            read: (stream, ...rest) => {
+              const page = tx.read(at(stream), ...rest);
+              return { ...page, entries: page.entries.map((each) => ({ ...each, stream })) };
+            },
+          };
+          return {
+            runsInside: isWithin(made, around, jobs.a.ids.job),
+            found: [around, jobs.a.ids.job].map((issuer) =>
+              found(acceptedEdits.find(made, { ...mine, project, issuer })),
+            ),
+          };
+        });
+        expect(outer.runsInside).toEqual(Result.succeed(true));
+        expect(outer.found).toEqual([undefined, is]);
+        // A step of the job that does not read is a failure too.
         const answer = yield* ledger.transaction((tx) => {
           const name = ProcessLedger.streamOf(Script.childName(jobs.a.ids.job, 1));
           const gap: Transaction = {
