@@ -2,6 +2,7 @@
 // pack, a program of the host with a declaration, and one with none.
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
+import { Door } from "@kalfa/kernel";
 import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
 import { Process, Program } from "@kalfa/program";
@@ -19,6 +20,7 @@ import {
   Schema,
   SchemaGetter,
   SchemaTransformation,
+  Scope,
   Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
@@ -28,8 +30,17 @@ import { connectionsOf } from "./Connections.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
 import { InspectDeps, InspectHelp, inspector } from "./Inspect.ts";
 import { bin } from "./InspectHost.ts";
-import { delivery, disk, fileOf, seed } from "./node.test-support.ts";
-import { openWith } from "./node.ts";
+import {
+  allowed,
+  delivery,
+  disk,
+  fileOf,
+  installation,
+  isolated,
+  seed,
+  target,
+} from "./node.test-support.ts";
+import { open, openWith } from "./node.ts";
 import { build, native, root, script, version } from "./Pack.test-support.ts";
 import { FlowSteps } from "./programs/Flow.ts";
 import { depth, lab, nameOf } from "./ProjectStart.test-support.ts";
@@ -901,6 +912,52 @@ it.effect.prop(
     expect(n.heard).toEqual(["worker:early", "worker:hello", "worker:hello"]);
   }, Effect.scoped),
   depth,
+);
+
+// Plant: run the registry in the scope of whoever opens the project.
+it.effect(
+  "C9 scenario: an open that fails after its processes began leaves nothing of them in its caller's scope",
+  () =>
+    Effect.gen(function* () {
+      const file = yield* fileOf;
+      const program = Program.make("waits").pipe(Program.inputs(Schema.Int, () => Effect.void));
+      // The open looks at `shell` more than once, and the last time is after its registry is open.
+      let looks = 0;
+      let last = Infinity;
+      const options = {
+        ...installation(file, () => Effect.void),
+        programs: [program],
+        get shell() {
+          if (++looks === last) throw new Error("the open fails");
+          return {};
+        },
+      } as const;
+      yield* Effect.scoped(
+        Effect.flatMap(open(options), (p) => p.start(target, { name: target.name, program })),
+      );
+      last = looks;
+      looks = 0;
+      const caller = yield* Scope.make();
+      const left = () => {
+        const { state } = caller;
+        if (state._tag !== "Open") return 0;
+        return state.finalizers?.size ?? Number(state.finalizer !== undefined);
+      };
+      const again = open(options).pipe(Scope.provide(caller));
+      expect(yield* Effect.flip(again)).toMatchObject({ reason: "program" });
+      expect(looks).toBe(last);
+      expect(left()).toBe(0);
+      // It gave up the file too, and an open that succeeds is one thing to close.
+      last = Infinity;
+      yield* again;
+      expect(left()).toBe(1);
+      yield* Scope.close(caller, Exit.void);
+    }).pipe(
+      Effect.provideService(Door, allowed),
+      Effect.provideService(SendDoor, isolated),
+      Effect.scoped,
+      Effect.provide(NodeServices.layer),
+    ),
 );
 
 // Plant: leave the look at the installer's answer out.

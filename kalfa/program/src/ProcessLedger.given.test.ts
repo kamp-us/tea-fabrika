@@ -17,11 +17,12 @@ import {
   Schema,
   SchemaGetter,
   Scope,
+  Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
 
 import { check } from "./InboxLedger.test-support.ts";
-import { Journal, Process, Program, Supervisor } from "./index.ts";
+import { Journal, Process, Program, State, Supervisor } from "./index.ts";
 import { entriesOf, memoryLedger } from "./JournalLedger.test-support.ts";
 import { ProcessLedger } from "./ledger.ts";
 import { mail, on, place, ready } from "./ProcessLedger.recover.test-support.ts";
@@ -56,13 +57,23 @@ const Said = Schema.String.pipe(
   }),
 );
 
-/** What a program's own argument code could reach each time it ran. */
+/** What a program's own argument code could reach each time it ran, and what the cleanup it left could reach. */
 interface Read {
   readonly who: string;
-  readonly at: "decode" | "encode" | "check";
+  readonly at: "decode" | "encode" | "check" | "end";
   readonly values: readonly unknown[];
   readonly runtime: boolean;
 }
+/** Leaves a cleanup with the scope around it, if there is one. */
+const leaves = (end: (context: Context.Context<never>) => void) =>
+  Effect.gen(function* () {
+    const scope = yield* Effect.serviceOption(Scope.Scope);
+    if (Option.isNone(scope)) return;
+    const note = Effect.contextWith((context: Context.Context<never>) =>
+      Effect.sync(() => end(context)),
+    );
+    yield* Effect.addFinalizer(() => note).pipe(Effect.provideService(Scope.Scope, scope.value));
+  });
 /** An argument whose program notes what is around it as it writes, reads or checks one. */
 const noting = (reads: Read[], who: string) => {
   const note = (at: Read["at"], context: Context.Context<never> | undefined) => {
@@ -74,7 +85,10 @@ const noting = (reads: Read[], who: string) => {
     SchemaGetter.transformEffect((text: string) =>
       Effect.contextWith((context: Context.Context<never>) => {
         note(at, context);
-        return Effect.succeed(text);
+        return Effect.as(
+          leaves((around) => note("end", around)),
+          text,
+        );
       }),
     );
   return Schema.String.pipe(
@@ -118,12 +132,16 @@ const Work = Schema.Literals(["look", "fall", "child", "sleep", "die", "tell"]).
   actions: [],
 });
 const nameOf = Process.Name.make;
+const Kept = State.make("kept", { schema: Schema.String, defaultValue: () => "" });
 
 const world = (
   argument: (who: string) => Schema.Codec<string, string, unknown, unknown> = () => Schema.String,
   needs: Program.Declaration["needs"] = [],
+  input: (who: string) => Schema.Codec<string, string, unknown, unknown> = () => Work,
 ) => {
   const looks: Look[] = [];
+  /** What each cleanup of a program could reach when it ran. */
+  const ends: Pick<Look, "who" | "at" | "values">[] = [];
   const looked = (who: string, at: Look["at"], word?: unknown) =>
     Effect.contextWith((context: Context.Context<never>) =>
       Effect.gen(function* () {
@@ -141,15 +159,19 @@ const world = (
           recipient,
           build,
         });
+        yield* leaves(({ mapUnsafe: left }) =>
+          ends.push({ who, at, values: keys.flatMap((key) => left.get(tags[key].key) ?? []) }),
+        );
       }),
     );
   let fallen = false;
   let ill = true;
+  let acts = false;
   let kid: ProcessLedger.ChildSpec<Program.Any> | undefined;
   const load = (who: string, name: string) => {
     const declaration = Program.make(name, {
       args: { said: argument(who) as Schema.Codec<string, string> },
-      inputs: { work: Work },
+      inputs: { work: (input(who) as Schema.Codec<string, string>).annotate({ actions: [] }) },
       outputs: { n: Schema.Int },
       events: {},
       startup: { actions: [] },
@@ -162,6 +184,7 @@ const world = (
         work: (act, { args }) =>
           Effect.gen(function* () {
             yield* looked(who, "step", args.said);
+            yield* Kept.set(act);
             if (act === "fall" && !fallen) {
               fallen = true;
               return yield* Effect.die("fell");
@@ -176,7 +199,18 @@ const world = (
             if (act === "tell") yield* Process.send(nameOf("kid"), "told");
           }) as Effect.Effect<void>,
       },
-      outputs: () => Effect.as(looked(who, "output"), { n: 1 }),
+      outputs: () =>
+        Effect.gen(function* () {
+          yield* looked(who, "output");
+          if (acts) {
+            const journal = yield* Effect.serviceOption(Journal);
+            if (Option.isSome(journal)) yield* Effect.exit(journal.value.open("stray"));
+            const process = yield* Effect.serviceOption(Process);
+            if (Option.isSome(process))
+              yield* Effect.exit(process.value.startChild(kid!, { id: "stray" }));
+          }
+          return { n: 1 };
+        }) as Effect.Effect<{ n: number }>,
     });
     return Program.supervise(Result.getOrThrow(Program.bind({ declaration, implementation })), {
       restart: ProcessLedger.restartAfter([0, 0]),
@@ -249,15 +283,28 @@ const world = (
   const heal = () => {
     ill = false;
   };
-  return { looks, programs, open, start, send, quiet, heal };
+  /** From here on outputs open a journal and start a child, with what they find for it. */
+  const act = () => {
+    acts = true;
+  };
+  return { looks, ends, programs, open, start, send, quiet, heal, act };
 };
 
+/** A message that waits when a version changes. The next version has to be able to read it. */
+const waiting = {
+  revision: Number.MAX_SAFE_INTEGER,
+  position: Number.MAX_SAFE_INTEGER,
+  type: "message",
+  body: { _tag: "work", data: "look" },
+};
 /** Every way a process of this place comes to run: started by the app, by a step, after a fall, under another version, after a reopen. */
 const everyWay = Effect.fnUntraced(function* (
   w: ReturnType<typeof world>,
   opener: Context.Context<never>,
   caller: Context.Context<never>,
   contextOf?: (program: object) => Context.Context<never>,
+  /** How the next version reads the state that the one before it saved. */
+  saved: Schema.Codec<string, string, unknown, unknown> = Schema.String,
 ) {
   const ledger = yield* memoryLedger();
   const stage: number[] = [];
@@ -282,13 +329,16 @@ const everyWay = Effect.fnUntraced(function* (
           to: "2",
           program: w.programs.two,
           decide: (check) =>
-            Effect.map(check.fits([], 0), (fits) => (fits ? "selected" : "refused")),
+            Effect.map(
+              check.fits([waiting], 0, () => saved),
+              (fits) => (fits ? "selected" : "refused"),
+            ),
         }),
       );
       expect(moved).toBe(true);
       yield* call(w.send(service, "main", "look", "after"));
       stage.push(w.looks.length);
-      yield* Scope.close(scope, Exit.void);
+      yield* Scope.close(scope, Exit.void).pipe(Effect.provideContext(opener));
     }),
   );
   return { ledger, stage };
@@ -338,6 +388,13 @@ it.effect.prop(
         // A setting is as it was when the registry opened.
         expect(wait).toBe(7);
       }
+      expect(new Set(w.ends.map(({ who, at }) => who + " " + at))).toEqual(
+        new Set(w.looks.map((look) => look.who + " " + look.at)),
+      );
+      for (const { who, at, values } of w.ends)
+        expect(values, who + " " + at + " cleanup").toEqual(
+          said(who, drawn[who as keyof typeof drawn]),
+        );
       expect(new Set(w.looks.slice(0, stage[0]).map(({ who }) => who))).toEqual(
         new Set(["one", "kid"]),
       );
@@ -431,7 +488,7 @@ it.effect.prop(
 
 // Plants: leave out what the program is given; run every read with it, given or not.
 it.effect.prop(
-  "C6 property: outputs run with what their program is given, whoever reads them, and with the reader's services when the read names nothing",
+  "C6 property: outputs run and clean up with what their program is given, whoever reads them, and with the reader's services when the read names nothing",
   { one: held, reader: held, history: Arbitrary.schema(Schema.Boolean) },
   ({ one, reader, history }) =>
     Effect.gen(function* () {
@@ -449,6 +506,7 @@ it.effect.prop(
           yield* w.quiet;
           for (const services of [given!(w.programs.one), undefined]) {
             w.looks.length = 0;
+            w.ends.length = 0;
             const { read } = yield* ledger.transaction((tx) => ({
               read: ProcessLedger.observation(
                 tx,
@@ -466,14 +524,16 @@ it.effect.prop(
             const { outputs } = Option.getOrThrow(
               yield* read.pipe(Effect.provideContext(from("reader", reader))),
             );
+            // A read cleans up after itself, with what the program is given. The project stays open.
+            if (services)
+              expect(w.ends.map(({ at, values }) => [at, values])).toEqual(
+                history ? [] : [["output", said("one", one)]],
+              );
             // The history of its requests needs nothing that the program shows, so none of its code runs.
             expect(outputs).toEqual(history ? {} : { n: 1 });
             expect(w.looks.map(({ at, values }) => [at, values])).toEqual(
               history ? [] : [["output", services ? said("one", one) : said("reader", reader)]],
             );
-            // With what it is given it is still known as the process it is, and as its build.
-            for (const { recipient, build } of services ? w.looks : [])
-              expect([recipient, build]).toEqual([id, { registration: "main", version: "1" }]);
           }
         }),
       );
@@ -487,6 +547,71 @@ it.effect.prop(
         }),
       );
       expect(told).toBe(false);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: tell `opened` all that a process starts from.
+it.effect.prop(
+  "C6 property: outputs read from outside find no part of the runtime that starts, sends or writes, and save nothing",
+  { one: held, reader: held },
+  ({ one, reader }) =>
+    Effect.gen(function* () {
+      const w = world();
+      let given: ((program: object) => Context.Context<never>) | undefined;
+      const ledger = yield* Ledger.pipe(Effect.provide(MemoryLedger.layer()));
+      yield* on(
+        ledger,
+        Effect.gen(function* () {
+          const service = yield* w.open(
+            ledger,
+            () => from("one", one),
+            (of) => {
+              given = of;
+            },
+          );
+          const { id } = ready(yield* w.start(service));
+          yield* w.quiet;
+          const saved = Effect.gen(function* () {
+            const names = yield* Stream.runCollect(ledger.streams(""));
+            return yield* Effect.forEach(names, (name) =>
+              Effect.map(entriesOf(ledger, name), (rows) => [name, rows.length]),
+            );
+          });
+          const before = yield* saved;
+          w.looks.length = 0;
+          w.act();
+          const { read } = yield* ledger.transaction((tx) => ({
+            read: ProcessLedger.observation(tx, {
+              name: nameOf("main"),
+              id,
+              program: w.programs.one,
+              version: "1",
+              given: given!(w.programs.one),
+            }),
+          }));
+          const { outputs } = Option.getOrThrow(
+            yield* read.pipe(
+              Effect.provideContext(from("reader", reader)),
+              Effect.provideService(Process, service),
+            ),
+          );
+          expect(outputs).toEqual({ n: 1 });
+          const [look] = w.looks;
+          expect(look).toMatchObject({ recipient: undefined, build: undefined });
+          expect(look!.keys).toContain(Clock.Clock.key);
+          for (const { key } of [
+            Process,
+            Journal,
+            Supervisor,
+            Program.AskWait,
+            ProcessLedger.Recipient,
+          ])
+            expect(look!.keys).not.toContain(key);
+          yield* w.quiet;
+          expect(yield* saved).toEqual(before);
+        }),
+      );
     }).pipe(Effect.scoped),
   depth,
 );
@@ -530,12 +655,13 @@ it.effect(
 // Plants: write or read the arguments of a start with the caller's services, those of a saved job with the opener's, and those of another
 // version with the life's.
 it.effect.prop(
-  "C7 property: a program's argument code runs with what the program is given, and never with the services of who starts, checks, changes or opens it",
+  "C7 property: a program's argument, input and state code runs and cleans up with what the program is given, and never with the services of who starts, checks, changes, opens or closes it",
   { one: held, two: held, kid: held, opener: held, caller: held },
   ({ one, two, kid, opener, caller }) =>
     Effect.gen(function* () {
       const reads: Read[] = [];
-      const w = world((who) => noting(reads, who));
+      const code = (who: string) => noting(reads, who);
+      const w = world(code, [], code);
       const own: Readonly<Record<string, Held>> = { one, two, kid };
       const contextOf = (program: object) => {
         const who = Object.keys(own).find(
@@ -548,6 +674,7 @@ it.effect.prop(
         from("opener", opener),
         from("caller", caller),
         contextOf,
+        code("two"),
       );
       expect(stage).toHaveLength(2);
       const exact = (who: readonly string[], when: string) => {
@@ -575,7 +702,11 @@ it.effect.prop(
       exact(["one", "two", "kid"], "first");
       yield* on(
         ledger,
-        w.open(ledger, contextOf).pipe(Effect.provideContext(from("opener", opener))),
+        Effect.gen(function* () {
+          const scope = yield* Scope.fork(yield* Effect.scope);
+          yield* w.open(ledger, contextOf).pipe(Scope.provide(scope));
+          yield* Scope.close(scope, Exit.void);
+        }).pipe(Effect.provideContext(from("opener", opener))),
       );
       exact(["one", "kid"], "reopened");
       const { one: program } = w.programs;

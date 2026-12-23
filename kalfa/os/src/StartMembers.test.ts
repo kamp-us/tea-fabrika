@@ -6,6 +6,7 @@ import { Arbitrary, Context, Effect, Exit, Option, Schema, type Scope } from "ef
 
 import { Writer } from "./Given.test-support.ts";
 import { waitFor } from "./node.test-support.ts";
+import { version } from "./Pack.test-support.ts";
 import { id as newId } from "./Send.test-support.ts";
 import type { Choice } from "./Start.ts";
 import {
@@ -541,6 +542,53 @@ it.effect.prop(
       for (const use of [service, ...listed.map((key) => service[key]!)])
         expect(Exit.isSuccess(yield* p.as(newId(), use.call(turn)))).toBe(!extra);
       expect(p.seen).toHaveLength(extra ? 0 : listed.length + 1);
+    }),
+  ),
+  depth,
+);
+
+// SO9. Plant: leave the version out where a process that no line started is looked up.
+it.effect.prop(
+  "SO9 property: where two builds of one program list other members, a room's copy is answered as its own build lists them, and never as the other does",
+  some,
+  each(
+    () => [true, false],
+    Effect.fnUntraced(function* ({ id, turn }, older) {
+      // The other build lists none, so the project's service does not fit it. It stands before or after the one that lists them all.
+      const p = yield* project(id, undefined, all, (entries) => {
+        const entry = entries.get("/packs/fabrika/sync_tickets")!;
+        // Another program stands in for the other build, under the same registration.
+        const other = entries.get("/packs/fabrika/mirror")!;
+        const needs = other.declaration.needs.map(({ service, contract }) => ({
+          service,
+          contract,
+        }));
+        const bare: typeof other = {
+          ...other,
+          source: entry.source,
+          version: version(id + 2),
+          declaration: { ...other.declaration, needs },
+        };
+        const both: [string, typeof entry][] = [
+          ["/packs/other/sync_tickets", bare],
+          ["/packs/fabrika/sync_tickets", entry],
+        ];
+        const pairs = [...entries].filter(([, each]) => each !== entry && each !== other);
+        pairs.push(...(older ? both : both.reverse()));
+        return new Map(pairs);
+      });
+      yield* p.open;
+      const service = p.watch();
+      const { source, version: own } = p.entryOf("sync_tickets");
+      const as = <A, E>(build: string, call: Effect.Effect<A, E>) =>
+        call.pipe(
+          Effect.provideService(ProcessLedger.Recipient, newId()),
+          Effect.provideService(Writer, { registration: source.registration, version: build }),
+          Effect.exit,
+        );
+      for (const build of [own, version(id + 2)])
+        for (const use of [service, ...all.map((key) => service[key]!)])
+          expect(Exit.isSuccess(yield* as(build, use.call(turn)))).toBe(build === own);
     }),
   ),
   depth,
