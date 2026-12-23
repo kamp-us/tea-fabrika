@@ -78,7 +78,7 @@ const plain = ({ start, work, caller }: Origin): Origin => ({ start, work, calle
 const deny = () => new NoSession();
 /** It may be there at the next look. */
 const away = (what: string) => unavailable(new Unreachable({ cause: Redacted.make(what) }));
-/** Only who may refuses a prompt that never started. After any other failure it waits. */
+/** Only who may refuses a request that never started. After any other failure it waits. */
 const later =
   (prompt: Unstarted | boolean) =>
   <A, E extends { readonly _tag: string }, R>(check: Effect.Effect<A, E, R>) =>
@@ -175,8 +175,7 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
     const { refuse, allowed } = yield* ask({ origin: plain(origin), reference, action });
     // A step that runs again after a restart hands its prompt over before its process is up. It
     // would never be up if that stopped the step.
-    const starting = prompt === "starting" ? away("the agent's process") : deny();
-    const down = prompt === "queued" ? undefined : starting;
+    const down = prompt === "queued" ? undefined : prompt ? away("the agent's process") : deny();
     const auth = yield* may(origin, allowed, down, host.authorize(origin, action, prompt)).pipe(
       Effect.tapErrorTag("NoSession", () => tell(origin, refuse, { _tag: "access" }, prompt)),
       Effect.tap(() => Effect.sync(() => heard.get(key(origin))?.delete("access"))),
@@ -327,7 +326,7 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
           Effect.tapErrorTag("NoSession", () => tell(origin, refuse, { _tag: "access" }, prompt)),
           // No harness ran, so a change of the settings that came first costs the job nothing.
           Effect.catchTag("NoSession", (error) =>
-            action === "open" && !prompt ? Effect.die(error) : Effect.fail(error),
+            action === "open" && prompt !== "starting" ? Effect.die(error) : Effect.fail(error),
           ),
         );
       heard.delete(key(origin));
