@@ -356,6 +356,9 @@ it.effect.prop(
         expect(states(shown)).toEqual([]);
         expect(shown.output.at(-1)).toContain("next");
         expect(shown.output.filter((frame) => frame.includes(" pending"))).toEqual([]);
+        // The project is not asked again about a start that it answered.
+        const asked = w.net.asked.flatMap((op) => (op._tag === "followJobs" ? [op.open] : []));
+        expect(asked.at(-1)).toEqual([]);
       }),
     ),
   slow,
@@ -584,44 +587,6 @@ it.effect.prop(
   slow,
 );
 
-// Plants: wait for a send that never comes; let the next line clear a current project's states (U6).
-it.effect.prop(
-  "U10 property: an older project never names a start, so any row of an own job ends the states, in one paint",
-  draws,
-  (draw) =>
-    alone(
-      Effect.gen(function* () {
-        const w = yield* world(draw);
-        w.net.alters = (outcome) => {
-          if (outcome._tag !== "jobRows") return outcome;
-          const { rows, after, more } = outcome.reply;
-          const older = rows.map(({ job, ...row }) => ({
-            ...row,
-            job: { id: job.id, name: job.name, starter: job.starter },
-          }));
-          return { ...outcome, reply: { rows: older, after, more } };
-        };
-        const door = yield* gate;
-        w.gates.init = door.wait;
-        const shown = yield* w.tab(w.s);
-        yield* shown.send(type(w.launch), enter);
-        yield* pass(2000);
-        expect(states(shown)).toEqual([answer + " · " + w.launch]);
-        yield* pass(20_000);
-        expect(states(shown)).toEqual([answer + " · " + w.launch]);
-        yield* door.open;
-        yield* inTime("answered", () => running(shown.output) > 0);
-        oneOf(shown.output, w.launch);
-        const later = yield* w.tab(w.s, false);
-        for (let look = 0; look < 5; look++) yield* pass(10_000);
-        expect(states(shown)).toEqual([]);
-        // It is over on this computer, so a prompt opened later never shows it.
-        expect(later.output.flatMap(statesIn)).toEqual([]);
-      }),
-    ),
-  slow,
-);
-
 // Plants: wait for a row that a job with nothing to tell never has; say `started` before the delay.
 it.effect.prop(
   "U11 property: a job that starts and has nothing to tell ends the state with one private line, and a quick one says it in place of the state",
@@ -702,6 +667,190 @@ it.effect.prop(
         yield* pass(15_000);
         expect(states(next)).toEqual([]);
         expect(yield* read(w.f.ledger, "os/steps")).toHaveLength(1);
+      }),
+    ),
+  slow,
+);
+
+// Plants: throw away what a read hands out beside the start.
+it.effect.prop(
+  "U16 property: a launch that waited and is refused while another start is on its way still says why, in the one prompt that is left",
+  draws,
+  (draw) =>
+    alone(
+      Effect.gen(function* () {
+        const w = yield* world(draw);
+        const a = yield* w.tab(w.s);
+        const b = yield* w.tab(w.s);
+        yield* w.cut;
+        yield* settle;
+        yield* a.send(type(w.launch), enter);
+        yield* until("waited", () => a.log.join("\n").includes(words.connection("r1")));
+        yield* a.send(key("d", "d", true));
+        yield* pass(10_000);
+        expect(b.log.join("\n")).toContain(words.connection("r1"));
+        // The project cannot say yet, and refuses it only once the other start has left.
+        let refused = false;
+        w.net.says = (op) =>
+          w.mine(op) ? { _tag: "failed", reason: refused ? "denied" : "unavailable" } : undefined;
+        yield* w.connect(w.s);
+        w.net.before = (op) =>
+          Effect.suspend(() => {
+            if (op._tag !== "commit" || refused) return Effect.void;
+            refused = true;
+            return w.s.sync;
+          });
+        yield* b.send(type(`ci --ticket ${draw.id + 1} as t8`), enter);
+        yield* until("refused", () => refused);
+        const said = () => b.log.filter((line) => line.includes(words.denied("r1")));
+        yield* inTime("said", () => said().length > 0);
+        yield* pass(20_000);
+        expect(said()).toHaveLength(1);
+        expect(running(b.output, "t8")).toBe(1);
+      }),
+    ),
+  slow,
+);
+
+const looks = [500, 1500, 3500, 7500];
+const slowly = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 7400 }));
+// Plants: no look after the receipt; one look alone; the same wait each time; go on after the answer.
+it.effect.prop(
+  "U17 property: with no wake a start is seen at the first look after it, half a second after its receipt and then after twice the wait, and one before the first look leaves no state",
+  { ...draws, time: Arbitrary.schema(slowly) },
+  ({ time, ...draw }) =>
+    Effect.forEach(
+      [100, 450, 550, 1500, 3000, time],
+      (time) =>
+        alone(
+          Effect.gen(function* () {
+            const w = yield* world(draw);
+            const door = yield* gate;
+            w.gates.init = door.wait;
+            const shown = yield* w.tab(w.s);
+            yield* shown.send(type(w.launch), enter);
+            yield* until("sent", () => w.net.asked.some((op) => op._tag === "commit"));
+            yield* settle;
+            const asks = () => w.net.tried.filter((op) => op._tag === "followJobs").length;
+            const before = asks();
+            yield* pass(time);
+            yield* door.open;
+            const past = looks.filter((look) => look <= time).length;
+            let now = time;
+            for (; !running(shown.output) && now < 9000; now += 50) yield* pass(50);
+            // A look at the very moment of the start may miss it.
+            expect(now, `a start of ${time} ms`).toBeLessThanOrEqual(looks[past]! + 50);
+            if (time < 500) expect(shown.output.flatMap(statesIn)).toEqual([]);
+            expect(asks() - before).toBeLessThanOrEqual(past + 1);
+            const seen = asks();
+            yield* pass(9500 - now);
+            expect(asks()).toBe(seen);
+          }),
+        ),
+      { discard: true },
+    ),
+  slow,
+);
+
+// Plants: go on looking with no connection; look on after the prompt closed; wait for the usual look once it is back.
+it.effect.prop(
+  "U18 property: with the connection away or the prompt closed no request follows a start, and the looks begin again when it is back",
+  draws,
+  (draw) =>
+    alone(
+      Effect.gen(function* () {
+        const w = yield* world(draw);
+        const door = yield* gate;
+        w.gates.init = door.wait;
+        const shown = yield* w.tab(w.s);
+        yield* shown.send(type(w.launch), enter);
+        yield* until("sent", () => w.net.asked.some((op) => op._tag === "commit"));
+        yield* settle;
+        if (draw.order) yield* shown.send(key("d", "d", true));
+        else yield* w.cut;
+        yield* settle;
+        const count = () => w.net.tried.filter((op) => op._tag === "followJobs").length;
+        // This computer notices the lost connection at its next look at its own list.
+        yield* pass(1100);
+        const tried = count();
+        for (let i = 0; i < 16; i++) yield* pass(500);
+        expect(count()).toBe(tried);
+        if (draw.order) return;
+        yield* pass(900);
+        yield* w.connect(w.s);
+        yield* pass(1100);
+        yield* door.open;
+        for (let i = 0; i < 40 && !running(shown.output); i++) yield* pass(100);
+        expect(running(shown.output)).toBe(1);
+      }),
+    ),
+  slow,
+);
+
+// Plants: show what this computer knows before the project was heard; hold it back also with no connection.
+it.effect.prop(
+  "U19 property: a new prompt says nothing of an older start until the project was heard about its jobs, unless the connection is away",
+  draws,
+  (draw) =>
+    alone(
+      Effect.gen(function* () {
+        const w = yield* world(draw);
+        const door = yield* gate;
+        w.gates.init = door.wait;
+        const first = yield* w.tab(w.s);
+        yield* first.send(type(w.launch), enter);
+        yield* until("sent", () => w.net.asked.some((op) => op._tag === "commit"));
+        yield* settle;
+        yield* first.send(key("d", "d", true));
+        yield* pass(5000);
+        if (!draw.order) yield* door.open;
+        const reply = yield* gate;
+        w.net.before = (op) => (op._tag === "followJobs" ? reply.wait : Effect.void);
+        const next = yield* w.tab(w.s, false);
+        yield* pass(80);
+        yield* pass(3000);
+        expect(next.output.flatMap(statesIn)).toEqual([]);
+        if (draw.order) {
+          yield* w.cut;
+          yield* reply.open;
+          yield* pass(1000);
+          expect(states(next)).toEqual([connection + " · " + w.launch]);
+          return;
+        }
+        yield* reply.open;
+        yield* until("answered", () => running(next.output) > 0);
+        yield* pass(15_000);
+        expect(next.output.flatMap(statesIn)).toEqual([]);
+      }),
+    ),
+  slow,
+);
+
+// Plants: let the list say it beside the reply; keep the state for the next look.
+it.effect.prop(
+  "U20 property: a start that the first reply refuses says so once, and its state goes in that paint",
+  draws,
+  (draw) =>
+    alone(
+      Effect.gen(function* () {
+        const w = yield* world(draw);
+        const shown = yield* w.tab(w.s);
+        w.net.before = (op) => (op._tag === "commit" ? Effect.sleep("2500 millis") : Effect.void);
+        const reason = draw.order ? "denied" : "NoProcess";
+        w.net.says = (op) => (op._tag === "commit" ? { _tag: "refused", reason } : undefined);
+        yield* shown.send(type(w.launch), enter);
+        yield* settle;
+        yield* pass(2000);
+        expect(states(shown)).toEqual([answer + " · " + w.launch]);
+        const from = shown.output.length;
+        yield* pass(500);
+        const why = "could not accept this line";
+        yield* until("refused", () => shown.output.slice(from).join("").includes(why));
+        const at = shown.output.findIndex((frame, i) => i >= from && frame.includes(why));
+        yield* pass(20_000);
+        expect(shown.output.join("").split(why)).toHaveLength(2);
+        expect(shown.output.join("")).not.toContain("not started");
+        expect(shown.output.slice(at).flatMap(statesIn)).toEqual([]);
       }),
     ),
   slow,

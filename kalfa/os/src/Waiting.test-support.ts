@@ -24,6 +24,8 @@ interface Net {
   down: boolean;
   ready: boolean;
   asked: Op[];
+  /** Every request a prompt or the receiver made, also one that found no connection. */
+  tried: Op[];
   before: (op: Op) => Effect.Effect<unknown, unknown>;
   after: (op: Op) => Effect.Effect<unknown, unknown>;
   loses: (op: Op) => boolean;
@@ -56,6 +58,7 @@ export const waitingLab = Effect.fnUntraced(function* (
     down: false,
     ready: true,
     asked: [],
+    tried: [],
     before: () => Effect.void,
     after: () => Effect.void,
     loses: () => false,
@@ -94,7 +97,10 @@ export const waitingLab = Effect.fnUntraced(function* (
     }),
   );
   const exchange: Link["exchange"] = (op) =>
-    Effect.suspend(() => (net.down ? temporary : Effect.orDie(net.before(op)))).pipe(
+    Effect.suspend(() => {
+      net.tried.push(op);
+      return net.down ? temporary : Effect.orDie(net.before(op));
+    }).pipe(
       Effect.andThen(
         Effect.suspend(() => {
           if (net.down) return temporary;
