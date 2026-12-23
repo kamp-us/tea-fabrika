@@ -25,16 +25,20 @@ works, and takes the exact contents of that worktree back out.
 
 ## Where each call runs
 
-| Call    | Runs                   | Answers                                                                            |
-| ------- | ---------------------- | ---------------------------------------------------------------------------------- |
-| `seed`  | where your store is    | One commit and its files as a pack, `Uint8Array`, with none of the history before. |
-| `open`  | where the worktree is  | Nothing: the folder is then a worktree on that commit.                             |
-| `take`  | where the worktree is  | The bundle, `Uint8Array`.                                                          |
-| `check` | in your own repository | The `Snapshot`.                                                                    |
+| Call    | Runs                   | Git  | Answers                                                                            |
+| ------- | ---------------------- | ---- | ---------------------------------------------------------------------------------- |
+| `seed`  | where your store is    | 2.38 | One commit and its files as a pack, `Uint8Array`, with none of the history before. |
+| `open`  | where the worktree is  | 2.41 | Nothing: the folder is then a worktree on that commit.                             |
+| `take`  | where the worktree is  | 2.41 | The bundle, `Uint8Array`.                                                          |
+| `check` | in your own repository | 2.38 | The `Snapshot`.                                                                    |
 
-The first three run one fixed `sh` script each, through a `Read` you give. The place needs `/usr/bin/env`, `/bin/sh`,
-`find`, `sed`, `tr`, `dd`, `sort`, `comm`, `cmp`, the plain ones such as `cp`, `cat`, `ls` and `wc`, and git 2.41 or newer. With an older git `open` and `take` fail with the read's own
-failure: they never go on with the attributes of the files in force.
+`Git` is the oldest version a call works with. The two sides can have different ones: a bundle or a pack of a newer git
+reads on an older one. Where the worktree is, an older git makes `open` and `take` fail with the read's own failure: they
+never go on with the attributes of the files in force.
+
+The first three run one fixed `sh` script each, through a `Read` you give. `seed` needs `/usr/bin/env`, `/bin/sh` and git.
+The place of the worktree also needs `find`, `sed`, `tr`, `dd`, `sort`, `comm`, `cmp`, and the plain ones such as `cp`,
+`cat`, `ls` and `wc`.
 
 ## `Read<E>`
 

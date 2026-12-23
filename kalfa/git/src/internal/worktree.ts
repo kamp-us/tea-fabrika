@@ -4,16 +4,19 @@ import type { NonEmptyReadonlyArray } from "effect/Array";
 
 import { PINNED } from "./command.ts";
 
-// What each script starts with. `g` runs git on the repository `D`. The attributes come from the empty tree by an option and not by `GIT_ATTR_SOURCE` alone: a
-// git too old for it (before 2.41) refuses the option, so a script ends there and never goes on without it. `-c` beats what a repository's config says.
-// The folder a script is started in may be closed to its account, and `find` fails there.
-const START = String.raw`
+// Takes the attributes from the empty tree, by an option and not by `GIT_ATTR_SOURCE` alone: a git too old for it (before 2.41) refuses the option, so a script
+// ends there and never goes on without it.
+const ATTRIBUTES = `--attr-source=${PINNED.GIT_ATTR_SOURCE}`;
+
+// What each script starts with. `g` runs git on the repository `D`. `-c` beats what a repository's config says. A script gets the pin of the attributes unless it
+// says otherwise, so one that is new or changed cannot forget it. The folder a script is started in may be closed to its account, and `find` fails there.
+const start = (attributes: string = ATTRIBUTES) => String.raw`
 set -u
 umask 077
 exec 2>/dev/null
 cd /
 g() {
-  git --no-replace-objects --attr-source=${PINNED.GIT_ATTR_SOURCE} --git-dir="$D" \
+  git --no-replace-objects ${attributes} --git-dir="$D" \
     -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.untrackedCache=false \
     -c core.autocrlf=false -c core.fileMode=true -c core.symlinks=true \
     -c core.attributesFile=/dev/null -c core.excludesFile=/dev/null -c core.commitGraph=false \
@@ -24,8 +27,10 @@ folder() { [ -d "$1" ] && [ ! -L "$1" ]; }
 file() { [ -f "$1" ] && [ ! -L "$1" ]; }
 `;
 
-/** Prints one commit and its files as a pack, without its parents. Arguments: the repository, the commit. */
-export const SEED = String.raw`${START}
+/**
+ * Prints one commit and its files as a pack, without its parents. Arguments: the repository, the commit. It reads and writes no file of a worktree, so it needs no pin of the attributes and runs on git 2.38.
+ */
+export const SEED = String.raw`${start("")}
 D=$1
 printf '%s\n' "--shallow $2" "$2" | g pack-objects --revs --stdout --quiet
 `;
@@ -34,7 +39,7 @@ printf '%s\n' "--shallow $2" "$2" | g pack-objects --revs --stdout --quiet
  * Fills a prepared worktree with the pack on stdin. Arguments: the folder, the commit. It keeps the folder, its `.git` and the `objects` in it, and
  * removes all else first, so what a stopped run left is gone.
  */
-export const OPEN = String.raw`${START}
+export const OPEN = String.raw`${start()}
 D=$1/.git
 folder "$1" && folder "$D" && folder "$D/objects" || exit 1
 find "$1" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} + &&
@@ -55,7 +60,7 @@ find "$1" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} + &&
  *
  * No git call here enters a repository of the worktree. `add` starts a second git in a submodule's folder, and waits on a pipe where an ignore file should be, so three things stop the take before it: such a pipe, anything in the folder of a submodule, and anything named `.git` below the top that is not in an ignored folder. No git call names the worktree's own `.git` as its repository: each runs on a new one in the scratch folder, which borrows the worktree's objects. Of the `.git` it reads `HEAD` and the ref `work` as text, a copy of `index`, and `objects`, once each is a plain file or folder. The files are read against the last commit's own list and never the agent's index, whose flags could hide a change. What `add` cannot read whole it says on stderr and goes on, so a word there stops the take. The agent's index is written out as a list and read back, so a tree id it keeps for a folder is never believed. A list that does not come back the same, or with another number of entries than the agent's index says it has, stops the take. Any program that fails stops it too, also by a full disk, so no step stands in a pipe, where the shell would not see it fail. The scratch folder is named by the script's own process id: one of that name that is there already was left by a script that was killed.
  */
-export const TAKE = String.raw`${START}
+export const TAKE = String.raw`${start()}
 stop() {
   printf 'kalfa: %s\n' "$1"
   exit 0
