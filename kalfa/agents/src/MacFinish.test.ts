@@ -659,6 +659,43 @@ it.effect.prop(
   few,
 );
 
+for (const cut of ["after making", "before make", "after make", "refused halfway"] as const)
+  it.effect.prop(
+    "R2 a very first start that got no further is on the list, and what it made is removed: " + cut,
+    { ...inputs, twice: Schema.Boolean },
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* fixture(draw);
+        const { name } = f.job.home;
+        if (cut === "refused halfway") {
+          f.parts.at = (moment) => (moment === "after make" ? refused("failed") : Effect.void);
+          yield* f.send();
+          yield* reach("a refusal", () => f.refusals.length > 0);
+        } else {
+          const old = yield* f.life(cut);
+          yield* f.send();
+          yield* reach("the end of the process " + cut, old.gone);
+        }
+        yield* rest;
+        // The container is there, and no agent ever ran in it.
+        expect(gone(f)).toBe(cut === "after making" || cut === "before make");
+        f.parts.at = () => Effect.void;
+        if (draw.twice) (yield* f.life()).end();
+        const { host } = yield* f.life();
+        yield* stop(f);
+        expect(yield* host.kept).toEqual([f.origin]);
+        expect(yield* finish(f, f.origin, host)).toEqual(removed);
+        expect(gone(f)).toBe(true);
+        expect(yield* host.kept).toEqual([]);
+        expect(yield* saved(f, "removed")).toHaveLength(1);
+        const calls = f.box.calls.length;
+        expect(yield* finish(f, f.origin, host)).toEqual(removed);
+        expect(f.box.calls).toHaveLength(calls);
+        expect(f.box.count("open", name)).toBe(0);
+      }).pipe(Effect.provide(services)),
+    few,
+  );
+
 it.effect.prop(
   "session home S7 a home that is not where the container service looks stays on the list, and goes once it is there again",
   {
