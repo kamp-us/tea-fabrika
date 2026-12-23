@@ -1,7 +1,7 @@
 import { source } from "@kalfa/fabrika";
-import { compilePack, loadPack } from "@kalfa/os/build";
-import { Effect } from "effect";
+import { buildPack, compilePack } from "@kalfa/os/build";
 
-/** Only this project chooses which reviewed package to install. The result is plain data, for any process to load. */
+/** Only this project chooses which reviewed package to install. */
+export const buildPacks = (target: string) => buildPack(source, target);
+/** The same package as plain data, for another process to load. */
 export const compilePacks = (target: string) => compilePack(source, target);
-export const buildPacks = (target: string) => Effect.flatMap(compilePacks(target), loadPack);

@@ -32,7 +32,7 @@ const packed = Effect.fnUntraced(function* (folder: string) {
     versioned({ entry, target: "node26" }, resolutions).pipe(
       Effect.map(({ program: { version }, inputs }) => {
         sources.push(entry);
-        return { version, inputs, load: Effect.void };
+        return { version, inputs };
       }),
     ),
   );
