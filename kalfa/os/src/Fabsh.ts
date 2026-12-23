@@ -409,6 +409,8 @@ export function fabsh(
   const typedAt = Effect.fnUntraced(function* (read: Read, name: string) {
     const actor = yield* actorAt(read, name);
     if (actor || !admission.rooms || !isProcessName(name)) return actor;
+    // The asker's own agent keeps its name, also while nobody can reach it.
+    if (yield* admission.rooms.agent(admission.asker, name)) return;
     if (yield* admission.rooms.claimed(read.room, name)) return;
     const found = yield* admission.rooms.summonedAs(name, false);
     const process = found && "process" in found ? found.process : undefined;
