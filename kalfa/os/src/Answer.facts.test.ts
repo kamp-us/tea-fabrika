@@ -474,7 +474,7 @@ probe as probe
 );
 
 it.effect.prop(
-  "Q5 what only a spent line could start is left out, and stands there again once the line can fill",
+  "Q5 what a spent line starts is left out only when nothing can ever fill that line, whoever it would be",
   { ...draws, spent: Arbitrary.schema(Schema.Boolean) },
   Effect.fnUntraced(function* (draw) {
     const implementation = Program.implement(probe, {
@@ -487,8 +487,9 @@ it.effect.prop(
       },
     });
     const extra = [native("probe", { declaration: probe, implementation }, version(8))];
-    // The first word comes from somebody else. The second one can follow from the answer, also from what the answer starts later.
-    for (const refill of ["@checks: changes", "@probe: fine"]) {
+    // The first word comes from somebody else, also after the answer is accepted. The second one can follow from the answer. The last line
+    // has no word that fills it.
+    for (const refill of [" per @checks: changes", " per @probe: fine", ""]) {
       const land = `from . use build, verify, deliver, probe
 inputs fix builder.fix
        report checks.report
@@ -502,7 +503,7 @@ deliver as deliver
 @checks: changes -> changed
 @checks: landed -> seen
 @builder: pushed -> @probe.look
-@probe: red -> @deliver.ready { commit: notes } max 1 per ${refill} then -> stuck
+@probe: red -> @deliver.ready { commit: notes } max 1${refill} then -> stuck
 @deliver: landed -> seen
 @probe: fine -> done!`;
       const f = yield* answers(draw, { extra, files: { land } });
@@ -511,17 +512,9 @@ deliver as deliver
       yield* f.report(to, 1, "failed", "c4");
       const does = "deliver may queue this commit for merge.";
       const shown = yield* ada.question(fix);
-      const open = !draw.spent || refill === "@probe: fine";
+      const open = !draw.spent || !!refill;
       expect(shown.details.filter((text) => text === does)).toHaveLength(Number(open));
-      if (!open) {
-        yield* f.report(to, 1, "changes", "c5");
-        expect(yield* ada.answer(fix, shown.id)).toMatchObject({
-          _tag: "confirmationRequired",
-          question: { details: expect.arrayContaining([does]) },
-        });
-        expect(yield* f.rows).toEqual([]);
-      }
-      expect(yield* ada.answer(fix, (yield* ada.question(fix)).id)).toMatchObject({
+      expect(yield* ada.answer(fix, shown.id)).toMatchObject({
         _tag: "accepted",
       });
     }
