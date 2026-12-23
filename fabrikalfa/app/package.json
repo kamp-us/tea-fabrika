@@ -13,6 +13,7 @@
     "./listener": "./src/Listener.ts",
     "./packs": "./src/Packs.ts",
     "./programs": "./src/LocalPrograms.ts",
+    "./session-fill": "./src/SessionFill.ts",
     "./turns": "./src/AgentTurns.ts"
   },
   "scripts": {

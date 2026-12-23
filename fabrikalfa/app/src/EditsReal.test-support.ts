@@ -16,7 +16,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { gitSettings } from "./Changes.test-support.ts";
 import { buildingOn, Closed, MARK, type Real } from "./Edits.test-support.ts";
-import { filling } from "./Edits.ts";
+import { filling } from "./SessionFill.ts";
 
 type Origin = Parameters<Real["work"]>[0];
 const LIMIT: Worktree.Limit = { bytes: 1_000_000, time: Duration.minutes(1) };

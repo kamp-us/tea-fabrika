@@ -17,7 +17,7 @@ import { askers, BranchHosts, Pack, PackRefused, SendFailed, type TurnHosts } fr
 import type { PayingHost } from "@kalfa/os/node";
 import { Process, Program, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Array, Context, Duration, Effect, Option, Result, Schedule, Schema, Stream } from "effect";
+import { Array, Context, Duration, Effect, Option, Result, Schedule, Schema } from "effect";
 import * as Digest from "effect/crypto/Digest";
 import * as FileSystem from "effect/FileSystem";
 
@@ -25,6 +25,7 @@ import { turnFor } from "./AgentTurns.ts";
 import type { buildPacks } from "./Packs.ts";
 import { sameBrief } from "./Plans.ts";
 import { isWithin } from "./Reservations.ts";
+import type { Home } from "./SessionFill.ts";
 import {
   type Checked,
   entriesOf,
@@ -87,12 +88,6 @@ type Write = typeof edit.write.input.Type;
 type Check = typeof verify.check.input.Type;
 type Request = Parameters<PayingHost["bind"]>;
 
-/** Where a builder's session works: its folder, a folder for scratch files, and a way to run a program there. */
-export interface Home<E> {
-  readonly folder: string;
-  readonly scratch: string;
-  readonly read: Worktree.Read<E>;
-}
 /** This project has no builder of that name for the job. */
 export class NoBuilder extends Schema.TaggedError<NoBuilder>()("NoBuilder", {}) {}
 
@@ -647,34 +642,4 @@ export const installEdits = Effect.fn("fabrikalfa.edits.install")(function* <E>(
         jobOf: host.jobOf,
       })({ edit: writing, verify: checking }),
   };
-});
-
-/** Who the builder's commits are by, the same for each. It names no person and no agent. */
-const identity = new TextEncoder().encode("[user]\n\tname = kalfa\n\temail = kalfa@localhost\n");
-const small = { bytes: 1000, time: Duration.seconds(10) };
-
-/**
- * Fills a session's folder with the commit that session was asked for with, before any agent runs there, whatever its role. Each step can
- * run again on what a stopped one left. A fault of our own side is a defect, so the turn waits and its asker is not told.
- */
-export const filling = Effect.fnUntraced(function* <O>(
-  files: Pick<Files, "of">,
-  /** Our repository, and a way to run a program beside it. */
-  ours: { readonly store: string; readonly read: Worktree.Read<O> },
-  limit: Worktree.Limit,
-) {
-  const context = yield* Effect.context<Ledger | Digest.Digest>();
-  return <E>(origin: Origin, { folder, read }: Pick<Home<E>, "folder" | "read">) =>
-    Effect.gen(function* () {
-      const session = yield* files.of(origin).pipe(Effect.orDie, Effect.provideContext(context));
-      if (Option.isNone(session)) return yield* new NoSession();
-      const { commit } = session.value;
-      const seed = yield* Worktree.seed(ours.read, { store: ours.store, commit, limit }).pipe(
-        Effect.orDie,
-      );
-      // Written whole: a stopped `git config` leaves a lock that fails each later one.
-      yield* read(["/bin/sh", "-c", 'cat >"$HOME/.gitconfig"'], small, Stream.make(identity));
-      yield* read(["/bin/mkdir", "-p", `${folder}/.git/objects`], small);
-      yield* Worktree.open(read, { folder, commit, seed, limit });
-    });
 });
