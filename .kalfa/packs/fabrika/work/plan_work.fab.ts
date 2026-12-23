@@ -108,6 +108,17 @@ export class Check extends Program.Service<Check, Program.Provider<typeof check>
   "@kalfa/fabrika/work/plan_work/Check",
 ) {}
 
+// A tool, so that every try is one request to one saved host.
+const find = Tool.make("plan_work.check", {
+  parameters: check.input,
+  success: Result,
+  execute: (input) =>
+    Program.gen(function* () {
+      const host = yield* Check;
+      return yield* Program.retryWhile(() => host.call(input), check.answer.guards.unavailable);
+    }),
+});
+
 const Preparing = Schema.Struct({ ...request, brief });
 /** How a `prepare` ended. A turn that waits, or a read that does not answer, is no ending: the host looks again and pays nothing. */
 const Prepared = Schema.TaggedUnion({
@@ -242,11 +253,7 @@ export const implementation = Program.implement(declaration, {
     check: ({ brief }, { args }) =>
       Program.gen(function* () {
         const { id, metadata } = yield* Program.Step;
-        const host = yield* Check;
-        const found = yield* Program.retryWhile(
-          () => host.call({ id, metadata, args, brief }),
-          check.answer.guards.unavailable,
-        );
+        const found = yield* find({ id, metadata, args, brief });
         // Only a proven absence or a proven difference may lead to a paid turn.
         const needed = () => Program.emit(declaration, "needs_plan", { brief });
         yield* Result.match(found, {
