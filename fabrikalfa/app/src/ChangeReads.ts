@@ -27,11 +27,13 @@ import { Process, type Program, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import {
   Array as Arr,
+  Cause,
   Context,
   type Duration,
   Effect,
   Match,
   Option,
+  Predicate,
   Redacted,
   Result,
   Schedule,
@@ -313,6 +315,16 @@ const seen = Effect.fnUntraced(function* (
 });
 const at = (state: Change["state"], commit: CommitId) => ({ state, commit });
 
+const isTagged = Schema.is(Schema.Struct({ _tag: Schema.String }));
+/** An error by its tag, and a defect by its message. */
+const whatBroke = (reason: Cause.Reason<unknown>) => {
+  const broke = Cause.isFailReason(reason)
+    ? reason.error
+    : Cause.isDieReason(reason)
+      ? reason.defect
+      : reason._tag;
+  return isTagged(broke) ? broke._tag : Predicate.isError(broke) ? broke.message : String(broke);
+};
 const pending = (...why: Arr.NonEmptyArray<Why>): Look => ({ _tag: "waiting", why });
 /** Looks once. The records come first and the code host last, the same way the work moves, so what is on its way is seen at least once. */
 export const look = Effect.fnUntraced(function* (
@@ -321,7 +333,14 @@ export const look = Effect.fnUntraced(function* (
   ask: Ask,
 ) {
   const saved = yield* Effect.result(Effect.sandbox(records(ledger, ask)));
-  if (Result.isFailure(saved)) return pending({ _tag: "records" });
+  if (Result.isFailure(saved)) {
+    // Only the project's host says what broke: the answer goes to a job and its room.
+    yield* Effect.logWarning("change read cannot read the records", {
+      ticket: ask.ticket,
+      why: saved.failure.reasons.map(whatBroke),
+    });
+    return pending({ _tag: "records" });
+  }
   if (!saved.success) return settle({ holds: false, ending: [], coming: [], branches: [] });
   const looked = saved.success;
   const branches = yield* Effect.result(
