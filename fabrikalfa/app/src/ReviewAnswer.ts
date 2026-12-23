@@ -26,7 +26,7 @@ const isLikeVerdict = (line: string) => {
   const { heading, words } = wordsOf(line);
   return (
     /^verdict(?![\p{L}\p{N}])/iu.test(words) &&
-    (heading || /^verdict[^\p{L}\p{N}]*(?:[:：=–—-]|$)/iu.test(words))
+    (heading || /^verdict[^\p{L}\p{N}]*(?:[:：=–\u2014-]|$)/iu.test(words))
   );
 };
 const isLikeNote = (line: string) => {
