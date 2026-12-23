@@ -38,7 +38,7 @@ const alone = (repo: Repo, commit: string, paths: ReadonlyArray<string>) =>
     ),
   );
 
-// Plant (I20): run one `cat-file` for each file; print names in the config's own way, so an odd name is misread; peel a tag to its commit.
+// Plant (I20): take a tag as the commit it points at; take a submodule as a path that holds nothing.
 it.effect(
   "I20 scenario: 300 files in one call, under a config that changes what git prints, beside submodules and names that are not UTF-8, read as readFile reads each, with one content at many paths; a submodule and a path below one are no file, and a tag's id is no commit",
   () =>
@@ -145,8 +145,7 @@ const HARMS = ["gone", "cut in the middle", "cut to nothing", "filled with rubbi
 
 const STORES = ["loose", "packed"] as const;
 
-// Plant (I21): take an object git calls missing as a path that holds nothing; keep what `--batch` printed before it died; list every folder
-// of the commit, asked for or not.
+// Plant (I21): take an object git calls missing as a path that holds nothing; list every folder of the commit, asked for or not.
 it.effect.prop(
   "I21 damage: with a folder or a file of the commit gone, cut short or filled with rubbish, loose or packed, a call that asks for no path through it reads every file, a call that asks for one fails as readFile does, and it answers exactly when readFile answers for each path, never with other bytes",
   { parts: Arbitrary.array(partArb, { minLength: 3, maxLength: 3 }), body: bytesArb },
@@ -323,7 +322,7 @@ it.effect.prop(
   { arbitrary: { runs: 3, seed: 119120 }, timeout: 1_800_000 },
 );
 
-// Plant (I22): leave a submodule out of the edit; compare the tree's id in `readEdit`, so an old mode is NeedsMode.
+// Plant (I22): leave out `diff`'s look at a submodule; compare the tree's id in `readEdit`, so an old mode is NeedsMode.
 it.effect(
   "I22 scenario: a commit that adds, moves or removes a submodule fails readEdit with NotAFile, one that changes files beside it reads and makes its own tree again, and one whose tree holds the old mode 100664 reads as plain files",
   () =>

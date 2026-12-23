@@ -406,7 +406,7 @@ export const files: Laws = (subject, run) => {
     run,
   );
 
-  // Plant: match git's answers to the paths by position when two files are equal, red on memory by taking each content once; answer
+  // Plant: match git's answers to the paths by position when two files are equal, red on `/process`; answer
   // the first failure in the caller's order; look at sizes before kinds; skip the size check; compare paths as JavaScript text; answer a
   // path that holds nothing with no bytes; hand two paths of one content the same bytes, or a view into more than the file.
   it.effect.prop(
@@ -503,7 +503,7 @@ export const files: Laws = (subject, run) => {
     run,
   );
 
-  // Plant: answer an empty map for no paths before the commit is looked at; look a path up before the commit; check for a shallow store first.
+  // Plant: answer an empty map for no paths before the commit is looked at; check for a shallow store first.
   it.effect.prop(
     "S48 many files of an unknown commit: an id the store lacks, or a tree's or a file's id, fails NoSuchCommit naming it, with no paths, with files and with paths that fail; a shallow store answers as a whole one",
     { texture: textureArb },

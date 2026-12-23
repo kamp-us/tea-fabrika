@@ -453,7 +453,10 @@ export const commitCarrier = (texture: Texture): CommitCarrier => {
     ...Array.from({ length: 6 }, (_, i) =>
       held(
         i % 2 === 0 ? `m${i}${p}` : `g${p}/m${i}`,
-        at(k < 2 ? STATES : [...STATES.slice(0, 5), ...STATES.slice(10)], draw.int(1_000)),
+        at(
+          k < 2 ? STATES : [...STATES.slice(0, 5), ...STATES.slice(10)],
+          draw.int(1_000) + 5 * k + i,
+        ),
       ),
     ).flat(),
   ]);

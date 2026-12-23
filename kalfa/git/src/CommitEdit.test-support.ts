@@ -1,4 +1,4 @@
-// The laws of the commit edit helper (S34 and S35) and of a commit read back as an edit (S49 and S50), run on each adapter's store. A runner gives the same `Subject` the shared laws of
+// The laws of the commit edit helper (S34 and S35) and of a commit read back as an edit (S49 to S51), run on each adapter's store. A runner gives the same `Subject` the shared laws of
 // Repository take. The helper is written once over the service, so these laws hold the two adapters to one answer: the commit an
 // edit makes, the edits it refuses, the spans it ends. They sit beside RepositoryTest.test-support.ts, the suite a runner calls, and not in it: a law of
 // the helper needs the helper's own module, and a runner that did not run them would never load it.
@@ -422,7 +422,7 @@ export const suite = (name: string, subject: Subject, options: SuiteOptions): vo
     );
 
     // Plant: let a mode change through; let a new executable through; let a link through, made, changed or removed; take a removed file as one
-    // with no bytes; leave a removed file out; read the files at `before`; read them only on the commit's own parent.
+    // with no bytes; leave a removed file out; read the files at `before`; answer only on the commit's own parent.
     it.effect.prop(
       "S49 read a commit as an edit: on its parent or on any other commit, the edit holds each file that differs, with the commit's bytes or absent, and editTree makes the commit's own tree from it; a new executable, a mode that changes and a link fail NeedsMode, and text that is not UTF-8 fails NotUtf8 first; an unknown commit and a limit fail as diff's and readFiles' own",
       { texture: textureArb },
@@ -596,6 +596,61 @@ export const suite = (name: string, subject: Subject, options: SuiteOptions): vo
                   ["kalfa.git.changes"],
                   secrets,
                 );
+              }),
+          );
+        }),
+      run,
+    );
+
+    // Plant: take a file the commit no longer gives as one the commit removes, so a file that could not be read is deleted.
+    it.effect.prop(
+      "S51 a file that is not there when it is read: when readFiles leaves out any one file that diff says the commit holds, readEdit fails GitUnavailable with Unreadable, and never answers that the file is absent",
+      { texture: textureArb },
+      ({ texture }) =>
+        Effect.gen(function* () {
+          const carrier = commitCarrier(texture);
+
+          yield* seedEach(
+            subject,
+            [{ label: "commits", history: carrier.history }],
+            settings(),
+            (seeded) =>
+              Effect.gen(function* () {
+                let lost = 0;
+
+                for (const { label, before, commit, expected } of carrier.cases) {
+                  const held =
+                    expected.kind === "edit"
+                      ? expected.changes.filter(([, change]) => change !== "absent")
+                      : [];
+
+                  for (const [gone] of held) {
+                    lost += 1;
+
+                    const repository: Repository.Repository["Service"] = {
+                      ...seeded.repository,
+                      readFiles: (id, paths) =>
+                        seeded.repository.readFiles(
+                          id,
+                          paths.filter((each) => each !== gone),
+                        ),
+                    };
+
+                    const place = `${label}, without ${gone}`;
+                    const error = yield* failed(
+                      reading(
+                        { ...seeded, repository },
+                        idAt(seeded.ids, before),
+                        idAt(seeded.ids, commit),
+                      ),
+                      place,
+                    );
+                    expectFailure(error, Repository.GitUnavailable, {}, place);
+                    expect(error, place).toMatchObject({ reason: { _tag: "Unreadable" } });
+                  }
+                }
+
+                expect(lost, "the generator reaches files to lose").toBeGreaterThan(5);
               }),
           );
         }),
