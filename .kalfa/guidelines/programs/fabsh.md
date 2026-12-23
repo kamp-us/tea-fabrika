@@ -308,8 +308,10 @@ watch_request --request 42 as normal
   not load with `@changes: synced -> synced`, nor with that word after `then`. Send it to a step, and let the step say it.
   `@changes: ended -> alone` is fine: every program ends the same way.
 - After an update of Kalfa, a job keeps its record and waits when its own script, a step of it or a helper it still needs
-  has another version. Its line says which, and the earlier Kalfa goes on with it. The time a job may wait for a helper
-  does not run out meanwhile.
+  has another version, or when the job's own record cannot be read. Its line names the helper, or says that the job, or a
+  program it runs, has another version here. It does not name that program. The earlier Kalfa goes on with the job. The time
+  a job may wait for a helper does not start meanwhile. A job that already waited before the update keeps the time limit it
+  had, so it can run out ([4461](https://github.com/kamp-us/tea-fabrika/issues/4461)).
 - At the prompt, a `with` works on a script. It chooses the process that holds the name when the line is sent, and the run
   keeps that process's id. The line is refused if the sender may not use that process's room. A TypeScript program started
   with a `with` is refused for now.
@@ -330,8 +332,8 @@ watch_request --request 42 as normal
   If a required project service has run out of restarts, [the steps wait](#when-a-launch-waits). Once the static
   and project checks pass, the flow initializes `@sandbox` without paid work. It verifies the listener's actual
   saved start and all requirements before any paid turn.
-- If a running script finds a role that can never be served (its process never held the name, or was started as another
-  program than the one chosen), it ends with `BindingRefused`. The log names the role and the cause. The room sees only that the job ended
+- If a running script finds a role that can never be served (its process never held the name, or the program its start
+  chose does not serve what the script's steps need), it ends with `BindingRefused`. The log names the role and the cause. The room sees only that the job ended
   ([4088](https://github.com/kamp-us/tea-fabrika/issues/4088)).
 - An input whose sender may not use the job, or the room of a service it uses, is set aside alone, whether or not the
   script has started, and also when the access ends while the script takes it up, starts its steps for it or sends it
