@@ -243,6 +243,8 @@ it.effect(
       // The search really finds what scripts hand on today.
       expect(shared).toEqual(
         expect.arrayContaining([
+          "changerequest propose commits[]",
+          "changerequest push commits[]",
           "ci check commit",
           "ci passed commit",
           "deliver ready commit",

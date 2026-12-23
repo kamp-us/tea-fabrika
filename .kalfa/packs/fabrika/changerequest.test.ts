@@ -13,6 +13,7 @@ import {
   between,
   changed,
   CHANGE,
+  commitOf,
   counts,
   faultsOf,
   goodCommits,
@@ -200,9 +201,9 @@ const refusedWith = ({ asks, events, before, after }: Played) => {
 };
 
 // C3, the declared inputs. Plants: let `push` carry an empty list of commits; let a commit be a message and an edit again, beside an id; let a
-// commit be any text.
+// commit be any text, or any text that is not empty.
 it.prop(
-  "C3 property: the declared inputs take commits by id alone, and refuse a `push` with no commits and, at any place in a `push` or a `propose`, a commit that brings files, an empty one or one that is no text",
+  "C3 property: the declared inputs take commits by id alone, and refuse a `push` with no commits and, at any place in a `push` or a `propose`, a commit that brings files, one that is no text or any text but a full commit id",
   {
     kind: pick(["propose", "push"] as const),
     count: between(1, 4),
@@ -218,13 +219,23 @@ it.prop(
     expect(takes(good), "no fault").toBe(true);
     // A `propose` with no commits only opens the change request, so the schema takes it and C4 holds when it may.
     expect(takes([]), "no commits").toBe(kind === "propose");
+    const whole = commitOf("e.1");
     const edit = { "src/tea.ts": Buffer.from(text).toString("base64") };
     for (const wrong of [
       { message: "Swap the leaves", edit },
       { message: "Swap the leaves", edit: { "old.ts": "absent" } },
-      { commit: "e.1", edit },
+      { commit: whole, edit },
       edit,
       "",
+      text,
+      "e.1",
+      whole.slice(1),
+      whole + "0",
+      whole.padEnd(64, "0"),
+      whole.replace("6", "g"),
+      "A" + whole.slice(1),
+      " " + whole,
+      whole + "\n",
       1,
       null,
     ])
@@ -392,6 +403,7 @@ it.effect.prop(
 // https://github.com/kamp-us/tea-fabrika/issues/4446#issuecomment-7975542938 makes each commit the id of an accepted one.
 // Neither names a title or a description, so both may be left out. No list here is given a type, since no caller needs one.
 // Plants: a push that wants a non-empty list by its type; a title, and a description, that must be there.
+const [a1, a2] = [commitOf("a1"), commitOf("a2")];
 it.effect(
   "C9 scenario: the request the decision describes, written inline, from lists made first or from lists a function returned, with a title and a description or without, is taken and reaches `Publish` as it was sent",
   () =>
@@ -406,7 +418,7 @@ it.effect(
               base: BASE,
               title: "Brew tea",
               description: "",
-              commits: ["a1", "a2"],
+              commits: [a1, a2],
             },
           },
           { id: id("d1") },
@@ -414,12 +426,12 @@ it.effect(
       ]);
 
       const apart = yield* lab;
-      const commits = ["a1", "a2"];
+      const commits = [a1, a2];
       const data = { ...J1, base: BASE, title: "Brew tea", description: "", commits };
       yield* apart.life([Program.deliver({ _tag: "propose", data }, { id: id("d1") })]);
 
       const returned = yield* lab;
-      const chosen = () => ["a1", "a2"];
+      const chosen = () => [a1, a2];
       const decided = { ...J1, base: BASE, commits: chosen() };
       yield* returned.life([Program.deliver({ _tag: "propose", data: decided }, { id: id("d1") })]);
 
@@ -456,7 +468,7 @@ it.effect(
             data: {
               ...J1,
               parent: "c1",
-              commits: ["a1", "a2"],
+              commits: [a1, a2],
             },
           },
           { id: id("d2") },

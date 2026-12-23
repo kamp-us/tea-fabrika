@@ -74,9 +74,12 @@ const nonEmpty = <A>(items: ReadonlyArray<A>): readonly [A, ...Array<A>] => {
   return [first, ...rest];
 };
 
+/** A full commit id that holds the name, so each name has its own. */
+export const commitOf = (name: string) => Buffer.from(name).toString("hex").padEnd(40, "0");
+
 /** `count` commits of an accepted edit, by id. */
 export const goodCommits = (count: number, tag: string): Proposal["commits"] =>
-  Array.from({ length: count }, (_, n) => `${tag}.${n + 1}`);
+  Array.from({ length: count }, (_, n) => commitOf(`${tag}.${n + 1}`));
 
 interface Asker {
   readonly job: string;
