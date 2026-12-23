@@ -261,6 +261,8 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
     ended: new Set<string>(),
     /** The requests whose ask to be paid for is on its way until its gate opens. */
     late: new Map<string, Deferred.Deferred<void>>(),
+    /** While it is there, no private request is saved before it opens. */
+    issuing: undefined as Deferred.Deferred<void> | undefined,
   };
   const write = Effect.fnUntraced(function* (
     parents: readonly CommitId[],
@@ -328,6 +330,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
       port(
         "issue",
         Effect.gen(function* () {
+          if (script.issuing) yield* Deferred.await(script.issuing);
           const reference = `00000000-0000-4000-8000-${String(turns.size + 1).padStart(12, "0")}`;
           const session = yield* sessionOf(origin).pipe(Effect.orDie);
           issued.push({

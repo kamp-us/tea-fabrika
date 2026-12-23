@@ -893,7 +893,8 @@ it.effect(
 const iced: Left = { commits: [laws, { ...build, changes: { "src/tea.ts": "iced" } }] };
 const tagsOf = (rows: readonly { readonly _tag: string; readonly request?: string }[]) =>
   rows.map(({ _tag, request }) => `${_tag} ${request}`);
-// Plants: start a write beside one that has no end; look for an earlier one only before the turn is asked for.
+// Plants: look for an earlier write only when the row is saved, which makes a new private prompt at each look; look for it only before the
+// prompt is made, which lets two that start together both begin.
 it.effect(
   "E7 two writes of one job take turns in its worktree, and each edit holds its own turn's commits",
   () =>
@@ -905,10 +906,20 @@ it.effect(
         const write = (id: string) =>
           Effect.flatMap(ask({ kind: "write", id, by, data: world.data }), Effect.forkChild);
         world.script.outcome = "running";
+        // Together both find no earlier write, and each has its prompt under way before the other has its row.
+        const gate = yield* Deferred.make<void>();
+        if (how === "at once") world.script.issuing = gate;
         const one = yield* write("w1");
         if (how === "one after the other") yield* settle;
         const two = yield* write("w2");
         yield* settle;
+        if (how === "at once")
+          expect(world.calls.filter((name) => name === "issue")).toHaveLength(2);
+        yield* Deferred.succeed(gate, undefined);
+        yield* settle;
+        yield* settle;
+        // The one that waits looks again each second, and its prompt is saved no more for that.
+        expect(world.issued, how).toHaveLength(how === "at once" ? 2 : 1);
         expect(world.paid, how).toHaveLength(1);
         const [first, ...none] = tagsOf(yield* world.rows);
         expect(none, how).toEqual([]);
