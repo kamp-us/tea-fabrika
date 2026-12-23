@@ -17,7 +17,7 @@ import { Repository } from "@kalfa/git/Repository";
 import type { HumanId } from "@kalfa/identity";
 import { child, EntryId, EntryName, Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { AcceptedEdits, Script, SendDoor, Tree } from "@kalfa/os";
+import { Script, SendDoor, Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
@@ -26,7 +26,7 @@ import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Cause, Context, Effect, Layer, Option, Result, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
-import { editsOf, gitSettings, write } from "./Changes.test-support.ts";
+import { editsOf, gitSettings, saveNewest, write } from "./Changes.test-support.ts";
 import {
   computer,
   database,
@@ -240,7 +240,6 @@ const run = Effect.fnUntraced(function* (
     yield* Layer.build(Git.layer({ path: hosts.git, settings: gitSettings })),
     Repository,
   );
-  // `back` starts with none: only the start of a publish looks one up, and by then the writer is gone with the first job.
   const edits = editsOf(git);
   const { installed, plans } = yield* Effect.gen(function* () {
     return {
@@ -263,7 +262,7 @@ const run = Effect.fnUntraced(function* (
         next: yield* Script.prepare(pack, "/packs/fabrika", "next"),
       },
     };
-  }).pipe(Effect.provideService(Tree, tree), Effect.provideService(AcceptedEdits, edits.service));
+  }).pipe(Effect.provideService(Tree, tree));
   const known = new Map<string, readonly [Program.Any, string]>();
   for (const [program, at] of [
     ...installed.versions,
@@ -376,6 +375,7 @@ const run = Effect.fnUntraced(function* (
     const parent = work === "refused" ? CommitId.make("d".repeat(40)) : on;
     const tea = [{ message: "Add tea", edit: write("tea", "1") }];
     const commits = yield* edits.accept(asker, on, tea, parent);
+    yield* saveNewest(held, edits);
     yield* send(to, "propose", { _tag: "propose", data: { ...asker, base: parent, commits } });
     const proposed = yield* answers(1);
     tell("proposed", proposed);
@@ -385,6 +385,7 @@ const run = Effect.fnUntraced(function* (
       const head = CommitId.make(proposed.commit!);
       const again = { ...asker, turn: "2" };
       const ids = yield* edits.accept(again, head, more);
+      yield* saveNewest(held, edits);
       const data = { ...again, parent: head, commits: ids };
       yield* send(to, "push", { _tag: "push", data });
       tell("pushed", yield* answers(2));

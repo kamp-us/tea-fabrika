@@ -346,7 +346,12 @@ it.effect.prop(
         return to;
       }).pipe(Effect.scoped);
       const resumed = yield* open([owner]);
-      expect(Option.isSome(yield* resumed.whereis(to.name))).toBe(true);
+      // The open does not wait for its cut step, which may end after it.
+      const found = yield* Effect.repeat(
+        Effect.andThen(Effect.yieldNow, resumed.whereis(to.name)),
+        { until: Option.isSome },
+      );
+      expect(Option.isSome(found)).toBe(true);
       expect(Option.isNone(yield* resumed.whereis(nameOf("c")))).toBe(true);
       const ask = job(to, draw.order ? "stop" : "kill", id());
       expect((yield* f.submit(line(ask), "prompt", ask))._tag).toBe("ending");

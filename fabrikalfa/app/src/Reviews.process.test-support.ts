@@ -18,7 +18,7 @@ import * as Git from "@kalfa/git/process";
 import { Repository } from "@kalfa/git/Repository";
 import { EntryId, Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { AcceptedEdits, Script, SendDoor, SendFailed, Tree } from "@kalfa/os";
+import { Script, SendDoor, SendFailed, Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
@@ -28,7 +28,7 @@ import { Digest } from "effect/crypto";
 
 import { editRows } from "./Authors.test-support.ts";
 import { eventually, filing, holds } from "./ChangeReads.process.test-support.ts";
-import { editsOf, gitSettings, write } from "./Changes.test-support.ts";
+import { editsOf, gitSettings, saveNewest, write } from "./Changes.test-support.ts";
 import {
   computer,
   database,
@@ -221,7 +221,7 @@ const run = Effect.fnUntraced(function* (
     yield* Layer.build(Git.layer({ path: hosts.git, settings: gitSettings })),
     Repository,
   );
-  // A later life starts with none: only the start of a publish looks one up.
+  // The project finds an edit by its rows. These only make the commits and the rows.
   const edits = editsOf(git);
   const own = tracker();
   const { installed, script } = yield* Effect.gen(function* () {
@@ -249,7 +249,7 @@ const run = Effect.fnUntraced(function* (
       ),
       script: yield* Script.prepare(pack, "/packs/fabrika", "job"),
     };
-  }).pipe(Effect.provideService(Tree, tree), Effect.provideService(AcceptedEdits, edits.service));
+  }).pipe(Effect.provideService(Tree, tree));
   const known = new Map<string, readonly [Program.Any, string]>();
   for (const [program, at] of [...installed.versions, ...script.versions])
     if (!known.has(Program.binding(program).name))
@@ -398,13 +398,8 @@ const run = Effect.fnUntraced(function* (
       const asker = { job: to.id, turn: String(n) };
       const drawn = [{ message, edit: write("tea", asker.turn) }];
       const commits = yield* edits.accept(asker, parent, drawn);
-      yield* edit(
-        agents.forge,
-        1,
-        parent,
-        edits.all()[n - 1]!.commits.map(({ tree }) => tree),
-        to.id,
-      );
+      yield* edit(agents.forge, 1, parent, "open", to.id, edits.all().at(-1));
+      yield* saveNewest(held, edits);
       yield* send(
         "publish" + n,
         n === 1

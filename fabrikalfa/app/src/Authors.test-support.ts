@@ -35,10 +35,12 @@ export const editRows = (append: Append, of = project) => {
     /** The trees of an accepted edit. A stuck one has an end without any, and an open one has no end. */
     holds: readonly TreeId[] | "stuck" | "open",
     job: string = uuid("8000", 700 + ++serial),
+    /** The edit that a law saves by itself, whose rows before its end are written here. */
+    named?: { readonly edit: string; readonly turn: string },
   ) {
     const n = ++serial;
-    const request = "edit" + n;
-    const turn = "turn-of-edit-" + n;
+    const request = named?.edit ?? "edit" + n;
+    const turn = named?.turn ?? "turn-of-edit-" + n;
     const row = (tag: string, more: Schema.JsonObject) =>
       append("edits/" + of, tag + n, tag, { _tag: tag, request, ...more });
     yield* row("asked", {
@@ -50,6 +52,7 @@ export const editRows = (append: Append, of = project) => {
       version: 1,
       reference: turn,
       parent,
+      roleBrief: "d".repeat(64),
     });
     yield* row("taken", {});
     if (holds === "stuck") yield* row("stuck", { why: "stopped" });

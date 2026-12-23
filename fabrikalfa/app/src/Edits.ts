@@ -4,16 +4,26 @@ import { matchesGlob } from "node:path";
 import { NoSession } from "@kalfa/agents";
 import { type AgentsRefused, type AgentsUnavailable } from "@kalfa/agents/ledger";
 import type { make as makeMac } from "@kalfa/agents/mac";
+import { Errors } from "@kalfa/codehost";
 import { Setting } from "@kalfa/config";
 import * as edit from "@kalfa/fabrika/work/edit";
 import * as verify from "@kalfa/fabrika/work/verify";
 import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import * as Repository from "@kalfa/git/Repository";
+import { TreeId } from "@kalfa/git/Tree";
 import * as Worktree from "@kalfa/git/Worktree";
 import { type AgentId, Sender } from "@kalfa/identity";
 import { child, EntryId, EntryName, Ledger, type Transaction } from "@kalfa/ledger";
-import { askers, BranchHosts, Pack, PackRefused, SendFailed, type TurnHosts } from "@kalfa/os";
+import {
+  AcceptedEdits,
+  askers,
+  BranchHosts,
+  Pack,
+  PackRefused,
+  SendFailed,
+  type TurnHosts,
+} from "@kalfa/os";
 import type { PayingHost } from "@kalfa/os/node";
 import { Process, Program, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
@@ -24,6 +34,7 @@ import {
   Effect,
   Equal,
   Option,
+  Redacted,
   Result,
   Schedule,
   Schema,
@@ -270,6 +281,36 @@ const save = <R extends Row>(tx: Transaction, project: Checked["project"], row: 
     ),
     () => row,
   );
+
+/** What a publish hears of an accepted edit. The program's own words for it say how a commit is written, and leave the tree open. */
+const Named = Schema.Struct({
+  request: EntryId,
+  parent: CommitId,
+  commits: Schema.NonEmptyArray(Schema.Struct({ commit: CommitId, tree: TreeId })),
+});
+/** Says, from the rows here, which accepted edit a sender may publish. A row that does not read is a failure and not a no, since a no is final. */
+export const acceptedEdits = AcceptedEdits.of({
+  find: (tx, { project, issuer, job, turn, commits }) =>
+    Result.gen(function* () {
+      const accepted: edit.Edit[] = [];
+      const verified = new Set<string>();
+      for (const { body } of yield* entriesOf(tx, stream(project))) {
+        const row = yield* decode(body);
+        if (Row.guards.accepted(row)) accepted.push(row.edit);
+        else if (Row.guards.verified(row)) verified.add(row.edit);
+      }
+      // By its turn, since two turns of a job can leave the very same commits.
+      const named = accepted.find((each) => each.job === job && each.turn === turn);
+      if (!named || !verified.has(named.request) || !Schema.is(Process.Id)(job))
+        return Option.none();
+      const { request, ...found } = yield* Schema.decodeUnknownResult(Named)(named);
+      const holds = commits.every((id) => found.commits.some(({ commit }) => commit === id));
+      // The job in the message is only the sender's word. Where the sender runs is what the project saved.
+      return holds && (yield* isWithin(tx, job, issuer))
+        ? Option.some({ ...found, edit: request })
+        : Option.none();
+    }).pipe(Result.mapError((error) => new Errors.HostUnreadable({ cause: Redacted.make(error) }))),
+});
 
 type Unfit = Worktree.Refused["reason"] | "late";
 /** What each way a worktree is not fit means for an edit. */
