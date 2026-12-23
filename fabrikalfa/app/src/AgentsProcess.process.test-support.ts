@@ -80,7 +80,9 @@ export const Order = Schema.fromJsonString(
     dies: Schema.NullOr(Schema.Union([Schema.Int, Schema.Literals(["taking", "taken"])])),
     /**
      * Null where no law looks at an agent's files. Else its home is filled as the installed command does it, from the repository
-     * `store.git`, by what the project answers for its session: the saved row, no row, or nothing it could read.
+     * `store.git`. `row` asks the project over the socket for the row it saved. The other two are answers made in the agents process,
+     * that there is no row, or that nobody could read it. They do not cross the socket here: W2 and W1 in `AgentsSocket.test.ts` hold
+     * that an empty answer to `files` arrives as it was given, and that a fault arrives as "ask again".
      */
     fill: Schema.NullOr(Schema.Literals(["row", "none", "fault"])),
     /** The second turn is for a job of its own. */
@@ -275,6 +277,8 @@ const agentsSide = Effect.fnUntraced(function* (
   yield* agentsProcess(folder, local, {
     failure,
     other: Effect.die("another build"),
+    away: Effect.void,
+    stuck: Effect.void,
     // Short, so that no law waits for a real minute.
     waits: { over: "1 second", cancel: "1 second", cost: "1 second" },
   });
