@@ -338,9 +338,15 @@ watch_request --request 42 as normal
   when different names resolve to the same processes. Check the combined edges and caps across flows by process id
   before paid work and again in the same action that saves a connection or commits a first use after replacement.
 - A watch can require a maximum age, fixed or taken from a typed startup argument. A listener started with a
-  `60sec` minimum for targeted checks cannot meet `30sec`, even if the file now says `10sec`. At the age limit,
-  work that needs the answer waits for a fresh check of that watch. A notification prompts the listener to check
-  again. A successful read that confirms the same answer renews that watch without another change event.
+  `1min` minimum for targeted checks cannot meet `30sec`, even if the file now says `10sec`. A job that asks for that ends
+  with `AgeRefused` before any step starts, and does not wait. This also holds for a step inside a called script. The log says
+  `Step build > push needs watch from @changes checked every 30sec, but @changes checks no more often than every 1min. Give
+  1min or longer.` An age equal to the minimum passes. If the running process does not say how often it can check, the job
+  ends too, and the log says so.
+- An age that a called script takes from its own project default is known only once that script runs, so it is checked at that
+  script's start, before its first step. A watch served by a step of the same script is not checked before the start.
+- At the age limit, work that needs the answer waits for a fresh check of that watch. A notification prompts the listener
+  to check again. A successful read that confirms the same answer renews that watch without another change event.
   Receiving an old message cannot renew it.
 
 ### Project defaults

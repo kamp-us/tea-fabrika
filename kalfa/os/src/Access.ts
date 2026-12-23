@@ -205,14 +205,37 @@ export const present = (project: Project, readers: readonly Reader[]) =>
     }),
   );
 
-/** The caller already verified this chain against the membership stream. */
+export const ownerOf = (grants: Grants, room: string) =>
+  [...(grants.index.get("room:" + room)?.get("owner") ?? [])][0];
+/** Whose folder under `/users` a room is in, by the room's ids and the folder's saved owner. */
+export function hostOf(view: Directory, grants: Grants, room: string) {
+  const [, top, folder] = view.route(room);
+  const owner = top === "users" && folder !== undefined ? ownerOf(grants, folder) : undefined;
+  return owner === undefined ? undefined : HumanId.make(owner.slice("human:".length));
+}
+/** A person has left once no device key of theirs is in, as it is for the agents they summoned. */
+export const isHere = (project: Project, human: HumanId) =>
+  project.keys.some(
+    (key) => key.human === human && key.kind === "human" && key.state._tag === "in",
+  );
+
+/**
+ * The caller already verified this chain against the membership stream. With the project, the rooms under a person's
+ * folder are closed to everybody while that person has left.
+ */
 export function door(
   view: Directory,
   grants: Grants,
   readers: Array.NonEmptyReadonlyArray<Reader>,
+  project?: Project,
 ): RoomDoor["Service"] {
+  const isOpen = (room: string) => {
+    const host = project && hostOf(view, grants, room);
+    return !project || !host || isHere(project, host);
+  };
   return {
     check: (room, action) =>
+      isOpen(room) &&
       readers.every((reader) =>
         Reader.match(reader, {
           human: ({ id }) => allows(view, grants, `human:${id}`, room, action),

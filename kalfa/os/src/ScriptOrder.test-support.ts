@@ -180,6 +180,7 @@ export const message = (_tag: string, head: string, count = 1) => ({ _tag, data:
 /**
  * Look until something is there, and answer it. A look may wait for a signature or a hash. Those take real time, which neither a yield nor the
  * test clock gives, so this waits in real time and never counts looks. `turn` runs between two looks, such as a step of the test clock.
+ * It keeps looking, so it does not notice a wake that comes late. W1 in `Watcher.test.ts` holds that.
  */
 export const comes = <A, E, R, E2 = never, R2 = never>(
   what: string,

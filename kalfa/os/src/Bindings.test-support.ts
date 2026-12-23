@@ -490,6 +490,7 @@ export const world = Effect.fnUntraced(function* (
     at = room,
     /** As the project's runner starts one from a start file, which alone may change version while it runs. */
     root = false,
+    args?: unknown,
   ) {
     const program = typeof serves !== "boolean" ? serves : serves ? servingProgram : idleProgram;
     const child = {
@@ -498,9 +499,13 @@ export const world = Effect.fnUntraced(function* (
       program,
       version: versions.get(program)!,
       ...(root && { role: "root" as const }),
+      ...(args !== undefined && { args }),
     };
     const answer = started(
-      yield* registry.start(child, { ...installed.call, id: name + "-" + count++ }),
+      yield* registry.start(child as Parameters<typeof registry.start>[0], {
+        ...installed.call,
+        id: name + "-" + count++,
+      }),
     );
     return { name: child.name, room: at, id: answer.id!, computer };
   });

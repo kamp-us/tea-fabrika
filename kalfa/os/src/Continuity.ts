@@ -1,12 +1,12 @@
 // Whether a sender kept use without a break. It stands apart from the mentions, whose digest needs Node: a room's flow asks it too.
-import { type Project } from "@kalfa/identity";
+import { type HumanId, type Project } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
 import { type Entry, Revision, type Transaction } from "@kalfa/ledger";
 import * as Permissions from "@kalfa/permissions/ledger";
 import type { ProcessLedger } from "@kalfa/program/ledger";
 import { Result } from "effect";
 
-import { current, door, present, readersOf } from "./Access.ts";
+import { current, door, hostOf, isHere, present, readersOf } from "./Access.ts";
 import type { MentionTarget } from "./MentionAccess.ts";
 import type { PostAttempt } from "./RoutingLedger.ts";
 import { layout, rows, stream as tree, take } from "./TreeLedger.ts";
@@ -44,6 +44,7 @@ export function membership(
   position: number,
   scope?: TargetScope,
   before = Infinity,
+  hosts: readonly HumanId[] = [],
 ) {
   const members = prefix(tx, Identity.STREAM);
   if (members.through < position) return "waiting";
@@ -52,6 +53,7 @@ export function membership(
   const valid = (state: Project) =>
     state.id === project &&
     present(state, readers) &&
+    hosts.every((host) => isHere(state, host)) &&
     senders.every((s) => current(state, s)) &&
     (scope?._tag !== "agent" || current(state, scope.agent));
   for (const row of members.entries) {
@@ -98,5 +100,8 @@ export function continuity(
     if (Result.isFailure(state.advance(row, project))) return "waiting";
   }
   if (!allowed()) return "denied";
-  return through === Infinity ? members : "waiting";
+  // A room under a person's folder is open only while that person stays, whoever they let in.
+  const hosts = ids.flatMap((id) => hostOf(state.view, state.grants, id) ?? []);
+  const stay = membership(tx, request, position, scope, Infinity, hosts);
+  return through === Infinity || stay === "denied" ? stay : "waiting";
 }

@@ -82,14 +82,29 @@ function allowed(
     return false;
   const rules = grants.index.get("room:" + room);
   const owner = rules?.get("owner");
-  if (relation === "owner") return type === "First" && installer;
+  const person = personAt(view, room);
+  // Under a person's folder nobody else owns a room, whoever asks.
+  if (relation === "owner")
+    return type === "First" && installer && (person === undefined || subject === "human:" + person);
   const action = access.get(relation);
   if (!action) return false;
-  if (subject.startsWith("role:") && !grants.index.get(subject)?.has("owner")) return false;
+  if (subject.startsWith("role:")) {
+    const lender = grants.index.get(subject)?.get("owner");
+    // A change of a role is checked in each room that has it. So a role gets into a person's room only by its own owner:
+    // otherwise that person could keep the role's owner from changing it.
+    if (!lender || (person !== undefined && !lender.has(caller))) return false;
+  }
   // The installer may seed an explicit policy only until the First owner closes setup.
   return owner === undefined
     ? installer
     : owner.has(caller) && allows(view, grants, caller, room, action);
+}
+
+/** The name of the person's folder that a room is in. */
+function personAt(view: Directory, room: string) {
+  const [, top, folder] = view.route(room);
+  if (top !== "users" || folder === undefined) return undefined;
+  return [...view.rooms.get(top)!.entries.values()].find((entry) => entry.id === folder)?.name;
 }
 
 const isApproval = Schema.is(Approved);
