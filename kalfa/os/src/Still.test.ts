@@ -1,9 +1,9 @@
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Effect, Schema } from "effect";
+import { Arbitrary, Effect, Exit, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
-import { still } from "./Still.test-support.ts";
+import { closing, still } from "./Still.test-support.ts";
 
 const steps = {
   turn: Effect.yieldNow,
@@ -37,6 +37,38 @@ it.effect.prop(
       yield* TestClock.adjust(1);
       yield* still;
       expect(done.toSorted()).toEqual(["a asks", "a slept", "b asks", "b slept"]);
+    }),
+  { arbitrary: { runs: runsFor({ fast: 30, full: 100 }) } },
+);
+
+// Plants: let the limit pass at once, and work that can end is dropped; never let it pass, and stuck work holds the close for 5 seconds.
+it.effect.prop(
+  "SL2 property: a closing host is done at once: work that can end does end first, stuck work is dropped as at the engine's limit, and the real clock is back after it, also when the close fails",
+  { work: chain, stuck: Schema.Boolean, fails: Schema.Boolean },
+  ({ work, stuck, fails }) =>
+    Effect.gen(function* () {
+      const clock = globalThis.setTimeout;
+      const start = performance.now();
+      const over = Effect.runPromise(
+        Effect.gen(function* () {
+          for (const kind of work) yield* steps[kind];
+          if (stuck) yield* Effect.never;
+          return "ended";
+        }),
+      );
+      // The engine's own wait: a real timer against the work.
+      const close = Effect.promise(
+        () =>
+          new Promise<string>((done) => {
+            setTimeout(() => done("dropped"), 5000);
+            void over.then(done);
+          }),
+      );
+      const exit = yield* Effect.exit(closing(fails ? Effect.flip(close) : close));
+      const end = stuck ? "dropped" : "ended";
+      expect(exit).toEqual(fails ? Exit.fail(end) : Exit.succeed(end));
+      expect(performance.now() - start).toBeLessThan(4000);
+      expect(globalThis.setTimeout).toBe(clock);
     }),
   { arbitrary: { runs: runsFor({ fast: 30, full: 100 }) } },
 );

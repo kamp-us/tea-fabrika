@@ -1,4 +1,5 @@
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
+import { vi } from "vitest";
 
 /** Hashes that WebCrypto has not answered. They run on Node's own threads, and Node lists them nowhere. */
 const hashes = new Set<Promise<unknown>>();
@@ -30,3 +31,25 @@ export const still = Effect.promise(async () => {
     quiet = busy ? 0 : quiet + 1;
   }
 });
+
+/** How long the engine waits, on a real clock, for work that is stuck when its host closes. Then it drops that work. */
+const limit = 5000;
+
+/**
+ * Closes a host whose work may be stuck, as a crash would leave it. The engine's limit is up as soon as nothing else can run, so what it drops
+ * is what it would drop after the 5 real seconds. Work that can still end does end first.
+ */
+export const closing = <A, E, R>(close: Effect.Effect<A, E, R>) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => vi.useFakeTimers({ toFake: ["setTimeout"] })),
+    () =>
+      Effect.gen(function* () {
+        const over = yield* Effect.forkChild(close, { startImmediately: true });
+        while (over.pollUnsafe() === undefined) {
+          yield* still;
+          yield* Effect.sync(() => vi.advanceTimersByTime(limit));
+        }
+        return yield* Fiber.join(over);
+      }),
+    () => Effect.sync(() => vi.useRealTimers()),
+  );
