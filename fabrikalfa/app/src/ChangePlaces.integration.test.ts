@@ -1,0 +1,200 @@
+// N1 and N2 of ticket 3833, on a real project file: a job's own change writer that is told nothing of where to publish. The runner, the script,
+// the ticket record, the reservations, the publishes and the reader are the real ones, over a local code host on real Git. Only the accepted
+// edits are a stand-in.
+import { createRequire } from "node:module";
+
+import { beforeAll, expect, inject, it } from "@effect/vitest";
+import type { CommitId } from "@kalfa/git/CommitId";
+import { Effect, type Schema } from "effect";
+import { Digest } from "effect/crypto";
+
+import { first } from "./ChangeReads.process.test-support.ts";
+import { repository } from "./LocalHosts.test-support.ts";
+import type * as PrepareChange from "./PrepareChange.test-support.ts";
+import type * as ScriptStage from "./ScriptStage.test-support.ts";
+
+// Keep Node's versioned module and the host in a single ESM graph, outside Vitest's module cache.
+const load = createRequire(import.meta.url);
+const { loadPack }: typeof import("@kalfa/os/build") = load("@kalfa/os/build");
+const { world }: typeof PrepareChange = load("./PrepareChange.test-support.ts");
+const { passes, run, until }: typeof ScriptStage = load("./ScriptStage.test-support.ts");
+
+type Pack = Effect.Success<ReturnType<typeof loadPack>>;
+/** The pack with a job that starts its writer with these words. */
+const packed = (started: string) => {
+  const compiled = inject("pack");
+  const bytes = new TextEncoder().encode(first(started));
+  return Effect.runPromise(
+    loadPack({ ...compiled, files: [...compiled.files, { path: "first.fab", bytes }] }).pipe(
+      Effect.provide(Digest.layerWebCrypto),
+    ),
+  );
+};
+let bare: Pack;
+beforeAll(async () => {
+  bare = await packed("");
+});
+
+const WRITER = "/packs/fabrika/changerequest";
+type World = Effect.Success<ReturnType<typeof world>>;
+type Life = Effect.Success<World["open"]>;
+type Begun = Effect.Success<ReturnType<World["begins"]>>;
+/** The name by hand: the ticket, and the first eight characters of the writer's id. */
+const nameOf = ({ writer }: Begun) => "fabrikalfa/1-" + writer.id.slice(0, 8);
+const branchesOf = (f: World) =>
+  f
+    .bare("for-each-ref", "--format=%(refname:short)", "refs/heads")
+    .split("\n")
+    .filter((name) => name !== "main");
+/** The n-th thing this job's writer said. */
+const told = (life: Life, { writer }: Begun, n = 1) =>
+  until(
+    "word " + n + " of the writer",
+    Effect.map(life.said(WRITER, writer), (all) => {
+      const event = all.filter(({ _tag }) => _tag === "event")[n - 1];
+      return event && "data" in event
+        ? { name: event.name, data: event.data as Schema.JsonObject }
+        : undefined;
+    }),
+  );
+/** Asks for a change with one accepted edit, or with none. */
+const proposes = Effect.fnUntraced(function* (
+  f: World,
+  life: Life,
+  begun: Begun,
+  { turn = "1", base = f.base, text = "1" as string | undefined } = {},
+) {
+  const { job } = begun;
+  const data = { base, ...(yield* f.built(job.id, turn, base, text)) };
+  yield* life.send(job, job.name + "-" + turn, { _tag: "propose", data });
+});
+
+// Plants (N1): leave out the writer's id; make the name anew over a claim; take the repository or the target from nowhere.
+it.effect(
+  "N1 scenario: two jobs of one ticket, one after the other, each publish on a branch with their own writer's name, also when the project stops in the middle of it, and a later push stays there",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const f = yield* world(bare, undefined, "");
+        const names: string[] = [];
+        for (const called of ["first_job", "second_job"]) {
+          const begun = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const life = yield* f.open;
+              if (called === "first_job") yield* f.file(life);
+              const begun = yield* f.begins(life, called);
+              yield* f.gates.push.close;
+              yield* proposes(f, life, begun);
+              yield* until(
+                "the saved request",
+                Effect.map(f.outcomes(life), (rows) =>
+                  rows.find((row) => row["_tag"] === "asked" && row["id"] === begun.writer.id),
+                ),
+              );
+              return begun;
+            }),
+          );
+          const name = nameOf(begun);
+          names.push(name);
+          yield* f.gates.push.open;
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const life = yield* f.open;
+              const pushed = yield* told(life, begun);
+              const head = f.bare("rev-parse", name) as CommitId;
+              expect(pushed).toMatchObject({ name: "pushed", data: { repository, commit: head } });
+              const more = yield* f.built(begun.job.id, "2", head, "2");
+              yield* life.send(begun.job, called + "-push", {
+                _tag: "push",
+                data: { ...more, parent: head },
+              });
+              const again = yield* told(life, begun, 2);
+              expect(again).toMatchObject({
+                name: "pushed",
+                data: { repository, change: pushed.data["change"], patchSet: 2 },
+              });
+              expect(again.data["commit"]).toBe(f.bare("rev-parse", name));
+              const rows = (yield* f.outcomes(life)).filter((row) => row["id"] === begun.writer.id);
+              expect(new Set(rows.map((row) => row["branch"]))).toEqual(new Set([name]));
+              const asked = rows.filter((row) => row["_tag"] === "asked");
+              expect(asked.map((row) => row["target"])).toEqual(["main", "main"]);
+              yield* f.stops(life, begun.job, called);
+            }),
+          );
+          expect(branchesOf(f).toSorted()).toEqual(names.toSorted());
+        }
+        expect(new Set(names).size).toBe(2);
+      }),
+    ),
+);
+
+// Plants (N1): name the branch without a ticket; ask only whose word the job is.
+it.effect(
+  "N1 scenario: with no branch given, a job that holds no ticket is refused before any write, also when it names a branch's own commit to take it over, and it may ask again once it holds one",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const f = yield* world(bare, undefined, "");
+        const life = yield* f.open;
+        yield* f.file(life);
+        // A person's branch, which a writer that is told its name could take over.
+        f.bare("branch", "fabrikalfa/help", f.base);
+        const begun = yield* f.begins(life, "first_job", false);
+        const refused = { name: "refused", data: { why: "edit", head: null } };
+        yield* proposes(f, life, begun);
+        expect(yield* told(life, begun)).toMatchObject(refused);
+        yield* proposes(f, life, begun, { turn: "2", text: undefined });
+        expect(yield* told(life, begun, 2)).toMatchObject(refused);
+        yield* passes(25);
+        expect(yield* f.outcomes(life)).toEqual([]);
+        expect(branchesOf(f)).toEqual(["fabrikalfa/help"]);
+
+        yield* begun.take;
+        // It holds a ticket now, but nobody's branch has the name of this writer, so there is nothing to open a change on.
+        yield* proposes(f, life, begun, { turn: "3", text: undefined });
+        expect(yield* told(life, begun, 3)).toMatchObject({
+          name: "refused",
+          data: { why: "empty" },
+        });
+        yield* proposes(f, life, begun, { turn: "4" });
+        expect(yield* told(life, begun, 4)).toMatchObject({ name: "pushed" });
+        expect(branchesOf(f).toSorted()).toEqual([nameOf(begun), "fabrikalfa/help"].toSorted());
+      }),
+    ),
+);
+
+// Two ids that begin alike are one in four billion for two writers, so here another writer is told that name by hand.
+it.effect(
+  "N1 scenario: a name that another writer has already is never shared: the second one is refused, and nothing of its own reaches the branch",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const f = yield* world(bare, undefined, "");
+        const life = yield* f.open;
+        yield* f.file(life);
+        const begun = yield* f.begins(life);
+        const name = nameOf(begun);
+        const other = yield* life.start(
+          WRITER,
+          `changerequest --branch ${name} as other_writer`,
+          "other",
+        );
+        const theirs = yield* f.built("another job", "1", f.base, "theirs");
+        yield* life.send(other, "theirs", { _tag: "propose", data: { base: f.base, ...theirs } });
+        // It was told a branch and no more, so the app fills in the rest and asks for no ticket.
+        expect(yield* told(life, { ...begun, writer: other })).toMatchObject({
+          name: "pushed",
+          data: { repository },
+        });
+        const head = f.bare("rev-parse", name);
+        yield* proposes(f, life, begun);
+        expect(yield* told(life, begun)).toMatchObject({
+          name: "refused",
+          data: { why: "denied", head: null },
+        });
+        yield* passes(25);
+        expect(f.bare("rev-parse", name)).toBe(head);
+        expect(branchesOf(f)).toEqual([name]);
+      }),
+    ),
+);

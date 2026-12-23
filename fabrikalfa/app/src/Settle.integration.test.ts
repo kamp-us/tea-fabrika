@@ -268,6 +268,7 @@ const scene = Effect.gen(function* () {
     return {
       changes: yield* installChanges(pack, {
         ...repositoryRow,
+        target: Ref.BranchName.make("main"),
         relationships: [
           {
             subject: "program:fabrika/changerequest",

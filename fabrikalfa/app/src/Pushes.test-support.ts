@@ -320,6 +320,7 @@ export const scene = Effect.gen(function* () {
         },
         changes: yield* installChanges(pack, {
           repository,
+          target: Ref.BranchName.make("main"),
           relationships: [
             {
               subject: "program:fabrika/changerequest",

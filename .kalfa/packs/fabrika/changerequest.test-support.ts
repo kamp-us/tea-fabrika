@@ -37,11 +37,24 @@ export const between = (minimum: number, maximum: number): Arbitrary.Arbitrary<n
 export const pick = <const A>(choices: ReadonlyArray<A>): Arbitrary.Arbitrary<A> =>
   between(0, choices.length - 1).pipe(Arbitrary.map((index) => choices[index]!));
 
-export const args: Args = {
+export const args = {
   repository: "kamp-us/tea-fabrika",
   branch: "fabrikalfa/42-tea",
   target: "main",
-};
+} satisfies Args;
+/** Where the app publishes, whatever a writer was started with. Another name than the one above, so a law sees which of them an event has. */
+export const HOME = "kamp-us/home";
+const { repository, branch, target } = args;
+/** The ways to start a writer that leave something out, for the app to fill in. */
+export const partly: ReadonlyArray<Args> = [
+  {},
+  { repository },
+  { branch },
+  { target },
+  { repository, branch },
+  { repository, target },
+  { branch, target },
+];
 
 /** A change from a branch to itself. */
 export const itself: Args = { ...args, target: args.branch };
@@ -156,7 +169,9 @@ export const faultsOf = (model: Model, message: Message, on = args): ReadonlyArr
   if (message._tag === "propose" && model.opened) faults.push("exists");
   else if (message._tag === "push" && !model.opened) faults.push("none");
   else if (head !== undefined && parentOf(message) !== head) faults.push("stale");
-  if (message._tag === "propose" && on.branch === on.target) faults.push("target");
+  // Only a writer that was told both knows that they are one.
+  if (message._tag === "propose" && on.branch !== undefined && on.branch === on.target)
+    faults.push("target");
   if (model.waiting !== undefined) faults.push("busy");
   if (model.moved !== null) faults.push("moved");
   return faults;
@@ -279,6 +294,7 @@ const answerFor = (model: Model, at: number, { reply, why, skipped, account }: M
     case "pushed":
       return {
         _tag: "pushed",
+        repository: HOME,
         change: CHANGE,
         patchSet: (model.patchSets.at(-1)?.patchSet ?? 0) + 1 + skipped,
         commit: landed,
@@ -395,6 +411,7 @@ export const standing = (from: (typeof Standing)[number]) =>
           ? { _tag: "refused", why: "host", head: commitOf("s1") }
           : {
               _tag: "pushed",
+              repository: HOME,
               change: CHANGE,
               patchSet: 1,
               commit: commitOf("s2"),
@@ -446,8 +463,9 @@ interface Heard {
   readonly asks: ReadonlyArray<Parameters<Parameters<typeof turn>[0]["watch"]>[0]>;
 }
 
-/** The messages of a run, each made from what the writer must hold by then. The first push of ours opens the change. */
+/** The messages of a run to a writer started with `on`, each made from what it must hold by then. The first push of ours opens the change. */
 export const play = (
+  on: Args,
   run: ReadonlyArray<typeof watchMove extends Arbitrary.Arbitrary<infer A> ? A : never>,
 ): ReadonlyArray<Heard> => {
   const heard: Array<Heard> = [];
@@ -461,7 +479,13 @@ export const play = (
   let watch: { readonly id: DeliveryId; readonly own: number } | undefined;
   /** The own set of each watch that a newer one replaced and that has no answer yet. */
   const replaced: Array<number> = [];
-  const question = () => ({ args, change: CHANGE, ...watch!, after: told });
+  const question = () => ({
+    args: on,
+    repository: HOME,
+    change: CHANGE,
+    ...watch!,
+    after: told,
+  });
   const starts = (id: DeliveryId, own: number) => {
     if (watch && watch.own > own) return [];
     if (watch) replaced.push(watch.own);
@@ -479,6 +503,7 @@ export const play = (
       head === BASE ? propose(from, BASE, commits) : push(from, head, nonEmpty(commits));
     const answer: Extract<Answer, { _tag: "pushed" }> = {
       _tag: "pushed",
+      repository: HOME,
       change: CHANGE,
       patchSet: ++newest,
       commit: commitOf(`c${newest}`),
@@ -487,7 +512,6 @@ export const play = (
     head = answer.commit;
     const event: Event = {
       ...answer,
-      repository: args.repository,
       asker: { ...from, request: id_ },
     };
     const known = new Map([[String(id_), answer]]);
@@ -556,7 +580,7 @@ export const play = (
       known: none,
       events: fresh.map((set) => ({
         _tag: "pushed",
-        repository: args.repository,
+        repository: HOME,
         change: CHANGE,
         asker: null,
         ...set,

@@ -409,12 +409,13 @@ export type Left = "none" | "open" | "queued" | "merged" | "closed";
 
 export const world = Effect.fnUntraced(function* (
   pack: Pack,
-  /** The branch that the first job's script writes to. */
-  branch: string,
+  /** The branch that the first job's script writes to, or none when the app names it. Then the saved row of the first push says which. */
+  named: string | undefined,
   /** What the planner's agent answers. */
   says: string,
 ) {
   const s = yield* folder;
+  let branch = named;
   // The clock here runs ahead of the machine, so a limit on a Git command would be over before the command is.
   const settings = { ...gitSettings, limits: { ...gitSettings.limits, time: "12 hours" } };
   const git = Context.get(
@@ -476,6 +477,7 @@ export const world = Effect.fnUntraced(function* (
     const poll = Duration.seconds(1);
     const changes = yield* installChanges(pack, {
       repository,
+      target: Ref.BranchName.make("main"),
       poll,
       relationships: [
         {
@@ -626,6 +628,45 @@ export const world = Effect.fnUntraced(function* (
       Effect.map(ticketOf(life), ({ assignee }) => assignee),
     );
   });
+  /** Starts a job of its own script, which holds the ticket unless it is told not to. */
+  const begins = Effect.fnUntraced(function* (life: Life, name = "first_job", holds = true) {
+    const job = yield* life.start(FIRST, "first as " + name, name);
+    const take = Effect.gen(function* () {
+      const about = yield* ticketOf(life);
+      const before = (yield* rowsOf(life.ledger, "reservations/" + project)).length;
+      yield* life.send(job, name + "-take", { _tag: "take", data: { brief: toJson(about) } });
+      yield* until(
+        "the reservation",
+        Effect.map(rowsOf(life.ledger, "reservations/" + project), (rows) => rows[before]),
+      );
+    });
+    if (holds) yield* take;
+    return { job, take, writer: yield* life.stepOf(job, 1) };
+  });
+  /** An accepted edit of this job and turn on `on`, as a request names it. With no text there are no commits. */
+  const built = Effect.fnUntraced(function* (
+    job: string,
+    turn: string,
+    on: CommitId,
+    text?: string,
+  ) {
+    const asker = { job, turn };
+    const tea = [{ message: "Add " + text, edit: write("tea", text ?? "") }];
+    return { ...asker, commits: text ? yield* edits.accept(asker, on, tea) : [] };
+  });
+  const stops = Effect.fnUntraced(function* (
+    life: Life,
+    { name }: typeof Target.Type,
+    called = "first_job",
+  ) {
+    yield* life.type(`kill @${called} --yes`, "kill-" + called);
+    yield* until(
+      "the end of " + called,
+      Effect.map(rowsOf(life.ledger, ProcessLedger.streamOf(name)), (rows) =>
+        rows.find(({ type }) => type === "released"),
+      ),
+    );
+  });
   /** The first job: it holds the ticket, asks for a change unless there is none to be, and is stopped. */
   const works = Effect.fnUntraced(function* (
     life: Life,
@@ -633,17 +674,9 @@ export const world = Effect.fnUntraced(function* (
     /** The row of its push that it is stopped after. `decision` is saved last before the code host is asked, and the writer reads files before it. */
     after: "decision" | "settled" | "answered" = "answered",
   ) {
-    const job = yield* life.start(FIRST, "first as first_job", "first");
-    const about = yield* ticketOf(life);
-    yield* life.send(job, "take", { _tag: "take", data: { brief: toJson(about) } });
-    yield* until(
-      "the reservation",
-      Effect.map(rowsOf(life.ledger, "reservations/" + project), ([row]) => row),
-    );
+    const { job } = yield* begins(life);
     if (left !== "none") {
-      const asker = { job: job.id, turn: "1" };
-      const tea = [{ message: "Add tea", edit: write("tea", "1") }];
-      const data = { ...asker, base: s.base, commits: yield* edits.accept(asker, s.base, tea) };
+      const data = { base: s.base, ...(yield* built(job.id, "1", s.base, "1")) };
       yield* life.send(job, "propose", { _tag: "propose", data });
       yield* until(
         "the push",
@@ -652,23 +685,23 @@ export const world = Effect.fnUntraced(function* (
           (rows) => rows.find(({ type }) => type === after),
         ),
       );
+      branch ??= (yield* outcomes(life)).find(({ _tag }) => _tag === "asked")?.["branch"] as string;
     }
-    yield* life.type("kill @first_job --yes", "kill");
-    yield* until(
-      "the end of the first job",
-      Effect.map(rowsOf(life.ledger, ProcessLedger.streamOf(job.name)), (rows) =>
-        rows.find(({ type }) => type === "released"),
-      ),
-    );
+    yield* stops(life, job);
   });
-  const commit = Effect.sync(() => s.bare("rev-parse", branch));
+  /** What the project saved of every publish, oldest first. */
+  const outcomes = (life: Life) =>
+    Effect.map(rowsOf(life.ledger, "os/branch-outcomes"), (rows) =>
+      rows.map(({ body }) => body as Schema.JsonObject),
+    );
+  const commit = Effect.sync(() => s.bare("rev-parse", branch!));
   /** What a person or the queue did to the change since. */
   const moves = Effect.fnUntraced(function* (left: Left) {
     if (left === "none" || left === "open") return;
     const filter = new ChangeRequest.Filter({
       source: new ChangeRequest.SourceBranch({
         repository: Option.some(repository),
-        name: Ref.BranchName.make(branch),
+        name: Ref.BranchName.make(branch!),
       }),
     });
     const [change] = yield* Context.get(local, CodeHost.CodeHost).get(
@@ -687,7 +720,13 @@ export const world = Effect.fnUntraced(function* (
     open,
     file: files,
     works,
+    begins,
+    built,
+    stops,
+    outcomes,
     moves,
+    base: s.base,
+    bare: s.bare,
     gates,
     /** Every row that the project's file has of paid turns. */
     turns: (life: Life) => rowsOf(life.ledger, "os/turns"),
