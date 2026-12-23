@@ -7,7 +7,7 @@
         "name": "@effect/language-service",
         "overrides": [
           {
-            "include": ["src/ProgramTurn.test-support.ts"],
+            "include": ["src/Share.test-support.ts"],
             "options": {
               "allowedUnstableApis": [
                 "effect/ai/McpProtocol#v2025_11_25",
