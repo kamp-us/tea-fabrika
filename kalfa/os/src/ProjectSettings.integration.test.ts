@@ -794,7 +794,7 @@ interface World {
   readonly own: boolean;
   readonly jobs: readonly Job[];
   readonly first: Lines;
-  readonly then: Lines;
+  readonly next: Lines;
   /** The programs that lose their second name in the changed file. */
   readonly gone?: readonly Provider[];
 }
@@ -835,7 +835,7 @@ const lives = Effect.fnUntraced(
     const mine = jobs.map((job, at) => lineOf(job, `job${at}`, own, first));
     const open = <A, E, R>(
       lines: readonly string[],
-      then: (project: Effect.Success<ReturnType<typeof joined>>) => Effect.Effect<A, E, R>,
+      next: (project: Effect.Success<ReturnType<typeof joined>>) => Effect.Effect<A, E, R>,
     ) =>
       Effect.gen(function* () {
         const used = new Set(lines.map((line) => line.split(" ")[1]!));
@@ -845,7 +845,7 @@ const lives = Effect.fnUntraced(
           `from /packs/sample use ${[...used].join(", ")}`,
         ];
         const project = yield* joined(f, [...head, ...lines].join("\n"));
-        return [project.reports, yield* then(project)] as const;
+        return [project.reports, yield* next(project)] as const;
       }).pipe(inside(f), Effect.scoped);
     /** The jobs that do nothing in this open. */
     const idle = () =>
@@ -879,12 +879,12 @@ const lives = Effect.fnUntraced(
     ).toEqual(start.map(() => "started"));
 
     // A name keeps the program it had. A new line needs the name in the file, and a program there that answers what the script asks.
-    const held = { ...world.then, ...first };
+    const held = { ...world.next, ...first };
     const kept = providers.filter((provider) => !gone?.includes(provider));
     const fresh = jobs.flatMap(({ script }, at) => {
       const plain: Job = { script, chosen: {} };
       const ok = asked(plain).every(
-        ([role, of]) => world.then[role] && held[role] && serves(held[role], of),
+        ([role, of]) => world.next[role] && held[role] && serves(held[role], of),
       );
       const options = asked(plain).map(
         ([role, of]) => [role, kept.find((provider) => serves(provider, of))] as const,
@@ -897,14 +897,14 @@ const lives = Effect.fnUntraced(
           : []),
       ];
     });
-    const changed = [...linesOf(world.then, gone), ...mine, ...fresh.map(({ line }) => line)];
-    const [then, stopped] = yield* open(changed, idle);
-    const status = (reports: typeof then) => (line: string) => [
+    const changed = [...linesOf(world.next, gone), ...mine, ...fresh.map(({ line }) => line)];
+    const [changedTo, stopped] = yield* open(changed, idle);
+    const status = (reports: typeof changedTo) => (line: string) => [
       line,
       reports.find((report) => report.line === line)?.status,
     ];
-    expect(stopped, said(then).join("\n")).toEqual([]);
-    expect([...mine, ...fresh.map(({ line }) => line)].map(status(then))).toEqual([
+    expect(stopped, said(changedTo).join("\n")).toEqual([]);
+    expect([...mine, ...fresh.map(({ line }) => line)].map(status(changedTo))).toEqual([
       ...mine.map((line) => [line, "running"]),
       ...fresh.map(({ line, status }) => [line, status]),
     ]);
@@ -918,7 +918,7 @@ const lives = Effect.fnUntraced(
 
 const small = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 59 }));
 /** What a name is given at first, and then. */
-const Given = Schema.Struct({ first: small, then: small });
+const Given = Schema.Struct({ first: small, next: small });
 const Drawn = Schema.Struct({
   own: Schema.Boolean,
   jobs: Schema.Array(
@@ -952,7 +952,7 @@ const worldOf = ({ own, jobs, names: drawn, gone }: typeof Drawn.Type): World =>
     );
     return { script, chosen: Object.fromEntries(chosen) };
   });
-  const lines = (then: boolean) =>
+  const lines = (next: boolean) =>
     Object.fromEntries(
       names.flatMap((name) => {
         // What the jobs that take this name ask of it, or none when no job takes it.
@@ -960,14 +960,14 @@ const worldOf = ({ own, jobs, names: drawn, gone }: typeof Drawn.Type): World =>
           const of = chosen[name] ? undefined : roles[script][name];
           return of ? [of] : [];
         });
-        const at = drawn[name][then ? "then" : "first"];
-        const free = !wanted.length || then;
+        const at = drawn[name][next ? "next" : "first"];
+        const free = !wanted.length || next;
         const fit = providers.filter((provider) => serves(provider, wanted.flat()));
         const provider = free ? [undefined, ...providers][at % 6] : some(fit, at);
         return provider ? [[name, provider]] : [];
       }),
     );
-  return { own, jobs: made, first: lines(false), then: lines(true), gone };
+  return { own, jobs: made, first: lines(false), next: lines(true), gone };
 };
 
 const alone: World["first"] = {};
@@ -982,7 +982,7 @@ it.live.each<{ why: string } & Omit<World, "own">>([
       { script: "both", chosen: { config: "config" } },
     ],
     first: { work: "other" },
-    then: { work: "other", config: "other" },
+    next: { work: "other", config: "other" },
   },
   {
     why: "one job chooses more, last",
@@ -991,7 +991,7 @@ it.live.each<{ why: string } & Omit<World, "own">>([
       { script: "both", chosen: both },
     ],
     first: { work: "other" },
-    then: { work: "other", config: "other" },
+    next: { work: "other", config: "other" },
   },
   {
     why: "one job chooses, one does not",
@@ -1000,7 +1000,7 @@ it.live.each<{ why: string } & Omit<World, "own">>([
       { script: "plain", chosen: { config: "fixed" } },
     ],
     first: { config: "config" },
-    then: { config: "config" },
+    next: { config: "config" },
   },
   {
     why: "the called script asks",
@@ -1009,7 +1009,7 @@ it.live.each<{ why: string } & Omit<World, "own">>([
       { script: "calls", chosen: { config: "fixed" } },
     ],
     first: alone,
-    then: { config: "other" },
+    next: { config: "other" },
     gone: ["config"],
   },
   {
@@ -1019,7 +1019,13 @@ it.live.each<{ why: string } & Omit<World, "own">>([
       { script: "calls", chosen: { config: "fixed" } },
     ],
     first: { config: "other" },
-    then: {},
+    next: {},
+  },
+  {
+    why: "the script hands its own role on",
+    jobs: [{ script: "lends", chosen: { given: "config" } }],
+    first: alone,
+    next: { given: "limits" },
   },
   {
     why: "one role, two answers",
@@ -1028,7 +1034,7 @@ it.live.each<{ why: string } & Omit<World, "own">>([
       { script: "land", chosen: { config: "config" } },
     ],
     first: alone,
-    then: { config: "other" },
+    next: { config: "other" },
   },
   {
     why: "two roles, one still named",
@@ -1037,7 +1043,7 @@ it.live.each<{ why: string } & Omit<World, "own">>([
       { script: "land", chosen: { config: "fixed" } },
     ],
     first: { quota: "limits" },
-    then: { quota: "limits", config: "other" },
+    next: { quota: "limits", config: "other" },
   },
 ])(
   "C14 scenario: $why, and every job works on when the start file changes",
