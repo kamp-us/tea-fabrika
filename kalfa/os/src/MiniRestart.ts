@@ -38,10 +38,6 @@ export const restartCommand = Effect.fnUntraced(function* (name: typeof Process.
     yield* Console.log(words.notHere);
     return yield* access();
   }
-  const { ask, address, open, say } = yield* prompting(
-    ledger,
-    { project, human, issuer },
-    macTrust(ledger),
-  );
-  yield* restartPrompt({ ask, address, open })(name, undefined, say);
+  const options = yield* prompting(ledger, { project, human, issuer }, macTrust(ledger));
+  yield* restartPrompt(options)(name, undefined, options.say);
 });

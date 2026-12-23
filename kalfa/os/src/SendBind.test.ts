@@ -6,6 +6,7 @@ import { Arbitrary, Effect, Fiber, Option, Redacted, Schema, Stream } from "effe
 import { TestClock } from "effect/testing";
 
 import { delivery } from "./node.test-support.ts";
+import { many } from "./RestartOffer.test-support.ts";
 import { id, lab, read, wrap } from "./Send.test-support.ts";
 import { acceptedOn, answering, askers, Decision } from "./Send.ts";
 import { quiet } from "./StartActs.test-support.ts";
@@ -566,6 +567,47 @@ it.effect.prop(
       expect(yield* ask, "back").toEqual({ _tag: "Live", message: stored, process });
     }).pipe(Effect.scoped),
   depth,
+);
+
+// Plant: read how far the process's facts go in a transaction of its own.
+it.effect.prop(
+  "SB9 a fact saved right after any read of a look is answered with no time passing",
+  {
+    ...draws,
+    by: Arbitrary.schema(Schema.Literals(["back", "stop"])),
+    last: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 9 }))),
+  },
+  ({ by, last, ...draw }) =>
+    Effect.gen(function* () {
+      const { ledger, answered, steps, listed, stored } = yield* teamed(draw);
+      yield* steps.down;
+      yield* steps.end;
+      let reads = 0;
+      let after = 0;
+      const saves = Ledger.of({
+        ...ledger,
+        transaction: (step) =>
+          Effect.tap(ledger.transaction(step), () =>
+            Effect.suspend(() => (++reads === after ? Effect.orDie(steps[by]) : Effect.void)),
+          ),
+      });
+      const holds = yield* Effect.forkChild(answered(saves));
+      yield* quiet;
+      yield* Fiber.interrupt(holds);
+      expect(reads, "a held look reads").toBeGreaterThan(0);
+      // Counted from the last read of a look, since the one that finds it held comes last.
+      after = reads - (last % reads);
+      reads = 0;
+      const waits = yield* Effect.forkChild(answered(saves));
+      yield* quiet;
+      expect(waits.pollUnsafe(), "answered").toBeDefined();
+      expect(yield* Fiber.join(waits)).toEqual(
+        by === "back"
+          ? { _tag: "Live", message: stored, process: listed[0]!.process }
+          : { _tag: "Gone" },
+      );
+    }).pipe(Effect.scoped),
+  many,
 );
 
 it.effect.prop(

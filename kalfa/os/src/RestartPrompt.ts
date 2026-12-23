@@ -16,13 +16,15 @@ const nameOf = Schema.decodeUnknownOption(Process.Name);
 /** The name in a `program restart @name` line, or nothing for another line. */
 export const restartLine = (line: string) => Option.getOrUndefined(nameOf(typed.exec(line)?.[1]));
 
-const unknown = endings(true, 0).unknown.line;
+/** Nobody can tell what was saved. */
+export const unknown = endings(true, 0).unknown.line;
 
 export const restartPrompt = ({
   ask: once,
   address,
   open,
-}: Pick<Prompting, "ask" | "address" | "open">) => {
+  trusted,
+}: Pick<Prompting, "ask" | "address" | "open" | "trusted">) => {
   /** A lost reply is asked for again: the same request always gets the same answer. */
   const ask = Effect.fnUntraced(function* (op: Operation) {
     for (let tries = 0; ; tries++) {
@@ -62,6 +64,8 @@ export const restartPrompt = ({
     for (;;) {
       const page = yield* told(yield* ask(asked));
       if (!page) return;
+      // Its browser would warn, and the passkey would not work there.
+      if (trusted && !(yield* trusted)) return yield* say(terminal.nextTrust);
       const link = pageLink(page.link, yield* address);
       if (link === undefined) return yield* say(terminal.badLink);
       if (link !== opened) {

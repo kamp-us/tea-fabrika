@@ -4,11 +4,13 @@ import { expect, it } from "@effect/vitest";
 import { ProjectId } from "@kalfa/identity";
 import { Process } from "@kalfa/program";
 import { InboxLedger } from "@kalfa/program/ledger";
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 
 import { Offer, type Reply } from "./ApprovalWire.ts";
+import { failed } from "./ProjectFile.ts";
 import { depth, fields, service, world, type World } from "./RestartOffer.test-support.ts";
+import { unknown } from "./RestartPrompt.ts";
 import { roomRestarts } from "./RoomRestarts.ts";
 import { quiet, until } from "./StartActs.test-support.ts";
 import { enter, key, screen, type } from "./Terminal.test-support.ts";
@@ -84,17 +86,18 @@ it.effect.prop(
   depth,
 );
 
+const offer = Offer.make({
+  project: ProjectId.make("p"),
+  computer: Process.Place.make("c"),
+  name: service,
+  id: Process.Id.make("00000000-0000-4000-8000-000000000000"),
+  failed: Process.Pid.make("f"),
+  since: 0,
+});
+
 // Plant: keep a busy answer as "this project knows no such question".
 it.effect("M12 one busy answer hides the question for that look alone", () =>
   Effect.gen(function* () {
-    const offer = Offer.make({
-      project: ProjectId.make("p"),
-      computer: Process.Place.make("c"),
-      name: service,
-      id: Process.Id.make("00000000-0000-4000-8000-000000000000"),
-      failed: Process.Pid.make("f"),
-      since: 0,
-    });
     const good: Reply = { _tag: "restarts", name: "p", offers: [offer] };
     let asked = 0;
     const make = roomRestarts(
@@ -108,6 +111,32 @@ it.effect("M12 one busy answer hides the question for that look alone", () =>
     const seen: number[] = [];
     for (let look = 0; look < 4; look++) seen.push((yield* restarts!.waiting).length);
     expect(seen).toEqual([0, 1, 1, 1]);
+  }).pipe(Effect.scoped),
+);
+
+// Plant: drop a fault of the connection.
+it.effect("M12 a restart that a fault of the connection ends says so in the prompt", () =>
+  Effect.gen(function* () {
+    const good: Reply = { _tag: "restarts", name: "p", offers: [offer] };
+    const make = roomRestarts(
+      () => Effect.succeed(good),
+      () => Effect.fail(failed("unknown")()),
+      yield* Effect.scope,
+    );
+    const link = {
+      binding: { sender: { actsFor: "ada" } },
+      exchange: () => Effect.succeed(good),
+    } as unknown as Parameters<typeof make>[1];
+    const remote = {} as unknown as Parameters<typeof make>[2];
+    let told = 0;
+    const { restarts, notices } = make({}, link, remote, () => void told++);
+    const [row] = yield* restarts!.waiting;
+    const answer = yield* Effect.forkChild(restarts!.answer(row!.id));
+    yield* quiet;
+    expect(told).toBe(1);
+    expect(yield* notices!(undefined as never)).toMatchObject([{ text: unknown }]);
+    yield* TestClock.adjust("5 seconds");
+    expect(yield* Fiber.join(answer)).toEqual({ _tag: "local" });
   }).pipe(Effect.scoped),
 );
 

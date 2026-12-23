@@ -165,7 +165,7 @@ it.effect.prop(
   depth,
 );
 
-// Plant: give either `new Error` of a source change its old words back, or drop the `message` of OpenFailed.
+// Plants: give the source change in build-cache.ts its old words back; drop the `message` of BuildError or OpenFailed.
 it.effect(
   "A project that does not open says that Kalfa's files changed, and shows no other cause",
   () =>

@@ -1519,7 +1519,7 @@ for (const other of ["name", "version"] as const)
     whole,
   );
 
-for (const read of ["name", "inbox"] as const)
+for (const read of ["process", "inbox"] as const)
   for (const how of ["fails", "dies"] as const)
     it.effect.prop(
       "EK5 a request is answered once the lookup's read works again (the " +
@@ -1546,19 +1546,27 @@ for (const read of ["name", "inbox"] as const)
             ...host,
             ledger: {
               ...host.ledger,
-              streams: (prefix) =>
-                failing && read === "name" ? Stream.fromEffect(fault) : host.ledger.streams(prefix),
               transaction: (step) =>
                 Effect.suspend(() => {
                   let looked = false;
-                  return inboxed(host.ledger, (got) => {
+                  const look = <A>(got: A) => {
                     looked = true;
                     return got;
-                  })
-                    .transaction(step)
+                  };
+                  const ledger = read === "inbox" ? inboxed(host.ledger, look) : host.ledger;
+                  return ledger
+                    .transaction((tx) =>
+                      step({
+                        ...tx,
+                        head: (stream) =>
+                          read === "process" && stream.startsWith("processes/")
+                            ? look(tx.head(stream))
+                            : tx.head(stream),
+                      }),
+                    )
                     .pipe(
                       Effect.flatMap((value) =>
-                        failing && looked && read === "inbox" ? fault : Effect.succeed(value),
+                        failing && looked ? fault : Effect.succeed(value),
                       ),
                     );
                 }),
@@ -4063,6 +4071,7 @@ it.effect.prop(
         const work = holding("selected");
         const listed = yield* Deferred.make<void>();
         const go = yield* Deferred.make<void>();
+        let checks: string | undefined;
         const app = yield* f.openProject(
           false,
           false,
@@ -4073,7 +4082,7 @@ it.effect.prop(
               ...inner,
               ledger: {
                 ...inner.ledger,
-                // After the first read of the accepted checks, before anyone is asked for.
+                // After the observe read the accepted check, before it asks where that check's process stands.
                 transaction: (step) =>
                   Effect.suspend(() => {
                     let hit = false;
@@ -4081,9 +4090,12 @@ it.effect.prop(
                       .transaction((tx) =>
                         step({
                           ...tx,
-                          read: (stream, ...rest) => {
-                            if (stream === "os/sends") hit = true;
-                            return tx.read(stream, ...rest);
+                          get: (stream, id) => {
+                            if (stream === checks) {
+                              hit = true;
+                              checks = undefined;
+                            }
+                            return tx.get(stream, id);
                           },
                         }),
                       )
@@ -4108,6 +4120,8 @@ it.effect.prop(
         const asker = yield* app.begin();
         yield* ask(f, app, asker, "check", commit);
         yield* hand.reached;
+        // The check is held before its own look, so the first to read its message is the observe.
+        checks = InboxLedger.streamOf(asker.target.name);
         const watcher = yield* app.begin("watcher");
         yield* ask(f, app, watcher, "observe", commit);
         yield* Deferred.await(listed);

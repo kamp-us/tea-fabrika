@@ -121,6 +121,7 @@ type Visible = Pick<Saved, "send" | "to" | "decision"> & { readonly outcome?: Se
 export const readSaved = Schema.decodeUnknownSync(Saved, strict);
 const readClaim = Schema.decodeUnknownSync(Claim, strict);
 const readAddress = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict);
+const readableAddress = Schema.decodeUnknownOption(ProcessLedger.Addressed, strict);
 export const stamp = Schema.decodeUnknownOption(
   Schema.TaggedStruct("stamped", { senders: Schema.NonEmptyArray(Sender) }),
   strict,
@@ -1332,7 +1333,7 @@ export const requestOf = Effect.fnUntraced(
 
 /** What may become of the answer to a deferred use. Read in this order, so a held process without access is held. */
 export type Asker = Data.TaggedEnum<{
-  /** Nobody waits, and nobody will: drop the answer. The process lost its name, is closing, or is not the one that was asked. */
+  /** Nobody waits, and nobody will: drop the answer. The process lost its name, is closing, or holds no such message. */
   Gone: {};
   /** The process may come back: keep the answer, write nothing outside, and look again. Access is judged when it is back. */
   Held: {};
@@ -1362,8 +1363,12 @@ const looking = (
         const mail = acceptedOf(tx, recipient, id);
         if (!mail) return;
         const { decision } = mail;
-        const { body, metadata } = Option.getOrThrow(tx.get(decision.stream, decision.entry));
-        const { to, send, message } = readAddress(body);
+        const entry = Option.getOrThrow(tx.get(decision.stream, decision.entry));
+        const { type, body, metadata } = entry;
+        const address = Option.getOrUndefined(readableAddress(body));
+        // A saved entry never changes. One that is no message to this process is none on the next look either.
+        if (type !== "addressed" || address?.to.id !== recipient) return;
+        const { to, send, message } = address;
         return { route: { to, send }, message, metadata };
       });
       if (!found) return gone;

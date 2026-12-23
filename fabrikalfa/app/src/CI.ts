@@ -276,7 +276,8 @@ export const ciServices = Effect.fnUntraced(function* ({
         Effect.logWarning("CI request stops", { operation, commit, why });
       if (!Schema.is(CommitId)(commit)) return yield* stop("not a full commit id");
       const asker = yield* answered(id, (process) => said(self, commit, Wait.Held({ process })));
-      if (Asker.$is("Gone")(asker)) return yield* stop("its process has ended");
+      if (Asker.$is("Gone")(asker))
+        return yield* stop("its process has ended, or holds no such request");
       const sent = Option.getOrUndefined(Schema.decodeUnknownOption(Sent)(asker.message));
       if (sent?._tag !== operation || sent.data.commit !== commit) {
         yield* Effect.logWarning("CI request does not match its stored message", {

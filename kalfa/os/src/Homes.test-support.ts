@@ -1,5 +1,6 @@
 // The installed `kalfa` in homes of the test's own: a project computer, two laptops, and what stands beside the command.
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
   chmod,
@@ -12,7 +13,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout } from "node:timers/promises";
 
@@ -20,6 +21,7 @@ import { expect } from "@effect/vitest";
 import { Effect } from "effect";
 
 import { freePort } from "./Browser.test-support.ts";
+import { configure } from "./ProjectLines.ts";
 
 // The laptop finds the project computer's name on this machine, as it would on the person's own network.
 const lookup = `
@@ -55,6 +57,19 @@ cp.spawn = (file, ...rest) => {
 };
 syncBuiltinESMExports();
 `;
+
+const settings = [
+  "[access]",
+  'repository = "sample/one"',
+  "roles = []",
+  "rooms = []",
+  "relationships = []",
+  "[access.controls]",
+  ...["pause", "resume", "stop", "kill"].map((control) => control + ' = "allow"'),
+  "[ci.jobs]",
+  "lint = { counts = true }",
+  "",
+].join("\n");
 
 export const homes = Effect.acquireRelease(
   Effect.promise(async () => {
@@ -145,13 +160,18 @@ export const homes = Effect.acquireRelease(
       };
     };
     const port = await freePort();
-    /** Builds the command and takes the steps of the README up to the first `serve`. */
-    const pair = async () => {
+    /**
+     * Builds the command and takes the steps of the README up to the first `serve`. With a start file, it is the command
+     * of the small project in `fixtures`, and that file is its setup.
+     */
+    const pair = async (start?: string) => {
       await Promise.all([mini, a, b, bin, keychain].map((path) => mkdir(path, { mode: 0o700 })));
-      const builder = spawn(process.execPath, ["src/build-mini.ts", install], {
-        cwd: join(import.meta.dirname, ".."),
-        stdio: "inherit",
-      });
+      const own = ["--entry", "src/fixtures/entry.ts", "--pack", "src/fixtures/sample"];
+      const builder = spawn(
+        process.execPath,
+        ["src/build-mini.ts", install, ...(start === undefined ? [] : own)],
+        { cwd: join(import.meta.dirname, ".."), stdio: "inherit" },
+      );
       expect((await once(builder, "close"))[0]).toBe(0);
       await writeFile(join(install, "lookup.mjs"), lookup);
       await writeFile(
@@ -178,6 +198,13 @@ export const homes = Effect.acquireRelease(
       await step(a, "project finish answer.json", b, "answer.json");
       for (const file of ["invitation.json", "answer.json", "members.json"])
         await copyFile(join(a, file), join(mini, file));
+      if (start === undefined) return;
+      await writeFile(join(mini, "start.fab"), start, { mode: 0o600 });
+      await writeFile(join(mini, "kalfa.toml"), settings, { mode: 0o600 });
+      const digest = createHash("sha256").update(settings).digest("hex");
+      env["PATH"] = bin + delimiter + process.env["PATH"];
+      await step(mini, `${configure} start.fab kalfa.toml ${"c".repeat(40)} ${digest}`, mini);
+      delete env["PATH"];
     };
     /** Starts the project for the first time, and gives its connection file to laptop A. */
     const joined = async () => {

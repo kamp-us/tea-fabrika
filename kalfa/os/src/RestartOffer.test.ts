@@ -7,6 +7,7 @@ import { Arbitrary, Clock, Deferred, Effect, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { passkey } from "./Approval.test-support.ts";
+import { terminal } from "./ApprovalWords.ts";
 import { nameOf } from "./ProjectStart.test-support.ts";
 import {
   cut,
@@ -687,6 +688,29 @@ it.effect.prop(
         said: ["to you · you may not restart tracker"],
         opened: [],
       });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: open the page without asking whether this computer trusts it.
+it.effect.prop(
+  "M19 on a Mac that does not trust the page the command opens nothing and names the step, and still tells of a saved attempt",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const { member, owner } = f.people;
+      yield* f.exhaust;
+      f.state.broken = false;
+      const untrusted = f.terminal(member, service, () => Effect.void, false);
+      expect(yield* untrusted).toEqual({ said: [terminal.nextTrust], opened: [] });
+      expect(yield* f.rows).toEqual([]);
+      const trusts = yield* f.terminal(owner, service, undefined, true);
+      expect(trusts.opened).toHaveLength(1);
+      const { said, opened } = yield* untrusted;
+      expect(opened).toEqual([]);
+      expect(said).toHaveLength(1);
+      expect(said[0]).not.toBe(terminal.nextTrust);
     }).pipe(Effect.scoped),
   depth,
 );

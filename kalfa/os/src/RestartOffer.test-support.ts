@@ -218,6 +218,7 @@ export const world = Effect.fnUntraced(function* (
     name = service,
     browser: (link: string) => Effect.Effect<unknown> = (link) =>
       Effect.flatMap(press(link, who.key), ({ answer }) => answer),
+    trusted?: boolean,
   ) {
     const said: string[] = [];
     const opened: string[] = [];
@@ -229,6 +230,7 @@ export const world = Effect.fnUntraced(function* (
           opened.push(link);
           return true;
         }),
+      trusted: trusted === undefined ? undefined : Effect.succeed(trusted),
     });
     yield* drive(
       run(name, undefined, (text) => Effect.sync(() => void said.push(text))),
@@ -284,6 +286,7 @@ export const world = Effect.fnUntraced(function* (
             opened.push(link);
             return true;
           }),
+        trusted: undefined,
       });
       const restarts = roomRestarts(ask, run, yield* Effect.scope);
       const { sendDoor } = yield* f.bind([f.guest], ledger);

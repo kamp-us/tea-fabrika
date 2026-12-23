@@ -10,7 +10,7 @@ import type { Link } from "./Connection.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import { away, type Prompting } from "./PasskeyPrompt.ts";
 import { keyOf } from "./Restart.ts";
-import type { restartPrompt } from "./RestartPrompt.ts";
+import { type restartPrompt, unknown } from "./RestartPrompt.ts";
 import { SendFailed } from "./Send.ts";
 import type { Notice } from "./SendResult.ts";
 
@@ -89,7 +89,10 @@ export const roomRestarts = (
           // The page may wait for minutes. The prompt takes other lines meanwhile, and closing it ends nothing.
           yield* run(name, offer, (line, refused = false) =>
             Effect.andThen(Deferred.succeed(first, refused), refused ? Effect.void : say(line)),
-          ).pipe(Effect.ignore, Effect.forkIn(scope));
+          ).pipe(
+            Effect.catch(() => say(unknown)),
+            Effect.forkIn(scope),
+          );
           const refused = yield* Deferred.await(first).pipe(
             Effect.timeoutOrElse({ duration: "5 seconds", orElse: () => Effect.succeed(false) }),
           );
