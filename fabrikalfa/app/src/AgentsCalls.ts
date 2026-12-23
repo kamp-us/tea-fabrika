@@ -1,6 +1,7 @@
 /** What the project and the agents process say to each other over their two private sockets. */
 import { createHash } from "node:crypto";
 
+import * as Mac from "@kalfa/agents/mac";
 import * as Agent from "@kalfa/agents/program";
 import { TurnAsk, TurnReport } from "@kalfa/os";
 import { Schema, SchemaTransformation } from "effect";
@@ -49,6 +50,14 @@ export const ProjectCalls = RpcGroup.make(
     success: Schema.Struct({ ...Delivery.fields, ...Agent.Origin.fields }),
     ...orNo,
   }),
+  Rpc.make("allowed", { payload: Mac.Ask, success: Mac.Allowed, ...orNo }),
+  Rpc.make("summoned", {
+    payload: { agent: Agent.Work.fields.agent },
+    success: Schema.OptionFromNullOr(Mac.Summoned),
+    ...again,
+  }),
+  // The project keeps its own sentences: only an approved one can cross.
+  Rpc.make("refuse", { payload: { reference, why: Mac.Sentence }, ...again }),
   Rpc.make("look", { payload: Agent.Origin, success: Agent.Work, ...orNo }),
   Rpc.make("files", {
     payload: { start, work },

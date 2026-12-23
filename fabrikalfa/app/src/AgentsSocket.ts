@@ -144,7 +144,7 @@ const connect = Effect.fnUntraced(function* <R extends Rpc.Any>(
 });
 
 type Failure = Parameters<typeof serve>[2];
-/** The project's answers. Serve them only once the project is fully open: before that a good prompt looks unknown. */
+/** The project's answers. `agentsHost` says which of them wait until the project is open. */
 export const serveProject = (
   handlers: Handlers<RpcGroup.Rpcs<typeof ProjectCalls>>,
   failure: Failure,
