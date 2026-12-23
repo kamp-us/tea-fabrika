@@ -72,7 +72,7 @@ const Question = Schema.Struct({
 });
 /** Why no line took an event: whoever caused it may not use the script or its source, or no person is behind it. */
 const Passed = Schema.Literals(["denied", "nobody"]);
-export type Passed = typeof Passed.Type;
+type Passed = typeof Passed.Type;
 export const Saved = Schema.Struct({
   /** The arguments its start left out, each with the default the job took. A job never asks for them again. */
   defaults: Schema.optionalKey(Schema.Array(Pinned)),

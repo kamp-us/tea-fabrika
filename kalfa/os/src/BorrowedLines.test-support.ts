@@ -400,7 +400,7 @@ export const world = Effect.fnUntraced(function* (
     { by = guest, path = "/public" }: { readonly by?: Chain; readonly path?: string } = {},
   ) {
     const prompt = yield* (yield* f.as(by)).prompt(actors, path);
-    if (/^own_provider/u.test(line))
+    if (line.startsWith("own_provider"))
       yield* prompt.line("from /packs/sample/tickets use own_provider");
     const reply = yield* prompt.line(line);
     // A line between two steps starts no job.
