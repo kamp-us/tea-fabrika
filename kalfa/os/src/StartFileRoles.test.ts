@@ -1076,6 +1076,37 @@ for (const which of [
     depth,
   );
 
+// Plants: answer in the code of a role that only a step needs; leave out what to add; send a laptop the plain refusal.
+for (const use of scripts)
+  it.effect.prop(
+    `R17 property: a role that a line needs and nobody supplies is refused as a binding that is not there, says what to add, saves nothing, and a laptop hears the same words, for ${use}`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const inner = direct + "\n@own: told -> @p.go {}";
+        const f = yield* lab(
+          draw,
+          use === scripts[1] ? { ...calls, called: { inner } } : { source: inner },
+          { switches: true },
+        );
+        const p = yield* f.prompt({});
+        const says = words.missing("own");
+        expect(yield* nothing(f, p.line("named as job"))).toMatchObject({
+          _tag: "refused",
+          fault: { code: "binding", explanation: says },
+        });
+        const { typed, older } = yield* onLaptop(f);
+        expect(typed).toMatchObject(fault(says));
+        expect(yield* older({ reasons: true, waits: true })).toEqual({
+          _tag: "launchRefused",
+          lacking: { name: "own", why: "no-line" },
+        });
+        yield* summon(f, "first", { own: [] });
+        status(yield* p.line("named as job"), "accepted");
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
 // Plants: do not look for a waiting start; let a start that was refused hold its name; let one that was set aside hold it.
 for (const form of ["a binding", "an input", "a connection"] as const)
   it.effect.prop(
