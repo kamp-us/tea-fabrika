@@ -585,7 +585,8 @@ function project(
       /**
        * What the process waits for now, in its program's own words, or that they cannot be read. It is empty for a process with no work left
        * here. Only a caller that asks for it runs the program's code, and only of a program that has such words. That code has one second,
-       * and what is not done by then cannot be read. A plain endless loop never gives the clock a turn, so nothing here can stop one.
+       * and what is not done by then cannot be read. Nothing here can stop a plain endless loop, or
+       * an output that waits and refuses interruption.
        */
       readonly waits: Effect.Effect<readonly string[] | "broken">;
     }
