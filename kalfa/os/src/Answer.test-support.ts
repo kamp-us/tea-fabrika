@@ -362,6 +362,16 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
       ),
   };
   const content = memoryContent();
+  /** What each line about a question came to, as a program would read it, before it was put in words. */
+  const verdicts: unknown[] = [];
+  const noting = (installed: Effect.Success<ReturnType<typeof controls>>): typeof installed => ({
+    ...installed,
+    answer: (ask) => {
+      const verdict = installed.answer(ask);
+      verdicts.push(verdict);
+      return verdict;
+    },
+  });
   const as = Effect.fnUntraced(function* (
     chain: Array.NonEmptyReadonlyArray<Sender>,
     source: Ledger["Service"] = ledger,
@@ -393,7 +403,7 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
           shell,
           rooms,
         ).client,
-      yield* controls(computer, chain, authority),
+      noting(yield* controls(computer, chain, authority)),
     );
     const run = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(Effect.provideService(SendDoor, sendDoor));
@@ -645,6 +655,7 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
       ada.run(ada.p.fabsh({ ...shell, remote: remote as NonNullable<Fabsh["remote"]> }).prompt(at)),
     rooms,
     calls,
+    verdicts,
     to,
     child,
     states,
