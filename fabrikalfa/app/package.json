@@ -14,6 +14,7 @@
     "./packs": "./src/Packs.ts",
     "./planning": "./src/Planning.ts",
     "./programs": "./src/LocalPrograms.ts",
+    "./pushes": "./src/Pushes.ts",
     "./session-fill": "./src/SessionFill.ts",
     "./turns": "./src/AgentTurns.ts"
   },
