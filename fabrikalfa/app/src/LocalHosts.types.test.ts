@@ -7,7 +7,7 @@ import type * as changerequest from "@kalfa/fabrika/changerequest";
 import type * as ci from "@kalfa/fabrika/ci";
 import type * as deliver from "@kalfa/fabrika/deliver";
 import type * as reader from "@kalfa/fabrika/work/read_change_request";
-import type { BranchHosts, ChangeHosts, QueueHosts } from "@kalfa/os";
+import type { AcceptedEdits, BranchHosts, ChangeHosts, QueueHosts } from "@kalfa/os";
 import type { Context, Effect, Layer, Scope } from "effect";
 
 import type { openHosts, Place, projectHosts, ReviewHost } from "./LocalHosts.ts";
@@ -51,4 +51,10 @@ it("A8 type: the one way to review is a look and a yes, it is in no context, and
     Layer.Success<ReturnType<typeof projectHosts>>
   >();
   expectTypeOf<keyof Installed>().toEqualTypeOf<"programs" | "versions" | "services">();
+});
+
+// Plant: provide `AcceptedEdits` inside `localPrograms`.
+it("T1 type: whoever installs the programs of a project says which accepted edits a sender may name", () => {
+  type Needs = Effect.Services<ReturnType<typeof localPrograms>>;
+  expectTypeOf<Extract<Needs, AcceptedEdits>>().toEqualTypeOf<AcceptedEdits>();
 });

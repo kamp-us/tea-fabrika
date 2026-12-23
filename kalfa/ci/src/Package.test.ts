@@ -37,7 +37,12 @@ it("P1 scenario: CI ships its entry points with GitHub and Program as optional p
     ...Object.keys(found.optionalDependencies ?? {}),
   ];
 
-  const allowed = [part("@kal", "fa/config"), part("@kal", "fa/git"), part("@kal", "fa/ledger")];
+  const allowed = [
+    part("@kal", "fa/config"),
+    part("@kal", "fa/container"),
+    part("@kal", "fa/git"),
+    part("@kal", "fa/ledger"),
+  ];
 
   const github = part("@kal", "fa/github");
   const program = part("@kal", "fa/program");
@@ -62,9 +67,10 @@ it("P1 scenario: CI ships its entry points with GitHub and Program as optional p
   ).toEqual([github, program, testSettings]);
   expect(
     found.dependencies,
-    "source control, the settings engine and the Ledger are the dependencies",
+    "source control, the settings engine, the containers and the Ledger are the dependencies",
   ).toEqual({
     [part("@kal", "fa/config")]: "workspace:*",
+    [part("@kal", "fa/container")]: "workspace:*",
     [part("@kal", "fa/git")]: "workspace:*",
     [part("@kal", "fa/ledger")]: "workspace:*",
   });
@@ -93,6 +99,7 @@ it("P1 scenario: CI ships its entry points with GitHub and Program as optional p
     "./github": "./src/github/index.ts",
     "./program": "./src/Program.ts",
     "./local": "./src/local/index.ts",
+    "./test/local": "./src/local/ProcessRunner.test-support.ts",
     "./package.json": "./package.json",
   });
 

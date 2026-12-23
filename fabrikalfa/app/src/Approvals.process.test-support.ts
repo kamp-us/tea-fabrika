@@ -13,13 +13,13 @@ import { HumanId } from "@kalfa/identity";
 import * as Membership from "@kalfa/identity/ledger";
 import { Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { Script, SendDoor, Tree } from "@kalfa/os";
+import { AcceptedEdits, Script, SendDoor, Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
-import { Cause, Context, Effect, Layer, Schema } from "effect";
+import { Cause, Context, Effect, Layer, Result, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
 import {
@@ -128,7 +128,11 @@ export const openProject = Effect.fnUntraced(function* (
       { subject: "program:fabrika/deliver", relation: "queuer", object: `queue:${repository}` },
     ]),
     script: Script.prepare(pack, "/packs/fabrika", "wrap"),
-  }).pipe(Effect.provideService(Tree, tree));
+  }).pipe(
+    Effect.provideService(Tree, tree),
+    // Nobody here publishes, so nobody may name an edit.
+    Effect.provideService(AcceptedEdits, AcceptedEdits.of({ find: () => Result.succeedNone })),
+  );
   const packs = new Map([["fabrika", pack]]);
   const shell = { packs, script: () => Effect.succeed(script.declaration) };
   const runner = yield* Node.openWith(

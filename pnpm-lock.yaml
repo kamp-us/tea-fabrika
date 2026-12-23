@@ -679,6 +679,9 @@ importers:
       '@kalfa/config':
         specifier: workspace:*
         version: link:../config
+      '@kalfa/container':
+        specifier: workspace:*
+        version: link:../container
       '@kalfa/git':
         specifier: workspace:*
         version: link:../git

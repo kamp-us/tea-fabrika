@@ -11,9 +11,12 @@ import * as deliver from "@kalfa/fabrika/deliver";
 import { brief } from "@kalfa/fabrika/tickets/read_ticket";
 import * as reader from "@kalfa/fabrika/work/read_change_request";
 import * as reserve from "@kalfa/fabrika/work/reserve";
+import { CommitId } from "@kalfa/git/CommitId";
+import * as Git from "@kalfa/git/process";
+import { Repository } from "@kalfa/git/Repository";
 import { child, EntryId, EntryName, Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { Script, SendDoor, Tree } from "@kalfa/os";
+import { AcceptedEdits, Script, SendDoor, Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
@@ -22,7 +25,7 @@ import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Cause, Context, Effect, Layer, Option, Result, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
-import { write } from "./Changes.test-support.ts";
+import { editsOf, gitSettings, write } from "./Changes.test-support.ts";
 import {
   computer,
   database,
@@ -187,6 +190,12 @@ const run = Effect.fnUntraced(function* (
     resume: (...args) => reading((at) => at.resume(...args)),
     check: (...args) => reading((at) => at.check(...args)),
   });
+  const git = Context.get(
+    yield* Layer.build(Git.layer({ path: hosts.git, settings: gitSettings })),
+    Repository,
+  );
+  // `back` starts with none: only the start of a publish looks one up, and by then the writer is gone with the first job.
+  const edits = editsOf(git);
   const { installed, plans } = yield* Effect.gen(function* () {
     return {
       installed: yield* localPrograms(pack, { ...hosts, repository }, [
@@ -202,7 +211,7 @@ const run = Effect.fnUntraced(function* (
         next: yield* Script.prepare(pack, "/packs/fabrika", "next"),
       },
     };
-  }).pipe(Effect.provideService(Tree, tree));
+  }).pipe(Effect.provideService(Tree, tree), Effect.provideService(AcceptedEdits, edits.service));
   const known = new Map<string, readonly [Program.Any, string]>();
   for (const [program, at] of [
     ...installed.versions,
@@ -333,15 +342,21 @@ const run = Effect.fnUntraced(function* (
         }),
       );
     const asker = { job: to.id, turn: "1" };
-    const commits = [{ message: "Add tea", edit: write("tea", "1") }];
-    const parent = work === "refused" ? "d".repeat(40) : base;
+    const on = CommitId.make(base);
+    // Refused: the edit is saved, but its repository does not hold the commit it was made on.
+    const parent = work === "refused" ? CommitId.make("d".repeat(40)) : on;
+    const tea = [{ message: "Add tea", edit: write("tea", "1") }];
+    const commits = yield* edits.accept(asker, on, tea, parent);
     yield* send(to, "propose", { _tag: "propose", data: { ...asker, base: parent, commits } });
     const proposed = yield* answers(1);
     tell("proposed", proposed);
     yield* wait("push");
     if (work === "push") {
       const more = [{ message: "More tea", edit: write("tea", "2") }];
-      const data = { ...asker, parent: proposed.commit!, commits: more };
+      const head = CommitId.make(proposed.commit!);
+      const again = { ...asker, turn: "2" };
+      const ids = yield* edits.accept(again, head, more);
+      const data = { ...again, parent: head, commits: ids };
       yield* send(to, "push", { _tag: "push", data });
       tell("pushed", yield* answers(2));
     }
