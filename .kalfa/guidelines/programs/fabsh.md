@@ -577,7 +577,10 @@ On connection or resume, check the actor's identity, current permissions and whe
 listener starts with new events. A returning one resumes where it left off. Reusing `@board` for a new process
 cannot change an existing connection. A name grants no permission. The script listens from the place the project gave
 the line that started it. If the process ends for good and no line hears that, the script first handles what the process
-still said and then ends with `BindingRefused`. It never moves to a new process of that name.
+still said and then ends with `BindingLost`. A process that a person stopped or killed has ended for good, also while it
+still closes. One that ran out of restarts has not: the script waits for it up to the same 15 minutes, and what it had
+already chosen for the process is kept and arrives once if a person restarts it. The script never moves to a new process
+of that name.
 
 At runtime, a well-typed success still needs evidence for the linked issue and must match the exact outstanding
 update. A failed or inconclusive check stays distinct from agreement. A later read can show agreement at that time

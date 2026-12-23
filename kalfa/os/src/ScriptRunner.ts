@@ -32,6 +32,7 @@ import {
   AgeRefused,
   BindingExpired,
   BindingRecheck,
+  BindingLost,
   BindingRefused,
   BindingWait,
   type Borrowed,
@@ -496,7 +497,7 @@ const missed = ({ ends }: Lent, contract: Inspected) =>
   });
 const overBy = Effect.fnUntraced(function* (role: string, reason: string) {
   yield* Effect.logWarning("A borrowed process ended").pipe(Effect.annotateLogs({ role, reason }));
-  return yield* ProcessLedger.propagate(BindingRefused);
+  return yield* ProcessLedger.propagate(BindingLost);
 });
 
 /** What a job has to act on now: the oldest event it has not handled, else its next review, or what keeps it from knowing. Only reads. */

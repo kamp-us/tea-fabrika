@@ -256,7 +256,8 @@ const resolve = (tx: Transaction, name: typeof Process.Name.Type, id?: typeof Pr
   return read.success;
 };
 
-export function current(tx: Transaction, to: Destination) {
+/** The process a send is for, if it can take one. With `held`, also one that is out of restarts: it reads its inbox once a person restarts it. */
+export function current(tx: Transaction, to: Destination, held = false) {
   const { holder, life, first } = resolve(tx, to.name);
   if (
     !Schema.is(To)(to) ||
@@ -268,7 +269,7 @@ export function current(tx: Transaction, to: Destination) {
     life.started?.id !== to.id ||
     life.closing ||
     life.stopping ||
-    life.fate._tag === "gone"
+    (life.fate._tag === "gone" && !(held && ProcessLedger.isHeld(life)))
   )
     return undefined;
   return { holder, life, to };
@@ -311,6 +312,7 @@ function decide(
   replay: boolean,
   shared: boolean,
   owned: boolean,
+  lent: boolean,
   rooms: Rooms | undefined,
   mode: Mode,
   limit: number | undefined,
@@ -343,7 +345,7 @@ function decide(
   const refuse = (reason: typeof Decision.cases.refused.Type.reason) =>
     save({ _tag: "refused", reason });
   if (mode === "private") return refuse("denied");
-  const recipient = current(tx, claim.to);
+  const recipient = current(tx, claim.to, lent);
   if (!recipient) {
     // A held process may come back for this one answer. A saved refusal would stand for good.
     const { name, id } = claim.to;
@@ -663,6 +665,7 @@ export function commands(
               replay,
               !!checked?.shared,
               owned,
+              lent,
               rooms,
               mode,
               computer.messageBytes,
