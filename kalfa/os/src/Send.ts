@@ -921,7 +921,10 @@ export function commands(
     );
   };
   const watches = watcher(ledger);
-  /** Where the wake-up with this id stands. One refused or set aside, since its sender had lost access, leaves its place to the next id. */
+  /**
+   * Where the wake-up with this id stands. One refused or set aside, since its sender had lost access or a room's look changed nothing, leaves
+   * its place to the next id.
+   */
   const standing = (tx: Transaction, job: typeof To.Type, first: Program.DeliveryId) => {
     let id = first;
     for (;;) {

@@ -383,7 +383,10 @@ export interface Rooming extends Context.Service.Shape<typeof ScriptHost> {
     look: Effect.Effect<Pick<Found, "id" | "blocked" | "streams" | "behind">, Failure | Refusal>,
   ) => Effect.Effect<void, never, Scope.Scope>;
 }
-/** One look: offer again what the room owes, then take the oldest event. A look that finds nothing decides nothing. */
+/**
+ * One look: offer again what the room owes, then take the oldest event. A look that finds nothing decides nothing. A question is named after
+ * the room's saved state, so one that changed nothing is set aside: else the same work could never be asked about again.
+ */
 export const look = Effect.fnUntraced(function* (room: Room, { offer, setAside }: Rooming) {
   const delivery = yield* ProcessLedger.currentDelivery;
   const id = yield* ProcessLedger.Recipient;
@@ -415,5 +418,7 @@ export const look = Effect.fnUntraced(function* (room: Room, { offer, setAside }
   }
   const state = decided?.state ?? prior;
   if (state && (decided || owed.length !== state.actions.length))
-    yield* Current.set({ ...state, actions: owed });
+    return yield* Current.set({ ...state, actions: owed });
+  // What the host saw is gone again, as when a source was cut off since, or an earlier look took it. The host asks anew once it sees work.
+  yield* setAside({ name, id }, delivery.id);
 });
