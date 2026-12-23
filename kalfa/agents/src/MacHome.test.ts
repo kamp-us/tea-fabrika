@@ -853,7 +853,7 @@ const session = Effect.fnUntraced(function* (
   const { exited } = guarded.callbacks;
   const history = makeHistory(
     f.local,
-    checkWork((r) => guarded.callbacks.authorize(f.origin, r.operation)),
+    checkWork((r) => guarded.callbacks.authorize({ ...f.origin, reference: null }, r.operation)),
   );
   const open = Effect.gen(function* () {
     return yield* (yield* history).open({ ...options(draw.n), folder: f.job.home.folder });

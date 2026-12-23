@@ -1,7 +1,17 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import type { NoSession } from "@kalfa/agents";
 import type { AgentsUnavailable } from "@kalfa/agents/ledger";
-import type { Host, make, Origin, SessionHome, Sessions } from "@kalfa/agents/mac";
+import type {
+  Host,
+  Local,
+  make,
+  makeApart,
+  Origin,
+  projectSide,
+  ProjectSide,
+  SessionHome,
+  Sessions,
+} from "@kalfa/agents/mac";
 import type { makeTurns } from "@kalfa/agents/program";
 import type { Containers, Guest, Refused, Spec } from "@kalfa/container";
 import type { HumanId, Membership } from "@kalfa/identity";
@@ -67,4 +77,28 @@ it("type: M1 a session home is two folders and one way to read, given to fill, s
 it("type: C5 a read of the last message is told a final no or look again, and nothing else", () => {
   type Said = Effect.Success<ReturnType<typeof make>>["said"];
   expectTypeOf<Effect.Error<ReturnType<Said>>>().toEqualTypeOf<NoSession | AgentsUnavailable>();
+});
+
+it("type: A1 an agents process of its own needs nothing of the project but its three answers", () => {
+  type Apart = Effect.Success<ReturnType<typeof makeApart>>;
+  type Given = Host<Program.Declaration, unknown>;
+  expectTypeOf<Parameters<typeof makeApart>>().toEqualTypeOf<
+    [Ledger["Service"], Given, Local, ProjectSide]
+  >();
+  // No Ledger, no Membership and no Process: this process has none of the project's.
+  expectTypeOf<Effect.Services<ReturnType<typeof makeApart>>>().toEqualTypeOf<
+    ChildProcessSpawner.ChildProcessSpawner | Scope.Scope
+  >();
+  expectTypeOf<Effect.Services<ReturnType<Apart["reopen"]>>>().toEqualTypeOf<never>();
+  expectTypeOf<Effect.Services<ReturnType<Answers["reopen"]>>>().toEqualTypeOf<Process>();
+  expectTypeOf<Omit<Apart, "reopen">>().toEqualTypeOf<Omit<Answers, "reopen">>();
+  expectTypeOf<keyof ProjectSide>().toEqualTypeOf<"allowed" | "summoned" | "refuse">();
+  expectTypeOf<Exclude<keyof Sessions, keyof Local>>().toEqualTypeOf<"current" | "mayUse">();
+  // The project's half is where the project is, and reads all three there.
+  expectTypeOf<Effect.Services<ReturnType<typeof projectSide>>>().toEqualTypeOf<
+    Ledger | Membership | Process
+  >();
+  expectTypeOf<Effect.Success<ReturnType<typeof projectSide>>>().toEqualTypeOf<
+    Omit<ProjectSide, "refuse">
+  >();
 });
