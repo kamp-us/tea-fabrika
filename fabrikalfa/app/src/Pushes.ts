@@ -527,7 +527,10 @@ export const installPushes = Effect.fn("fabrikalfa.pushes.install")(function* (
     };
     const open = acceptedOn(ledger, pushing);
     const read = answering(ledger, { project, place: computer }, pushing);
-    /** Whether this step will tell nothing of an edit: it set it aside, or the one who sent it may not be told. To wait for that has no end. */
+    /**
+     * Whether an edit holds no newer one back: its step set it aside, or the one who sent it may not be told now. To wait for that may have no
+     * end. A sender who gets access back later is told then. By that time a newer edit may have pushed the same commits, and the answer is `stuck`.
+     */
     const isOver = Effect.fnUntraced(
       function* (id: Submit["id"]) {
         const all = yield* open((message) => Option.isSome(readSubmit(message)));
