@@ -23,7 +23,7 @@ import { answerLine, parse, read } from "./internal/read.ts";
 import { after, counts, type Reminder, type Reminders } from "./internal/Reminders.ts";
 import { safe, format, Row, type Spoken, stepLine } from "./internal/Rows.ts";
 import { fit, screen } from "./internal/Screen.ts";
-import type { Kind, Look, Question, Reply } from "./Prompt.ts";
+import type { Kind, Look, Question } from "./Prompt.ts";
 import { Line } from "./Syntax.ts";
 
 export type { Submit } from "./internal/Confirm.ts";
