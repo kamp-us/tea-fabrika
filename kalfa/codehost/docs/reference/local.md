@@ -75,7 +75,8 @@ above 0, a gap in the set numbers, and a set whose commit the repository lacks.
   the next set only if no ref is there yet. A lost race reads again, three times at most, then fails `HostUnavailable`.
   Every read of a live change request or its patch sets catches up first, so a branch moved with plain Git becomes a
   patch set at the next read.
-- **Posting a check** needs the commit in that repository (`NoSuchCommit`) and replaces the check of that name on it.
+- **Posting a check** needs the commit in that repository (`NoSuchCommit`) and replaces the check of that name on it, its
+  summary too.
 - **`Reviews.add`** needs the change request (`NoSuchChangeRequest`), live (`ChangeRequestEnded`), and the review's
   commit one of its patch sets' (`HostRefused` `missing`). It adds one review for one `request`, a name the caller gives
   one ask, across every change request:

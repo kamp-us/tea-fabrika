@@ -919,6 +919,16 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
         return "claimed" as const;
       }),
     );
+  /** Close a worker that could not open. Unless the request itself was refused, a new one takes its
+   * place, so the next try opens again. A closed worker would refuse it. */
+  const renew = (state: Group, b: Binding, live: Live) =>
+    Effect.fnUntraced(function* <E>(cause: Cause.Cause<E>) {
+      yield* failed(live)(cause);
+      const error = Cause.findErrorOption(cause);
+      if (Cause.hasInterruptsOnly(cause) || (Option.isSome(error) && !passing(error.value))) return;
+      const scope = yield* Scope.fork(owner);
+      state.workers.set(key(b), { scope, questions: new Set(), closed: false });
+    });
   /** Take one prompt that has not started as far as it can go. */
   const attempt = Effect.fnUntraced(function* (
     state: Group,
@@ -934,19 +944,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     if (live.closed) return "refused";
     const id =
       live.session ??
-      (yield* open(b, live, selection, "starting").pipe(
-        Effect.onError((cause) =>
-          Effect.gen(function* () {
-            yield* failed(live)(cause);
-            const error = Cause.findErrorOption(cause);
-            if (Cause.hasInterruptsOnly(cause) || (Option.isSome(error) && !passing(error.value)))
-              return;
-            // The next try opens again. A closed worker would refuse the turn.
-            const scope = yield* Scope.fork(owner);
-            state.workers.set(key(b), { scope, questions: new Set(), closed: false });
-          }),
-        ),
-      ));
+      (yield* open(b, live, selection, "starting").pipe(Effect.onError(renew(state, b, live))));
     if (yield* agents.closed(id)) return "refused";
     yield* verify(b, "start", "starting");
     const saved = yield* read(book, id);
@@ -1001,17 +999,29 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
   });
   /** Settings are not paid for. A lost change is read back from the session, never sent twice. */
   const configure = Effect.fnUntraced(function* (
+    state: Group,
     b: Binding,
     live: Live,
     selection: Pick<Open, "model" | "effort">,
   ) {
     if (live.closed) return "refused" as const;
-    const check = yield* Effect.result(verify(b, "set"));
-    if (Result.isFailure(check)) {
-      yield* host.failure(Cause.fail(check.failure));
+    const check = yield* Effect.exit(verify(b, "set"));
+    if (Exit.isFailure(check)) {
+      yield* report(check.cause);
       return live.session ? ("refused" as const) : ("denied" as const);
     }
-    const id = live.session ?? (yield* open(b, live, selection).pipe(Effect.onError(failed(live))));
+    const id =
+      live.session ??
+      (yield* open(b, live, selection).pipe(
+        Effect.onError(renew(state, b, live)),
+        // With a new worker in its place the job goes on, as after a failed check.
+        Effect.catchCause((cause) =>
+          state.workers.get(key(b)) === live
+            ? Effect.failCause(cause)
+            : Effect.as(report(cause), undefined),
+        ),
+      ));
+    if (!id) return "denied" as const;
     if (yield* agents.closed(id)) return "refused" as const;
     yield* log.attach(b, id);
     if (b.request._tag !== "config") return yield* new NoSession();
@@ -1054,7 +1064,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
         return yield* conclude(state, b, { how: "set" });
       }
       const live = yield* worker;
-      const result = yield* Effect.result(configure(b, live, selection));
+      const result = yield* Effect.result(configure(state, b, live, selection));
       if (Result.isSuccess(result)) return yield* conclude(state, b, { how: result.success });
       yield* lost(live, result.failure);
       return yield* conclude(state, b, { how: "refused" });

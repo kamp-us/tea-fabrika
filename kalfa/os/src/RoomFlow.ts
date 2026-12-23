@@ -25,19 +25,21 @@ import {
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { type Borrowed, KnownPrograms } from "./Bindings.ts";
+import { BindingRecheck, BindingWait, type Borrowed, KnownPrograms } from "./Bindings.ts";
 import { connect, foresee, outside, type Room } from "./Connections.ts";
 import { reopened } from "./Ending.ts";
 import { guardFor, standaloneDoors, type Starts } from "./Execution.ts";
 import type { Fabsh, Request } from "./Fabsh.ts";
+import { type Checked, contextOf, type Supplies } from "./Given.ts";
 import type { mentionInstaller, Summons } from "./MentionAccess.ts";
 import { publicName, roomName, stepName } from "./Pause.ts";
 import { Changes, decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
 import { recoverAfter, recovering } from "./Restart.ts";
 import { look, oldest, type Rooming } from "./RoomTurn.ts";
+import { runsWith } from "./RunsWith.ts";
 import { Selected, startMessage } from "./ScriptRunner.ts";
-import { failure, keyOf, deliveryOf, type SendFailed } from "./Send.ts";
+import { failure, keyOf, deliveryOf, ScriptHost, type SendFailed } from "./Send.ts";
 import { AgentClaim, LineClaim } from "./Start.ts";
 import { summoned } from "./StartLedger.ts";
 import { SendDoor } from "./Tree.ts";
@@ -538,7 +540,7 @@ export function roomHost<P extends readonly Program.Any[]>(
           const decoded = yield* Schema.decodeUnknownEffect(
             Schema.toCodecJson(Schema.Struct(fields)),
             strict,
-          )(args);
+          )(args).pipe(runsWith(installed.executable.given(found.program)));
           if (!spec) return Object.keys(fields).length ? { args: decoded } : {};
           const saved = yield* Schema.decodeUnknownEffect(Changes)(step.metadata.changes ?? {});
           const changes = new Map(Object.entries(saved));
@@ -575,13 +577,13 @@ export function roomHost<P extends readonly Program.Any[]>(
   const recover = Effect.fnUntraced(function* (
     sendFrom: NonNullable<Parameters<typeof ProcessLedger.recoverOn>[1]["sendFrom"]>,
     scripts: Rooming,
+    supplies: Supplies,
     startup?: {
       readonly runner: Ledger["Service"];
       readonly starts: Starts;
-      /** `installed` again, read already, with what each program is given. */
-      readonly installation: NonNullable<
-        Parameters<typeof ProcessLedger.recoverOn>[1]["installation"]
-      >;
+      /** `installed` again, read already. */
+      readonly installation: ReturnType<typeof installation>;
+      readonly checked: Checked;
     },
   ) {
     const saved = yield* reopened(ledger).pipe(Effect.orDie);
@@ -596,6 +598,18 @@ export function roomHost<P extends readonly Program.Any[]>(
         root,
       );
     const own = guarded(ledger);
+    const runner = Context.pick(
+      BindingWait,
+      BindingRecheck,
+    )(yield* Effect.context()).pipe(
+      Context.add(ScriptHost, scripts),
+      Context.add(
+        KnownPrograms,
+        (program, version) => installed.candidates(program, version)[0]?.declaration,
+      ),
+    );
+    const given = contextOf(supplies, runner, startup?.checked);
+    const room = Context.make(FlowSteps, steps(scripts));
     // Nobody stands behind a start file's line, so its claim, and no other row, is the project's.
     const file = startup && guarded(startup.runner);
     const registry = yield* ProcessLedger.recoverOn(
@@ -615,7 +629,8 @@ export function roomHost<P extends readonly Program.Any[]>(
         : own,
       {
         place,
-        programs,
+        // `contextOf` below gives each one what it needs. The fiber around this call gives none of them anything.
+        programs: programs as readonly Program.Any[],
         versions,
         root,
         guard: {
@@ -632,15 +647,12 @@ export function roomHost<P extends readonly Program.Any[]>(
           exhausted: recovering(ledger, options.recover ?? recoverAfter, options.build),
         },
         sendFrom,
-        installation: startup?.installation ?? installed,
+        installation: {
+          ...(startup?.installation ?? installed),
+          contextOf: (program) => (program === flow.program ? room : given(program)),
+        },
         holdOnExhaustion: ProcessLedger.isShared,
       },
-    ).pipe(
-      Effect.provideService(FlowSteps, steps(scripts)),
-      Effect.provideService(
-        KnownPrograms,
-        (program, version) => installed.candidates(program, version)[0]?.declaration,
-      ),
     );
     const caller = { name: "root", pid: Process.Pid.make(SecureRandom.uuidV4Unsafe()) };
     // A room is watched from its first start, and again each time a host opens it, for as long as that host is open.

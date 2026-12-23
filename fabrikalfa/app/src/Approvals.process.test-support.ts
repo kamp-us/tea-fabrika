@@ -142,13 +142,13 @@ export const openProject = Effect.fnUntraced(function* (
       ledger = host.ledger;
       return Effect.map(installed.services(host), (given) => {
         const real = Context.get(given, approve.Approvals);
-        return Context.add(given, approve.Approvals, {
+        return Context.add(Context.add(given, Tree, tree), approve.Approvals, {
           ...real,
           call: (input) => around(real.call(input)),
         });
       });
     },
-  ).pipe(Effect.provideService(Tree, tree));
+  );
   const held = ledger ?? (yield* Effect.die("installer missing"));
   const [, , merger] = installed.programs;
   const deliverer = {

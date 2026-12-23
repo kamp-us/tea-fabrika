@@ -133,14 +133,19 @@ const checkReviews = Effect.fnUntraced(function* (
 });
 
 /**
- * Reads the project's file in this folder. A job without a command, a command without a job, and a rule that the listed people can never
- * meet are refused.
+ * Reads the project's file in this folder. A job without a command, a command without a job, a job named `review`, and a rule that the
+ * listed people can never meet are refused.
  */
 export const readRows = Effect.fn("fabrikalfa.hosts.rows")(function* (folder: string) {
   const values = yield* group.pipe(
     Effect.provide(SettingGroup.layer(group, { version: "0.0.0", repo: folder })),
   );
   const jobs = values.jobs.map(({ name }) => name);
+  // The queue copies each job's result into the check of its name, and one name has one check.
+  if (jobs.some((name) => name.toLowerCase() === "review"))
+    return yield* refuse(
+      `A job cannot be named review. That name belongs to the reviewer's verdict. Rename the job under [ci.jobs] in ${file}.`,
+    );
   const commands: Commands = new Map(
     Object.entries(values.commands).map(([name, words]) => [Build.JobName.make(name), words]),
   );

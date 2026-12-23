@@ -6,6 +6,7 @@ import type { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, type Effect, Redacted, Schema, type Scope } from "effect";
 
 import type { Starts } from "./Execution.ts";
+import type { Checked } from "./Given.ts";
 import { Launch } from "./ScriptRunner.ts";
 import { Definition, type Entry, type Installation } from "./StartFile.ts";
 import { ProgramVersion } from "./version.ts";
@@ -87,7 +88,8 @@ export class StartupHost extends Context.Service<
       readonly runner: Ledger["Service"];
       readonly programs: readonly Program.Any[];
       readonly versions: ReadonlyMap<Program.Any, string>;
-      readonly services: Context.Context<never>;
+      /** What each program of the start file's packs is given by its declaration. */
+      readonly checked: Checked;
       /** What each process may do. Only startup knows which processes the start file started. */
       readonly guard: Effect.Effect<ProcessLedger.InstallationGuard, StartupFailed>;
       /** The check inside `guard`, for a host whose one guard also covers other processes. */

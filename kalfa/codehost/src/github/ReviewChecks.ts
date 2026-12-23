@@ -1,6 +1,6 @@
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as GitHub from "@kalfa/github";
-import { DateTime, Effect, Redacted, Schema, Stream } from "effect";
+import { DateTime, Effect, Option, Redacted, Schema, Stream } from "effect";
 
 import type { ChangeRequestId } from "../ChangeRequest.ts";
 import { Check, CheckName, type CheckState } from "../Check.ts";
@@ -9,6 +9,7 @@ import type { RepositoryPath } from "../RepositoryPath.ts";
 import { Review } from "../Review.ts";
 import type { Most } from "../Settings.ts";
 import { readError, split } from "./Client.ts";
+import { asWritten } from "./Mentions.ts";
 import { CombinedStatus, ListCheckRuns, ListReviews, UnfinishedRunStatus } from "./Routes.ts";
 
 const PAGE = { per_page: 100 } as const;
@@ -77,21 +78,29 @@ const conclusionState: Readonly<
   stale: "None",
 };
 
+const Noted = Schema.Struct({ summary: Schema.NonEmptyString });
+
+/** The text a run's `output` holds, as GitHub has it. Any app may have written it, so whatever holds no text is no summary. */
+export const heldSummary = (output: unknown): string | undefined =>
+  Option.getOrUndefined(Schema.decodeUnknownOption(Noted)(output))?.summary;
+
 /** A single run's current answer, without the timestamps used only to compare rows. */
 export const checkFromRun = (row: {
   readonly name: string;
   readonly status: string;
   readonly conclusion: unknown;
+  readonly output?: unknown;
 }) =>
   Schema.decodeUnknownEffect(Verdict)(row).pipe(
     Effect.mapError(unreadable),
-    Effect.map(
-      (verdict) =>
-        new Check({
-          name: CheckName.make(row.name),
-          state: verdict.status === "completed" ? conclusionState[verdict.conclusion] : "Pending",
-        }),
-    ),
+    Effect.map((verdict) => {
+      const summary = heldSummary(row.output);
+      return new Check({
+        name: CheckName.make(row.name),
+        state: verdict.status === "completed" ? conclusionState[verdict.conclusion] : "Pending",
+        ...(summary === undefined ? {} : { summary: asWritten(summary) }),
+      });
+    }),
   );
 
 /** What each state of a commit status comes to. */

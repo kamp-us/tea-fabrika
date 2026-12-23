@@ -260,7 +260,9 @@ const run = Effect.fnUntraced(function* (
     },
     (host) => {
       ledger = host.ledger;
-      return Effect.map(installed.services(host), Context.merge(holds(host)));
+      return Effect.map(installed.services(host), (services) =>
+        services.pipe(Context.merge(holds(host)), Context.add(Tree, tree)),
+      );
     },
   ).pipe(Effect.provideService(Tree, tree));
   const held = ledger ?? (yield* Effect.die("installer missing"));
