@@ -198,7 +198,7 @@ const plays = (
   );
 
 // Each row also shows that `land` passes the check of its file and of its start under the product's own limit: the stage prepares and types it
-// as the product does, and passes no limit. Here the builder is a stand-in. Plants: a limit that the file, or only the start, is over.
+// as the product does, and passes no limit. Plants: a limit that the file, or only the start, is over.
 //
 // By hand, from the resume table of the plan. Plants, all of which the checker takes: `open` to `follow`, `check` or `done!`; `delivering` to
 // `observe`, `check` or `done!`; `pushed` to `observe`, `follow` or `done!`; the planner and the builder swapped.
@@ -324,8 +324,8 @@ const waitsForAnswer: readonly Beat[] = [
   changesWait("c3"),
 ];
 
-// The long rows of L3 and L4 run over a stand-in with the declaration of the real `build_change` (ticket 4608 says why the script itself is too
-// slow for them). This row holds the two together: `land` gets the same events from both, in the same order, and asks the same. Plants: a
+// L4 and the long row of L3 run over a stand-in with the declaration of the real `build_change`, since the script itself is too slow for them
+// until https://github.com/kamp-us/tea-fabrika/issues/4608 is done. This row holds the two together: `land` gets the same events from both, in the same order, and asks the same. Plants: a
 // stand-in that says `stuck` once more; one that says its second `pushed` with the commit of the first.
 for (const builder of ["real", "declared"] as const)
   it.effect(
@@ -399,6 +399,8 @@ const limits: readonly Row[] = [
   },
   {
     what: "L3b scenario: a review round gives three more fixes, and no fourth",
+    // Eight pushes with a restart after every step: https://github.com/kamp-us/tea-fabrika/issues/4608
+    builder: "declared",
     beats: [
       ...written,
       ...failThrice("c1", "c2", "c3"),
@@ -465,12 +467,16 @@ const spent = (f: Desk) => {
     ready: count("deliver.ready"),
   };
 };
-// Plants: leave out the question's id; `max 3` on the review; take a second answer to a question that has one.
+// Plants: leave out the question's id; `max 3` on the review; take a second answer to a question that has one. Over the real `build_change` it
+// takes more than the time of one law: https://github.com/kamp-us/tea-fabrika/issues/4608
 it.effect(
   "L4 scenario: the simulated repair sequence asks for 13 fixes by itself, and one answer adds one fix and one review",
   () =>
     run(
-      onDesk((f) =>
+      onDeskOf(
+        "land",
+        "declared",
+      )((f) =>
         Effect.gen(function* () {
           const { play, rests, expected } = player(f);
           const job = yield* Effect.scoped(
