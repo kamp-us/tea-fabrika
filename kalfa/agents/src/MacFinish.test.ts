@@ -326,6 +326,39 @@ for (const at of ["the look for a turn", "the wait for a late cost", "the judge"
   );
 
 it.effect.prop(
+  "session home S7 a session that is opened again during the judge never starts in a home that goes away",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* fixture(draw);
+      const reference = yield* ended(f);
+      let judged = false;
+      const go = Deferred.makeUnsafe<void>();
+      f.parts.unpublished = () =>
+        Effect.suspend(() => {
+          judged = true;
+          return Effect.as(Deferred.await(go), undefined);
+        });
+      // The files are still there after this, so nothing but the saved removal keeps a start out.
+      f.parts.at = (moment) => (moment === "before remove" ? refused("missing") : Effect.void);
+      const asked = yield* finishing(f);
+      yield* reach("the judge", () => judged);
+      const again = yield* started(f.host.reopen(f.origin, reference));
+      yield* rest;
+      expect(again.exit()).toBeUndefined();
+      const opens = f.box.count("open");
+      yield* Deferred.succeed(go, undefined);
+      expect(yield* asked.answer("the answer of finish")).toEqual(kept("missing"));
+      yield* minute;
+      expect(again.exit()).toMatchObject({ _tag: "Failure" });
+      expect(f.box.count("open")).toBe(opens);
+      f.parts.at = () => Effect.void;
+      expect(yield* finish(f)).toEqual(removed);
+    }).pipe(Effect.provide(services)),
+  few,
+);
+
+it.effect.prop(
   "session home S7 a running turn of another job of the same agent holds nothing up",
   inputs,
   (draw) =>
@@ -504,19 +537,20 @@ it.effect.prop(
 
 it.effect.prop(
   "session home S7 a lost home stays on the list, and no empty one is made for it",
-  inputs,
+  { ...inputs, both: Schema.Boolean },
   (draw) =>
     Effect.gen(function* () {
       const f = yield* fixture(draw);
       const { name } = f.job.home;
       yield* ended(f);
-      f.box.lose(name);
+      if (draw.both) f.box.clear(name);
+      else f.box.lose(name);
       expect(yield* finish(f)).toEqual(kept("lost"));
       yield* minute;
       expect(yield* finish(f)).toEqual(kept("lost"));
       expect(f.box.made).toEqual([name]);
       expect(f.box.files(name)).toBeUndefined();
-      expect(f.box.names()).toContain(name);
+      expect(f.box.names().includes(name)).toBe(!draw.both);
       expect(f.box.count("remove")).toBe(0);
       expect(yield* f.host.kept).toEqual([f.origin]);
     }).pipe(Effect.provide(services)),
