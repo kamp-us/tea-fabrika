@@ -71,12 +71,14 @@ yield * job.stop; // asks the job to end, and kills it after the `stopWait` sett
 - **The job cannot reach its result.** That is in a folder of root's in `/tmp`, which goes when the container stops. A
   program that `ready` left can stand in the way of a job, and `run` is then refused. It cannot fake one.
 - **The job runs as every guest's program does,** with `TMPDIR` on the volume. `/tmp` is in memory and has the size `tmp`
-  in the spec, 256M. Keep it well below `memory`. The kept end of the log is in there too, and `run` is refused when it
-  has no room.
+  in the spec, 256M. A spec whose `tmp` is not below its `memory` is refused, and well below is better. The kept end of
+  the log is in there too, and `run` is refused when it has no room.
 - **Out of memory,** Linux ends the job before the keeper, so that is `SIGKILL`. A job can undo this for itself, and may
   then end as `Gone`.
 - **A child that the job leaves** may hold its output open. The log is then read for the job's `wait` more, 1 second. The
   child runs on until the container stops.
+- **`stop` signals every program of the agent's user,** not the job alone. A job cannot escape it by ignoring it or by
+  freezing the others. A child that ignores it may run on once the job has ended.
 - **125, 126 and 127 may come from before the job:** its folder was not there, or its program did not start. The log says
   so.
 
@@ -173,15 +175,17 @@ them for the refused call alone.
 
 ## Tests
 
-The plain tests run a scripted command. They prove order, refusals and arguments. The integration file runs the
+The plain tests run a scripted command. They prove order, refusals and arguments. The integration files run the
 package's own code in a real Linux container, through a stand-in that turns the tool's arguments into Docker's. That says
-nothing about Apple's tool. On a Mac, run the same file with the real one. 12 laws pass there and 1 is skipped, whose
-title says that it is for the stand-in alone:
+nothing about Apple's tool. On a Mac, run the same files with the real one:
 
 ```sh
 KALFA_CONTAINER_TOOL=container pnpm exec vitest run --config vitest.integration.config.ts
 ```
 
+- **What ran on a Mac:** `Containers.integration.test.ts`. 12 laws pass there and 1 is skipped, whose title says that it
+  is for the stand-in alone. The laws of a kept job, in `Kept.integration.test.ts`, have not
+  run there yet.
 - **For the stand-in alone:** a network taken from under a stopped container. Docker allows that and Apple's tool refuses
   it, which the law beside it checks. What can happen there runs on both: the container is gone, then the network is gone or
   made anew.

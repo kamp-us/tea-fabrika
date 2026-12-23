@@ -36,16 +36,23 @@ const KEEPER = `${COMMON}
   defined(my $keeper = fork) or die "no process: $!\\n";
   if ($keeper) { close $tells; print <$hears>; exit }
 
-  POSIX::setsid(); umask 077;
+  # Out of the \`exec\`'s process group too, which the tool may end as a whole.
+  POSIX::setsid(); my $usual = umask 077;
   open STDIN, "<", "/dev/null"; open STDOUT, ">", "/dev/null"; open STDERR, ">", "/dev/null";
-  my $mine = "$place.$$";
-  sub fails { my $why = "$_[0]: $!\\n"; unlink "$mine/job"; rmdir $mine; syswrite $tells, $why; exit 1 }
-  mkdir $mine or fails "no folder";
+  # Set once this keeper made it. A job may have put a link to its result there, and cleaning up would go through that.
+  my $mine;
+  sub fails {
+    my $why = "$_[0]: $!\\n"; if (defined $mine) { unlink "$mine/job"; rmdir $mine }
+    syswrite $tells, $why; exit 1 }
+  mkdir "$place.$$" or fails "no folder"; $mine = "$place.$$";
   sysopen my $file, "$mine/job", O_RDWR | O_CREAT | O_EXCL or fails "no file";
   flock $file, LOCK_EX | LOCK_NB or fails "no lock";
   for (my $room = $HEAD + $most; $room > 0;) {
     $room -= syswrite($file, "\\0" x ($room < 65536 ? $room : 65536)) || fails "no room for the result" }
   pipe my $out, my $in or fails "no pipe";
+  # So that the job can open /dev/stderr and /dev/stdout, which are this pipe. It may write there and not read, since a
+  # program that reads the output away could leave the keeper waiting for it.
+  chmod 0622, $in or fails "no output";
   rename $mine, $place or fails "a job was started before, or something is in its place";
   # Whoever asked may be gone. The keeper has the other end too, so that telling them never ends it.
   syswrite $tells, "started\\n"; close $tells; close $hears;
@@ -54,7 +61,7 @@ const KEEPER = `${COMMON}
   if (!$job) {
     # When memory runs out, Linux ends the job and not its keeper.
     if (open my $score, ">", "/proc/self/oom_score_adj") { syswrite $score, "1000" }
-    open STDOUT, ">&", $in; open STDERR, ">&", $in;
+    open STDOUT, ">&", $in; open STDERR, ">&", $in; umask $usual;
     exec { $job[0] } @job; POSIX::_exit(127) }
   close $in;
 
@@ -107,15 +114,21 @@ const LOOK = `${FIND}
       print $bytes; $length -= $read } }
   close STDOUT or exit 3`;
 
-/** Root may not signal the job, so the job's own user does: everything it runs, and never the keeper. */
-const SIGNAL = "kill shift, -1";
+/**
+ * Root may not signal the job, so for one call this program takes the job's user, who then signals everything of its own
+ * and never the keeper. It keeps another real user id, which nobody else has: so no signal of the job's user, and none
+ * of a second stop, reaches it. A program the job's user runs would do too, but the job can freeze that.
+ */
 const STOP = `${FIND}
-  my ($wait, @signal) = @ARGV;
+  my ($wait) = @ARGV;
   sub ends { my $until = now() + $_[0]; until (ended()) { return 0 if now() >= $until; select undef, undef, undef, 0.05 } 1 }
+  sub signal {
+    ($<, $>) = (65536 + $$, 1000); exit 10 if !$< || $> != 1000;
+    kill $_[0], -1; ($<, $>) = (0, 0) }
   told "ended" if ended();
-  system @signal, "TERM";
-  # Again and again, since a program that starts others may be ahead of one signal.
-  if (!ends($wait)) { for (1 .. 50) { system @signal, "KILL"; last if ends(0.1) } }
+  signal "TERM";
+  # Again and again, since a job that just started is root's for a moment, until \`setpriv\` ran.
+  if (!ends($wait)) { for (1 .. 50) { signal "KILL"; last if ends(0.1) } }
   told ended() ? "ended" : "running"`;
 
 const perl = (script: string, start: Start, ...args: ReadonlyArray<string>) => [
@@ -200,7 +213,6 @@ export const kept = (
         { bytes: 100, time: Duration.sum(time, stopWait) },
         STOP,
         String(Duration.toSeconds(stopWait)),
-        ...asAgent("/", ["/usr/bin/perl", "-e", SIGNAL]),
       );
       if (out && !/^(?:idle|gone|ended)\n$/.test(new TextDecoder().decode(out)))
         return yield* no("the job was not stopped");

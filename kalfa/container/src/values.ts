@@ -13,6 +13,9 @@ const pattern = (regex: RegExp) => Schema.String.check(Schema.isPattern(regex));
 const KEY =
   /^(?=.{1,63}$)(?!com\.apple\.container\.)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
 
+/** How much a size of `M` or `G` is. */
+const megabytes = (size: string) => Number.parseInt(size, 10) * (size.endsWith("G") ? 1024 : 1);
+
 /** What one container is made from. Its container, volume and network all have the one name and the same labels. */
 export const Spec = Schema.Struct({
   /** Also the container's host name, so at most 63 characters. The tool takes no shorter name than this for all three. */
@@ -41,11 +44,15 @@ export const Spec = Schema.Struct({
   ),
   memory: pattern(/^[1-9][0-9]*[MG]$/).pipe(Schema.withConstructorDefault(Effect.succeed("2G"))),
   /**
-   * How much `/tmp` may hold. It is in memory, so it has to be well below `memory`: a program that could fill all of it
-   * would leave none for the look at a job.
+   * How much `/tmp` may hold. It is in memory, so it has to be below `memory`, and well below is better: a program that
+   * fills it leaves only the rest for the look at a job.
    */
   tmp: pattern(/^[1-9][0-9]*[MG]$/).pipe(Schema.withConstructorDefault(Effect.succeed("256M"))),
-});
+}).check(
+  Schema.makeFilter(({ tmp, memory }) => megabytes(tmp) < megabytes(memory), {
+    expected: "a tmp that is below the memory",
+  }),
+);
 export type Spec = typeof Spec.Type;
 
 /**
