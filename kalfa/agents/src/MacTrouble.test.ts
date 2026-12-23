@@ -36,8 +36,13 @@ const harness = (n: number, turns: (method: string, wire: Wire) => boolean = () 
     seen.set(p, p.calls.length);
     const { method } = p.calls.at(-1)!;
     if (turns(method, wire)) return;
-    if (method === "initialize") return wire.respond({ protocolVersion: 1 });
-    if (method === "session/new") return wire.respond({ sessionId: p.remote, configOptions });
+    if (method === "initialize")
+      return wire.respond({
+        protocolVersion: 1,
+        agentCapabilities: { sessionCapabilities: { resume: {} } },
+      });
+    if (method === "session/new" || method === "session/resume")
+      return wire.respond({ sessionId: p.remote, configOptions });
     wire.respond(method === "session/prompt" ? normal : { configOptions });
   };
   return {
@@ -353,3 +358,86 @@ for (const kind of ["a prompt", "a change of the settings"] as const)
       }).pipe(Effect.provide(services)),
     runs,
   );
+
+/** One turn ended, and `kind` waits behind it as its process dies. The next process comes back to an agent that is up. */
+const waited = Effect.fnUntraced(function* (
+  draw: Parameters<typeof apart>[0],
+  kind: "a prompt" | "a change of the settings",
+  turns?: Parameters<typeof harness>[1],
+) {
+  const h = harness(draw.n, turns);
+  const f = h.in(yield* apart(draw, h.script));
+  const old = yield* f.life();
+  const first = yield* f.send();
+  yield* minute;
+  expect(f.answers(first)).toEqual(["ended"]);
+  const { reference, deliver } =
+    kind === "a prompt"
+      ? yield* Effect.map(f.issue(), (one) => ({ reference: one, deliver: f.deliver(one) }))
+      : yield* change(f, h.model);
+  f.door.up = false;
+  yield* deliver;
+  yield* minute;
+  old.end();
+  const { host } = yield* f.life();
+  f.door.up = true;
+  return { f, reference, host };
+});
+const opened = (f: World) =>
+  f.p.calls.map((call) => call.method).filter((method) => /new|resume/u.test(method));
+
+for (const kind of ["a prompt", "a change of the settings"] as const) {
+  it.effect.prop(
+    "A20 what waited behind an ended turn as its process died goes on in the same session: " + kind,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const questions: Question[] = [];
+        // Each run loses the next answer of the project, until there is none left to lose.
+        for (let nth = 0; nth <= questions.length; nth++) {
+          yield* Effect.gen(function* () {
+            const { f, reference, host } = yield* waited(draw, kind);
+            questions.length = 0;
+            f.door.lost = (question) => (questions.push(question) === nth + 1 ? "away" : undefined);
+            yield* host.takeUp;
+            yield* minute;
+            yield* minute;
+            const why = `lost: ${nth}, ${JSON.stringify(questions[nth])}`;
+            const how = kind === "a prompt" ? "ended" : "set";
+            expect(new Set(f.answers(reference)), why).toEqual(new Set([how]));
+            expect(f.prompts(), why).toBe(kind === "a prompt" ? 2 : 1);
+            expect(new Set(opened(f).slice(1)), why).toEqual(new Set(["session/resume"]));
+          }).pipe(Effect.scoped, Effect.provide(services));
+        }
+        expect(questions.length).toBeGreaterThan(10);
+      }),
+    { arbitrary: { runs: 1 } },
+  );
+  it.effect.prop(
+    "A20 what waited behind an ended turn waits on while its agent is down, and is refused only after a real no: " +
+      kind,
+    { ...inputs, no: Schema.Literals(["the project", "the harness"]) },
+    (draw) =>
+      Effect.gen(function* () {
+        const { f, reference, host } = yield* waited(draw, kind, (method, wire) => {
+          if (method !== "session/resume" || draw.no !== "the harness") return false;
+          wire.reject(-32603);
+          return true;
+        });
+        f.door.up = false;
+        yield* host.takeUp;
+        yield* minute;
+        expect(f.answers(reference)).toEqual([]);
+        if (draw.no === "the project")
+          f.door.people = (ask, usual) =>
+            ask.action === "reopen" ? { ...usual, payer: f.other } : usual;
+        f.door.up = true;
+        yield* minute;
+        yield* minute;
+        expect(f.answers(reference)).toEqual(["refused"]);
+        expect(f.prompts()).toBe(1);
+        expect(opened(f)).toHaveLength(draw.no === "the harness" ? 2 : 1);
+      }).pipe(Effect.provide(services)),
+    few,
+  );
+}
