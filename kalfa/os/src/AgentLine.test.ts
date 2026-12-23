@@ -6,7 +6,7 @@ import { read } from "@kalfa/fabsh";
 import { AgentId, Change, HumanId, ProjectId, Sender, Signed } from "@kalfa/identity";
 import { Revision } from "@kalfa/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Effect, Schema, Stream } from "effect";
+import { Arbitrary, Deferred, Effect, Schema, Stream } from "effect";
 
 import { standIn } from "./AgentDesk.test-support.ts";
 import { roomAgents } from "./AgentLine.ts";
@@ -32,7 +32,26 @@ const wordsOf = (reply: Reply) =>
 
 /** A joined laptop with agents on its prompts, over a project whose desk is a stand-in. */
 const seat = Effect.fnUntraced(function* (draw: Parameters<typeof joined>[0]) {
-  const at = yield* joined(draw);
+  /** While it is set, no room of the project gets past the first thing it saves of a line, so it starts no job. */
+  let held: Deferred.Deferred<void> | undefined;
+  const at = yield* joined(draw, undefined, (ledger) => ({
+    ...ledger,
+    append: (stream, id, entry, options) =>
+      Effect.andThen(
+        Effect.suspend(() =>
+          held && stream.startsWith("journal/rooms/") ? Deferred.await(held) : Effect.void,
+        ),
+        ledger.append(stream, id, entry, options),
+      ),
+  }));
+  /** Holds every line that a room accepts from now on, until the answer runs. */
+  const hold = Effect.map(Deferred.make<void>(), (gate) => {
+    held = gate;
+    return Effect.suspend(() => {
+      held = undefined;
+      return Deferred.succeed(gate, undefined);
+    });
+  });
   const { f, host, prepared, link, runner, calls } = at;
   const desk = standIn();
   yield* host.installAgents(desk.desk);
@@ -70,7 +89,7 @@ const seat = Effect.fnUntraced(function* (draw: Parameters<typeof joined>[0]) {
       ? view.value.agentsFor(f.owner).find((one) => one.name === name)?.id
       : undefined;
   });
-  return { ...at, desk, asked, open, present, agent, run };
+  return { ...at, desk, asked, open, present, agent, run, hold };
 });
 /** The room gets no row of the line, so the reply has to say it all to this prompt. */
 const told = (...said: readonly string[]) => ({ reply: { _tag: "local", said }, words: said });
@@ -99,13 +118,15 @@ it.live.prop(
         expect(yield* type(line(name))).toEqual(told(...runLines(name, f.owner, model)));
         return (yield* at.agent(name))!;
       });
-      /** Starts a job of this name in the room. */
-      const job = Effect.fnUntraced(function* (name: string) {
-        expect((yield* type(f.line(id, name))).reply._tag).toBe("accepted");
+      const accepted = (name: string) =>
+        Effect.map(type(f.line(id, name)), ({ reply }) => expect(reply._tag).toBe("accepted"));
+      const started = Effect.fnUntraced(function* (name: string) {
         // The room can't say yet while it is still making the job's place. If it never can, what comes next fails.
         const found = Effect.orElseSucceed(rooms.local(f.room, name), () => undefined);
         yield* until(found, (job) => job !== undefined);
       });
+      /** Starts a job of this name in the room. */
+      const job = (name: string) => Effect.andThen(accepted(name), started(name));
       const ended = Effect.fnUntraced(function* (name: string) {
         yield* job(name);
         const asked = yield* type("kill @" + name);
@@ -133,6 +154,23 @@ it.live.prop(
       expect(JSON.stringify(reply)).not.toContain("agent:");
       yield* type(`${how} @${runs} --yes`);
       expect(yield* at.present).toContain(beside);
+
+      // The job's line is accepted and its start is not saved: nobody can tell yet, so nothing ends. Another name's agent can go.
+      const soon = "soon";
+      const waits = yield* summon(soon);
+      const quiet = "quiet";
+      yield* summon(quiet);
+      const release = yield* at.hold;
+      yield* accepted(soon);
+      expect((yield* type(`${how} @${soon}`)).words).toEqual(lost);
+      expect(yield* at.present).toContain(waits);
+      expect(yield* type(`${how} @${quiet}`)).toEqual(told(quiet + " stopped by you"));
+      yield* release;
+      yield* started(soon);
+      const now = yield* type(`${how} @${soon}`);
+      expect(now.reply).toMatchObject({ _tag: "confirmationRequired" });
+      expect(JSON.stringify(now.reply)).not.toContain("agent:");
+      expect(yield* at.present).toContain(waits);
 
       // The job is over. A late answer to it never ends the agent, and a plain word asks.
       const over = "over";

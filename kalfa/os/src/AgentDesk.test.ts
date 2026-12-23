@@ -1,14 +1,22 @@
 // Ticket 4387: what the project checks before a summon or a stop reaches its agents. The project's gateway is the real
 // one, over a Ledger with the rules of an installed project. Only the desk behind the checks is a stand-in.
 import { expect, it } from "@effect/vitest";
-import { AgentId, AgentName, Change, ProjectId, Signed, type Signer } from "@kalfa/identity";
+import {
+  AgentId,
+  AgentName,
+  Change,
+  ProjectId,
+  Sender,
+  Signed,
+  type Signer,
+} from "@kalfa/identity";
 import { RoomId } from "@kalfa/kernel";
 import { EntryId, Ledger, Revision } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
-import { Process } from "@kalfa/program";
-import { ProcessLedger } from "@kalfa/program/ledger";
+import { Process, Program } from "@kalfa/program";
+import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Deferred, Effect, Fiber, Schema, Stream } from "effect";
+import { Arbitrary, Deferred, Effect, Fiber, Result, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { signedPair, standIn } from "./AgentDesk.test-support.ts";
@@ -20,6 +28,7 @@ import { membership } from "./MiniMember.ts";
 import { roomName, stepName } from "./Pause.ts";
 import { laptop } from "./Project.test-support.ts";
 import { id } from "./Send.test-support.ts";
+import { keyOf } from "./Send.ts";
 import { interrupted, plainLedger } from "./SignedChange.test-support.ts";
 import { draws, fixture } from "./Tree.test-support.ts";
 
@@ -434,6 +443,47 @@ it.effect.prop(
   { arbitrary: { runs: runsFor({ fast: 16, full: 80 }) } },
 );
 
+/** A project whose processes' past a law writes itself, and a person's laptop in it. */
+const past = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>[0]) {
+  const f = yield* fixture(draw);
+  // The same project with no rule on its processes, so that a law can write their past.
+  const ledger = yield* Ledger.pipe(Effect.provide(Memory.layer()));
+  const streams = yield* Stream.runCollect(f.ledger.streams(""));
+  const rows = yield* Effect.forEach(streams, (stream) =>
+    Stream.runCollect(f.ledger.read(stream, Revision.make(0))),
+  );
+  for (const { stream, id, type, body, metadata } of rows
+    .flat()
+    .toSorted((a, b) => a.position - b.position))
+    yield* ledger.append(stream, id, { type, body, metadata });
+  const host = yield* projectHost(ledger, { project: f.project, place: f.computer }, id(), []);
+  yield* host.installAgents(standIn().desk);
+  const { home } = yield* laptop(f.member);
+  const binding = yield* host.register(yield* home.prepare(f.project, f.member, f.other));
+  const { read: pin } = yield* (yield* f.browser([binding.sender], ledger)).open("/public");
+  const start = (process: typeof Process.Name.Type, start: typeof Process.Id.Type, room: string) =>
+    ledger.append(ProcessLedger.streamOf(process), EntryId.make(start), {
+      type: "starting",
+      body: ProcessLedger.Starting.make({
+        process,
+        id: start,
+        request: JSON.stringify(["app", start]),
+        program: "p",
+        place: f.computer,
+        journal: process + "#" + start,
+        shutdown: 0,
+        room,
+      }),
+    });
+  const look = (name: string, at?: typeof pin) =>
+    host.exchange(binding, {
+      _tag: "agent",
+      name: AgentName.make(name),
+      ...(at ? { pin: at } : {}),
+    });
+  return { f, ledger, binding, pin, start, look };
+});
+const roomAt = (at: string) => (at === "here" ? "public" : "other");
 const inRoom = Arbitrary.schema(Schema.Literals(["here", "elsewhere"]));
 it.effect.prop(
   "S9 a look knows a job of this room from every start of the room's flow, and gives no hint of another room's",
@@ -450,58 +500,129 @@ it.effect.prop(
   },
   ({ draw, name, flows, own }) =>
     Effect.gen(function* () {
-      const f = yield* fixture(draw);
-      // The same project with no rule on its processes, so that this law can write their past.
-      const ledger = yield* Ledger.pipe(Effect.provide(Memory.layer()));
-      const streams = yield* Stream.runCollect(f.ledger.streams(""));
-      const rows = yield* Effect.forEach(streams, (stream) =>
-        Stream.runCollect(f.ledger.read(stream, Revision.make(0))),
-      );
-      for (const { stream, id, type, body, metadata } of rows
-        .flat()
-        .toSorted((a, b) => a.position - b.position))
-        yield* ledger.append(stream, id, { type, body, metadata });
-      const host = yield* projectHost(ledger, { project: f.project, place: f.computer }, id(), []);
-      yield* host.installAgents(standIn().desk);
-      const { home } = yield* laptop(f.member);
-      const binding = yield* host.register(yield* home.prepare(f.project, f.member, f.other));
-      const { read: pin } = yield* (yield* f.browser([binding.sender], ledger)).open("/public");
-      const start = (
-        process: typeof Process.Name.Type,
-        start: typeof Process.Id.Type,
-        at: string,
-      ) =>
-        ledger.append(ProcessLedger.streamOf(process), EntryId.make(start), {
-          type: "starting",
-          body: ProcessLedger.Starting.make({
-            process,
-            id: start,
-            request: start,
-            program: "p",
-            place: f.computer,
-            journal: start,
-            shutdown: 0,
-            room: at === "here" ? "public" : "other",
-          }),
-        });
+      const { pin, start, look } = yield* past(draw);
       for (const { at, step } of flows) {
         const flow = id();
-        yield* start(roomName("public"), flow, at);
-        if (step) yield* start(stepName(flow, name), id(), "elsewhere");
+        yield* start(roomName("public"), flow, roomAt(at));
+        if (step) yield* start(stepName(flow, name), id(), "other");
       }
-      for (const at of own) yield* start(Process.Name.make(name), id(), at);
-      const look = (at?: typeof pin) =>
-        host.exchange(binding, {
-          _tag: "agent",
-          name: AgentName.make(name),
-          ...(at ? { pin: at } : {}),
-        });
+      for (const at of own) yield* start(Process.Name.make(name), id(), roomAt(at));
       const had = flows.some(({ at, step }) => step && at === "here") || own.includes("here");
-      expect(yield* look(pin)).toEqual({ _tag: "agentFound", had });
-      expect(yield* look()).toEqual({ _tag: "agentFound", had: false });
+      expect(yield* look(name, pin)).toEqual({ _tag: "agentFound", had });
+      expect(yield* look(name)).toEqual({ _tag: "agentFound", had: false });
       expect(
-        yield* look({ ...pin, room: RoomId.make("nowhere") }).pipe(Effect.result),
+        yield* look(name, { ...pin, room: RoomId.make("nowhere") }).pipe(Effect.result),
       ).toMatchObject({ _tag: "Success", success: { _tag: "failed", reason: "denied" } });
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: runsFor({ fast: 150, full: 500 }) } },
+);
+
+it.effect.prop(
+  "S9 a look can't tell while the room's flow has an accepted line of this name that it has not started, and only then",
+  {
+    draw: Arbitrary.all(draws),
+    name: part,
+    /** What became of the room's flow. One that is `held` ran out of restarts, or is still starting, and may come back. */
+    flow: Arbitrary.schema(Schema.Literals(["runs", "held", "over"])),
+    lines: Arbitrary.array(
+      Arbitrary.all({
+        /** Who the line went to: this room's flow, the flow that this room had before, or another room's. */
+        to: Arbitrary.schema(Schema.Literals(["now", "now", "now", "before", "other"])),
+        job: Arbitrary.schema(Schema.Literals(["same", "same", "another", "unnamed", "no job"])),
+        /** What is saved of it. A job that starts has its start and not yet the flow's own word on it. */
+        saved: Arbitrary.schema(Schema.Literals(["line", "line", "refused", "denied", "starts"])),
+      }),
+      { minLength: 0, maxLength: 4 },
+    ),
+  },
+  ({ draw, name, flow, lines }) =>
+    Effect.gen(function* () {
+      const { f, ledger, binding, pin, start, look } = yield* past(draw);
+      const flows = {
+        before: { name: roomName("public"), id: id(), room: "public" },
+        now: { name: roomName("public"), id: id(), room: "public" },
+        other: { name: roomName("other"), id: id(), room: "other" },
+      };
+      const fact = (to: typeof flows.now, type: string, body: Schema.JsonObject = {}) =>
+        ledger.append(ProcessLedger.streamOf(to.name), EntryId.make(id()), {
+          type,
+          body: { _tag: type, process: to.name, id: to.id, ...body },
+        });
+      const over = (to: typeof flows.now) =>
+        Effect.andThen(fact(to, "closing"), fact(to, "released"));
+      yield* start(flows.before.name, flows.before.id, "public");
+      const write = Effect.fnUntraced(function* ({ to, job, saved }: (typeof lines)[number]) {
+        const { [to]: at } = flows;
+        const alias = { same: name, another: name + "x", unnamed: undefined, "no job": undefined }[
+          job
+        ];
+        const send = { issuer: id(), local: Program.DeliveryId.make(id()) };
+        const entry = EntryId.make(send.local);
+        const program = {
+          name: "ci",
+          version: "1",
+          source: { room: "bin", registration: "/bin/ci" },
+        };
+        const body = {
+          send,
+          to: { ...at, computer: f.computer },
+          senders: [Schema.encodeSync(Sender)(binding.sender)],
+        };
+        const message =
+          job === "no job"
+            ? { _tag: "look" }
+            : {
+                _tag: "start",
+                ...(alias === undefined ? {} : { alias }),
+                start: { program, args: {}, bindings: [] },
+                selections: [],
+              };
+        yield* ledger.append(InboxLedger.streamOf(at.name), entry, {
+          type: "addressed",
+          body: { ...body, message },
+        });
+        const result = { _tag: "refused", reason: "invalid" };
+        if (saved === "refused")
+          yield* ledger.append("os/steps", keyOf(send), {
+            type: "decision",
+            body: { ...body, entry, result },
+          });
+        if (saved === "denied")
+          yield* ledger.append("os/refusals", keyOf(send), {
+            type: "refused",
+            body: { ...body, entry, reason: "denied" },
+          });
+        if (saved === "starts" && alias !== undefined)
+          yield* start(stepName(at.id, alias), id(), at.room);
+      });
+      for (const line of lines) if (line.to === "before") yield* write(line);
+      yield* over(flows.before);
+      for (const to of [flows.now, flows.other]) yield* start(to.name, to.id, to.room);
+      if (flow === "runs")
+        yield* fact(flows.now, "started", {
+          pid: id(),
+          program: "p",
+          place: f.computer,
+          journal: flows.now.name + "#" + flows.now.id,
+        });
+      for (const line of lines) if (line.to !== "before") yield* write(line);
+      if (flow === "over") yield* over(flows.now);
+
+      const named = lines.filter(({ job, to }) => job === "same" && to !== "other");
+      const had = named.some(({ saved }) => saved === "starts");
+      const open = named.some(({ to, saved }) => to === "now" && saved === "line");
+      // The past that this law wrote is one that a project can have.
+      for (const { name } of Object.values(flows))
+        expect(
+          yield* ledger.transaction((tx) => Result.succeed(ProcessLedger.registration(tx, name))),
+        ).toMatchObject({ _tag: "Success" });
+      expect(yield* Effect.result(look(name, pin))).toMatchObject(
+        !had && open && flow !== "over"
+          ? { _tag: "Success", success: { _tag: "failed", reason: "unavailable" } }
+          : { _tag: "Success", success: { _tag: "agentFound", had } },
+      );
+      // A summon asks about the name alone, so no line of a room is in its way.
+      expect(yield* look(name)).toEqual({ _tag: "agentFound", had: false });
     }).pipe(Effect.scoped),
   { arbitrary: { runs: runsFor({ fast: 150, full: 500 }) } },
 );
