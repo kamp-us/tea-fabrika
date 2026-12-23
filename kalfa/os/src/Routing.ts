@@ -364,13 +364,18 @@ export function routing(settings: Settings) {
       }
     }
   });
-  const ask = (link: Link, { prompt, path, line }: Pick<Launch, "prompt" | "path" | "line">) =>
+  const ask = (
+    link: Link,
+    { prompt, path, line }: Pick<Launch, "prompt" | "path" | "line">,
+    pin: Read,
+  ) =>
     link.exchange({
       _tag: "prepare",
       keep: true,
       reasons: true,
       waits: true,
       prompt,
+      pin,
       path,
       line,
       ...agent,
@@ -398,7 +403,7 @@ export function routing(settings: Settings) {
     const end = (ending: Ending) => waits.end(reference, ending);
     if (item.ending) return item;
     if (room === "unknown" || selections === "unknown") return yield* end({ _tag: "uncertain" });
-    const result = yield* ask(link, item).pipe(
+    const result = yield* ask(link, item, room).pipe(
       Effect.tapError(() => Effect.sync(() => waits.roomless.delete(reference))),
     );
     if (result._tag === "pending") {
@@ -417,7 +422,9 @@ export function routing(settings: Settings) {
       if ("lacking" in result) return yield* end({ _tag: "refused", why: result.lacking });
       const { reason } = result;
       return yield* end(
-        reason === "changed" ? { _tag: "changed" } : { _tag: "refused", why: reason },
+        reason === "changed" || reason === "ended"
+          ? { _tag: "changed" }
+          : { _tag: "refused", why: reason },
       );
     }
     const prepared = preparedCall(result, line);
@@ -637,7 +644,7 @@ export function routing(settings: Settings) {
     const launch = Effect.fnUntraced(function* (
       asked: Pick<Launch, "prompt" | "path" | "line">,
       range: Range,
-      pin?: Read,
+      pin: Read | undefined,
     ): Effect.fn.Return<
       Reply | { _tag: "dispatch"; request: Schema.Json },
       ConnectionFailed | SendFailed
@@ -662,11 +669,14 @@ export function routing(settings: Settings) {
           request: { routed: { call, source: line.source, waited: reference } },
         };
       }
-      const result = yield* ask(link, asked).pipe(
-        Effect.catchTag("ConnectionFailed", (cause) =>
-          cause.reason === "temporary" ? Effect.succeed(undefined) : Effect.fail(cause),
-        ),
-      );
+      // Without the room there is nothing to ask for, so the launch only waits.
+      const result = pin
+        ? yield* ask(link, asked, pin).pipe(
+            Effect.catchTag("ConnectionFailed", (cause) =>
+              cause.reason === "temporary" ? Effect.succeed(undefined) : Effect.fail(cause),
+            ),
+          )
+        : undefined;
       if (!result || result._tag === "pending") {
         // A line that left before it had to wait is asked about again. It never waits, so nobody can cancel it.
         const left = [...(yield* saved.pending("outgoing")).values()].find(
@@ -695,7 +705,7 @@ export function routing(settings: Settings) {
             ? { _tag: "confirmationRequired" }
             : fault;
       const prepared = preparedCall(result, line);
-      if (!prepared) return fault;
+      if (!prepared || !Equal.equals(prepared.checked.room, pin)) return fault;
       return {
         _tag: "dispatch",
         request: { routed: { call: prepared.call, source: line.source } },
@@ -844,11 +854,13 @@ export function routing(settings: Settings) {
             } as const;
           }
           if (node?._tag === "input" || node?._tag === "edge") {
+            if (!pin) return offline;
             // These never wait on this computer, so they do not ask the way a launch does.
             const result = yield* link.exchange({
               _tag: "prepare",
               keep: true,
               prompt,
+              pin,
               path,
               line,
               ...agent,
@@ -857,7 +869,7 @@ export function routing(settings: Settings) {
               return { _tag: result._tag };
             if (result._tag === "lineRefused") return show(result);
             const prepared = preparedCall(result, line);
-            if (!prepared) return fault;
+            if (!prepared || !Equal.equals(prepared.checked.room, pin)) return fault;
             return {
               _tag: "dispatch",
               request: { routed: { call: prepared.call, source: line.source } },
@@ -870,7 +882,8 @@ export function routing(settings: Settings) {
               : [];
           // An import with no answer leaves its names unknown, also when an earlier one was answered.
           for (const [, key] of names) known.delete(key);
-          const result = yield* ask(link, { prompt, path, line });
+          if (!pin) return { _tag: "pending" } as const;
+          const result = yield* ask(link, { prompt, path, line }, pin);
           if (result._tag !== "local")
             return result._tag === "pending" || result._tag === "confirmationRequired"
               ? { _tag: result._tag }

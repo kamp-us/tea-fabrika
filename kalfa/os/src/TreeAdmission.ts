@@ -14,6 +14,7 @@ import {
   changes,
   layout,
   rows,
+  settled,
   stream,
   strict,
   take,
@@ -108,8 +109,6 @@ function personAt(view: Directory, room: string) {
 }
 
 const isApproval = Schema.is(Approved);
-/** Only the installer writes these, and only before or outside the host's own writers. */
-const settled = new Set([stream, Permissions.STREAM, accessStream]);
 /** The host writes its own streams before the first member joins, so their rule is the writer's. */
 const members = Layer.effect(
   Identity.Admission,

@@ -1,17 +1,33 @@
 // What the sync laws share: both programs in the real process registry over one Ledger in memory, a provider that a law answers for, and
 // a model that says from the moves alone what is owed.
 import * as updates from "@kalfa/fabrika/tickets/pending_updates";
+import * as local from "@kalfa/fabrika/tickets/providers/local";
 import * as log from "@kalfa/fabrika/tickets/sync_log";
 import type { Link, Receipt, Update, Why } from "@kalfa/fabrika/tickets/sync_log";
 import { EntryId, Ledger, RemoteLedger, Revision } from "@kalfa/ledger";
+import * as Memory from "@kalfa/ledger/memory";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { Duration, Effect, Exit, Layer, Result, Schema, Scope, Stream } from "effect";
+import {
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Result,
+  Schema,
+  Scope,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import { connectCriteria, proof, verified } from "./Criteria.test-support.ts";
+import { bindLocal, type localBoard } from "./LocalBoard.ts";
+import type { MayPublish } from "./TicketSync.ts";
 import { key, memory, plan, project, request, world } from "./Tracker.test-support.ts";
+import { TicketAdmission, tracker } from "./Tracker.ts";
 import { member, operations } from "./Work.test-support.ts";
 
 type Update = typeof Update.Type;
@@ -28,7 +44,11 @@ export const pace = {
   offerAtMost: 100,
 };
 export const writer = ProgramVersion.make("c".repeat(64));
-const names = { updates: Process.Name.make("updates"), log: Process.Name.make("log") };
+const names = {
+  updates: Process.Name.make("updates"),
+  log: Process.Name.make("log"),
+  board: Process.Name.make("board"),
+};
 type Which = keyof typeof names;
 const waiting = Result.getOrThrow(
   Program.bind({ declaration: updates.declaration, implementation: updates.implementation }),
@@ -36,6 +56,15 @@ const waiting = Result.getOrThrow(
 const settling = Result.getOrThrow(
   Program.bind({ declaration: log.declaration, implementation: log.implementation }),
 );
+
+const applying = Result.getOrThrow(
+  Program.bind({ declaration: local.declaration, implementation: local.implementation }),
+);
+/** The real local provider, for a law that starts it beside the two. The script then holds it as its provider. */
+export interface Local {
+  readonly board: Effect.Success<ReturnType<typeof localBoard>>;
+  readonly mayPublish: MayPublish;
+}
 
 /** The outside ticket this provider gives a ticket. */
 export const linkOf = (ticket: number, by: string = provider): typeof Link.Type => ({
@@ -72,6 +101,11 @@ const kinds = ["file", "assign", "plan", "add", "reword", "settle", "meet"] as c
 export const Move = Schema.Struct({
   kind: Schema.Literals(kinds),
   at: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 59 })),
+});
+/** A change of a ticket that is not a new one. */
+export const Later = Schema.Struct({
+  kind: Schema.Literals(["assign", "plan", "add", "reword", "settle", "meet"]),
+  at: Move.fields.at,
 });
 interface Line {
   opening: number;
@@ -192,18 +226,22 @@ export const bench = Effect.fnUntraced(function* (given?: Store) {
 
   /** The names of the processes a law starts besides the first two. */
   const others = new Map<string, typeof Process.Name.Type>();
+  let board: typeof Process.Id.Type | undefined;
   /** One life of the project. It ends with `close`, and the next one opens on the same rows. */
   const open = Effect.fnUntraced(function* ({
     by = provider,
     at = pace,
     wrap = (ledger) => ledger,
+    local: provided,
   }: {
     readonly by?: typeof Process.Id.Type;
     readonly at?: typeof pace;
     /** What the hosts' own calls reach, for a law that stops them. */
     readonly wrap?: (ledger: Ledger["Service"], which: Which) => Ledger["Service"];
+    readonly local?: Local;
   } = {}) {
     const scope = yield* Scope.fork(yield* Effect.scope);
+    const boardStarted = yield* Deferred.make<typeof Process.Id.Type>();
     const guard: ProcessLedger.InstallationGuard = {
       claim: () => Effect.die("unexpected child"),
       forJob: (owner, parked) => ({
@@ -226,10 +264,14 @@ export const bench = Effect.fnUntraced(function* (given?: Store) {
         const process = yield* ProcessLedger.Recipient;
         if (!process) return yield* Effect.die("no process");
         const name = others.get(process) ?? names[which];
-        return yield* use({ project, computer, process, name, delivery, writer, provider: by });
+        // An open step runs again before this life starts its first `local`, so it waits for that one, and the project opens meanwhile.
+        const provider = provided
+          ? (board ?? (yield* Effect.andThen(ProcessLedger.parked, Deferred.await(boardStarted))))
+          : by;
+        return yield* use({ project, computer, process, name, delivery, writer, provider });
       }).pipe(Effect.provideService(Ledger, wrap(store.ledger, which)), Effect.orDie);
     const registry = yield* ProcessLedger.recoverOn(store.ledger, {
-      programs: [waiting, settling],
+      programs: [waiting, settling, applying],
       place: computer,
       guard,
     }).pipe(
@@ -247,34 +289,70 @@ export const bench = Effect.fnUntraced(function* (given?: Store) {
             Effect.flatMap(store.host.sync.bindLog(origin), (bound) => bound.call(input)),
           ),
       }),
+      Effect.provideService(local.ApplyLocal, {
+        contract: local.local,
+        call: (input) =>
+          host("board", input.id, ({ provider: _provider, ...origin }) =>
+            provided
+              ? Effect.flatMap(
+                  bindLocal(store.host.sync, provided.board, origin, provided.mayPublish),
+                  (bound) => bound.call(input),
+                )
+              : Effect.never,
+          ),
+      }),
       Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
       Effect.provideService(RemoteLedger, store.ledger),
       Scope.provide(scope),
     );
-    yield* registry.start({ name: names.updates, program: waiting }, { id: "updates" });
-    yield* registry.start({ name: names.log, program: settling }, { id: "log" });
+    /** Starts a program under this name. Asked again with the same id, it gives the process it started then. */
+    const start = Effect.fnUntraced(function* (
+      which: Which,
+      name = names[which],
+      id: string = name,
+    ) {
+      const program = { updates: waiting, log: settling, board: applying }[which];
+      const started = yield* registry.start({ name, program }, { id });
+      if (started._tag !== "started" || !started.id) return yield* Effect.die(started);
+      if (name !== names[which]) others.set(started.id, name);
+      return started.id;
+    }, Effect.orDie);
+    if (provided) {
+      board = yield* start("board");
+      yield* Deferred.succeed(boardStarted, board);
+    }
+    yield* start("updates");
+    yield* start("log");
     return {
+      start,
       /** Starts a second process of `pending_updates` beside the first, as a new start of its script does. */
-      another: Effect.fnUntraced(function* (name: typeof Process.Name.Type) {
-        const started = yield* registry.start({ name, program: waiting }, { id: name });
-        if (started._tag !== "started" || !started.id) return yield* Effect.die(started);
-        others.set(started.id, name);
-        return started.id;
+      another: (name: typeof Process.Name.Type) => start("updates", name),
+      /** Ends a process for good, with the five seconds it gives an open step. */
+      end: Effect.fnUntraced(function* (name: typeof Process.Name.Type) {
+        const ending = yield* Effect.forkChild(
+          registry.terminateChild(name, { id: "end-" + name }),
+        );
+        yield* TestClock.adjust("6 seconds");
+        yield* Fiber.join(ending);
       }, Effect.orDie),
-      confirm: (update: Update, receipt: Receipt, id = "confirm-" + ++count) =>
+      /** The process that is the local provider. */
+      board,
+      apply: (update: Update, id = "apply-" + ++count) =>
+        registry.send(names.board, { _tag: "apply", data: { update } }, { id }).pipe(Effect.orDie),
+      confirm: (update: Update, receipt: Receipt, id = "confirm-" + ++count, to = names.log) =>
         registry
-          .send(names.log, { _tag: "confirm", data: { update, receipt } }, { id })
+          .send(to, { _tag: "confirm", data: { update, receipt } }, { id })
           .pipe(Effect.orDie),
-      fail: (update: Update, why: typeof Why.Type, id = "fail-" + ++count) =>
+      fail: (update: Update, why: typeof Why.Type, id = "fail-" + ++count, to = names.log) =>
         registry
-          .send(names.log, { _tag: "record_failure", data: { update, why } }, { id })
+          .send(to, { _tag: "record_failure", data: { update, why } }, { id })
           .pipe(Effect.orDie),
       close: Scope.close(scope, Exit.void),
     };
   });
   /** What a program told, over all its lives. */
-  const events = Effect.fnUntraced(function* (which: Which) {
-    const [first] = yield* rowsOf(ProcessLedger.streamOf(names[which]));
+  const events = Effect.fnUntraced(function* (which: Which, name = names[which]) {
+    const [first] = yield* rowsOf(ProcessLedger.streamOf(name));
     const { journal } = Schema.decodeUnknownSync(Schema.Struct({ journal: Schema.String }))(
       first!.body,
     );
@@ -347,6 +425,56 @@ const decodeStep = Schema.decodeUnknownResult(
     }),
   }),
 );
+/** Ends the host of one program at its first save, just before the save is kept or just after. */
+export const cut = (which: Which, moment: "before" | "after") => {
+  let done = false;
+  return (ledger: Ledger["Service"], by: string) =>
+    by !== which
+      ? ledger
+      : Ledger.of({
+          ...ledger,
+          transaction: (step) =>
+            Effect.suspend(() => {
+              if (done) return ledger.transaction(step);
+              let saving = false;
+              return ledger
+                .transaction((tx) =>
+                  step({
+                    ...tx,
+                    append: (...entry) => {
+                      saving = true;
+                      if (moment === "before") throw new Error("stopped");
+                      return tx.append(...entry);
+                    },
+                  }),
+                )
+                .pipe(
+                  Effect.exit,
+                  Effect.flatMap((ended) => {
+                    if (!saving) return ended;
+                    done = true;
+                    return Effect.never;
+                  }),
+                );
+            }),
+        });
+};
+/** A store whose own guard a law can open, to put a row there that only a fault could write. */
+export const unguarded = Effect.gen(function* () {
+  const host = tracker();
+  const door = { open: false };
+  const admission = TicketAdmission.of({
+    admit: (...entry) => (door.open ? Result.void : host.admission.admit(...entry)),
+  });
+  const ledger = yield* Ledger.pipe(
+    Effect.provide(
+      Memory.layer(undefined, [TicketAdmission]).pipe(
+        Layer.provide(Layer.succeed(TicketAdmission, admission)),
+      ),
+    ),
+  );
+  return { store: { ledger, host }, door };
+});
 /** One look, and time for every step it leads to: many of them hand over to each other without the clock. */
 export const tick = Effect.andThen(
   TestClock.adjust("1 second"),
@@ -354,3 +482,11 @@ export const tick = Effect.andThen(
 );
 export type Bench = Effect.Success<ReturnType<typeof bench>>;
 export type Life = Effect.Success<ReturnType<Bench["open"]>>;
+/** Opens the project while nobody moves the clock. A wait that holds it up is cut off by the machine's own clock. */
+export const reopen = (b: Bench, options?: Parameters<Bench["open"]>[0]) =>
+  Effect.raceFirst(
+    b.open(options),
+    TestClock.withLive(Effect.sleep("3 seconds")).pipe(
+      Effect.andThen(Effect.die(new Error("the project never opened"))),
+    ),
+  );

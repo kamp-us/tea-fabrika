@@ -10,6 +10,7 @@ import { type Declarations, KnownPrograms, lend } from "./Bindings.ts";
 import { unaccepted } from "./Defaults.ts";
 import { reopened } from "./Ending.ts";
 import { guardFor, type Starts } from "./Execution.ts";
+import { type Absent, down, lost } from "./ProjectLines.ts";
 import { onlyStarts } from "./ScriptRunner.ts";
 import { changeService } from "./ServiceChange.ts";
 import {
@@ -21,10 +22,11 @@ import {
   StartupFailed,
   StartupHost,
 } from "./Start.ts";
-import { type Definition, File, type Installation, isNative, review } from "./StartFile.ts";
+import { File, type Installation, isNative, review } from "./StartFile.ts";
 import {
-  Answers,
   book,
+  endedByPerson,
+  Answers,
   evidence,
   history,
   registration,
@@ -32,7 +34,7 @@ import {
   transaction,
 } from "./StartLedger.ts";
 import { strict } from "./TreeLedger.ts";
-import { installation as installed } from "./Versions.ts";
+import { choiceOf, installation as installed, readChoice } from "./Versions.ts";
 import { projectWriter } from "./Writers.ts";
 
 type Name = typeof Process.Name.Type;
@@ -72,8 +74,17 @@ const entriesOf = (host: Host) => [
   ...host.installation.entries.values(),
   ...(host.replacements ?? []),
 ];
-const entryOf = (host: Host, c: Pick<Choice, "program" | "version">) =>
+const entryOf = (host: Host, c: { readonly program: string; readonly version?: string }) =>
   entriesOf(host).find((e) => e.source.registration === c.program && e.version === c.version);
+/** What this kalfa lacks of the very program that something was started with: all of it, its version, or a step of a script. */
+function absence(
+  host: Host,
+  saved: Pick<Choice, "program" | "launch"> & { readonly version?: string },
+): Absent | undefined {
+  const { program, version, launch } = saved;
+  if (!entryOf(host, saved)) return host.installation.entries.has(program) ? "version" : "gone";
+  return launch && !host.catalog?.select(program, version, choiceOf(launch)) ? "part" : undefined;
+}
 /** Whether the start file starts this version, and not a replacement that only a change may take. */
 const isInstalled = (host: Host, entry: ReturnType<typeof entriesOf>[number]) =>
   host.installation.entries.get(entry.source.registration) === entry;
@@ -157,7 +168,9 @@ function permits(tx: Transaction, host: Host, c: Choice) {
     entry &&
     c.bindings.every((b) => {
       const { holder, life } = registration(tx, b.name);
-      return holder?.id === b.id && life.fate._tag === "live";
+      if (holder?.id !== b.id || life.fate._tag !== "live") return false;
+      const launch = readChoice(holder);
+      return !absence(host, { ...holder, ...(launch && { launch }) });
     }) &&
     entry.declaration.needs.every((need) => providerOf(host, c, need))
   );
@@ -178,23 +191,61 @@ const allowed = (tx: Transaction, host: Host, c: Choice) =>
 const denial = (tx: Transaction, host: Host, c: Choice, otherwise: string) =>
   (permits(tx, host, c) && unfit(host, c)) || otherwise;
 const denied = "The project may not start this program here.";
-/** Why a saved start is not allowed now: the project lost the right to it, or what it was started with is not there. */
-const barred = (tx: Transaction, host: Host, name: Name, choice: Choice) =>
-  refused(
-    name,
-    permitted(tx, host, entryOf(host, choice))
-      ? denial(
-          tx,
-          host,
-          choice,
-          'A program this line uses has stopped or changed. Choose another one after "with", and give the line a new name after "as".',
-        )
-      : denied,
-  );
-function status(tx: Transaction, start: Start) {
+/** Whether this process is held at this open: its history is as it was, and nothing runs it. */
+const isHeld = (host: Host, id: typeof Process.Id.Type) => !!host.catalog?.waiting.has(id);
+function status(tx: Transaction, host: Host, start: Start) {
   const { life, holder } = registration(tx, start.name, start.id);
   if (holder?.id !== start.id || life.closing) return "stopped";
-  return life.fate._tag === "live" ? "running" : "waiting";
+  return life.fate._tag === "live" && !isHeld(host, start.id) ? "running" : "waiting";
+}
+type Reviewed = ReturnType<typeof review>;
+/** Why what is behind a name does not run in this kalfa, for its own line, for a line that uses it and for a person alike. */
+function downOf(
+  tx: Transaction,
+  host: Host,
+  saved: Book,
+  { definitions, faults }: Reviewed,
+  name: Name,
+) {
+  const start = saved.actual.get(name);
+  const claim = saved.pending.get(name)?.choice;
+  const choice = start && status(tx, host, start) !== "stopped" ? start : claim;
+  const why = choice && absence(host, choice);
+  if (!why) return undefined;
+  // A line whose program is not here reads as a fault, and it is still in the file.
+  const fault = definitions.has(name) ? undefined : faults.find((f) => f.line === choice.line);
+  return { name, fault, reason: down(name, why, definitions.has(name) || !!fault) };
+}
+/** The first program a saved start was given that is down here. One that has ended for good is no longer what is behind its name. */
+function downUnder(tx: Transaction, host: Host, saved: Book, file: Reviewed, choice: Choice) {
+  for (const bound of choice.bindings) {
+    const found =
+      fateOf(tx, bound) === "over" ? undefined : downOf(tx, host, saved, file, bound.name);
+    if (found) return found;
+  }
+  return undefined;
+}
+/** Why a saved start is not allowed now: the project lost the right to it, or what it was started with is not there. */
+function barred(tx: Transaction, host: Host, saved: Book, file: Reviewed, choice: Choice) {
+  const { name } = choice;
+  if (!permitted(tx, host, entryOf(host, choice))) return refused(name, denied);
+  const under = downUnder(tx, host, saved, file, choice);
+  return refused(name, under?.reason ?? denial(tx, host, choice, lost));
+}
+/** Whether nothing starts this name again but a `use`: a person ended its first start, and no other start has held since. */
+const isEnded = (tx: Transaction, host: Host, saved: Book, name: Name) =>
+  !saved.actual.has(name) &&
+  !saved.pending.has(name) &&
+  Array.from(saved.declined.values()).some((c) => c.name === name && endedByPerson(tx, host, c));
+/**
+ * What became of a process a start was given. One that has ended for good is over, and a new one under its name is another process. One
+ * that is away may come back: it waits for its next life, or for a member's restart once it ran out of them.
+ */
+function fateOf(tx: Transaction, { name, id }: Choice["bindings"][number]) {
+  const { holder, life } = registration(tx, name);
+  if (holder?.id !== id || life.closing || life.stopping) return "over";
+  if (life.fate._tag === "live") return "live";
+  return life.fate._tag === "gone" && !ProcessLedger.isHeld(life) ? "over" : "away";
 }
 /**
  * Whether this exact process is a start-file process: the start book names its id, it has not ended, and its program still has the grants its
@@ -219,6 +270,8 @@ function started(tx: Transaction, host: Host, { name, id }: Pick<Start, "name" |
   if (!claim || !proof || proof === "refused") return false;
   return (proof === "starting" || proof.start.id === id) && may(claim.choice);
 }
+/** No start file yet. */
+const unread: Reviewed = { definitions: new Map(), faults: [] };
 function gate(
   tx: Transaction,
   host: Host,
@@ -227,14 +280,16 @@ function gate(
   saved: Book,
 ): Decision {
   const { active } = saved;
-  const current = active && review(active, host.installation).definitions;
+  const file = active ? review(active, host.installation) : unread;
   const waiting = [];
   for (const s of starts) {
-    const state = status(tx, s);
+    const state = status(tx, host, s);
     if (state === "stopped") return { _tag: "ended", id: s.id };
-    if (!current?.has(s.name)) return missing(s.name);
-    if (state === "waiting") waiting.push(s.id);
     const now = saved.actual.get(s.name) ?? s;
+    const below = downOf(tx, host, saved, file, s.name) ?? downUnder(tx, host, saved, file, now);
+    if (below) return refused(s.name, below.reason);
+    if (!file.definitions.has(s.name)) return missing(s.name);
+    if (state === "waiting") waiting.push(s.id);
     if (!allowed(tx, host, now))
       return refused(s.name, denial(tx, host, now, "The program no longer has its grants."));
   }
@@ -375,19 +430,28 @@ function choose(
   host: Host,
   saved: Book,
   file: File,
-  definitions: ReadonlyMap<Name, Definition>,
+  reviewed: Reviewed,
   operation: "deploy" | "use",
   request: EntryId,
 ) {
+  const { definitions } = reviewed;
   const visiting = new Set<Name>();
+  // What is down may come back, so a line waits for it. A `use` is answered at once.
+  const waits = (name: Name, down: { name: Name; reason: string }) =>
+    operation === "use"
+      ? refused(name, down.reason)
+      : ({ _tag: "pending", name: down.name } as const);
   const resolve = (name: Name): Outcome => {
+    const own = downOf(tx, host, saved, reviewed, name);
+    if (own) return waits(name, own);
     const def = definitions.get(name);
     if (!def || visiting.has(name)) return missing(name);
     const known = saved.actual.get(name);
-    if (known && (operation === "deploy" || status(tx, known) !== "stopped"))
+    if (operation === "deploy" && isEnded(tx, host, saved, name)) return { _tag: "pending", name };
+    if (known && (operation === "deploy" || status(tx, host, known) !== "stopped"))
       return operation === "deploy" || allowed(tx, host, known)
         ? known
-        : barred(tx, host, name, known);
+        : barred(tx, host, saved, reviewed, known);
     if (onlyStarts(host.installation.entries.get(def.program)!.declaration))
       return refused(
         name,
@@ -396,10 +460,17 @@ function choose(
     if (!granted(tx, host, def)) return refused(name, denied);
     const claim = saved.pending.get(name);
     if (claim) {
+      const under = downUnder(tx, host, saved, reviewed, claim.choice);
+      if (under) return waits(name, under);
       const answer = evidence(tx, host, claim.choice, claim.position);
       if (answer === "starting" || host.available(readOnly(tx)) !== true)
         return { _tag: "pending", name };
-      if (!allowed(tx, host, claim.choice)) return barred(tx, host, name, claim.choice);
+      if (!allowed(tx, host, claim.choice)) {
+        const fates = claim.choice.bindings.map((bound) => fateOf(tx, bound));
+        return fates.includes("away") && !fates.includes("over")
+          ? { _tag: "pending", name }
+          : barred(tx, host, saved, reviewed, claim.choice);
+      }
       return { dispatch: claim.choice };
     }
     const read = registration(tx, name);
@@ -422,7 +493,8 @@ function choose(
       if (!named) {
         const own = declared.filter(({ contract }) => contract.role === role);
         if (own.length && own.every((item) => supplied(host, item))) continue;
-        if (!definitions.has(need.name) || visiting.has(need.name))
+        const there = definitions.has(need.name) || downOf(tx, host, saved, reviewed, need.name);
+        if (!there || visiting.has(need.name))
           return refused(
             need.name,
             `Nobody supplies the role "${role}". Add a summon line for @${role} or bind it with "with".`,
@@ -479,7 +551,8 @@ function choose(
         first ??= provider.dispatch;
         continue;
       }
-      if (status(tx, provider) !== "running") waiting ??= { _tag: "pending", name: need.name };
+      if (status(tx, host, provider) !== "running")
+        waiting ??= { _tag: "pending", name: need.name };
       bindings.push({ role: need.role, name: need.name, id: provider.id });
       // A script hands every role on, its steps' operations too, so a nested step can reach its provider.
       if (plan)
@@ -519,8 +592,7 @@ function choose(
     if (bound) return refused(name, `@${bound.name} does not serve the role "${bound.role}".`);
     const reason = unfit(host, choice);
     if (reason) return refused(name, reason);
-    // Every reason a person can mend was answered above.
-    if (!allowed(tx, host, choice)) throw fail("invalid")();
+    if (!allowed(tx, host, choice)) return barred(tx, host, saved, reviewed, choice);
     if (host.available(readOnly(tx)) !== true) return { _tag: "pending", name };
     return { dispatch: choice };
   };
@@ -572,30 +644,40 @@ export const openStartup = Effect.fnUntraced(function* (build: {
     versions.set(entry.program, entry.version);
   }
   const catalog = input.catalog ?? installed(programs, versions);
-  const host = { ...input, computer, ledger, replacements };
+  const host = { ...input, computer, ledger, replacements, catalog };
   const run = <A>(step: (tx: Transaction) => A) => transaction(ledger, step);
   const confirmed = yield* run((tx) => {
     const saved = recover(tx, host);
-    // A provider that no longer fits stops only its own line, which says so when it is asked for again. A start that was in its init is
-    // closed here, before the registry could run it: a close saved before the first ready life ends the request.
+    const held = new Set<typeof Process.Id.Type>();
+    // A start that was cut in its init runs only as it was accepted. One that cannot now stops its own line alone, which says so when it is
+    // asked for again. This is settled here, before the registry could run it.
     for (const { choice, position } of saved.pending.values()) {
-      if (!permits(tx, host, choice)) throw fail("invalid")();
       const { holder, life } = registration(tx, choice.name);
-      if (!holder || life.closing || !unfit(host, choice)) continue;
+      if (!holder || life.closing || allowed(tx, host, choice)) continue;
       if (evidence(tx, host, choice, position) !== "starting") continue;
       const { process, id } = holder;
+      // What is missing may come back, and then the same start goes on.
+      const over =
+        !!entryOf(host, choice) &&
+        (choice.bindings.some((b) => fateOf(tx, b) === "over") ||
+          (!absence(host, choice) && permits(tx, host, choice) && !!unfit(host, choice)));
+      if (!over) {
+        held.add(id);
+        continue;
+      }
+      // Its provider never comes back, or does not fit. A close saved before the first ready life ends the request.
       const row = { type: "closing", body: { _tag: "closing", process, id } };
       Result.getOrThrow(
         tx.append(ProcessLedger.streamOf(process), EntryId.make("closing:" + id), row),
       );
     }
-    return new Set(saved.actual.keys());
+    return { names: new Set(saved.actual.keys()), held };
   });
   const starts: Starts = (tx, job) => started(tx, host, job);
   // The startup history checks every selection on each confirmed name. A lost
   // startup stream must not let recovery accept an otherwise orphaned selection.
-  const changed = yield* catalog.load(ledger).pipe(Effect.mapError(history));
-  for (const name of changed) if (!confirmed.has(name)) return yield* history();
+  const changed = yield* catalog.load(ledger, confirmed.held).pipe(Effect.mapError(history));
+  for (const name of changed) if (!confirmed.names.has(name)) return yield* history();
   const { services, providers } = capabilities(host);
   const configured = { ...catalog, providers };
   const registry = yield* host
@@ -644,16 +726,34 @@ export const openStartup = Effect.fnUntraced(function* (build: {
       version,
       role: "root",
     };
-    yield* run((tx) => {
-      const saved = book(tx, host);
-      if (!Equal.equals(saved.pending.get(name)?.choice, choice) || !allowed(tx, host, choice))
-        throw history();
+    const may = yield* run((tx) => {
+      if (!Equal.equals(book(tx, host).pending.get(name)?.choice, choice)) throw history();
+      return allowed(tx, host, choice);
     });
+    // Something it needs went meanwhile. The next look at the line says what.
+    if (!may) return;
     yield* registry.start(Object.assign(child, args), { id: request, root, caller }).pipe(
       Effect.provideService(LineClaim, ProcessLedger.streamOf(name)),
       Effect.catchDefect((cause) => Effect.fail(fail("unavailable")(cause))),
     );
   });
+  /** What the report says of a line that did not start: its own reason, or why the program it waits for is down. */
+  const told = (tx: Transaction, saved: Book, reviewed: Reviewed, result: Missing) => {
+    if (result._tag === "refused") return { reason: result.reason };
+    const { name } = result;
+    const actual = saved.actual.get(name);
+    const claim = saved.pending.get(name)?.choice;
+    // One that ran out of restarts does not come back by itself, so a line that uses it hears the same.
+    const ended = actual
+      ? status(tx, host, actual) === "stopped" ||
+        ProcessLedger.isHeld(registration(tx, name, actual.id).life)
+      : isEnded(tx, host, saved, name);
+    const own = downOf(tx, host, saved, reviewed, name);
+    if (own) return { reason: own.reason };
+    if (claim && !allowed(tx, host, claim))
+      return { reason: barred(tx, host, saved, reviewed, claim).reason };
+    return ended ? { reason: lost } : {};
+  };
   const deployments = yield* Semaphore.make(1);
   const deploy = Effect.fn("os.startup.deploy")(function* (input: typeof Deployment.Type) {
     const { answers, ...file } = yield* Schema.decodeUnknownEffect(
@@ -670,7 +770,8 @@ export const openStartup = Effect.fnUntraced(function* (build: {
       return saved.reports.get(request);
     });
     if (replay) return replay;
-    const { definitions, faults } = review(file, installation);
+    const reviewed = review(file, installation);
+    const { definitions, faults } = reviewed;
     const reports: Report[] = faults.map((f) => ({
       ...f,
       status: "refused",
@@ -682,7 +783,16 @@ export const openStartup = Effect.fnUntraced(function* (build: {
         const answer = yield* run((tx) => {
           const saved = recover(tx, host);
           if (saved.active?.request !== request) throw fail("conflict")();
-          const result = choose(tx, host, saved, file, definitions, "deploy", request)(name);
+          const own = downOf(tx, host, saved, reviewed, name);
+          if (own) {
+            const actual = saved.actual.get(name);
+            const { reason } = own;
+            const report = { name, line, number, status: "waiting", reason } as const;
+            return actual ? { ...report, actual } : report;
+          }
+          if (isEnded(tx, host, saved, name))
+            return { name, line, number, status: "stopped" } satisfies Report;
+          const result = choose(tx, host, saved, file, reviewed, "deploy", request)(name);
           if ("dispatch" in result) return reserve(saved, result.dispatch);
           if ("_tag" in result)
             return {
@@ -690,9 +800,9 @@ export const openStartup = Effect.fnUntraced(function* (build: {
               line,
               number,
               status: result._tag,
-              ...("reason" in result ? { reason: result.reason } : {}),
+              ...told(tx, saved, reviewed, result),
             };
-          const state = status(tx, result);
+          const state = status(tx, host, result);
           const statusNow =
             state !== "running"
               ? state
@@ -716,15 +826,17 @@ export const openStartup = Effect.fnUntraced(function* (build: {
     reports.sort((a, b) => a.number - b.number);
     return yield* run((tx) => {
       const saved = book(tx, host);
-      for (const [name, actual] of saved.actual)
-        if (!definitions.has(name))
-          reports.push({
-            name,
-            actual,
-            number: actual.number,
-            line: actual.line,
-            status: "removed",
-          });
+      const cut = Array.from(saved.pending.values(), ({ choice }) => choice);
+      for (const start of [...saved.actual.values(), ...cut]) {
+        const { name, line } = start;
+        const actual = saved.actual.get(name);
+        const own = downOf(tx, host, saved, reviewed, name);
+        if (definitions.has(name) || (!("id" in start) && (actual || !own))) continue;
+        const status = own?.fault ? "waiting" : "removed";
+        const number = own?.fault ? own.fault.number : start.number;
+        const about = { status, ...(own && { reason: own.reason }) } as const;
+        reports.push({ name, line, number, ...about, ...(actual && { actual }) });
+      }
       // A selection can commit between two lines. Report that start's version at publication, whoever holds its name by then.
       return saved.publish(
         request,
@@ -756,16 +868,18 @@ export const openStartup = Effect.fnUntraced(function* (build: {
           return decision;
         };
         const active = saved.active;
-        const definitions = active
-          ? review(active, installation).definitions
-          : new Map<Name, Definition>();
-        for (const name of required) if (!definitions.has(name)) return finish(missing(name));
+        const reviewed = active ? review(active, installation) : unread;
+        for (const name of required)
+          if (!reviewed.definitions.has(name)) {
+            const own = downOf(tx, host, saved, reviewed, name);
+            return finish(own ? refused(name, own.reason) : missing(name));
+          }
         if (host.authorize(readOnly(tx), request) !== true)
           return finish(refused(required[0] ?? Process.Name.make("root"), "Launch denied."));
         const starts: Start[] = [];
         let first: Choice | undefined;
         for (const name of required) {
-          const result = choose(tx, host, saved, active!, definitions, "use", request)(name);
+          const result = choose(tx, host, saved, active!, reviewed, "use", request)(name);
           if ("dispatch" in result) first ??= result.dispatch;
           else if ("_tag" in result) return finish(result);
           else starts.push(result);
