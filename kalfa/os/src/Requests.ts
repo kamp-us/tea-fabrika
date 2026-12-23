@@ -398,20 +398,31 @@ function collect(
 }
 
 type Picture = Effect.Success<ReturnType<typeof project>>;
-/** What each step waits for in its program's own words. The log names a program whose words cannot be read, never what it holds. */
-const reasons = Effect.fnUntraced(function* ({ all }: Picture) {
-  const said: string[] = [];
-  for (const { source, view } of all.values()) {
-    const waits = yield* view.waits;
-    if (waits !== "broken") said.push(...waits);
-    else
+/**
+ * What the steps of each job wait for in their programs' own words, in the order of the steps. The log names a program whose words cannot be
+ * read, never what it holds. Eight steps are asked at once, so a few that never answer cost one wait and not one each.
+ */
+const reasons = Effect.fnUntraced(function* (jobs: ReadonlyMap<Id, Picture>) {
+  const steps = [...jobs].flatMap(([job, { all }]) =>
+    [...all.values()].map(({ source, view }) => ({ job, source, view })),
+  );
+  const answers = yield* Effect.forEach(
+    steps,
+    Effect.fnUntraced(function* ({ job, source, view }) {
+      const waits = yield* view.waits;
+      if (waits !== "broken") return { job, waits };
       yield* Effect.logWarning("What a step waits for cannot be read").pipe(
         Effect.annotateLogs({
           program: Program.binding(source.program).name,
           version: source.start.version,
         }),
       );
-  }
+      return { job, waits: [] };
+    }),
+    { concurrency: 8 },
+  );
+  const said = new Map<Id, string[]>();
+  for (const { job, waits } of answers) said.set(job, [...(said.get(job) ?? []), ...waits]);
   return said;
 });
 
@@ -558,13 +569,16 @@ export function inspection(
       const pictures = new Map<Id, Picture>();
       const team: Item[] = [];
       const current = new Map<string, Id>();
+      const asked = new Map<Id, Picture>();
       for (const [id, target] of snapshot.targets) {
         const picture = yield* project(target.sources, computer, undefined, "history");
         pictures.set(id, picture);
         const { name, activity } = picture.steps[0]!;
-        const asked = activity !== "ended" && matches(job, name, id);
-        const said = asked ? yield* reasons(picture) : [];
-        const detail = details(target, picture, snapshot.denied, said);
+        if (activity !== "ended" && matches(job, name, id)) asked.set(id, picture);
+      }
+      const said = yield* reasons(asked);
+      for (const [id, target] of snapshot.targets) {
+        const detail = details(target, pictures.get(id)!, snapshot.denied, said.get(id) ?? []);
         if (detail.state !== "ended") current.set(detail.name, id);
         if (
           matches(job, detail.name, id) &&

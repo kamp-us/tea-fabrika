@@ -572,7 +572,8 @@ function project(
       readonly exited: boolean;
       /**
        * What the process waits for now, in its program's own words, or that they cannot be read. It is empty for a process with no work left
-       * here. Only a caller that asks for it runs the program's code, and only of a program that has such words.
+       * here. Only a caller that asks for it runs the program's code, and only of a program that has such words. That code has one second,
+       * and what is not done by then cannot be read. A plain endless loop never gives the clock a turn, so nothing here can stop one.
        */
       readonly waits: Effect.Effect<readonly string[] | "broken">;
     }
@@ -666,6 +667,7 @@ function project(
         here && declaration && saysWaits(declaration)
           ? shown.pipe(
               Effect.map((outputs) => waitsFrom(declaration, outputs)),
+              Effect.timeout("1 second"),
               // The error could hold the program's data, so it stays here.
               Effect.catchCause(() => Effect.succeed("broken" as const)),
             )

@@ -126,7 +126,8 @@ const answer = Program.sayWait(Schema.NullOr(Look), (look) =>
 
 A host works out the outputs of a program that has such words and reads them with `waitsFrom(declaration, outputs)`. It gives
 each text once, or `"broken"`: a value does not fit its output, or its words function threw or gave a blank text, a line
-break or anything that is not a list of texts. The error does not come out, since it could hold the output's value.
+break or anything that is not a list of texts. The error does not come out, since it could hold the output's value. The
+project's job list gives each process one second for its outputs, and says nothing for one that takes longer.
 
 ## The run call
 
