@@ -78,6 +78,8 @@ export function installation(
   const waiting = new Set<typeof Process.Id.Type>();
   /** Which process a job in `waiting` still needs, when that is all that is missing. */
   const waitsFor = new Map<typeof Process.Id.Type, typeof Process.Name.Type>();
+  /** Those in `waiting` for another reason than a missing version, or for a process that is. */
+  const otherwise = new Set<typeof Process.Id.Type>();
   /** The jobs in `waiting` whose own saved state, or that of a script they call, cannot be read. */
   const unread = new Set<typeof Process.Id.Type>();
   const where = deployment === undefined ? {} : { deployment };
@@ -153,8 +155,9 @@ export function installation(
     {
       // Whoever reads a process with its program also runs what the program shows.
       given,
-      /** Whether this job is held only because a process that it still needs lacks its program here. */
-      lacksHelper: (id: typeof Process.Id.Type) => waitsFor.has(id),
+      /** Why the process that this job still needs is held, when that is all that holds the job. */
+      lacksHelper: (id: typeof Process.Id.Type): "version" | "other" | undefined =>
+        waitsFor.has(id) ? (otherwise.has(id) ? "other" : "version") : undefined,
     },
   );
   const build = (program: object | undefined) => (program ? builds.get(program) : undefined);
@@ -358,6 +361,7 @@ export function installation(
       // of its own ends it.
       const helpers = new Map<typeof Process.Id.Type, typeof Process.Name.Type>();
       const unreadable = new Set<typeof Process.Id.Type>();
+      const other = new Set(held);
       const needing = yield* Effect.forEach(
         blocked.size ? [...owners.values()].filter(({ id }) => !blocked.has(id)) : [],
         (start) => Effect.map(needed(ledger, start), (names) => ({ start, names })),
@@ -377,9 +381,12 @@ export function installation(
           blocked.add(top.id);
           if (helper === undefined) unreadable.add(top.id);
           else helpers.set(top.id, helper);
+          if (helper === undefined || other.has(holders.get(helper)!)) other.add(top.id);
           // A start is always saved after the one above it.
-          for (const { id, parent } of owners.values())
+          for (const { id, parent } of owners.values()) {
             if (parent?.id && blocked.has(parent.id)) blocked.add(id);
+            if (parent?.id && other.has(parent.id)) other.add(id);
+          }
         }
       }
       const report =
@@ -389,7 +396,7 @@ export function installation(
               required,
               missing: [missing[0]!, ...missing.slice(1)],
             });
-      return { report, blocked, changed, helpers, unreadable };
+      return { report, blocked, changed, helpers, unreadable, other };
     },
     Effect.mapError(failed("storage")),
     Effect.catchDefect((cause) => Effect.fail(failed("history")(cause))),
@@ -438,10 +445,11 @@ export function installation(
     held?: ReadonlySet<typeof Process.Id.Type>,
   ) {
     yield* announce(ledger);
-    const { report, blocked, changed, helpers, unreadable } = yield* inspect(ledger, held);
+    const { report, blocked, changed, helpers, unreadable, other } = yield* inspect(ledger, held);
     for (const id of blocked) waiting.add(id);
     for (const [id, name] of helpers) waitsFor.set(id, name);
     for (const id of unreadable) unread.add(id);
+    for (const id of other) otherwise.add(id);
     if (Availability.guards.waiting(report))
       for (const item of report.missing)
         yield* record(ledger, { _tag: "code.refused", ...item, reason: "not installed" });

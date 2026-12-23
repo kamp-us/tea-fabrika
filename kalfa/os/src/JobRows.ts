@@ -27,8 +27,12 @@ const askedPerReply = 64;
 const missing =
   "Some of this job's steps are missing from the project's record. Later steps are not shown.";
 /** Said of a job that is held for a process it was given. It names no process, since one of another room may be none of the reader's business. */
-const lacking =
-  "This job waits: a process it was given has a program version that is not installed now. It goes on when that version is back, or stop it.";
+const lacking = {
+  version:
+    "This job waits: a process it was given has a program version that is not installed now. It goes on when that version is back, or stop it.",
+  other:
+    "This job waits: a process it was given is held. It goes on when that process does, or stop it.",
+};
 const unavailable = (cause: unknown) =>
   Schema.is(SendFailed)(cause) ? cause : failure("unavailable", cause);
 
@@ -169,9 +173,8 @@ export function jobRows(
             // One line for the job under its own name, whichever step lacks its version.
             const [own = gaps[0]!] = sources;
             if (gaps.length) return { gap: own };
-            return !history.released && executable?.lacksHelper(id)
-              ? { gap: own, text: lacking }
-              : "later";
+            const why = history.released ? undefined : executable?.lacksHelper(id);
+            return why ? { gap: own, text: lacking[why] } : "later";
           },
           catch: (cause) =>
             cause instanceof Revoked ? failure("denied", cause) : unavailable(cause),

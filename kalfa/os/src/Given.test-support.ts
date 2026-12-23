@@ -13,7 +13,7 @@ export const bare = <F extends (start: never, options?: never) => Program.Any | 
 ) =>
   Object.assign(pick, {
     given: (_program: object): Context.Context<never> => Context.empty(),
-    lacksHelper: () => false,
+    lacksHelper: () => undefined,
   });
 
 /** The build a registry says its process runs, for a law that asks in the name of a process and is none. */
