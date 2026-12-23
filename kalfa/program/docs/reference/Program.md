@@ -110,6 +110,24 @@ A host reads the words of a saved event with `wordsFrom(declaration, { name, dat
 - `"broken"`: the data does not fit the event, or its words function threw, gave a blank text or gave anything that is
   not `RoomWords`. The error does not come out, since it could hold the event's data.
 
+### `sayWait`
+
+```ts
+const answer = Program.sayWait(Schema.NullOr(Look), (look) =>
+  look?._tag === "waiting" ? ["the code host to answer in full"] : [],
+);
+```
+
+`sayWait(output, words)` puts on one of a program's outputs what the program waits for. A job list shows each text after
+"Waiting for". The output's type, its saved data and what `inspect` tells stay the same.
+
+- `words` is handed the output's value and gives a list of texts, each on one line. An empty list waits for nothing.
+- Say only what a person who may see the job may read. The value itself is never shown.
+
+A host works out the outputs of a program that has such words and reads them with `waitsFrom(declaration, outputs)`. It gives
+each text once, or `"broken"`: a value does not fit its output, or its words function threw or gave a blank text, a line
+break or anything that is not a list of texts. The error does not come out, since it could hold the output's value.
+
 ## The run call
 
 ```ts

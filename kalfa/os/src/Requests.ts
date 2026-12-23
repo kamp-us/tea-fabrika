@@ -7,7 +7,7 @@ import {
   Revision,
   type Transaction,
 } from "@kalfa/ledger";
-import { Process } from "@kalfa/program";
+import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { type Array as Arrays, Effect, Equal, Option, Result, Schema, Stream } from "effect";
 
@@ -398,10 +398,28 @@ function collect(
 }
 
 type Picture = Effect.Success<ReturnType<typeof project>>;
+/** What each step waits for in its program's own words. The log names a program whose words cannot be read, never what it holds. */
+const reasons = Effect.fnUntraced(function* ({ all }: Picture) {
+  const said: string[] = [];
+  for (const { source, view } of all.values()) {
+    const waits = yield* view.waits;
+    if (waits !== "broken") said.push(...waits);
+    else
+      yield* Effect.logWarning("What a step waits for cannot be read").pipe(
+        Effect.annotateLogs({
+          program: Program.binding(source.program).name,
+          version: source.start.version,
+        }),
+      );
+  }
+  return said;
+});
+
 function details(
   { sources, paused, starter, args }: Target,
   picture: Picture,
   denied: ReadonlySet<string>,
+  said: readonly string[],
 ): Job {
   const source = sources[0]!;
   const { start, facts } = source;
@@ -434,7 +452,7 @@ function details(
     state: activity,
   }));
   const remaining: number[] = [];
-  const waits: string[] = [];
+  const waits = new Set(said);
   let pending = 0;
   for (const [owner, { source, view, taken }] of picture.all) {
     const script = scriptStart(source.program);
@@ -453,7 +471,7 @@ function details(
     if (!saved) continue;
     const value = Schema.decodeUnknownSync(Saved, strict)(saved);
     const visible = (id: Id) => picture.all.get(id)?.source.point.owner === owner;
-    if (value.waiting && visible(value.waiting.source)) waits.push(value.waiting.reason);
+    if (value.waiting && visible(value.waiting.source)) waits.add(value.waiting.reason);
     for (const action of [...value.actions, ...value.reviews.map((r) => r.action)]) {
       if (
         visible(action.to.id) &&
@@ -486,7 +504,7 @@ function details(
           state === "exhausted" && start.role === "root"
           ? noWayBack
           : // A held job, or one that was taken over, has no life here and refuses input.
-            state === "idle" && live && life.fate._tag === "live" && !pending && !waits.length
+            state === "idle" && live && life.fate._tag === "live" && !pending && !waits.size
             ? "send input"
             : "wait";
   return {
@@ -499,7 +517,7 @@ function details(
     pending,
     children,
     remaining,
-    waits,
+    waits: [...waits],
     ...(starter ? { starter } : {}),
     ...(pid
       ? state !== "ended" && live && life.fate._tag === "live"
@@ -543,7 +561,10 @@ export function inspection(
       for (const [id, target] of snapshot.targets) {
         const picture = yield* project(target.sources, computer, undefined, "history");
         pictures.set(id, picture);
-        const detail = details(target, picture, snapshot.denied);
+        const { name, activity } = picture.steps[0]!;
+        const asked = activity !== "ended" && matches(job, name, id);
+        const said = asked ? yield* reasons(picture) : [];
+        const detail = details(target, picture, snapshot.denied, said);
         if (detail.state !== "ended") current.set(detail.name, id);
         if (
           matches(job, detail.name, id) &&
