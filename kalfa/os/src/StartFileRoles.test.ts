@@ -232,7 +232,11 @@ it.effect.prop(
           { role: "own", to: own!.to, project: true },
         ]);
       }
-      yield* f.job(3);
+      // Every job has started its step, so that only the lines below could write.
+      for (const n of [1, 2, 3]) {
+        const { job } = yield* launchOf(f, n);
+        yield* f.appended(ProcessLedger.streamOf(Script.childName(job.id, 0)));
+      }
       f.held.agents = { x: "missing" };
       for (const line of [
         (name: string) => `named with { own: @${name} } as job`,
