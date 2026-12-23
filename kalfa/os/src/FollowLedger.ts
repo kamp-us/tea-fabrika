@@ -3,7 +3,7 @@ import { Directory, type RoomDoor } from "@kalfa/kernel";
 import { type Entry, Position, Revision, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
-import { type Array as Arrays, type Context, Equal, Option, Result, Schema } from "effect";
+import { type Array as Arrays, Equal, Option, Result, Schema } from "effect";
 
 import { Reader } from "./Access.ts";
 import { access, proof, Read } from "./Read.ts";

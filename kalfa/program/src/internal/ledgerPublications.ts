@@ -20,7 +20,7 @@ import { viewOf } from "./owned.ts";
 import { given, runnableOf, type Parts } from "./parts.ts";
 import { type Id, type Name, refusedEnd } from "./schemas.ts";
 import { Recipient, Writer } from "./self.ts";
-import { bufferContext, Event, Names, StepBuffer } from "./step.ts";
+import { bufferContext, Event, Names, runsWith, StepBuffer } from "./step.ts";
 import { keyFor } from "./tool.ts";
 import { showCodec } from "./view.ts";
 import { walk } from "./walk.ts";
@@ -619,7 +619,7 @@ function project(
         ? {}
         : yield* projection(parts, start, model?.states ?? {}).pipe(
             services
-              ? Effect.updateContext((_: Context.Context<never>) =>
+              ? runsWith(
                   services.pipe(
                     Context.add(Recipient, id),
                     Context.add(Writer, { registration: start.program, version }),

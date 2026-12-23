@@ -34,6 +34,7 @@ import { publicName, roomName, stepName } from "./Pause.ts";
 import { Changes, decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
 import { recoverAfter, recovering } from "./Restart.ts";
+import { runsWith } from "./RunsWith.ts";
 import { Selected, startMessage } from "./ScriptRunner.ts";
 import { failure, keyOf, deliveryOf, ScriptHost, type SendFailed } from "./Send.ts";
 import { LineClaim } from "./Start.ts";
@@ -426,7 +427,7 @@ export function roomHost<P extends readonly Program.Any[]>(
           const decoded = yield* Schema.decodeUnknownEffect(
             Schema.toCodecJson(Schema.Struct(fields)),
             strict,
-          )(args);
+          )(args).pipe(runsWith(installed.executable.given(found.program)));
           if (!spec) return Object.keys(fields).length ? { args: decoded } : {};
           const saved = yield* Schema.decodeUnknownEffect(Changes)(step.metadata.changes ?? {});
           const changes = new Map(Object.entries(saved));

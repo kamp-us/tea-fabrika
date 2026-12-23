@@ -11,6 +11,7 @@ import { unaccepted } from "./Defaults.ts";
 import { reopened } from "./Ending.ts";
 import { guardFor, type Starts } from "./Execution.ts";
 import { type Checked, namedBy } from "./Given.ts";
+import { runsWith } from "./RunsWith.ts";
 import { onlyStarts } from "./ScriptRunner.ts";
 import { changeService } from "./ServiceChange.ts";
 import {
@@ -630,7 +631,10 @@ export const openStartup = Effect.fnUntraced(function* (build: {
             args: yield* Schema.decodeUnknownEffect(
               Schema.toCodecJson(Schema.Struct(entry.declaration.args)),
               strict,
-            )(choice.args).pipe(Effect.mapError(history)),
+            )(choice.args).pipe(
+              Effect.mapError(history),
+              runsWith(catalog.executable.given(entry.program)),
+            ),
           };
     const child: ProcessLedger.ChildSpec<Program.Any> = {
       name,

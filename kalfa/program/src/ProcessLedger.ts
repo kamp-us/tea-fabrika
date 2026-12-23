@@ -528,7 +528,12 @@ export const prepared = Effect.fnUntraced(function* (
   const { parts } = runnableOf(program);
   if (parts.name !== name || parts.declaration !== declaration) return false;
   if (!parts.prepare) return parts.committed !== undefined;
+  const needs = declaration.needs.map(({ service }) => service);
   return Result.isSuccess(
-    yield* Effect.result(parts.prepare({ hasArgs: parts.args !== undefined, args })),
+    yield* parts.prepare({ hasArgs: parts.args !== undefined, args }).pipe(
+      Effect.result,
+      // The check runs the child's own code too. It sees the caller's providers of the child's needs, and nothing else of the caller.
+      Effect.updateContext(Context.pick(...needs) as (around: Context.Context<never>) => never),
+    ),
   );
 });

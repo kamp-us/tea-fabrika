@@ -2,9 +2,10 @@ import type { inspectScript } from "@kalfa/fabsh";
 import { child, EntryId, EntryName } from "@kalfa/ledger";
 import { Process, Program, State } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Effect, type Option, Result, Schema } from "effect";
+import { Effect, type Option, Result, Schema } from "effect";
 
 import { Pinned } from "./Defaults.ts";
+import { runsWith } from "./RunsWith.ts";
 
 export const ScriptAction = Schema.Struct({
   to: ProcessLedger.Addressed.fields.to,
@@ -275,8 +276,8 @@ export const choose = Effect.fnUntraced(function* (
         strict,
       )(fields).pipe(
         Effect.orDie,
-        // The step's own code writes this value, with nothing of the script around it.
-        Effect.updateContext((_: Context.Context<never>) => Context.empty()),
+        // Here and below a step's own code writes or reads the value, with nothing of the script around it.
+        runsWith(),
       );
       choice.send(route.send, {
         to: state.children[target]!,
@@ -290,7 +291,7 @@ export const choose = Effect.fnUntraced(function* (
         const data = yield* Schema.encodeUnknownEffect(
           Schema.toCodecJson(contract.events[emitted]!),
           strict,
-        )(fields).pipe(Effect.orDie);
+        )(fields).pipe(Effect.orDie, runsWith());
         answer = { _tag: "ending", name: emitted, data };
       } else yield* ProcessLedger.republish(contract.declaration, emitted, fields, metadata);
     }
@@ -302,7 +303,7 @@ export const choose = Effect.fnUntraced(function* (
   if (answer) {
     const data = yield* Schema.decodeUnknownEffect(
       Schema.toCodecJson(contract.events[answer.name]!),
-    )(answer.data).pipe(Effect.orDie);
+    )(answer.data).pipe(Effect.orDie, runsWith());
     yield* ProcessLedger.republish(contract.declaration, answer.name, data, metadata);
   }
 });

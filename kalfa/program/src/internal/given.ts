@@ -67,7 +67,6 @@ export const goesOnWith = (
   runtime: Services,
   program: object,
 ): ((life: Services) => Services) => {
-  if (!installation?.contextOf) return (life) => life;
   const start = startsFrom(installation, runtime, program);
   return (life) =>
     Context.merge(

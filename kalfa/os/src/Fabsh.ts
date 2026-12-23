@@ -19,7 +19,7 @@ import {
 import type { Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Console, Context, Effect, Equal, Match, Result, Schema } from "effect";
+import { Console, Effect, Equal, Match, Result, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { SecureRandom } from "effect/crypto";
 
@@ -32,6 +32,7 @@ import { Read } from "./Read.ts";
 import type { Query, Snapshot } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import type { JobQuery, Picked } from "./RoutingLedger.ts";
+import { runsWith } from "./RunsWith.ts";
 import type { scriptStart } from "./Script.ts";
 import { promptStarts, type ReadStarts } from "./ScriptStarts.ts";
 import { descriptions, Evidence, selection } from "./Selection.ts";
@@ -161,15 +162,8 @@ const trouble = (
 // A pending reply may have lost the receipt for a start the project already accepted.
 const dispatched = ({ _tag }: Reply) => _tag === "accepted" || _tag === "pending";
 /** A program's own code writes this value, with nothing of the call around it. */
-const encode = Effect.fnUntraced(function* (
-  schema: Schema.Codec<unknown, unknown>,
-  value: unknown,
-) {
-  return yield* Schema.encodeUnknownEffect(
-    Schema.toCodecJson(schema),
-    strict,
-  )(value).pipe(Effect.updateContext((_: Context.Context<never>) => Context.empty()));
-});
+const encode = (schema: Schema.Codec<unknown, unknown>, value: unknown) =>
+  Schema.encodeUnknownEffect(Schema.toCodecJson(schema), strict)(value).pipe(runsWith());
 type Programs = ReturnType<typeof selection>["programs"];
 type StartedScript = NonNullable<ReturnType<typeof scriptStart>>;
 const start = Effect.fnUntraced(function* (
