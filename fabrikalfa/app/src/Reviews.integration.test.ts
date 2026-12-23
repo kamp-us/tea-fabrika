@@ -76,12 +76,14 @@ const starting = Effect.fnUntraced(function* (first: Omit<typeof Life.Type, "fir
       all.checks.filter(({ name }) => name === "review").map(({ state }) => state),
     );
   const one = yield* life({ first: true, ...first });
-  return { life, first: one, pushed, says, answers, lines, checks, put };
+  /** The kind of each row that the project saved of its reviews, in order. */
+  const kinds = Effect.map(wrote("rows"), (text) => JSON.parse(text) as string[]);
+  return { life, first: one, pushed, says, answers, lines, checks, kinds, put };
 });
-const calm = { stop: "never", by: "scout", may: true } as const;
+const calm = { stop: "never", by: "scout", may: true, two: false } as const;
 
 // Plants: save the request after the send; take a new reference after a restart.
-for (const stop of ["take", "send", "sent", "verdict", "looked"] as const)
+for (const stop of ["take", "send", "sent", "verdict", "looked", "looked"] as const)
   it.live(
     `V10 a project that dies at "${stop}" comes back to the same request: one paid turn, one check, one answer`,
     () =>
@@ -100,6 +102,43 @@ for (const stop of ["take", "send", "sent", "verdict", "looked"] as const)
           expect(s.lines("paid")).toEqual([commit]);
           expect(s.lines("issued")).toHaveLength(1);
           expect(yield* s.checks(commit)).toEqual(["Failed"]);
+          s.put("stop", "");
+        }),
+      ),
+    120_000,
+  );
+
+// Plant: ask for the first asker as the process that joined it.
+for (const stop of ["never", "take"] as const)
+  it.live(
+    `V11 two \`review\` processes of one job ask about one commit while the money's yes cannot be had: one turn, and both hear its verdict${stop === "take" ? ", also when the project dies in between" : ""}`,
+    () =>
+      law(
+        Effect.gen(function* () {
+          const s = yield* starting({ ...calm, stop, two: true });
+          s.says(1, yes);
+          // A second turn would get its answer too.
+          s.says(2, yes);
+          const commit = yield* s.pushed(1);
+          if (stop === "take") {
+            expect(yield* s.first.exitCode).toBe(0);
+            expect(s.lines("paid")).toEqual([]);
+            yield* s.life({ first: false, ...calm, two: true });
+          }
+          const approved = { name: "approved", data: { commit } };
+          expect(yield* s.answers(2)).toEqual([approved, approved]);
+          expect(s.lines("issued")).toHaveLength(1);
+          expect(s.lines("paid")).toEqual([commit]);
+          expect(yield* s.checks(commit)).toEqual(["Passed"]);
+          // The host is looked at before the post and after it.
+          expect(yield* s.kinds).toEqual([
+            "asked",
+            "joined",
+            "sent",
+            "verdict",
+            "looked",
+            "looked",
+          ]);
           s.put("stop", "");
         }),
       ),

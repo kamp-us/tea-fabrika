@@ -126,16 +126,17 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
   /** What happens in the project just before a call of this name, once. Every other call waits until it is over. */
   let met: { readonly name: string; readonly run: Effect.Effect<unknown, unknown> } | undefined;
   const meeting = yield* Semaphore.make(1);
+  const meets = (name: string) =>
+    Effect.suspend(() => {
+      const first = met?.name === name ? met.run : Effect.void;
+      if (met?.name === name) met = undefined;
+      return meeting.withPermit(Effect.orDie(first));
+    });
   /** Runs one call of the host. At the chosen one the life ends: before it, or when it is done and nobody heard of it. */
   const port = <A, E, R>(name: string, call: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
     Effect.suspend(() => {
       calls.push(name);
-      const first = met?.name === name ? met.run : undefined;
-      if (first) met = undefined;
-      const run = Effect.andThen(
-        meeting.withPermit(first ? Effect.orDie(first) : Effect.void),
-        call,
-      );
+      const run = Effect.andThen(meets(name), call);
       const here = stop && (calls.length === stop.at || name === stop.at) ? stop : undefined;
       if (!here) return run;
       const over = Effect.andThen(Deferred.succeed(here.hit, undefined), Effect.never);
@@ -155,6 +156,9 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
     says: (() => ({ _tag: "approved" })) as (commit: CommitId) => Said | undefined,
     refuses: undefined as "asker" | "payer" | "start" | undefined,
     refusesOnce: false,
+    /** Whether the money's yes cannot be had right now, and what happens at each try. */
+    isHeld: false,
+    held: Effect.void as Effect.Effect<unknown, unknown>,
     /** What goes wrong with the next sends and posts, once each. `lost`: it is done and its reply is lost. */
     sends: [] as "lost"[],
     posts: [] as ("lost" | "down" | "refused" | "no commit")[],
@@ -163,6 +167,8 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
     asker: "Live" as "Live" | "Lost" | "Gone",
     /** The requests whose own step has ended. */
     gone: new Set<string>(),
+    /** The requests whose own sender may not use the room now. */
+    lost: new Set<string>(),
     /** What happens while the turn runs. */
     during: Effect.void as Effect.Effect<unknown, unknown>,
     relationships: [checkRow()],
@@ -201,11 +207,15 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
     take: (_request, { reference }) =>
       port(
         "take",
-        Effect.suspend(() => {
+        Effect.gen(function* () {
+          if (script.isHeld) {
+            yield* Effect.orDie(script.held);
+            return yield* new SendFailed({ reason: "unavailable" });
+          }
           const { refuses } = script;
-          if (!refuses || turns.get(reference)!.sent) return Effect.void;
+          if (!refuses || turns.get(reference)!.sent) return;
           if (script.refusesOnce) script.refuses = undefined;
-          return Effect.fail({ _tag: "Refused", why: refuses } as const);
+          return yield* Effect.fail({ _tag: "Refused", why: refuses } as const);
         }),
       ),
     send: ({ reference }) =>
@@ -271,7 +281,16 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
     ...ledger,
     transaction: (step) => port("ledger", ledger.transaction(step)),
   };
-  const messages = new Map<string, Schema.Json>();
+  /** Each request as it is in the inbox of one process. */
+  const inbox = new Map<
+    string,
+    { readonly to: typeof Process.Id.Type; readonly message: Schema.Json }
+  >();
+  /** The first three requests go to processes of their own, all of one job. Any other goes to the first of them. */
+  const steps = new Map([
+    ["r2", job.step.id],
+    ["r3", job.owner.id],
+  ]);
   const told = new Map<string, Deferred.Deferred<Schema.Json>>();
   const answers: { readonly id: string; readonly answer: Schema.Json }[] = [];
   const context = s
@@ -301,12 +320,16 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
     const services = yield* install(
       {
         ledger: stopping,
+        // Like the real one it knows a request only for the process that it was sent to.
         asker: (id) =>
-          Effect.sync(() => {
-            const message = messages.get(id);
-            return script.asker === "Gone" || script.gone.has(id) || !message
+          Effect.map(Effect.andThen(meets("asker " + id), ProcessLedger.Recipient), (recipient) => {
+            const mail = inbox.get(id);
+            return script.asker === "Gone" || script.gone.has(id) || mail?.to !== recipient || !mail
               ? { _tag: "Gone" as const }
-              : { _tag: script.asker, message };
+              : {
+                  _tag: script.lost.has(id) ? ("Lost" as const) : script.asker,
+                  message: mail.message,
+                };
           }),
         bind: (_name, _version, id) =>
           Effect.succeed({
@@ -334,7 +357,7 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
       {
         by = "scout",
         maxAge = "1 minute",
-        step = job.deep.id,
+        step = steps.get(id) ?? job.deep.id,
         saved = commit,
       }: {
         readonly by?: string;
@@ -344,7 +367,7 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
         readonly saved?: CommitId;
       } = {},
     ) {
-      messages.set(id, { _tag: "check", data: { commit: saved } });
+      inbox.set(id, { to: step, message: { _tag: "check", data: { commit: saved } } });
       if (!told.has(id)) told.set(id, yield* Deferred.make<Schema.Json>());
       yield* Context.get(services, review.Review)
         .call({
@@ -433,7 +456,7 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
       stop = { at, when, hit };
       return Deferred.await(hit);
     }),
-    /** Runs this just before the next call of this name. */
+    /** Runs this just before the next call of this name. `asker r1`: the next look at who waits for the first request. */
     meet: (name: string, run: Effect.Effect<unknown, unknown>) => {
       met = { name, run };
     },
