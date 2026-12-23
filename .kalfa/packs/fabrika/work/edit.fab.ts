@@ -70,12 +70,11 @@ const brief = Schema.Struct({
   links: Schema.Array(Link),
   plan: Schema.optionalKey(Recorded),
 });
-// A full id, as git prints it. The pack depends on the program package alone, so the form is written here.
-const Hash = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u));
-const Commit = Hash.annotate({ identifier: "commit" });
-const Tree = Hash.annotate({ identifier: "tree" });
 
-/** One accepted edit of a job: which paid turn made it, and the exact commits it left in the project's own repository. */
+/**
+ * One accepted edit of a job: which paid turn made it, and the exact commits it left in the project's own repository. A commit and a tree are
+ * full ids, as git prints them. Their form is not written here: a script could not join this to a program with a copy of that check.
+ */
 export const Edit = Schema.Struct({
   /** The outermost job. */
   job: Words,
@@ -84,11 +83,11 @@ export const Edit = Schema.Struct({
   /** The request that asked for the edit. */
   request: Words,
   /** The accepted commit the edit stands on. */
-  parent: Commit,
+  parent: Words,
   /** Oldest first. */
-  commits: Schema.NonEmptyArray(Schema.Struct({ commit: Commit, tree: Tree })),
+  commits: Schema.NonEmptyArray(Schema.Struct({ commit: Words, tree: Words })),
   /** All the worktree held: the last commit's tree. */
-  tree: Tree,
+  tree: Words,
 });
 export type Edit = typeof Edit.Type;
 

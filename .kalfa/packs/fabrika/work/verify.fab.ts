@@ -2,17 +2,14 @@ import { Program, Tool } from "@kalfa/program";
 
 const { Schema } = Program;
 const Words = Program.NonBlankString;
-const Hash = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u));
-const Commit = Hash.annotate({ identifier: "commit" });
-const Tree = Hash.annotate({ identifier: "tree" });
 /** The edit as the `edit` program gives it. */
 const Edit = Schema.Struct({
   job: Words,
   turn: Words,
   request: Words,
-  parent: Commit,
-  commits: Schema.NonEmptyArray(Schema.Struct({ commit: Commit, tree: Tree })),
-  tree: Tree,
+  parent: Words,
+  commits: Schema.NonEmptyArray(Schema.Struct({ commit: Words, tree: Words })),
+  tree: Words,
 });
 /** Each way an edit is not verified, with its sentence for the room. */
 const reasons = {

@@ -599,8 +599,8 @@ const kept: Readonly<Record<string, readonly string[]>> = {
   "work/reserve": ["title", "body", "words", "reference", "reason", "id", "text", "why"],
   "work/check_plan": ["title", "body", "source", "inputs", "result", "text", "why"],
   // Their reasons are a closed list, so no `why` of theirs can hold a free text.
-  "work/edit": ["job", "turn", "request"],
-  "work/verify": ["job", "turn", "request", "check"],
+  "work/edit": ["job", "turn", "request", "parent", "commit", "tree"],
+  "work/verify": ["job", "turn", "request", "parent", "commit", "tree", "check"],
   "work/plan_work": ["title", "body", "source", "inputs", "result", "text", "why"],
 };
 /** The free texts that may show: the account of whoever canceled, and a planner's question with its choices, which W7 limits. */
