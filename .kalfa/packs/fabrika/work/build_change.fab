@@ -1,0 +1,28 @@
+// The startup write and every subsequent fix have the same path to a push.
+from . use edit, verify, push, check_push
+from .. use changerequest
+
+args   --ticket edit.ticket
+       --by edit.by
+       --reviewMaxAge push.reviewMaxAge
+inputs write editor.write
+       fix editor.fix
+
+edit --ticket $ticket --by $by as editor
+verify as verifier
+push --reviewMaxAge $reviewMaxAge as publisher
+changerequest as writer
+check_push as receipts
+
+@editor: edited     -> @verifier.check
+@editor: stuck      -> stuck
+@verifier: verified -> @publisher.submit
+@verifier: failed   -> stuck
+@publisher: propose -> @writer.propose
+@publisher: push    -> @writer.push
+@publisher: stuck   -> stuck
+@writer: pushed     -> @receipts.pushed
+@writer: refused    -> @receipts.refused
+@writer: moved      -> @receipts.moved
+@receipts: pushed   -> pushed
+@receipts: stuck    -> stuck

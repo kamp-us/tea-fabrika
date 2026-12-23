@@ -47,10 +47,16 @@ export const run = <A, E>(
     wholeMillis,
   );
 
+/** Waits in real time until the clock may go on. A law whose hosts run programs keeps it still for those, or their time limits would be over at once. */
+export const Rest = Context.Reference<Effect.Effect<void>>("@kampus/fabrikalfa/test/Rest", {
+  defaultValue: () => Effect.void,
+});
 /** Moves the test clock on, a second at a time, with a moment for real work after each. A script looks for its steps' news every ten seconds. */
 export const passes = (seconds: number) =>
   Effect.gen(function* () {
+    const rest = yield* Rest;
     for (let n = 0; n < seconds; n++) {
+      yield* rest;
       yield* TestClock.adjust("1 second");
       yield* TestClock.withLive(Effect.sleep("2 millis"));
     }
