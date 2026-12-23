@@ -116,21 +116,26 @@ export const accepting = Effect.fnUntraced(function* (
 /** A project with `/etc/config` in a room of its own, which the guest may use until their grant goes. */
 const bed = Effect.fnUntraced(function* (
   draw: Draw,
-  options: Options & { readonly root?: Script } = {},
+  options: Options & {
+    readonly root?: Script;
+    /** The type of an age, for the service that answers it and the step that takes it. */
+    readonly age?: Schema.Codec<Duration.Duration, unknown>;
+  } = {},
 ) {
-  const { root = "land", ...rest } = options;
+  const { root = "land", age = Schema.Duration, ...rest } = options;
+  const answers = { ...maxAge, answer: age };
   /** The numbers each `build` was sent. */
   const heard: number[] = [];
   const build = Program.make("build", {
     ...blank,
-    args: { age: Schema.Duration },
+    args: { age },
     inputs: { go: Schema.Struct({ n: Schema.Int }).annotate({ actions: [] }) },
   });
   const configs = [0, 1].map((at) => {
     const declaration = Program.make("config", {
       ...blank,
       inputs: { note: Schema.Struct({ at: Schema.Literal(at) }).annotate({ actions: [] }) },
-      provides: [maxAge, { ...maxAge, operation: second }],
+      provides: [answers, { ...answers, operation: second }],
     });
     const implementation = Program.implement(declaration, { inputs: { note: () => Effect.void } });
     return Program.supervise(

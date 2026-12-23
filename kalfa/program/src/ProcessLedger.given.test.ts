@@ -23,6 +23,7 @@ import { TestClock } from "effect/testing";
 
 import { check } from "./InboxLedger.test-support.ts";
 import { Journal, Process, Program, State, Supervisor } from "./index.ts";
+import { readsDown } from "./internal/registry.ts";
 import { EndOwner, Writer } from "./internal/self.ts";
 import { entriesOf, memoryLedger } from "./JournalLedger.test-support.ts";
 import { ProcessLedger } from "./ledger.ts";
@@ -129,7 +130,7 @@ interface Look {
   readonly recipient: unknown;
   readonly build: unknown;
 }
-const Work = Schema.Literals(["look", "fall", "child", "sleep", "die", "tell"]).annotate({
+const Work = Schema.Literals(["look", "fall", "child", "sleep", "die", "tell", "say"]).annotate({
   actions: [],
 });
 const nameOf = Process.Name.make;
@@ -139,6 +140,7 @@ const world = (
   argument: (who: string) => Schema.Codec<string, string, unknown, unknown> = () => Schema.String,
   needs: Program.Declaration["needs"] = [],
   input: (who: string) => Schema.Codec<string, string, unknown, unknown> = () => Work,
+  event: Schema.Codec<string, string> = Schema.String,
 ) => {
   const looks: Look[] = [];
   /** What each cleanup of a program could reach when it ran. */
@@ -174,7 +176,7 @@ const world = (
       args: { said: argument(who) as Schema.Codec<string, string> },
       inputs: { work: (input(who) as Schema.Codec<string, string>).annotate({ actions: [] }) },
       outputs: { n: Schema.Int },
-      events: {},
+      events: { said: event },
       startup: { actions: [] },
       // Its handlers are typed as if it needed nothing: each asks for what it looks for by itself.
       needs: needs as [],
@@ -198,6 +200,7 @@ const world = (
             // A declaration has no word for the runtime's own parts, which every process holds.
             if (act === "child") yield* Process.startChild(kid!);
             if (act === "tell") yield* Process.send(nameOf("kid"), "told");
+            if (act === "say") yield* Program.emit(declaration, "said", "hello");
           }) as Effect.Effect<void>,
       },
       outputs: () =>
@@ -745,6 +748,84 @@ it.effect.prop(
         }).pipe(Effect.provideContext(from("caller", caller))),
       ).toBe(true);
       expect(reads.map(({ at, values }) => [at, values])).toEqual([["check", []]]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+/** A plain check that notes the services around whatever runs it. */
+const plainly = (reads: Read[]) =>
+  Schema.String.check(
+    Schema.makeFilter(() => {
+      const all: ReadonlyMap<string, unknown> =
+        Fiber.getCurrent()?.context.mapUnsafe ?? new Map<string, unknown>();
+      const values = keys.flatMap((key) => all.get(tags[key].key) ?? []);
+      reads.push({ who: "plain", at: "check", values, runtime: all.has(Journal.key) });
+      return true;
+    }),
+  );
+// Plants: run the check of a saved event, of a message, of a down message or of an event's words without a fiber of its own.
+it.effect.prop(
+  "C7 property: a plain check that a host runs has nothing of that host around it: of a saved event, a message, a down message and an event's words",
+  { reader: held },
+  ({ reader }) =>
+    Effect.gen(function* () {
+      const reads: Read[] = [];
+      const Plain = plainly(reads);
+      const w = world(undefined, [], undefined, Plain);
+      const ledger = yield* Ledger.pipe(Effect.provide(MemoryLedger.layer()));
+      const around = Effect.provideContext(from("reader", reader));
+      const alone = (when: string) => {
+        expect(reads.length, when).toBeGreaterThan(0);
+        for (const { values, runtime } of reads.splice(0))
+          expect([values, runtime], when).toEqual([[], false]);
+      };
+      yield* on(
+        ledger,
+        Effect.gen(function* () {
+          const service = yield* w.open(ledger, () => Context.empty());
+          const { id } = ready(yield* w.start(service));
+          yield* w.send(service, "main", "say", "say");
+          reads.length = 0;
+          const { read } = yield* ledger.transaction((tx) => ({
+            read: ProcessLedger.observation(
+              tx,
+              { name: nameOf("main"), id, program: w.programs.one, version: "1" },
+              undefined,
+              "history",
+            ),
+          }));
+          const { events } = Option.getOrThrow(yield* read.pipe(around));
+          expect(events.map(({ event }) => event)).toEqual([
+            { _tag: "event", name: "said", data: "hello" },
+          ]);
+        }),
+      );
+      alone("a saved event");
+      const said = Program.say(Plain, (text) => ({ _tag: "notice", text }));
+      const Down = Schema.Struct({ _tag: Plain }).annotate({ actions: [] });
+      const declaration = Program.make("words", {
+        args: {},
+        inputs: { say: Schema.Struct({ word: Plain }).annotate({ actions: [] }) },
+        outputs: {},
+        events: { said },
+        startup: { actions: [] },
+        needs: [],
+      });
+      const implementation = Program.implement(declaration, { inputs: { say: () => Effect.void } });
+      const words = Result.getOrThrow(Program.bind({ declaration, implementation }));
+      yield* Effect.sync(() => {
+        expect(
+          ProcessLedger.acceptsInput([words], "words", { _tag: "say", data: { word: "hello" } }),
+        ).toBe(true);
+        alone("a message");
+        expect(readsDown(Down)).toBe(true);
+        alone("a down message");
+        expect(Program.wordsFrom(declaration, { name: "said", data: "hello" })).toEqual({
+          _tag: "notice",
+          text: "hello",
+        });
+        alone("the words of an event");
+      }).pipe(around);
     }).pipe(Effect.scoped),
   depth,
 );

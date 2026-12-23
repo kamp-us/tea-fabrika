@@ -11,7 +11,9 @@ import {
   Arbitrary,
   Context,
   Effect,
+  Duration,
   Exit,
+  Fiber,
   Layer,
   Option,
   Redacted,
@@ -26,9 +28,11 @@ import {
 import { TestClock } from "effect/testing";
 
 import { KnownPrograms } from "./Bindings.ts";
+import { shortestInterval } from "./Bindings.ts";
 import { connectionsOf } from "./Connections.ts";
+import { answer, on, wire } from "./Defaults.test-support.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
-import { InspectDeps, InspectHelp, inspector } from "./Inspect.ts";
+import { answers, InspectDeps, InspectHelp, inspector } from "./Inspect.ts";
 import { bin } from "./InspectHost.ts";
 import {
   allowed,
@@ -685,18 +689,27 @@ const noting = () => {
   const reads: { readonly keys: readonly string[]; readonly step: string | undefined }[] = [];
   /** The arguments whose own cleanup has not run yet. */
   const open = new Set<object>();
+  const note = (around: ReadonlyMap<string, unknown>) => {
+    const step = around.get("@kalfa/program/Self") as { name: string } | undefined;
+    reads.push({ keys: [...around.keys()], step: step?.name });
+  };
   const noted = <A>(value: A) =>
     Effect.contextWith((context: Context.Context<never>) =>
       Effect.sync(() => {
-        const step = context.mapUnsafe.get("@kalfa/program/Self") as { name: string } | undefined;
-        reads.push({ keys: [...context.mapUnsafe.keys()], step: step?.name });
+        note(context.mapUnsafe);
         return value;
       }),
     );
+  /** A plain check is no effect. It sees whatever fiber runs it. */
+  const plain = Schema.makeFilter(() => {
+    note(Fiber.getCurrent()?.context.mapUnsafe ?? new Map());
+    //DEV
+    return true;
+  });
   const through = SchemaGetter.transformEffect((text: string) => noted(text));
-  const Word = Schema.String.pipe(
-    Schema.decodeTo(Schema.String, { decode: through, encode: through }),
-  );
+  // One check before the effect and one after it, whichever way it goes. Only what runs first can run on the caller's own fiber.
+  const Plain = Schema.String.pipe(Schema.check(plain));
+  const Word = Plain.pipe(Schema.decodeTo(Plain, { decode: through, encode: through }));
   /** The same word as an argument, whose reading also leaves something to clean up. Where it finds no scope for that it dies. */
   const kept = SchemaGetter.transformEffect(
     (text: string) =>
@@ -709,9 +722,7 @@ const noting = () => {
         return yield* noted(text);
       }) as Effect.Effect<string>,
   );
-  const Kept = Schema.String.pipe(
-    Schema.decodeTo(Schema.String, { decode: kept, encode: through }),
-  );
+  const Kept = Plain.pipe(Schema.decodeTo(Plain, { decode: kept, encode: through }));
   /** A type of its own. A script's own events keep it, and so its code, where they keep only the plain text of a word. */
   const Mark = Schema.declareConstructor<"mark", "mark">()([], () => () => noted("mark" as const), {
     toCodecJson: () =>
@@ -781,7 +792,22 @@ it.effect.prop(
     const n = noting();
     const f = yield* lab(draw, {
       names: ["worker"],
-      pack: [native("worker", n.pair("worker"), version(1))],
+      // A script reads its steps' arguments in one go, with no scope for them.
+      pack: [
+        native("worker", n.pair("worker"), version(1)),
+        native("plain", n.pair("plain", n.Word), version(1)),
+      ],
+      script: "task",
+      lines: [
+        "from . use plain",
+        "args    --said",
+        "inputs  go only.go",
+        "        end only.end",
+        "outputs finished { word, mark }",
+        "plain --said $said as only",
+        "@only: over -> finished!",
+        "@only: told -> passed",
+      ].join("\n"),
       installer,
     });
     const runtime = yield* runtimeKeys;
@@ -805,6 +831,15 @@ it.effect.prop(
       .pipe(around("deployer"));
     expect(line!.status).toBe("started");
     check("a start line");
+    const [job] = yield* p
+      .deploy({
+        request: EntryId.make("two"),
+        deploy: "two",
+        source: "from /packs/sample use task\nsummon task --said hello as job",
+      })
+      .pipe(around("deployer"));
+    expect(job!.status).toBe("started");
+    check("a start line of a script");
   }, Effect.scoped),
   depth,
 );
@@ -929,6 +964,78 @@ it.effect.prop(
     );
     check("a word that a connection passes on");
     expect(n.heard).toEqual(["worker:early", "worker:hello", "worker:hello"]);
+  }, Effect.scoped),
+  depth,
+);
+
+// Plants: read a job's saved shortest interval, its given value for a reader or its saved default on the fiber that asks.
+it.effect.prop(
+  "C7 property: the plain checks of a saved interval, of a default and of a value shown to a reader have nothing of who asks around them",
+  draws,
+  Effect.fnUntraced(function* (draw) {
+    const runtime = yield* runtimeKeys;
+    const reads: (readonly string[])[] = [];
+    const Age = Schema.Duration.check(
+      Schema.makeFilter(() => {
+        reads.push([...(Fiber.getCurrent()?.context.mapUnsafe.keys() ?? [])]);
+        return true;
+      }),
+    );
+    const alone = (when: string) => {
+      expect(reads.length, when).toBeGreaterThan(0);
+      for (const keys of reads.splice(0))
+        expect(
+          keys.filter((key) => !runtime.has(key)),
+          when,
+        ).toEqual([]);
+    };
+    const offer = { operation: "watch", version: "1", minimum: { argument: "every" } };
+    const declaration = { args: { every: Age }, provides: [offer] } as unknown;
+    yield* Effect.sync(() =>
+      expect(
+        shortestInterval(
+          offer as unknown as Program.Operation,
+          declaration as Program.Declaration,
+          { every: wire(5) },
+        ),
+      ).toEqual(Duration.seconds(5)),
+    ).pipe(around("asker"));
+    alone("a saved interval");
+    // The job's runner reads the answer and saves it between these two.
+    let between: typeof reads = [];
+    const atDefault = (phase: "before" | "after") =>
+      Effect.sync(() => {
+        const seen = reads.splice(0);
+        if (phase === "after") between = seen;
+      });
+    yield* on(draw, { age: Age, atDefault }, (f) =>
+      Effect.gen(function* () {
+        yield* f.activate("one", [answer(60)]);
+        const job = yield* f.launch(f.borrowed, undefined, { name: "job" });
+        expect(yield* f.settled(job.to)).toBe("started");
+        reads.splice(0, Infinity, ...between);
+        alone("a default");
+        const { plan } = f;
+        const inspect = answers({
+          read: (_, step) =>
+            f.ledger
+              .transaction((tx) =>
+                step({
+                  tx,
+                  select: () => Option.none(),
+                  canRead: () => true,
+                  programRoom: () => "home",
+                  defaults: () => plan.defaults.map((one) => ({ ...one, answer: Age })),
+                }),
+              )
+              .pipe(Effect.orDie),
+        });
+        reads.length = 0;
+        const seen = yield* inspect.help({ process: job.to.name }, {}).pipe(around("reader"));
+        expect(seen).toMatchObject({ args: [{ name: "age", value: "1min" }] });
+        alone("a shown value");
+      }),
+    );
   }, Effect.scoped),
   depth,
 );

@@ -281,6 +281,8 @@ export const lab = Effect.fnUntraced(function* (
     readonly inspector?: Context.Context<never>;
     /** A script of this name beside them. Its one step runs the first program. */
     readonly script?: string;
+    /** That script's lines, in place of the one step. */
+    readonly lines?: string;
     /** What the first program does with each message, beside the rest. `build` says which installed build did it. */
     readonly work?: DoesWork;
     /** What the program with the needs does first in its init. */
@@ -304,7 +306,8 @@ export const lab = Effect.fnUntraced(function* (
   const made = filesOf();
   /** One build of this kalfa: its pack, and what it installs. */
   const built = Effect.fnUntraced(function* (made: ReturnType<typeof native>[]) {
-    const text = "from . use " + options.names[0] + "\n" + options.names[0] + " as step";
+    const text =
+      options.lines ?? "from . use " + options.names[0] + "\n" + options.names[0] + " as step";
     const pack = yield* build([...made, ...(options.script ? [script(options.script, text)] : [])]);
     const plan = Effect.gen(function* () {
       const f = yield* fixture(draw);
