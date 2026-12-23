@@ -82,6 +82,9 @@ Two programs can share the same field check by using `Program.PositiveInt` for a
 than zero or `Program.NonBlankString` for text containing a non-whitespace character. Both keep the
 supplied value unchanged.
 
+Use `Program.ActorName` for an argument that takes a name with `@` in fabsh. `--by @scribe` gives
+`{ name: "scribe" }`, and plain `scribe` is refused.
+
 Use `Program.retryWhile(() => provider.call(request), isPending)` only when the provider can replay
 the same request safely. Keep the original delivery id. The interruptible wait uses exponential
 backoff with jitter. It ends when the provider returns a definitive answer. Pending replies use
