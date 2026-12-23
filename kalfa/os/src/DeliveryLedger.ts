@@ -21,6 +21,17 @@ const delivery = {
   request: EntryId,
 };
 const change = ChangeRequest.ChangeNumber;
+/** How a delivery ends without a merge of its commit. */
+export const End = Schema.TaggedUnion({
+  /** Somebody outside its job put this commit in its place. */
+  replaced: { commit: CommitId },
+  /** Its own job did, and that push says so itself. */
+  own: { commit: CommitId },
+  /** The host's account that took it out or closed the change. Null: the host does not say. */
+  withdrawn: { account: Schema.NullOr(Schema.NonEmptyString) },
+  failed: { why: Schema.Literals(["conflict", "checks"]) },
+});
+export type End = typeof End.Type;
 export const Row = Schema.TaggedUnion({
   /** The change this delivery follows, for good. */
   found: { ...delivery, change },
@@ -39,6 +50,12 @@ export const Row = Schema.TaggedUnion({
   answered: { ...delivery, try: positive, said: Schema.NonEmptyString, earlier: Schema.Boolean },
   /** The host merged this very commit as `merged`, and that was verified. */
   landed: { ...delivery, commit: CommitId, merged: CommitId },
+  /** An entry for this commit that another delivery or a person made, by the id of its request. */
+  saw: { ...delivery, nth: positive, entry: Schema.NonEmptyString },
+  /** How it ends unless a merge wins, and the id of each request to queue that must be out of the queue first. */
+  leaving: { ...delivery, end: End, out: Schema.Array(Schema.NonEmptyString) },
+  /** The host says that all of `out` is out, so none of it merges. */
+  left: delivery,
 });
 export type Row = typeof Row.Type;
 type Tag = Row["_tag"];
@@ -48,7 +65,8 @@ const keyOf = (tag: Tag, owner: EntryId, ...at: readonly number[]) =>
 
 /** Saves a row once: the same row again is no second one. `owner` is the digest that names the delivery. */
 export const append = (tx: Transaction, owner: EntryId, row: Row) => {
-  const key = "try" in row ? keyOf(row._tag, owner, row.try) : keyOf(row._tag, owner);
+  const at = "try" in row ? [row.try] : "nth" in row ? [row.nth] : [];
+  const key = keyOf(row._tag, owner, ...at);
   return Option.isSome(tx.get(stream, key))
     ? Result.void
     : Result.map(tx.append(stream, key, { type: row._tag, body: row }), () => undefined);
@@ -78,11 +96,23 @@ export const saved = (tx: Transaction, owner: EntryId) =>
         onSome: ({ earlier }) => open && !earlier,
       });
     }
+    const saw: string[] = [];
+    for (;;) {
+      const seen = yield* get(tx, "saw", owner, saw.length + 1);
+      if (Option.isNone(seen)) break;
+      saw.push(seen.value.entry);
+    }
+    const leaving = yield* get(tx, "leaving", owner);
+    const left = yield* get(tx, "left", owner);
     return {
       change: Option.map(found, (row) => row.change),
       landed: Option.map(landed, (row) => row.merged),
       tries,
       open,
+      saw: saw as readonly string[],
+      leaving,
+      /** The end, once nothing of this delivery can merge any more. */
+      end: Option.isSome(left) ? Option.map(leaving, ({ end }) => end) : Option.none<End>(),
     };
   });
 
