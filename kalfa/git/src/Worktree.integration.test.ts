@@ -957,7 +957,7 @@ for tool in ${TOOLS.filter((tool) => tool !== "cat").join(" ")}; do ln "${own}/b
 /** The good commits every cell of the grids starts from. The rule in `d` is tracked, so a folder whose name is a pattern for `d` can pass for it. */
 const GOOD = `echo '#' > d/.gitignore; ${TWO}`;
 
-/** What may be said of a worktree with one thing left over: the take refuses it, its index or files differ, or git refuses the tree of its files, as it does one with a folder named `.gitmodules`. That a program did not answer is none of these. */
+/** What may be said of a worktree with one thing left over: the take refuses it, its index or files differ, or git refuses the tree of its files, as it does one with a folder named `.gitattributes` or `.gitmodules`. That a program did not answer is none of these. */
 const SEEN: ReadonlyArray<string> = [
   "refused worktree",
   "refused bundle",
@@ -1028,7 +1028,8 @@ it.live(
         // 7 places, 9 names and 2 kinds, without the two of `OWN`.
         expect(cells.length).toBe(124);
 
-        // An ignore file hides itself and the file beside it.
+        // An ignore file hides itself and the file beside it. In `.` and in `d` it takes the place of a tracked one, so the change to that one is seen, and W2 is what
+        // holds a hidden leftover there.
         const leave = `
 mkdir -p "./$PLACE"; cd "./$PLACE"; rm -rf "./$NAME"
 case $KIND$NAME in
@@ -1162,6 +1163,32 @@ chmod +x bin/git`,
         });
         const filled = yield* judged(from, empty);
         expect(yield* verdict(from, filled.result), "the accepted commit and its files").toBe("0");
+      }),
+    ),
+  LONG,
+);
+
+// Red only with an old git on our side, as `KALFA_GIT_OURS` gives one (2.38.0 and 2.39.3 were tried): a newer one takes the attributes from the empty tree by
+// `GIT_ATTR_SOURCE`, so with 2.43.0 this law is green either way.
+// Plant (W4e): start git for the seed in `/`, where the path of a file in the commit is a path of this machine.
+it.live(
+  "W4e a seed of a repository that is not bare reads no attributes file of this machine: a pipe named .gitattributes, where a path of the commit leads from the top folder, does not hold it up",
+  () =>
+    really(
+      Effect.gen(function* () {
+        const { outside } = yield* place;
+        const commit = yield* agent(
+          outside,
+          `git init -q repo; cd repo
+git update-index --add --cacheinfo "100644,$(echo f | git hash-object -w --stdin),${outside.slice(1)}/f"
+git commit -q -m f; mkfifo ../.gitattributes; git rev-parse HEAD`,
+        );
+        const seed = yield* Worktree.seed(yield* ours, {
+          store: `${outside}/repo/.git`,
+          commit: idFrom(commit),
+          limit: { ...LIMIT, time: Duration.seconds(10) },
+        });
+        expect(new TextDecoder().decode(seed.subarray(0, 4))).toBe("PACK");
       }),
     ),
   LONG,
