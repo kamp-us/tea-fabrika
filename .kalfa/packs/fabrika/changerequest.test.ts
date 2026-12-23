@@ -1,10 +1,7 @@
 // C1 to C11, without C10: the change request writer. The rules run through `step` on recording ports, so every publish and event is seen. C1 and C2's
 // second law run the real program, bound as its host binds it, on one memory journal.
 import { expect, it } from "@effect/vitest";
-import { RemoteLedger, Revision } from "@kalfa/ledger";
-import * as MemoryLedger from "@kalfa/ledger/memory";
 import { Journal, Program, Tool } from "@kalfa/program";
-import { JournalLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Context, Effect, Layer, Option, Result, Schema, Stream } from "effect";
 
@@ -73,39 +70,12 @@ const none = outcomes();
 const outside = (found: writer.Found | null = null) =>
   writer.Outside.of({ contract: writer.outside, call: () => Effect.succeed(found) });
 
-/** A finished step in a saved journal, with the place it wrote and its events. */
-const readStep = Schema.decodeUnknownOption(
-  Schema.Struct({
-    record: Schema.Struct({
-      msg: Schema.Struct({
-        _tag: Schema.tag("step_ok"),
-        value: Schema.Struct({
-          writes: Schema.Struct({ told: Schema.Int }),
-          events: Schema.optionalKey(
-            Schema.Array(Schema.Struct({ name: Schema.String, data: Schema.Json })),
-          ),
-        }),
-      }),
-    }),
-  }),
-);
 /** One memory journal, a recording host, and lives run on both. */
 const lab = Effect.gen(function* () {
-  const ledger = Context.get(yield* Layer.build(MemoryLedger.layer()), RemoteLedger);
-  const journal = JournalLedger.layer().pipe(Layer.provide(Layer.succeed(RemoteLedger, ledger)));
-  /** What each saved step wrote, with its events, in order. */
-  const told = Stream.runCollect(
-    ledger.read("journal//packs/fabrika/changerequest", Revision.make(0)),
-  ).pipe(
-    Effect.map((entries) =>
-      entries.flatMap(({ body }) =>
-        Option.match(readStep(body), {
-          onNone: () => [],
-          onSome: ({ record }) => [record.msg.value],
-        }),
-      ),
-    ),
+  const opened = yield* Journal.use((journal) => journal.open("changerequest")).pipe(
+    Effect.provide(Journal.layerMemory),
   );
+  const journal = Layer.succeed(Journal, Journal.of({ open: () => Effect.succeed(opened) }));
   const calls: Array<Call> = [];
   const host = writer.Publish.of({
     contract: writer.publish,
@@ -125,7 +95,7 @@ const lab = Effect.gen(function* () {
       Effect.provideService(writer.Outside, found),
       Effect.map((outputs) => outputs.at(-1)),
     );
-  return { calls, host, life, told };
+  return { calls, host, life };
 });
 
 const J1 = { job: "J1", turn: "t1" };
@@ -748,33 +718,32 @@ it.effect.prop(
   check(200, 1000),
 );
 
-// O2, the shell half. Plants: keep the place in a variable of the module, not in the saved state; save the place of the wake before.
+// O2, the shell half. What each step saves is read in the app's `ChangeWriter.test.ts`, which has a ledger. Plant: let a wake settle a request.
 it.effect.prop(
-  "O2 property: the real program, stopped and started again between any two messages, tells the same sets, and shows the writer as it was after a wake",
+  "O2 property: the real program, stopped and started again between any two messages, asks its host once at each wake, and shows the writer as it was after one",
   { run: moving },
   ({ run }) =>
     Effect.gen(function* () {
-      const opened = yield* lab;
+      const { calls, life } = yield* lab;
       const tokens = new Map<string, Call["token"]>();
-      const wanted: Array<unknown> = [];
       let shown: unknown = writer.empty;
-      for (const { msg, known, found, events } of play(run)) {
+      for (const { msg, known, found } of play(run)) {
+        let asked = 0;
+        const asks = writer.Outside.of({
+          contract: writer.outside,
+          call: () =>
+            Effect.sync(() => {
+              asked++;
+              return found;
+            }),
+        });
         const input =
           msg._tag === "Woken" ? { _tag: "@wake" as const, data: {} } : inputOf(msg, tokens);
-        const outputs = yield* opened.life([input!], outcomes(known), outside(found));
+        const outputs = yield* life([input!], outcomes(known), asks);
         if (msg._tag === "Woken") expect(outputs ?? shown).toEqual(shown);
+        expect(asked).toBe(msg._tag === "Woken" ? 1 : 0);
         shown = outputs ?? shown;
-        for (const call of opened.calls.splice(0)) tokens.set(call.id, call.token);
-        wanted.push(...events.map(({ _tag, ...data }) => ({ name: _tag, data })));
-        const steps = yield* opened.told;
-        expect(steps.flatMap((step) => step.events ?? [])).toEqual(wanted);
-        // The step that tells a set saves that it did. No cut between the two can lose one or tell one twice.
-        const last = events.at(-1);
-        if (msg._tag === "Woken" && last?._tag === "pushed")
-          expect(steps.at(-1)).toMatchObject({
-            writes: { told: last.patchSet },
-            events: events.map(({ _tag }) => ({ name: _tag })),
-          });
+        for (const call of calls.splice(0)) tokens.set(call.id, call.token);
       }
     }).pipe(Effect.scoped),
   check(40, 200),

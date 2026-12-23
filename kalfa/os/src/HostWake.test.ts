@@ -1,7 +1,7 @@
 // O10. https://github.com/kamp-us/tea-fabrika/issues/3838. A project's own host tells a process it works for that there is news.
 import { expect, it } from "@effect/vitest";
 import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
-import { Process, Program, Tool } from "@kalfa/program";
+import { Program, Tool } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Context, Deferred, Effect, Equal, Layer, Schema } from "effect";

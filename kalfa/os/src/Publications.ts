@@ -5,7 +5,7 @@ import * as Ref from "@kalfa/git/Ref";
 import type { Edit } from "@kalfa/git/Repository";
 import type { TreeId } from "@kalfa/git/Tree";
 import type { ProjectId } from "@kalfa/identity";
-import { child, EntryId, EntryName, Ledger, type Transaction } from "@kalfa/ledger";
+import { EntryId, Ledger, type Transaction } from "@kalfa/ledger";
 import { Array, Effect, Equal, Match, Option, Redacted, Result, Schema } from "effect";
 
 import { type AcceptedEdit, AcceptedEdits, startIn } from "./AcceptedEdits.ts";
