@@ -403,7 +403,7 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
       { reference, job, agent, version }: Asked,
       request: Request,
     ) {
-      if ((yield* desk.turns.status(reference)) === undefined) {
+      if ((yield* desk.turns.status(request, reference)) === undefined) {
         const found = yield* builders.find(args.by, job);
         if (found.agent.id !== agent) return yield* new NoBuilder();
         yield* desk.turns.ask(request, {
