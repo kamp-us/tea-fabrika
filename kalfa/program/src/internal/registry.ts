@@ -57,7 +57,7 @@ import {
   type StartAnswer,
   type Where,
 } from "./schemas.ts";
-import { type Hooks, Recipient, Writer } from "./self.ts";
+import { EndOwner, type Hooks, Recipient, Writer } from "./self.ts";
 import { type Change, turn } from "./serviceChange.ts";
 import { type Arrival, land, traps } from "./signal.ts";
 import { withoutStep } from "./step.ts";
@@ -145,6 +145,8 @@ interface Entry {
   readonly owner: string;
   readonly children: Entry[];
   final?: boolean;
+  /** One of its own steps ended it, or ended the script it belongs to. */
+  ending?: boolean;
   closed: boolean;
   released: boolean;
   exhausted: boolean;
@@ -152,7 +154,7 @@ interface Entry {
   life: Life;
   /** The child's input: only this package writes to it. */
   readonly mailbox: Queue.Queue<unknown, Cause.Done>;
-  readonly shutdown: Duration.Duration;
+  shutdown: Duration.Duration;
   /** Done once the child's run has ended, however it ended. */
   ended: Deferred.Deferred<void>;
   /** Outstanding cleanup after a failed write, or a retained root awaiting an explicit stop. */
@@ -495,18 +497,19 @@ export const makeRegistry = (
                 : { pid: from, reason: landing.reason },
             ),
           );
-        case "end": {
-          const fiber = entry.fiber;
-
-          entry.stopping ??= landing.reason;
-          entry.closed = true;
-
-          return fiber === undefined
-            ? Effect.void
-            : Effect.asVoid(Effect.forkIn(Fiber.interrupt(fiber), scope));
-        }
+        case "end":
+          return endNow(entry, landing.reason);
       }
     };
+    /** End this run for a reason, which an earlier one keeps. Forked, never awaited: the run's own end takes the lock this holds. */
+    const endNow = (entry: Entry, reason: Ended): Effect.Effect<void> =>
+      Effect.suspend(() => {
+        entry.stopping ??= reason;
+        entry.closed = true;
+        return entry.fiber === undefined
+          ? Effect.void
+          : Effect.asVoid(Effect.forkIn(Fiber.interrupt(entry.fiber), scope));
+      });
 
     /**
      * The one place a pid's end is told, under the lock: the pid leaves the table, each pid linked to it is untied and gets the signal of its
@@ -926,7 +929,7 @@ export const makeRegistry = (
 
         const endChildren = (pid: Pid | undefined) =>
           Effect.gen(function* () {
-            if (entry.start.role !== "flow" && !entry.final) return;
+            if (entry.start.role !== "flow" && !entry.final && !entry.ending) return;
             const join = Effect.fnUntraced(function* (member: Entry) {
               const wait = yield* locked(
                 Effect.gen(function* () {
@@ -937,6 +940,7 @@ export const makeRegistry = (
                   )
                     return false;
                   if (entry.final) member.final = true;
+                  if (entry.ending) member.ending = true;
                   yield* ask(member, pid);
                   return true;
                 }),
@@ -1005,10 +1009,22 @@ export const makeRegistry = (
               (pid === undefined || entry.sent !== pid)
                 ? last
                 : undefined;
+            // Ended by its own step before this registry knew it to be ready. Its facts name the life that ends, which may be an earlier one.
+            const fate =
+              entry.ending && !ready && !waited && registrations
+                ? (yield* registrations.life(registration).pipe(
+                    // The end goes on without it, as it does when it cannot save its reason.
+                    Effect.catchCause((cause) => Effect.as(ErrorReporter.report(cause), undefined)),
+                  ))?.fate
+                : undefined;
             if (reason._tag === "taken_over") yield* tellTakenOver(pid);
             else if (waited && entry.sent === waited.last)
               // The crash was not saved yet, so this end tells it.
               yield* tellEnd(waited.last, waited.reason);
+            else if (fate?._tag === "live")
+              yield* facts
+                .exited(child.name, { _tag: "exited", pid: fate.pid, reason })
+                .pipe(Effect.catchCause(ErrorReporter.report));
             else yield* tellEnd(pid, reason);
             yield* locked(
               Effect.gen(function* () {
@@ -1032,8 +1048,10 @@ export const makeRegistry = (
               if (reason._tag === "taken_over") return;
               if (ready && pid === undefined && entry.life._tag === "ended" && !entry.exhausted) {
                 yield* tellDecided({ _tag: "ended", pid: entry.life.last });
-              } else if (entry.final && waited && !entry.exhausted) {
+              } else if ((entry.final || entry.ending) && waited && !entry.exhausted) {
                 yield* tellDecided({ _tag: "ended", pid: waited.last });
+              } else if (fate?._tag === "owed") {
+                yield* tellDecided({ _tag: "ended", pid: fate.last });
               }
               yield* endChildren(pid);
               if (registrations !== undefined) {
@@ -1135,6 +1153,13 @@ export const makeRegistry = (
         entry.fiber = yield* Effect.andThen(begin, Stream.runDrain(run)).pipe(
           Effect.provideContext(installation?.providers?.get(child.program) ?? Context.empty()),
           Effect.provideService(Recipient, id),
+          Effect.provideService(EndOwner, (reason) =>
+            Effect.suspend(() => {
+              // It waits and has nothing left to finish, so its close need not give it time.
+              entry.shutdown = Duration.zero;
+              return reason === undefined ? Effect.void : endOwner(entry, reason);
+            }),
+          ),
           Effect.provideService(
             Guard,
             guardFor?.(
@@ -1300,6 +1325,22 @@ export const makeRegistry = (
         const answer = yield* Fiber.join(yield* Effect.forkIn(decide, scope));
         return yield* answer;
       });
+
+    /**
+     * End the process that started `entry`, for a reason one of its steps found. A process that is already ending keeps the end it has, whoever
+     * decided it and whether or not this registry heard of it yet: released, asked, final and lost ones are all closed, and a held one has no run.
+     */
+    const endOwner = (entry: Entry, reason: Defect) =>
+      locked(
+        Effect.gen(function* () {
+          const owner = Array.from(table.values()).find((one) => one.start.id === entry.owner);
+          if (!owner || owner.closed || owner.resume) return;
+          const life = registrations && (yield* Effect.orDie(registrations.life(owner.start)));
+          if (life?.closing || life?.stopping) return;
+          owner.ending = true;
+          yield* endNow(owner, reason);
+        }),
+      );
 
     /** Waits for the child's run to end, up to its shutdown time, then interrupts it and waits for that. */
     const stop = (entry: Entry): Effect.Effect<void> =>

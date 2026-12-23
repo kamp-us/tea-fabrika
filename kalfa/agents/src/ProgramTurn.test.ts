@@ -7,7 +7,7 @@ import { RequestId, TurnId } from "./index.ts";
 import { normal } from "./Ledger.test-support.ts";
 import { handshake, hold, peer, type Wire } from "./Peer.test-support.ts";
 import { inputs, runs, services } from "./Program.test-support.ts";
-import { all, fixture, settle, until } from "./ProgramTurn.test-support.ts";
+import { all, fixture, idle, until } from "./ProgramTurn.test-support.ts";
 
 it.effect.prop(
   "T1 the child commits prompt steps while opening and sends each turn in order",
@@ -32,7 +32,7 @@ it.effect.prop(
       ];
       const wire = yield* open.wire;
       yield* until(() => f.calls.length === 3);
-      yield* settle;
+      yield* idle;
       expect(yield* f.state(refs[0]!)).toBe("opening");
       const journal = JSON.stringify(yield* f.history);
       for (const [i, call] of f.calls.entries()) {
@@ -138,14 +138,14 @@ it.effect.prop(
           const ask = (id: number) => a.request(id, question("tool-" + id + "-" + draw.n));
           ask(1);
           ask(2);
-          yield* settle;
+          yield* idle;
           expect(yield* f.state(ref)).toBe("asking");
           const items = (yield* f.session).rows.filter((row) => row.type === "updated");
           expect(items).toHaveLength(2);
           const request = RequestId.make(Object(items[0]?.body).item.request);
           const answer = { _tag: "answer", request, reply, turn } as const;
           yield* f.send({ ...answer, turn: TurnId.make("other") });
-          yield* settle;
+          yield* idle;
           expect(yield* Queue.size(a.responses)).toBe(0);
           yield* f.send(answer);
           expect(yield* Queue.take(a.responses)).toMatchObject({
@@ -153,23 +153,23 @@ it.effect.prop(
             result: { outcome: { optionId: reply === "allow" ? "yes" : "no" } },
           });
           yield* f.send(answer);
-          yield* settle;
+          yield* idle;
           expect(yield* f.state(ref)).toBe("asking");
           yield* TestClock.adjust(draw.n);
           expect(yield* Queue.take(a.responses)).toMatchObject({
             id: 2,
             result: { outcome: { optionId: "no" } },
           });
-          yield* settle;
+          yield* idle;
           expect(yield* f.state(ref)).toBe("turn");
           ask(3);
-          yield* settle;
+          yield* idle;
           expect(yield* f.state(ref)).toBe("asking");
           a.withdraw(3);
-          yield* settle;
+          yield* idle;
           expect(yield* f.state(ref)).toBe("turn");
           ask(4);
-          yield* settle;
+          yield* idle;
           yield* f.send();
           const cancel = { _tag: "cancel", turn } as const;
           yield* f.send(cancel);
@@ -179,7 +179,7 @@ it.effect.prop(
           a.respond({ stopReason: "cancelled" });
           const b = yield* second.wire;
           yield* f.send(cancel);
-          yield* settle;
+          yield* idle;
           expect(p.notifications).toHaveLength(1);
           b.respond(normal);
           yield* until(() => f.replies.length === 2);
@@ -195,7 +195,7 @@ it.effect.prop(
             id: 5,
             result: { outcome: { optionId: reply === "allow" ? "yes" : "no" } },
           });
-          yield* settle;
+          yield* idle;
           expect(yield* f.state(other)).toBe("turn");
           c.respond(normal);
           yield* until(() => f.replies.length === 3);
@@ -322,7 +322,7 @@ it.effect.prop(
                 expect(p.notifications.map((n) => n.method)).toEqual(["session/cancel"]);
                 expect(p.released).toHaveLength(0);
                 wire.respond({ stopReason: "cancelled" });
-                yield* settle;
+                yield* idle;
                 yield* TestClock.adjust("2 minutes");
                 yield* until(() => p.released.length > 0);
               }
@@ -330,12 +330,12 @@ it.effect.prop(
               expect(yield* f.process.whereis(f.address)).toEqual(Option.none());
             } else wire.respond("eof");
           }
-          yield* settle;
+          yield* idle;
           if (when !== "kill" && when !== "stop") {
             expect(Option.getOrThrow(yield* f.process.whereis(f.address)).id).toBe(f.origin.start);
             expect(yield* f.state(ref)).toBe("closed");
             yield* f.send();
-            yield* settle;
+            yield* idle;
           }
           expect(p.started).toHaveLength(1);
           expect(f.prompts()).toHaveLength(when === "open" ? 0 : 1);
@@ -389,7 +389,7 @@ it.effect.prop(
       const wire = yield* first.wire;
       const next = yield* f.send(f.prompt, { ...f.work, job: "other-" + draw.n });
       yield* until(() => f.calls.length === 2);
-      yield* settle;
+      yield* idle;
       expect((yield* all(f.local)).filter((row) => row.type === "admitted")).toHaveLength(2);
       expect(yield* f.state(original)).toBe("turn");
       expect(yield* f.state(next)).toBe("opening");

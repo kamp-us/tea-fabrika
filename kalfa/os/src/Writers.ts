@@ -7,6 +7,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { admissions } from "@kalfa/program/view";
 import { type Array, Context, Effect, Layer, Option, Result, Schema } from "effect";
 
+import { CALLS, DEADLINES } from "./Bindings.ts";
 import { DEFAULTS, startup } from "./Defaults.ts";
 import { JobAdmission, jobRules } from "./JobAdmission.ts";
 
@@ -46,6 +47,8 @@ export const writer = (
       stream === "os/code" ||
       stream === DEFAULTS ||
       /^os\/(?:children|handoffs|lives|refusals|takes)$/u.test(stream) ||
+      stream === DEADLINES ||
+      stream.startsWith(CALLS) ||
       stream.startsWith("processes/") ||
       stream.startsWith("outputs/") ||
       stream.startsWith("supervisor/"))
@@ -79,6 +82,8 @@ export const writer = (
     stream !== "os/budgets" &&
     stream !== "os/deliveries" &&
     !/^os\/(?:outgoing|dispatched|forward|completed|prepared|answers)$/u.test(stream) &&
+    stream !== DEADLINES &&
+    !stream.startsWith(CALLS) &&
     !stream.startsWith("os/rooms/") &&
     !stream.startsWith("os/post-") &&
     stream !== "os/room-membership" &&

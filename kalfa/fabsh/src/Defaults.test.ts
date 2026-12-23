@@ -3,7 +3,6 @@ import { Program } from "@kalfa/program";
 import { Context, Duration, Schema } from "effect";
 
 import {
-  ActorName,
   check,
   checkArgs,
   checkGiven,
@@ -348,7 +347,7 @@ it("D9 scenario: a role is needed only until its defaults are read when nothing 
   const heard = new Map([["config", select(source, "A")]]);
   expect(once(file(task + "\n@config: changed -> seen {}", heard))).toEqual([[0, "config", false]]);
   // A step that was handed the role may use it at any time, also a step inside another step's argument.
-  const worker = select(Program.make("worker", { ...blank, args: { by: ActorName } }));
+  const worker = select(Program.make("worker", { ...blank, args: { by: Program.ActorName } }));
   const schedule = select(Program.make("schedule", { ...blank, args: { step: Step } }));
   const handed = new Map([
     ["review", review],

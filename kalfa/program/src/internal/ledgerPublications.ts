@@ -250,6 +250,16 @@ function matches({ cmd, value }: typeof Success.Type, next: Model) {
   );
 }
 
+const answeredIn = Schema.decodeUnknownOption(
+  Schema.Struct({
+    record: Schema.TaggedStruct("message", {
+      msg: Schema.TaggedStruct("step_ok", {
+        value: Schema.Struct({ finish: Schema.optionalKey(Schema.Boolean) }),
+      }),
+    }),
+  }),
+);
+
 type Copy = (key: string) => readonly Entry[];
 
 // Capture one exact registration from a transaction or a bounded Ledger prefix.
@@ -418,6 +428,22 @@ export function deliveryResults(tx: Pick<Transaction, "read">, name: Name, id: I
       };
     }),
   );
+}
+
+/**
+ * Whether a process saved the step that finishes it, which its registration may not say yet: the exit is a later write. The last answered
+ * step says so, so it looks at the journal's last few rows first, and at twice as many while none of them is an answer.
+ */
+export function finishing(tx: Pick<Transaction, "read" | "head">, journal: string): boolean {
+  const stream = "journal/" + journal;
+  const end = tx.head(stream).revision;
+  for (let size = 8; ; size *= 2) {
+    const from = Revision.make(Math.max(0, end - size));
+    const rows = [...walk(from, (after) => tx.read(stream, after))];
+    const answer = rows.map(({ body }) => answeredIn(body)).findLast(Option.isSome);
+    if (answer) return answer.value.record.msg.value.finish === true;
+    if (from === 0) return false;
+  }
 }
 
 /** What became of one delivery. */
