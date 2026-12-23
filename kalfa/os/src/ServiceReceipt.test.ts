@@ -65,7 +65,7 @@ const receipt = Effect.fnUntraced(function* (id: number, order: boolean, value: 
       start,
       label: change.name,
       program: current.executable(start)!,
-      given: Context.empty(),
+      given: current.executable.given,
       facts: entries,
       journal: log,
       inbox: new Map([[decision.id, { row, mail, decision }]]),

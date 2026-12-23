@@ -22,7 +22,7 @@ import {
   StartupFailed,
   StartupHost,
 } from "./Start.ts";
-import { type Definition, File, type Installation, isNative, review } from "./StartFile.ts";
+import { type Definition, File, isNative, review } from "./StartFile.ts";
 import {
   Answers,
   book,

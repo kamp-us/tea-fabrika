@@ -15,7 +15,7 @@ import { build, native, root, script } from "./Pack.test-support.ts";
 import { decisions, mailOf } from "./RoomFlow.test-support.ts";
 import { roomHost, shared } from "./RoomFlow.ts";
 import { id, read } from "./Send.test-support.ts";
-import { commands, ScriptHost } from "./Send.ts";
+import { commands } from "./Send.ts";
 import { depth, draws, fixture } from "./Tree.test-support.ts";
 import { stamped } from "./Writers.ts";
 

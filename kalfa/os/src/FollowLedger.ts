@@ -54,8 +54,8 @@ export type Source = {
   start: ProcessLedger.Starting;
   label: string;
   program: Program.Any;
-  /** What the program is given. Its outputs run with this. */
-  given: Context.Context<never>;
+  /** Answers what the program is given: its outputs run with that. Two reads compare their sources, so this never holds the services. */
+  given: Rooms["executable"]["given"];
   previous?: Point;
   facts: readonly Entry[];
   journal: readonly Entry[];
@@ -362,7 +362,7 @@ export function capture(
       sources.push({
         ...found,
         program,
-        given: executable!.given(program),
+        given: executable!.given,
         ...(from ? { previous: from } : {}),
       });
       if (!script) continue;

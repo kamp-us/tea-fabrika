@@ -40,7 +40,7 @@ const see = Effect.fnUntraced(function* (source: Source, mode: true | "history")
       id: start.id,
       name: start.process,
       program,
-      given,
+      given: given(program),
       version: start.version!,
       ...(start.parent?.id ? { owner: start.parent.id } : {}),
     },
