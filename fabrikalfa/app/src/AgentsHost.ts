@@ -176,9 +176,18 @@ export const agentsHost = Effect.fnUntraced(function* (
   );
   const away = Effect.fail(later("the agents process is away"));
   const giveUp = Effect.delay(away, patience);
-  /** Asks again until the agents process answers. Running out of time is a failure: a "no" would be final. */
-  const reach = <A>(call: Effect.Effect<A, AgentsUnavailable>, until = giveUp) =>
-    call.pipe(Effect.retry(Schedule.spaced("250 millis")), Effect.raceFirst(until));
+  /** Asks again until the agents process answers, also with a no, which is final. Running out of time is a failure: a "no" would be final. */
+  const reach = <A, E extends NoSession | AgentsUnavailable>(
+    call: Effect.Effect<A, E>,
+    until = giveUp,
+  ) =>
+    call.pipe(
+      Effect.retry({
+        while: ({ _tag }) => _tag === "AgentsUnavailable",
+        schedule: Schedule.spaced("250 millis"),
+      }),
+      Effect.raceFirst(until),
+    );
   // A step that fails is tried again only a few times, and after the last one nobody hands its prompt over until the project opens
   // the next time. So only an open that waits for the step makes it fail. Once the project is open the step waits as long as it takes.
   const whileOpening = Effect.raceFirst(
@@ -186,23 +195,26 @@ export const agentsHost = Effect.fnUntraced(function* (
     Effect.as(host.opened, Effect.never),
   ).pipe(Effect.flatten);
   /** Ends once this agent is told to end. Its step would use up all the time it has for that, waiting for nobody. */
-  const ending = Effect.fnUntraced(function* ({ agent }: Pick<Agent.TurnOperation, "agent">) {
-    const summoned = yield* side.summoned({ agent });
-    if (Option.isNone(summoned)) return yield* Effect.never;
-    const { name, id } = summoned.value.started;
-    const stream = ProcessLedger.streamOf(name);
-    for (;;) {
-      const { holder, life, revision } = yield* read((tx) =>
-        Result.map(ProcessLedger.registration(tx, name, id), ({ holder, life }) => ({
-          holder,
-          life,
-          revision: tx.head(stream).revision,
-        })),
-      );
-      if (holder?.id !== id || life.closing || life.stopping) return;
-      yield* unread(ledger.wait(stream, revision));
-    }
-  }, Effect.retry(Schedule.spaced("1 second")));
+  const ending = Effect.fnUntraced(
+    function* ({ agent }: Pick<Agent.TurnOperation, "agent">) {
+      const summoned = yield* side.summoned({ agent });
+      if (Option.isNone(summoned)) return yield* Effect.never;
+      const { name, id } = summoned.value.started;
+      const stream = ProcessLedger.streamOf(name);
+      for (;;) {
+        const { holder, life, revision } = yield* read((tx) =>
+          Result.map(ProcessLedger.registration(tx, name, id), ({ holder, life }) => ({
+            holder,
+            life,
+            revision: tx.head(stream).revision,
+          })),
+        );
+        if (holder?.id !== id || life.closing || life.stopping) return;
+        yield* unread(ledger.wait(stream, revision));
+      }
+    },
+    Effect.retry(Schedule.spaced("1 second")),
+  );
   return {
     turns: Agent.Turns.of({
       contract: Agent.operation,
@@ -213,9 +225,12 @@ export const agentsHost = Effect.fnUntraced(function* (
         ),
       retire: (start, how) => Effect.ignore(reach(ask.retire({ start, how }))),
     }),
-    /** Gives a prompt its name, which nobody hears before the project saved whose prompt it is. */
+    /**
+     * Gives a prompt its name, which nobody hears before the project saved whose prompt it is. One that was named twice, since an
+     * answer was lost, stays unused under the first name.
+     */
     issue: Effect.fnUntraced(function* (origin: Agent.Origin, request: Agent.PrivateRequest) {
-      const { reference } = yield* Effect.raceFirst(ask.issue({ origin, request }), giveUp);
+      const { reference } = yield* reach(ask.issue({ origin, request }));
       yield* unread(on(files.prompt({ reference, ...origin })));
       return { reference };
     }, Effect.withTracerEnabled(false)),
