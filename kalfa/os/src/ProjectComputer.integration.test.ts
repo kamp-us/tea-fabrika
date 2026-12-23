@@ -5,17 +5,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, readFileSync } from "node:fs";
-import {
-  copyFile,
-  cp,
-  mkdir,
-  mkdtemp,
-  readFile,
-  realpath,
-  rm,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
+import { copyFile, cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -40,8 +30,8 @@ const decode = Schema.decodeUnknownSync(Line);
 let temp = "";
 let kalfa = "";
 
-/** Builds the small project's own command from `root`, a checkout's `kalfa/os`, with this pack and the small project's config. */
-const build = async (root: string, output: string, pack = "src/fixtures/sample") => {
+/** Builds the small project's own command from `root`, a checkout's `kalfa/os`, with the small project's config. */
+const build = async (root: string, output: string) => {
   const child = spawn(
     process.execPath,
     [
@@ -52,7 +42,7 @@ const build = async (root: string, output: string, pack = "src/fixtures/sample")
       "--config",
       "src/fixtures/config.fab.ts",
       "--pack",
-      pack,
+      "src/fixtures/sample",
     ],
     { cwd: root, stdio: "inherit" },
   );
@@ -494,12 +484,9 @@ it("the kalfa of a checkout sets a project up, and says that it holds no program
   ]);
 }, 120_000);
 
-const aged = [
-  "from . use config",
-  "summon config as config",
-  "from /packs/sample use land",
-  "summon land as job",
-].join("\n");
+const aged = "from . use config\nsummon config as config\n" + start("job");
+/** A line for a script of the pack. A start file cannot start one yet. */
+const unstarted = "from /packs/sample use hello\nsummon hello as script\n";
 const age = (text: string) => `[delivery]\nreview-max-age = "${text}"\n`;
 const told = (said: readonly (typeof Line.Type)[]) =>
   said
@@ -508,8 +495,11 @@ const told = (said: readonly (typeof Line.Type)[]) =>
 /** The answers that the newest accepted start file was saved with. */
 const accepted = async (home: string) => {
   const rows = await rowsIn(home, "os/startup");
-  return rows.findLast(({ type }) => type === "activated")?.body;
+  return Activated(rows.findLast(({ type }) => type === "activated")?.body).record.answers;
 };
+const Activated = Schema.decodeUnknownSync(
+  Schema.Struct({ record: Schema.Struct({ answers: Schema.Array(Schema.Json) }) }),
+);
 
 // Plant for C5: read the settings after the rooms are made; pass the person's home on. For C7: take a new version each time.
 it("C5 C7 the project's own setting alone reaches its start file, a broken one stops serve and changes nothing, and a second serve repeats nothing", async () => {
@@ -520,15 +510,18 @@ it("C5 C7 the project's own setting alone reaches its start file, a broken one s
     writeFile(join(theirs, "kalfa.toml"), age(text), { mode: 0o600 });
   await person("7 seconds");
   await give(home, {
-    "start.fab": aged + "\n",
+    "start.fab": aged + unstarted,
     "kalfa.toml": settings("sample/one", jobs + age("40 seconds")),
   });
   await run(home, ...configure(home)).all(0);
   const first = run(home, ...serve);
-  expect(told(await first.upTo("ready"))).toEqual([
-    ["config", "started"],
-    ["job", "started"],
-  ]);
+  const lines = unstarted.trim().split("\n");
+  const refusals = lines.map((line) => [line, "refused"]);
+  const said = await first.upTo("ready");
+  expect(told(said)).toEqual([["config", "started"], ["job", "started"], ...refusals]);
+  expect(said.filter(({ status }) => status === "refused")).toMatchObject(
+    lines.map((line) => ({ line, reason: "Check the import or named summon." })),
+  );
   await first.kill();
   const answers = [
     {
@@ -540,20 +533,21 @@ it("C5 C7 the project's own setting alone reaches its start file, a broken one s
     },
   ];
   const saved = await accepted(home);
-  expect(saved).toMatchObject({ record: { answers } });
+  expect(saved).toEqual(answers);
   await person("soon");
   const second = run(home, ...serve);
   expect(told(await second.upTo("ready"))).toEqual([
     ["config", "running"],
     ["job", "running"],
+    ...refusals,
   ]);
   await second.stop();
-  expect(await accepted(home)).toMatchObject({ record: { answers } });
+  expect(await accepted(home)).toEqual(saved);
   // The refused file would also make a room and start another job.
   const before = await Promise.all(["os/startup", Tree.stream].map((name) => rowsIn(home, name)));
   const broken = settings("sample/one", jobs + age("soon"), room("hall", "follows = true"));
   await give(home, {
-    "start.fab": aged + "\nsummon land as late\n",
+    "start.fab": aged + "summon worker as late\n",
     "kalfa.toml": broken,
   });
   printed(home, ...configure(home, "d".repeat(40)));
@@ -566,54 +560,6 @@ it("C5 C7 the project's own setting alone reaches its start file, a broken one s
     before,
   );
 }, 120_000);
-
-// Plant: fail the whole load for one script.
-it("C9 a script that cannot be read is refused on its own line and the project opens, also after a newer kalfa changed the script", async () => {
-  // The next kalfa: the same project, with one script of the pack changed.
-  const pack = join(temp, "next", "sample");
-  await cp(join(os, "src/fixtures/sample"), pack, { recursive: true });
-  await copyFile(join(os, "package.json"), join(temp, "next", "package.json"));
-  await symlink(join(os, "node_modules"), join(temp, "next", "node_modules"));
-  const script = join(pack, "land.fab");
-  await writeFile(script, (await readFile(script, "utf8")).replace("as step", "as renamed"));
-  await build(os, join(temp, "newer"), pack);
-
-  const home = await paired("scripts");
-  await give(home, {
-    "start.fab": aged + "\nfrom /packs/sample use lost\nsummon lost as unread\n" + start("one"),
-    "kalfa.toml": settings("sample/one"),
-  });
-  await run(home, ...configure(home)).all(0);
-  const first = run(home, ...serve);
-  expect(told(await first.upTo("ready"))).toEqual([
-    ["config", "started"],
-    ["job", "started"],
-    ["from /packs/sample use lost", "refused"],
-    ["summon lost as unread", "refused"],
-    ["one", "started"],
-  ]);
-  await first.stop();
-  const older = kalfa;
-  kalfa = join(temp, "newer");
-  try {
-    const next = run(home, ...serve);
-    const said = await next.upTo("ready");
-    // The project's tree still lists the script as the older kalfa had it.
-    expect(said).toContainEqual({ state: "outdated", program: "/packs/sample/land" });
-    expect(told(said)).toEqual([
-      ["config", "running"],
-      ["from /packs/sample use land", "refused"],
-      ["summon land as job", "refused"],
-      ["from /packs/sample use lost", "refused"],
-      ["summon lost as unread", "refused"],
-      ["one", "waiting"],
-      ["job", "waiting"],
-    ]);
-    await next.stop();
-  } finally {
-    kalfa = older;
-  }
-}, 180_000);
 
 // Plant: let the death in the `init` fail the open. Each serve then says `refused` and ends, and no other program ever runs.
 it("L30 a start file's program whose init throws is refused by name, and the project and its other programs run, now and at the next serve", async () => {

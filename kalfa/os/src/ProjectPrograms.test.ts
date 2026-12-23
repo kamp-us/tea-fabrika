@@ -3,7 +3,6 @@ import { builtinModules } from "node:module";
 import * as path from "node:path";
 
 import { expect, expectTypeOf, it } from "@effect/vitest";
-import { TreeRefused } from "@kalfa/kernel";
 import { EntryId, Ledger, type LedgerAdmission } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
 import { ProcessLedger } from "@kalfa/program/ledger";
@@ -12,8 +11,7 @@ import { Arbitrary, Context, Effect, Layer, Result, Schema } from "effect";
 import * as esbuild from "esbuild";
 
 import * as config from "./fixtures/config.fab.ts";
-import * as review from "./fixtures/sample/review.fab.ts";
-import { interpreter } from "./InstalledBindings.ts";
+import * as worker from "./fixtures/sample/worker.fab.ts";
 import type { ProjectHost } from "./node.ts";
 import { native, script, version } from "./Pack.test-support.ts";
 import type { PackRefused } from "./Pack.ts";
@@ -26,8 +24,6 @@ import {
   type ProjectPrograms,
 } from "./Project.ts";
 import { lines } from "./ProjectLines.ts";
-import { draws, fixture } from "./Tree.test-support.ts";
-import { Tree } from "./Tree.ts";
 
 const root = path.dirname(import.meta.dirname);
 /** Bundles an entry the way a Worker is bundled, and answers what it still imports and which files it carries. */
@@ -56,8 +52,6 @@ const bundled = async (code: string) => {
 it("L10 the shared part carries no Node module but node:crypto, and no compiler", async () => {
   const { left, files } = await bundled('export * from "./src/Project.ts";');
   expect(files).toContain("src/ProjectStart.ts");
-  // The part that turns a pack's scripts into programs too. A host brings the runner that it installs.
-  expect(files).toContain("src/Script.ts");
   expect(left.filter((name) => name !== "node:crypto" && name !== "crypto")).toEqual([]);
   expect(files.filter((file) => /esbuild|\/typescript\/|src\/build-(?!pack)/u.test(file))).toEqual(
     [],
@@ -114,7 +108,7 @@ it.effect.prop(
       for (const own of [version(first), version(first + apart)]) {
         const { answers, changes, installation } = yield* prepare<string>(
           {
-            packs: [{ name: "sample", files: [native("review", review)] }],
+            packs: [{ name: "sample", files: [native("worker", worker)] }],
             hosts: [],
             config: {
               file: { version: own, load: Effect.succeed({ ...config, version: own }) },
@@ -139,7 +133,7 @@ it.effect.prop(
           entry: { kind: "program", name: "config", id: own },
         });
         // The pack comes with it, unchanged.
-        expect(installation.entries.has("/packs/sample/review")).toBe(true);
+        expect(installation.entries.has("/packs/sample/worker")).toBe(true);
         expect(yield* answers("here")).toMatchObject([{ version: own, answer: "here" }]);
       }
     }),
@@ -177,77 +171,6 @@ it.effect.each<{
     );
     expect(error).toMatchObject({ _tag: "ProjectRefused", reason: lines.notLoaded });
   }),
-);
-
-// C12. Every read of the rooms may be the one that fails. Plant: leave out a script for any failure.
-it.effect.prop(
-  "C12 property: a storage failure while the scripts load stops the open as a storage failure, and a script that cannot be read is only left out",
-  {
-    ...draws,
-    at: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 99 }))),
-  },
-  ({ at, ...draw }) =>
-    Effect.gen(function* () {
-      const f = yield* fixture(draw);
-      const own = version(7);
-      const project = yield* prepare(
-        {
-          packs: [
-            {
-              name: "sample",
-              files: [
-                native("review", review),
-                script(
-                  "land",
-                  "use @config\nfrom . use review\nargs --reviewMaxAge = @config.reviewMaxAge\nreview --age $reviewMaxAge as step",
-                ),
-                script("bad", "from . use absent\nabsent as step"),
-              ],
-            },
-          ],
-          hosts: [],
-          config: {
-            file: { version: own, load: Effect.succeed({ ...config, version: own }) },
-            answers: () => Effect.succeed([]),
-          },
-        },
-        limits,
-      );
-      for (const change of project.changes) yield* f.change(change);
-      const tree = yield* f.browser();
-      const source = "from . use config\nsummon config as config";
-      /** Loads the scripts over the project's rooms, where the read with this number fails. */
-      const load = Effect.fnUntraced(function* (failing?: number, ledger = f.ledger) {
-        let reads = 0;
-        const read = <A>(ask: Effect.Effect<A, TreeRefused>) =>
-          Effect.suspend(() =>
-            reads++ === failing ? Effect.fail(new TreeRefused({ reason: "unavailable" })) : ask,
-          );
-        const loaded = project.withScripts({ interpreter: yield* interpreter, source }).pipe(
-          Effect.provideService(Ledger, ledger),
-          Effect.provideService(
-            Tree,
-            Tree.of({
-              open: (path) => read(tree.open(path)),
-              resume: (from) => read(tree.resume(from)),
-              check: (room, access) => read(tree.check(room, access)),
-            }),
-          ),
-        );
-        return { loaded: yield* Effect.result(loaded), reads };
-      });
-      const { loaded, reads } = yield* load();
-      const names = Result.map(loaded, ({ entries }) =>
-        [...entries.keys()].filter((name) => name.startsWith("/packs/")).toSorted(),
-      );
-      expect(names).toEqual(Result.succeed(["/packs/sample/land", "/packs/sample/review"]));
-      const storage = Result.fail(
-        expect.objectContaining({ _tag: "OpenFailed", reason: "storage" }),
-      );
-      expect((yield* load(at % reads)).loaded).toMatchObject(storage);
-      const broken = Ledger.of({ ...f.ledger, transaction: () => Effect.die(new Error("disk")) });
-      expect((yield* load(undefined, broken)).loaded).toMatchObject(storage);
-    }).pipe(Effect.scoped),
 );
 
 const names = ["a", "b", "c", "d"] as const;
