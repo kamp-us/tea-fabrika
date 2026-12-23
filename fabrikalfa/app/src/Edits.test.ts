@@ -1474,9 +1474,9 @@ const desk = Effect.fnUntraced(function* (world: World, tests?: readonly string[
   let ask = yield* opened;
   type Data = Parameters<typeof ask>[0]["data"];
   /** Hands over one request, and gives its answer as a fiber. */
-  const start = (kind: "write" | "fix" | "check", id: string, data: Data) =>
+  const start = (kind: "write" | "fix" | "check", id: string, data: Data, saved = data) =>
     Effect.flatMap(
-      Effect.suspend(() => ask({ kind, id, by, data })),
+      Effect.suspend(() => ask({ kind, id, by, data, saved })),
       (answer) => Effect.forkChild(answer as Effect.Effect<unknown>),
     );
   const end = (fiber: Fiber.Fiber<unknown>) =>
@@ -1491,7 +1491,9 @@ const desk = Effect.fnUntraced(function* (world: World, tests?: readonly string[
     end,
     fix: (id: string, notes?: string) => Effect.flatMap(startFix(id, notes), end),
     write: (id: string) => Effect.flatMap(startWrite(id), end),
-    startCheck: (id: string, edit: Edit) => start("check", id, { edit }),
+    /** `saved` is the edit that the saved message names, when that is another one. */
+    startCheck: (id: string, edit: Edit, saved = edit) =>
+      start("check", id, { edit }, { edit: saved }),
     /** The step of another job asks. */
     strange: (id: string, job: typeof made, edit: Edit) =>
       Effect.flatMap(
@@ -2257,46 +2259,57 @@ const fixes = Effect.fnUntraced(function* (count: number) {
   }
   return { world, at, edits: edits.map(({ edit }) => edit) };
 });
-// Law V3. Plants: let each check go on by itself; wait only for the checks that came earlier in this life; begin again with the last one asked.
+// Law V3. Plants: let each check go on by itself; wait only for the checks that this life was handed earlier.
 it.effect.prop(
-  "V3 the checks of one step are saved in the order they were asked, however often a look at the worktree fails and in whatever order a new life hands them over",
+  "V3 the checks of one step are saved in the order they were asked, however often the first look at the worktree fails and in whatever order a new life hands them over",
   {
-    looks: Schema.Array(Schema.Literals([0, 1, 2, 3])).check(
-      Schema.isMinLength(2),
-      Schema.isMaxLength(4),
-    ),
+    count: Schema.Literals([2, 3, 4]),
+    fails: Schema.Literals([0, 1, 2, 3]),
+    /** The project stops before any answer. */
     stops: Schema.Boolean,
-    turned: Schema.Boolean,
+    /** Time passes after each one that is handed over. */
+    slow: Schema.Boolean,
+    /** The order in which a new life hands them over: each check goes in front of so many of the ones before it. */
+    places: Schema.Tuple([
+      Schema.Literals([0, 1, 2, 3]),
+      Schema.Literals([0, 1, 2, 3]),
+      Schema.Literals([0, 1, 2, 3]),
+      Schema.Literals([0, 1, 2, 3]),
+    ]),
   },
-  ({ looks, stops, turned }) =>
+  ({ count, fails, stops, slow, places }) =>
     Effect.gen(function* () {
-      const { world, at, edits } = yield* fixes(looks.length);
-      const ids = looks.map((_, n) => "c" + n);
-      world.hitches.push(...looks.flatMap((n) => often("container", n)));
+      const { world, at, edits } = yield* fixes(count);
+      const asked = edits.map((edit, n) => ["c" + n, edit] as const);
+      const handed = [...asked];
       if (stops) {
-        // The first look is held back until the project stops, so nothing is answered in this life.
-        world.hitches.unshift(...often("container", 4 - looks[0]!));
-        for (const [n, id] of ids.entries()) yield* at.startCheck(id, edits[n]!);
-        yield* TestClock.adjust("1 second");
+        // No look comes to an end in this life, since the clock stands still after a failed one.
+        world.hitches.push(...often("container", count));
+        for (const [id, edit] of asked) yield* at.startCheck(id, edit);
+        for (let n = 0; n < 50; n++) yield* Effect.yieldNow;
         yield* at.restart;
+        expect(yield* checked(world)).toEqual([]);
         world.hitches.length = 0;
-        world.hitches.push(...looks.flatMap((n) => often("container", n)));
+        handed.length = 0;
+        for (const [n, each] of asked.entries())
+          handed.splice(Math.max(0, handed.length - places[n]!), 0, each);
       }
-      const order = [...ids.entries()];
-      const handed = yield* Effect.forEach(
-        stops && turned ? order.toReversed() : order,
-        ([n, id]) => at.startCheck(id, edits[n]!),
+      world.hitches.push(...often("container", fails));
+      const answers = yield* Effect.forEach(handed, ([id, edit]) =>
+        Effect.tap(at.startCheck(id, edit), () => (slow ? settle : Effect.void)),
       );
-      for (const each of handed) expect(yield* at.end(each)).toMatchObject({ _tag: "verified" });
+      for (const each of answers) expect(yield* at.end(each)).toMatchObject({ _tag: "verified" });
       expect(yield* checked(world)).toEqual(edits.map(({ request }) => request));
     }).pipe(Effect.scoped),
-  { arbitrary: { runs: runsFor({ fast: 15, full: 150 }) } },
+  { arbitrary: { runs: runsFor({ fast: 25, full: 250 }) } },
 );
 
 /** What can end a check with no yes, or leave it with nobody to tell, and what the next check is told then. */
 const DEAD: readonly {
   readonly what: string;
-  readonly dies: (world: World) => Effect.Effect<unknown, unknown>;
+  readonly dies?: (world: World) => Effect.Effect<unknown, unknown>;
+  /** The saved message names another edit than the one it was handed over with. */
+  readonly forged?: true;
   readonly next?: object;
 }[] = [
   {
@@ -2309,6 +2322,7 @@ const DEAD: readonly {
     dies: (world) => Effect.sync(() => world.script.ended.add("c1")),
     next: { _tag: "verified" },
   },
+  { what: "it is not the saved request", forged: true, next: { _tag: "verified" } },
   {
     what: "the words of its ticket changed",
     dies: (world) => world.reword,
@@ -2323,12 +2337,12 @@ const DEAD: readonly {
 // Law V4. Plants: wait until the earlier check is answered, and not only worked out; let the checks of every step wait in one line.
 it.effect.each(DEAD)(
   "V4 a check does not wait for good behind one that cannot say yes, and never behind one of another step: $what",
-  ({ dies, next }) =>
+  ({ dies, forged, next }) =>
     Effect.gen(function* () {
       const { world, at, edits } = yield* fixes(2);
       const stranger = yield* world.job(40, world.before, false);
-      yield* dies(world);
-      yield* at.startCheck("c1", edits[0]!);
+      if (dies) yield* dies(world);
+      yield* at.startCheck("c1", edits[0]!, forged && edits[1]!);
       const later = yield* at.startCheck("c2", edits[1]!);
       if (next) {
         // The other step is told while no time has passed for a worktree that is looked at again.
