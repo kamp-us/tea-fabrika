@@ -285,7 +285,7 @@ it.effect.prop(
 );
 
 for (const when of ["the review", "the merge"] as const)
-  // Plants: read held as gone; look at the host for a held process.
+  // Plants: read held as gone; look at the host for a held process; look again each poll while it is held.
   it.effect.prop(
     `D11 a process that is down when ${when} comes asks nothing of the host and is told nothing, without access too, and once when it is back`,
     { without: flag },
@@ -304,12 +304,13 @@ for (const when of ["the review", "the merge"] as const)
           const before = yield* app.told(target);
           yield* app.fall(target);
           if (without) yield* app.team.close;
-          yield* looked(app);
-          const looks = app.looks();
+          yield* Effect.sleep(Duration.times(poll, 8));
+          const [looks, reads] = [app.looks(), app.reads()];
           if (early) yield* f.approve(change, c1);
           const m1 = early ? undefined : yield* f.merge;
-          yield* looked(app);
+          yield* Effect.sleep(Duration.times(poll, 16));
           expect(app.looks()).toBe(looks);
+          expect(app.reads(), "it waits for the process's facts, not for a clock").toBe(reads);
           expect(yield* app.rows).not.toContain("landed");
           expect(yield* app.told(target)).toEqual(before);
           expect(f.sends()).toBe(early ? 0 : 1);
@@ -326,6 +327,50 @@ for (const when of ["the review", "the merge"] as const)
       ),
     depth,
   );
+
+// Plant: read held as gone, and the first one's work ends while it is down.
+it.effect.prop(
+  "D12 while one process is down another is told of the landing, and the first hears of it once when it is back, though its question is sent again around the restart",
+  { again: Arbitrary.schema(Schema.Literals(["while down", "once back", "both"])) },
+  ({ again }) =>
+    live(
+      Effect.gen(function* () {
+        const f = yield* scene();
+        const { change, c1 } = yield* f.change({ [workflow]: "on: push\n" });
+        yield* f.approve(change, c1);
+        const app = yield* f.open("caller");
+        const first = yield* app.start("deliver as first");
+        yield* ask(app, first.to, "d1", c1);
+        yield* app.shows(first.target, queued(c1));
+        const before = yield* app.told(first.target);
+        yield* Effect.repeat(Effect.sleep("5 millis"), {
+          until: () => app.questions.length > before.length,
+        }).pipe(Effect.timeout("8 seconds"));
+        const question = app.questions.at(-1)!;
+        const resend = app
+          .follow(question)
+          .pipe(Effect.provideService(ProcessLedger.Recipient, first.target.id));
+        yield* app.fall(first.target);
+        const second = yield* app.start("deliver as second");
+        yield* ask(app, second.to, "d2", c1, "observe");
+        yield* app.shows(second.target, queued(c1));
+        const m1 = yield* f.merge;
+        yield* once(app, second.target, m1, f.caller);
+        if (again !== "once back") yield* resend;
+        yield* Effect.sleep(Duration.times(poll, 8));
+        expect(yield* app.told(first.target), "nothing while it is down").toEqual(before);
+        yield* app.rise(first.target);
+        if (again !== "while down") yield* resend;
+        yield* Effect.repeat(Effect.andThen(Effect.sleep("5 millis"), app.told(first.target)), {
+          until: (all) => all.length > before.length,
+        }).pipe(Effect.timeout("8 seconds"));
+        yield* Effect.sleep(Duration.times(poll, 8));
+        expect(yield* app.told(first.target), "once").toEqual([...before, landed(m1)]);
+        expect([f.sends(), f.entries()]).toEqual([1, 1]);
+      }),
+    ),
+  depth,
+);
 
 // Plant: send for `observe`.
 it.effect.prop(

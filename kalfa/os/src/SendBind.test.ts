@@ -1,13 +1,16 @@
 import { expect, it } from "@effect/vitest";
 import { type Entry, Ledger, Revision, StorageFailed } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
-import { ProcessLedger } from "@kalfa/program/ledger";
+import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Effect, Fiber, Option, Redacted, Schema, Stream } from "effect";
+import { Arbitrary, Effect, Fiber, Option, Redacted, Schema, Stream } from "effect";
+import { TestClock } from "effect/testing";
 
 import { delivery } from "./node.test-support.ts";
+import { many } from "./RestartOffer.test-support.ts";
 import { id, lab, read, wrap } from "./Send.test-support.ts";
-import { acceptedOn, askers, Decision, sentTo } from "./Send.ts";
+import { acceptedOn, answering, askers, Decision, sentTo } from "./Send.ts";
+import { quiet } from "./StartActs.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 type Draw = { id: number; word: number; order: boolean };
@@ -205,6 +208,16 @@ const teamed = Effect.fnUntraced(function* (draw: Draw) {
       { name, version },
     )(delivery(id)).pipe(Effect.provideService(ProcessLedger.Recipient, recipient));
   };
+  /** Who the answer to this message goes to, once somebody can take it. */
+  const answered = (
+    ledger: Ledger["Service"],
+    held?: (process: typeof Process.Name.Type) => Effect.Effect<void>,
+  ) =>
+    answering(
+      ledger,
+      { project: f.project, place: f.computer },
+      { name: "text", version: "version" },
+    )(delivery(answer.entry), held).pipe(Effect.provideService(ProcessLedger.Recipient, to.id));
   /** The accepted messages of this program, or of another name or version, as this Ledger tells them. */
   const list = (
     other: {
@@ -242,6 +255,7 @@ const teamed = Effect.fnUntraced(function* (draw: Draw) {
     lose,
     regain: f.grant(room, "user"),
     ask,
+    answered,
     list,
     listed,
     steps,
@@ -563,4 +577,165 @@ it.effect.prop(
       expect(back.sent.map((each) => each.to.standing)).toEqual(["live", "live"]);
     }).pipe(Effect.scoped),
   { arbitrary: { runs: runsFor({ fast: 15, full: 60 }) } },
+);
+
+// Plants: look again on a clock while it is held; leave a held asker for ended.
+it.effect.prop(
+  "SB9 who answers a held process waits for that process's own facts, is told its name once, and looks no more often over days than over a second",
+  {
+    ...draws,
+    days: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 9 }))),
+  },
+  ({ days, ...draw }) =>
+    Effect.gen(function* () {
+      const { ledger, lose, regain, answered, steps, listed, stored } = yield* teamed(draw);
+      const { process } = listed[0]!;
+      let looks = 0;
+      const counted = Ledger.of({
+        ...ledger,
+        transaction: (step) => Effect.suspend(() => (looks++, ledger.transaction(step))),
+      });
+      const held: string[] = [];
+      const ask = answered(counted, (name) => Effect.sync(() => void held.push(name)));
+      expect(yield* ask, "up").toEqual({ _tag: "Live", message: stored, process });
+      expect(held).toEqual([]);
+      yield* steps.down;
+      const waits = yield* Effect.forkChild(ask);
+      yield* quiet;
+      yield* steps.end;
+      yield* quiet;
+      expect(held, "two facts, one word").toEqual([process]);
+      const before = looks;
+      for (let day = 0; day < days; day++) {
+        yield* TestClock.adjust("1 day");
+        yield* quiet;
+      }
+      expect(looks, "a hold costs no looks").toBe(before);
+      // Its access is no fact of the process, so losing it wakes nobody.
+      yield* lose;
+      yield* quiet;
+      expect(waits.pollUnsafe(), "still held").toBeUndefined();
+      yield* steps.back;
+      expect(yield* Fiber.join(waits), "back, no access").toEqual({
+        _tag: "Lost",
+        message: stored,
+        process,
+      });
+      yield* regain;
+      expect(yield* ask, "back").toEqual({ _tag: "Live", message: stored, process });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: read the entry with a decode that throws, and the wait for it never ends.
+it.effect.prop(
+  "SB9 a saved entry that is no message to this process has nobody waiting, and a failed read of it is still a failed read",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { ledger, ask, answered, listed, stored } = yield* teamed(draw);
+      const inbox = InboxLedger.streamOf(listed[0]!.process);
+      const over = (alter: (entry: Entry) => Entry) =>
+        wrap(ledger, (tx) => ({
+          ...tx,
+          get: (stream, key) =>
+            stream === inbox ? Option.map(tx.get(stream, key), alter) : tx.get(stream, key),
+        }));
+      expect(yield* ask({ ledger: over((entry) => entry) })).toEqual({
+        _tag: "Live",
+        message: stored,
+      });
+      const { to, ...rest } = Schema.decodeUnknownSync(
+        Schema.StructWithRest(Schema.Struct({ to: Schema.Record(Schema.String, Schema.Json) }), [
+          Schema.Record(Schema.String, Schema.Json),
+        ]),
+      )((yield* read(ledger, inbox)).find(({ id }) => String(id) === listed[0]!.id)!.body);
+      const damaged: Readonly<Record<string, (entry: Entry) => Entry>> = {
+        "another type": (entry) => ({ ...entry, type: "note" }),
+        "no body": (entry) => ({ ...entry, body: null }),
+        "a missing field": (entry) => ({ ...entry, body: rest }),
+        "another process": (entry) => ({
+          ...entry,
+          body: { ...rest, to: { ...to, id: crypto.randomUUID() } },
+        }),
+      };
+      for (const [name, alter] of Object.entries(damaged)) {
+        expect(yield* ask({ ledger: over(alter) }), name).toEqual({ _tag: "Gone" });
+        expect(yield* answered(over(alter)), name).toEqual({ _tag: "Gone" });
+      }
+      const broken = over(() => {
+        throw new Error("the disk");
+      });
+      expect((yield* Effect.flip(ask({ ledger: broken }))).reason).toBe("unavailable");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: read how far the process's facts go in a transaction of its own.
+it.effect.prop(
+  "SB9 a fact saved right after any read of a look is answered with no time passing",
+  {
+    ...draws,
+    by: Arbitrary.schema(Schema.Literals(["back", "stop"])),
+    last: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 9 }))),
+  },
+  ({ by, last, ...draw }) =>
+    Effect.gen(function* () {
+      const { ledger, answered, steps, listed, stored } = yield* teamed(draw);
+      yield* steps.down;
+      yield* steps.end;
+      let reads = 0;
+      let after = 0;
+      const saves = Ledger.of({
+        ...ledger,
+        transaction: (step) =>
+          Effect.tap(ledger.transaction(step), () =>
+            Effect.suspend(() => (++reads === after ? Effect.orDie(steps[by]) : Effect.void)),
+          ),
+      });
+      const holds = yield* Effect.forkChild(answered(saves));
+      yield* quiet;
+      yield* Fiber.interrupt(holds);
+      expect(reads, "a held look reads").toBeGreaterThan(0);
+      // Counted from the last read of a look, since the one that finds it held comes last.
+      after = reads - (last % reads);
+      reads = 0;
+      const waits = yield* Effect.forkChild(answered(saves));
+      yield* quiet;
+      expect(waits.pollUnsafe(), "answered").toBeDefined();
+      expect(yield* Fiber.join(waits)).toEqual(
+        by === "back"
+          ? { _tag: "Live", message: stored, process: listed[0]!.process }
+          : { _tag: "Gone" },
+      );
+    }).pipe(Effect.scoped),
+  many,
+);
+
+it.effect.prop(
+  "SB9 a stop or a release ends the wait for a held process at once, and a Ledger that fails while it waits is a failed read",
+  { ...draws, by: Arbitrary.schema(Schema.Literals(["stop", "release", "outage"])) },
+  ({ by, ...draw }) =>
+    Effect.gen(function* () {
+      const { ledger, answered, steps } = yield* teamed(draw);
+      yield* steps.down;
+      yield* steps.end;
+      const cause = Redacted.make(new Error("down"));
+      const broken = Ledger.of({
+        ...ledger,
+        wait: () => Effect.fail(new StorageFailed({ cause })),
+      });
+      const waits = yield* Effect.forkChild(
+        Effect.result(answered(by === "outage" ? broken : ledger)),
+      );
+      yield* quiet;
+      if (by !== "outage") {
+        expect(waits.pollUnsafe(), "it waits").toBeUndefined();
+        yield* steps[by];
+      }
+      const ended = yield* Fiber.join(waits);
+      if (by === "outage") expect(ended).toMatchObject({ failure: { reason: "unavailable" } });
+      else expect(ended).toMatchObject({ success: { _tag: "Gone" } });
+    }).pipe(Effect.scoped),
+  depth,
 );
