@@ -9,6 +9,8 @@ import { ProgramVersion } from "@kalfa/os/version";
 import { Effect, FileSystem, Layer, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
+import type * as PlanWork from "./PlanWork.test-support.ts";
+
 // Keep Node's versioned module and the host in a single ESM graph, outside Vitest's module cache.
 const load = createRequire(import.meta.url);
 const { buildPacks }: typeof import("./Packs.ts") = load("./Packs.ts");
@@ -150,7 +152,7 @@ it.effect(
     }).pipe(Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto))),
 );
 
-const { scene }: typeof import("./PlanWork.test-support.ts") = load("./PlanWork.test-support.ts");
+const { scene }: typeof PlanWork = load("./PlanWork.test-support.ts");
 // Plants: give `plan_work` a fifth event; make its `by` text.
 it.effect(
   "B3 scenario: a typed plan takes @scribe, and a typed answer reaches the planner's question and ends in the plan",
