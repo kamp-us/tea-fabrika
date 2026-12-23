@@ -68,7 +68,8 @@ it.effect.prop(
         Program.deliver(wake, { id }),
         Program.deliver(wake, { id: Program.DeliveryId.make(id + "-again") }),
       ).pipe(
-        program(args),
+        // SAFETY: the program's own type says that a flag is always there. Its schema, which is what reads the args, lets it be left out.
+        program(args as typeof args & { readonly yes: true }),
         Stream.runCollect,
         Effect.provideService(approve.Approvals, host),
         Effect.provide(Journal.layerMemory),

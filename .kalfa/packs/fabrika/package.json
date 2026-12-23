@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./index.ts",
+    "./approve": "./approve.fab.ts",
     "./changerequest": "./changerequest.fab.ts",
     "./ci": "./ci.fab.ts",
     "./deliver": "./deliver.fab.ts",
