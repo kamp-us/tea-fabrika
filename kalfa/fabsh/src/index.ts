@@ -10,6 +10,7 @@ export {
   checkGiven,
   checkScript,
   inspectScript,
+  inspectWithin,
   importPath,
   type ScriptFile,
 } from "./Script.ts";

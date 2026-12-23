@@ -89,8 +89,17 @@ function later({ to }: Edge, ends: Ends) {
   return ` ${what}, type ${line.join(" ")}`;
 }
 
-/** What the sender alone reads when a line did not connect. `actor` is the step that could not be read. */
-export function refusal(reason: Reason, edge: Edge, ends: Ends, actor = edge.from.actor) {
+/**
+ * Why nothing is checked beside a typed line that does not pass its own check. That line can stand in a room its reader may not see, so this
+ * names no step and no room.
+ */
+export const uncheckable =
+  "a line typed in a room does not pass its own check, so nobody can say whether this makes a loop with it. In that room, disconnect takes it out.";
+/**
+ * What the sender alone reads when a line did not connect. `actor` is the step of its own room that could not be read. Without one, a line of this
+ * or another room does not pass its own check.
+ */
+export function refusal(reason: Reason, edge: Edge, ends: Ends, actor?: string) {
   const why = {
     ended: () => `@${edge.from.actor} already finished.${later(edge, ends)}`,
     NoProcess: () => "one of its processes is not in this room any more.",
@@ -99,7 +108,8 @@ export function refusal(reason: Reason, edge: Edge, ends: Ends, actor = edge.fro
     cycle: () => "this can repeat without an end. Add a limit, such as max 1.",
     size: () =>
       "too many connected steps to check. Stop a job you no longer need, then type it again.",
-    unread: () => `@${actor} can't be read right now · type the line again`,
+    unread: () =>
+      actor === undefined ? uncheckable : `@${actor} can't be read right now · type the line again`,
   }[reason];
   return "not connected · " + why();
 }

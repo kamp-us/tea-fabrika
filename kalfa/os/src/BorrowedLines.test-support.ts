@@ -16,6 +16,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
+import type { Edge } from "./ConnectionWords.ts";
 import { Script } from "./index.ts";
 import { version } from "./Pack.test-support.ts";
 import { roomName } from "./Pause.ts";
@@ -408,6 +409,8 @@ export const world = Effect.fnUntraced(function* (
   const nameless = new Set<number>();
   /** What each answer to a typed line read. */
   const surveyed: string[][] = [];
+  /** While this is set, no room saves anything more, so none takes a word. */
+  let asleep: Deferred.Deferred<void> | undefined;
   /** While this is set, the host does not get to close the process of that name. */
   let closing: { readonly name: string; readonly opened: Deferred.Deferred<void> } | undefined;
   const more: More = {
@@ -524,6 +527,8 @@ export const world = Effect.fnUntraced(function* (
     remote: (runner) => ({
       ...runner,
       append: (name: string, key: EntryId, entry: NewEntry, options) => {
+        if (asleep && name.startsWith("journal/rooms/"))
+          return Effect.andThen(Deferred.await(asleep), Effect.interrupt);
         const about = JSON.stringify(entry.body);
         const nobody =
           name.startsWith("journal/") &&
@@ -855,6 +860,10 @@ export const world = Effect.fnUntraced(function* (
         Effect.map(over(to), (done) => (done ? Option.some(true) : Option.none())),
       );
     }),
+    /** From here on no room takes a word, until the host opens again. */
+    sleep: Effect.sync(() => {
+      asleep = Deferred.makeUnsafe<void>();
+    }),
     /** From here on the host stops at this point. The answer waits until it is there. */
     stopAt: (point: Point) =>
       Effect.suspend(() => {
@@ -880,16 +889,14 @@ export const world = Effect.fnUntraced(function* (
     }),
     /** Open the host again after a stop. */
     revive: Effect.suspend(() => {
-      const held = stop;
+      const held = stop ? stop.go : asleep;
       stop = undefined;
+      asleep = undefined;
       // What waits at a stop breaks off once the host is closing. Otherwise the host gives it five real seconds to end first.
       return f.reopen(
         undefined,
         held &&
-          Effect.andThen(
-            Effect.repeat(Effect.yieldNow, { times: 200 }),
-            Deferred.interrupt(held.go),
-          ),
+          Effect.andThen(Effect.repeat(Effect.yieldNow, { times: 200 }), Deferred.interrupt(held)),
       );
     }),
   };
@@ -906,6 +913,35 @@ export const roomFor = Effect.fnUntraced(function* (
     for (const relation of ["reader", "writer", "user"]) yield* f.grant(id, relation, who);
   return { room: id, path: "/public/" + id };
 });
+/** The room's own process that started this one. */
+export const flowIn = (f: World, job: To) =>
+  f.ledger.transaction(
+    (tx) =>
+      Result.getOrThrow(ProcessLedger.registration(tx, job.name, job.id)).original!.parent!.id!,
+  );
+/** Save one more typed line in the room of this flow, made from its first one, without any check. An older build could have saved it. */
+export const saveLine = Effect.fnUntraced(function* (
+  f: World,
+  flow: string,
+  key: string,
+  change: (first: Edge) => Edge,
+) {
+  const stream = "os/connections/" + flow;
+  const [row] = yield* read(f.ledger, stream);
+  const body = row!.body as never as { send: { issuer: string }; result: { edge: Edge } };
+  const send = { ...body.send, local: Program.DeliveryId.make(key) };
+  const result = { ...body.result, edge: change(body.result.edge) };
+  yield* f.saving.append(stream, keyOf(send as never), {
+    type: row!.type,
+    body: { ...body, send, entry: key, contributors: f.owner, result } as never,
+  });
+});
+/** The same for a line that is a loop by itself, which no build of today accepts. */
+export const spoil = (f: World, flow: string) =>
+  saveLine(f, flow, "bad", ({ to, ...edge }) => {
+    const { id, actor } = to as Pick<Edge["from"], "id" | "actor">;
+    return { ...edge, to, from: { ...edge.from, id, actor, event: "synced" } };
+  });
 export type Ends = Effect.Success<ReturnType<World["endsOf"]>>;
 
 /**

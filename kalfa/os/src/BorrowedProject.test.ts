@@ -133,3 +133,50 @@ for (const [kind, what] of [
       }).pipe(Effect.scoped),
     times,
   );
+
+/** It asks before it does what the process says. */
+const asking = `from ./tickets use sync_log
+use @provider
+inputs confirm log.confirm
+sync_log as log
+@provider: synced -> ? -> @log.confirm`;
+// Plant: look for the borrowed processes among the ones that the line named.
+it.effect.prop(
+  "Q5 a question reads the same whether the line named the process behind a role or the start file did, and hides the same from who may not read its room",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, { asking });
+      const { room } = yield* roomFor(f, "there" + draw.id, f.me);
+      const board = (yield* summon(f, "first", { provider: ["provider", room] })).provider!;
+      const by = f.owner;
+      const jobs = [
+        ["named", yield* f.start("asking with { provider: @board } as named", { board }, { by })],
+        ["filled", yield* f.start("asking as filled", {}, { by })],
+      ] as const;
+      yield* f.still;
+      yield* f.tell(board.to, "synced", 1, by);
+      yield* f.still;
+      const asks = Effect.fnUntraced(function* (who: typeof f.guest) {
+        const prompt = yield* (yield* f.as(who)).prompt({});
+        const shown: string[][] = [];
+        for (const [name, { id }] of jobs) {
+          const reply = yield* prompt.submit({ source: `@${name} confirm --update 7`, look: true });
+          if (reply._tag !== "confirmationRequired" || !reply.question)
+            return yield* Effect.die(JSON.stringify(reply));
+          const { details } = reply.question;
+          shown.push(
+            details.map((t) => t.replaceAll(id.slice(0, 8), "id").replaceAll(name, "job")),
+          );
+        }
+        const [first, second] = shown;
+        expect(second).toEqual(first);
+        return first!;
+      });
+      expect((yield* asks(by))[1]).toBe("Job id · asked by provider, synced");
+      expect(yield* asks(f.guest)).toEqual([
+        "You can't answer this. It can do something you may not see.",
+      ]);
+    }).pipe(Effect.scoped),
+  times,
+);

@@ -411,7 +411,10 @@ it.live(
                   ? { job: a.ids.job, turn: turns.first, commits: named["the first two"]! }
                   : { job: b.ids.job, turn: turns.beas, commits: named["all of another"]! };
               const opened = yield* ask(job, from, { _tag: "propose", data: { ...own, base } });
-              expect(opened, who).toMatchObject({ name: "pushed", data: { turn: own.turn } });
+              expect(opened, who).toMatchObject({
+                name: "pushed",
+                data: { asker: { turn: own.turn } },
+              });
               const parent = (opened as { data: { commit: string } }).data.commit;
               for (const each of refusals(job))
                 expect(
@@ -429,7 +432,7 @@ it.live(
               };
               expect(yield* ask(job, from, { _tag: "push", data: fix }), who).toMatchObject({
                 name: "pushed",
-                data: { turn: turns.again },
+                data: { asker: { turn: turns.again } },
               });
               expect(yield* tip(branch), who).toEqual(trees(1));
             }

@@ -18,6 +18,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { type Context, Effect, Equal, Option, Result, Schema } from "effect";
 
 import { type Borrowed, BorrowedList, launched, lend, standingOf, versionOf } from "./Bindings.ts";
+import { uncheckable } from "./ConnectionWords.ts";
 import { flowOf, roomName } from "./Pause.ts";
 import type { Inspected, Occurrence, Saved } from "./ScriptDecision.ts";
 import { rows } from "./TreeLedger.ts";
@@ -27,10 +28,9 @@ const To = ProcessLedger.Addressed.fields.to;
 type To = typeof To.Type;
 type Paths = Parameters<typeof checkPaths>[0];
 type Route = Paths["routes"][number];
+type Options = NonNullable<Parameters<typeof checkPaths>[1]>;
 /** One set of lines that runs beside others, as the checker reads it. */
-export type Connection = NonNullable<
-  NonNullable<Parameters<typeof checkPaths>[1]>["existing"]
->[number];
+export type Connection = NonNullable<Options["existing"]>[number];
 
 export const STREAM = "os/borrowed-lines";
 /** What a script with a line on a borrowed process saves before its first step starts, so every later turn reads the same. */
@@ -50,8 +50,14 @@ type Listening = typeof Listening.Type;
 /** The lines typed in one room that still stand. */
 interface RoomLines {
   readonly lines: readonly { readonly number: number; readonly ends: readonly To[] }[];
-  /** The lines with these numbers, as a check reads them. */
-  readonly connections: (near: ReadonlySet<number>) => readonly Connection[];
+  /** The lines with these numbers. */
+  readonly connections: (near: ReadonlySet<number>) => TypedLines;
+}
+/** Typed lines as a check reads them. */
+interface TypedLines {
+  readonly read: readonly Connection[];
+  /** Whether one of them does not pass its own check. No more is said of it: whoever asks may not see its room. */
+  readonly unread: boolean;
 }
 /** What the host knows of a saved process. */
 export interface Reading extends Programs {
@@ -166,7 +172,9 @@ const readProgram = (
   host: Programs,
   entry: Borrowed,
   look: Look,
-): NonNullable<ReturnType<Parameters<typeof linesWith>[1]["get"]>> | undefined => {
+):
+  | (NonNullable<ReturnType<Parameters<typeof linesWith>[1]["get"]>> & { readonly job?: Job })
+  | undefined => {
   const { name, id } = entry._tag === "process" ? entry.to : { name: entry.name };
   const found = Result.getOrThrow(ProcessLedger.registration(tx, name, id));
   const start = entry._tag === "process" ? found.original : found.starts.at(-1)?.start;
@@ -179,7 +187,12 @@ const readProgram = (
   if (!declaration) return undefined;
   const job = host.contractOf(program) && jobOf(tx, host, saved, look);
   if (host.contractOf(program) && !job) return undefined;
-  return { registration, version: version ?? "", declaration, ...(job && { paths: job.paths }) };
+  return {
+    registration,
+    version: version ?? "",
+    declaration,
+    ...(job && { paths: job.lines[0].paths, job }),
+  };
 };
 const numbers = new WeakMap<object, number>();
 let last = 0;
@@ -267,7 +280,11 @@ export const wrongLines = (
   const checked =
     lines &&
     Result.flatMap(lines, ({ paths }) =>
-      checkWithin(paths, { bindings: bindingsOf(borrowed), existing: followed(look) }, look.work),
+      checkWithin(
+        paths,
+        { bindings: bindingsOf(borrowed), existing: linesIn(followed(look)) },
+        look.work,
+      ),
     );
   return checked && faultOf(checked);
 };
@@ -403,10 +420,13 @@ const Lent = Schema.decodeUnknownOption(Schema.Struct({ borrowed: BorrowedList }
 /** The process ids an outermost script was given, by role. */
 const bindingsOf = (borrowed: readonly Borrowed[]) =>
   new Map(borrowed.flatMap((b) => (b._tag === "process" ? [[b.role, b.to.id] as const] : [])));
-/** The lines of one running job, for a check of them all together. */
-interface Job extends Connection {
+/** A running script for a check: its own lines, then those of every script they were read with, for they mean nothing without them. */
+export interface Job {
   readonly start: ProcessLedger.Starting;
+  readonly lines: readonly [Connection, ...Connection[]];
 }
+/** The lines of these scripts and of all behind them, each script once. */
+export const linesIn = (jobs: readonly Job[]) => [...new Set(jobs.flatMap(({ lines }) => lines))];
 /**
  * A script as a check reads it, or none when the process is no script this host has, or its lines cannot be read here. One that is over has
  * no lines any more, so it takes part in no loop and needs none of the processes it was given.
@@ -423,12 +443,20 @@ export const jobOf = (
     if (!contract) return undefined;
     const { process, id } = start;
     if (look.over?.includes(id) || standingOf(registered(tx, { name: process, id }), id) === "gone")
-      return { start, process: id, paths: linesOver(contract.paths) };
+      return { start, lines: [{ process: id, paths: linesOver(contract.paths) }] };
     const launch = Option.getOrUndefined(Lent(start.args));
     const lines = launch && scriptLines(tx, host, contract, launch.borrowed, look);
     if (!launch || !lines || Result.isFailure(lines)) return undefined;
     const { paths } = lines.success;
-    return { start, process: id, paths, bindings: bindingsOf(launch.borrowed) };
+    const { borrowed } = launch;
+    const behind = [...rolesNeeded(contract.paths).keys()].flatMap((role) => {
+      const entry = borrowed.find((b) => b.role === role);
+      return (entry && programOf(tx, host, entry, look)?.job) ?? [];
+    });
+    return {
+      start,
+      lines: [{ process: id, paths, bindings: bindingsOf(borrowed) }, ...linesIn(behind)],
+    };
   });
 /**
  * What runs beside a line: the scripts that share a process with these, and the lines typed in a room between them, however far. Both kinds
@@ -483,14 +511,44 @@ export const beside = (
 export const typedIn = (
   { rooms }: ReturnType<typeof beside>,
   but: { readonly room?: Id; readonly over?: readonly Id[] } = {},
-) =>
-  [...rooms].flatMap(([id, { room, near }]) => {
+): TypedLines => {
+  const all = [...rooms].flatMap(([id, { room, near }]) => {
     if (id === but.room) return [];
     const left = room.lines.flatMap(({ number, ends }) =>
       near.has(number) && !ends.some((to) => but.over?.includes(to.id)) ? [number] : [],
     );
-    return left.length ? room.connections(new Set(left)) : [];
+    return left.length ? [room.connections(new Set(left))] : [];
   });
+  return { read: all.flatMap(({ read }) => read), unread: all.some(({ unread }) => unread) };
+};
+/** Check a start beside typed lines. When it passes and one of those lines could not be read, nobody knows whether it makes a loop. */
+const checkBeside = (paths: Paths, options: Options, { read, unread }: TypedLines, look: Look) => {
+  const existing = [...(options.existing ?? []), ...read];
+  const fault = {
+    code: "unread",
+    explanation: uncheckable[0]!.toUpperCase() + uncheckable.slice(1),
+    range: paths.range,
+    related: [],
+  };
+  return Result.filterOrFail(
+    checkWithin(paths, { ...options, existing }, look.work),
+    () => !unread,
+    (): Fault => fault,
+  );
+};
+
+/** The scripts that run now and have a line on a process they borrowed, by that process. */
+export const listeners = (tx: Transaction, host: Pick<Reading, "standingOf">) => {
+  const all = Result.getOrThrow(rows(tx, STREAM)).map(({ body }) =>
+    Schema.decodeUnknownSync(Listening)(body),
+  );
+  return (id: Id): readonly To[] =>
+    all.flatMap(({ job, ends }) =>
+      ends.some(({ to }) => to.id === id) && host.standingOf(registered(tx, job), job.id) !== "gone"
+        ? [job]
+        : [],
+    );
+};
 
 /**
  * Save where a script listens and to whom, before its first step starts, or find it saved. The first of two scripts that would make a loop
@@ -517,10 +575,11 @@ export const listen = (
         const lines = scriptLines(tx, host, contract, borrowed, look) ?? Result.succeed(contract);
         // A typed line may name this job already.
         const near = beside(tx, host, [job, ...lent], look, start.id);
-        const existing = [...followed(look), ...typedIn(near)];
         const bindings = bindingsOf(borrowed);
-        const options = { process: start.id, bindings, existing };
-        return Result.flatMap(lines, ({ paths }) => checkWithin(paths, options, look.work));
+        const options = { process: start.id, bindings, existing: linesIn(followed(look)) };
+        return Result.flatMap(lines, ({ paths }) =>
+          checkBeside(paths, options, typedIn(near), look),
+        );
       },
       () => tooLarge(contract.range),
     );
@@ -573,7 +632,7 @@ const loopWith = (
   const behind = followed(look);
   const near = beside(tx, host, given, look);
   // A script that was lent and has not begun to listen yet is not among those.
-  const early = behind.filter((job) => near.jobs.every((one) => one.process !== job.process));
+  const early = behind.filter((job) => near.jobs.every((one) => one.start.id !== job.start.id));
   const bindings = new Map(given.map(({ role, id }) => [role, id]));
   const all = [...early, ...near.jobs];
   /** The check as if only these jobs ran. The others are read as over, and a typed line to one ends with it. */
@@ -583,10 +642,10 @@ const loopWith = (
     const checked = () => {
       // With every job still there these are the lines read above, and one start pays for them once.
       const read = (over.length ? scriptLines(tx, host, contract, lent, next) : undefined) ?? lines;
-      const running = jobs.flatMap((one) => jobOf(tx, host, one.start, next) ?? []);
-      const existing = [...running, ...(typed ? typedIn(near, { over }) : [])];
+      const existing = linesIn(jobs.flatMap((one) => jobOf(tx, host, one.start, next) ?? []));
+      const wires = typed ? typedIn(near, { over }) : { read: [], unread: false };
       return Result.flatMap(read, ({ paths }) =>
-        checkWithin(paths, { bindings, existing }, look.work),
+        checkBeside(paths, { bindings, existing }, wires, look),
       );
     };
     return within(look.work, checked, () => tooLarge(contract.range));
@@ -617,7 +676,9 @@ const loopWith = (
   }
   const named = needed.find((one) => places.get(one) !== undefined);
   const shares = (jobs: readonly Job[]) =>
-    given.find(({ id }) => jobs.some((one) => [...one.bindings!.values()].includes(id)))?.role;
+    given.find(({ id }) =>
+      jobs.some((one) => [...(one.lines[0].bindings?.values() ?? [])].includes(id)),
+    )?.role;
   const role = (named && shares([named])) ?? shares(needed);
   // Typed lines can stand between this script and the job.
   const how = role === undefined ? "is part of it" : "shares @" + role;

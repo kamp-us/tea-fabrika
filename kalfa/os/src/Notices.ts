@@ -26,11 +26,14 @@ import {
   type SendFailed,
   verify,
 } from "./Send.ts";
-import { admission, inTime, type SendResult, told } from "./SendResult.ts";
+import { admission, inTime, type SendResult, told, unsent } from "./SendResult.ts";
 import { rows } from "./TreeLedger.ts";
 
 type Saved = ReturnType<typeof evidence>["saved"];
 type Id = typeof Process.Id.Type;
+
+/** What a sender hears: how the message ended, or in words of its own why it went nowhere. */
+type Told = { readonly outcome: SendResult } | { readonly text: string };
 
 interface Sent {
   readonly key: EntryId;
@@ -38,7 +41,7 @@ interface Sent {
   readonly room: string;
   readonly name: typeof Process.Name.Type;
   readonly job: Id;
-  outcome?: SendResult | undefined;
+  outcome?: Told | undefined;
   /** How many of the job's rows were read when they left this message open. */
   checked?: number | undefined;
   /** Goes up each time the message is opened again, so an answer worked out before that is not kept. */
@@ -105,16 +108,24 @@ export const ownOutcomes = Effect.fnUntraced(
           const state = outcomes(tx, prefix, "", [sends, refusals], (state, next) => {
             for (const row of next(sends)) {
               const record = evidence(tx, row);
-              const { send, to, decision, requester, project } = record.saved;
-              if (decision._tag !== "accepted" || !to.id || !to.room) continue;
+              const { send, to, decision, requester, senders, project } = record.saved;
+              if (!to.id || !to.room) continue;
               if (!permitted(tx, record, requester)) continue;
               const { name, id: job, room } = to;
               const sent: Sent = { key: row.id, send, room, name, job, round: 0 };
-              state.byKey.set(row.id, sent);
-              const sender = senderOf(project, requester);
-              const theirs = state.bySender.get(sender) ?? [];
-              theirs.push(sent);
-              state.bySender.set(sender, theirs);
+              const refused = decision._tag === "refused";
+              if (refused) {
+                // It never reached a job, so nothing can change what is told of it.
+                const text = unsent(tx, record.saved);
+                if (!text) continue;
+                sent.outcome = { text };
+              } else state.byKey.set(row.id, sent);
+              for (const reader of refused ? senders : [requester]) {
+                const sender = senderOf(project, reader);
+                const theirs = state.bySender.get(sender) ?? [];
+                theirs.push(sent);
+                state.bySender.set(sender, theirs);
+              }
             }
             for (const { id } of next(refusals)) {
               const sent = state.byKey.get(id);
@@ -163,7 +174,14 @@ export const ownOutcomes = Effect.fnUntraced(
               const take = Option.getOrUndefined(tx.get("os/takes", sent.key));
               const refusal = Option.getOrUndefined(tx.get(refusals, sent.key));
               admission(row, record.saved, entry, take, refusal);
-              return { sent, round: sent.round, record, entry, take, refusal };
+              const why = {
+                refused: unsent(tx, {
+                  ...record.saved,
+                  outcome: { _tag: "refused", entry: entry.id },
+                }),
+                untouched: unsent(tx, { ...record.saved, outcome: { _tag: "untouched" } }),
+              };
+              return { sent, round: sent.round, record, entry, take, refusal, why };
             });
             const results = ProcessLedger.deliveryResults(reads(tx, job), unread[0]!.name, id);
             const journal = [...job].find(([stream]) => stream.startsWith("journal/"));
@@ -177,13 +195,16 @@ export const ownOutcomes = Effect.fnUntraced(
         Effect.flatMap(Effect.fromResult),
       );
     // What this look itself worked out. Another look can open a message again meanwhile, and the next one tells the newer answer.
-    const found = new Map<Sent, SendResult>();
+    const found = new Map<Sent, Told>();
     for (const { id, job, size, asked, results, journal } of work) {
       const resultOf = Option.getOrUndefined(yield* results);
-      for (const { sent, round, record, entry, take, refusal } of asked) {
+      for (const { sent, round, record, entry, take, refusal, why } of asked) {
         yield* verify(record);
         const result = record.message === undefined ? undefined : resultOf?.(entry, record.message);
-        const outcome = told(entry.id, result, take, refusal);
+        const end = told(entry.id, result, take, refusal);
+        const text =
+          end?._tag === "refused" || end?._tag === "untouched" ? why[end._tag] : undefined;
+        const outcome = text ? { text } : end && { outcome: end };
         if (outcome) found.set(sent, outcome);
         if (sent.round !== round) continue;
         if (!outcome) {
@@ -204,7 +225,7 @@ export const ownOutcomes = Effect.fnUntraced(
     }
     return mine.flatMap((sent) => {
       const outcome = found.get(sent) ?? sent.outcome;
-      return outcome ? [{ key: sent.key, send: sent.send, job: sent.job, outcome }] : [];
+      return outcome ? [{ key: sent.key, send: sent.send, job: sent.job, ...outcome }] : [];
     });
   },
   Effect.catchDefect((cause) => Effect.fail(failure("unavailable", cause))),

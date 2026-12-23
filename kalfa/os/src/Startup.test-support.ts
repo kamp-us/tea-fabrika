@@ -454,12 +454,13 @@ export const lab = Effect.fnUntraced(function* (
                 executable: installation.executable,
                 contractOf,
                 standingOf,
-                linesOf: () => ({ lines: [], connections: () => [] }),
+                linesOf: () => ({ lines: [], connections: () => ({ read: [], unread: false }) }),
               },
               verify: () => Effect.succeed(true),
               permits: () => true,
               setAside: () => Effect.void,
               wasSetAside: () => false,
+              answers: () => Effect.succeed(undefined),
               // The real watch. The project's member tells the job, as they send it everything else here.
               watch: (job, _, wait) =>
                 watches.set(
