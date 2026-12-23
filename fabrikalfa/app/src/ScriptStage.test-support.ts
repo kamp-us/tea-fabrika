@@ -67,6 +67,52 @@ export const until = Effect.fnUntraced(function* <A, E, R>(
   return yield* Effect.die(what + " never came");
 });
 
+/**
+ * A program with the arguments, inputs and events of the real one, so a script cannot tell them apart. It passes on every request it gets, with
+ * the request's own id and the program's arguments, and says an event when a law sends it `say_` and the event's name.
+ */
+export const standIn = (
+  { name, args, inputs, events }: Program.Declaration,
+  asked: (id: Program.DeliveryId, input: string, body: unknown, args: unknown) => void,
+) => {
+  const asks = Object.entries(inputs).filter(([input]) => !input.startsWith("@"));
+  const says = Object.entries(events).map(([event, data]) => ({
+    event,
+    input: "say_" + event,
+    data: data.annotate({ actions: [] }),
+  }));
+  const declaration: Program.Declaration = Program.make(name, {
+    args,
+    inputs: {
+      ...Object.fromEntries(asks),
+      ...Object.fromEntries(says.map(({ input, data }) => [input, data])),
+    },
+    events,
+    outputs: {},
+    startup: { actions: [] },
+    needs: [],
+  });
+  const implementation = Program.implement(declaration, {
+    inputs: {
+      ...Object.fromEntries(
+        asks.map(([input]) => [
+          input,
+          (body: unknown, given: { readonly args?: unknown }) =>
+            Effect.map(Program.Step, ({ id }) => asked(id, input, body, given.args)),
+        ]),
+      ),
+      ...Object.fromEntries(
+        says.map(({ event, input }) => [
+          input,
+          (data: unknown) => Program.emit(declaration, event, data),
+        ]),
+      ),
+    },
+    outputs: () => Effect.succeed({}),
+  });
+  return { declaration, implementation };
+};
+
 /** What a law's hosts bring to a stage: more programs than the scripts name, and the services of all of them. */
 export interface Installed {
   readonly programs: ReadonlyMap<Program.Any, string>;
