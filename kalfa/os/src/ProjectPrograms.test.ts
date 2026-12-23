@@ -65,7 +65,7 @@ it("L10 the shared part carries no Node module but node:crypto, and no compiler"
 });
 
 it("L11 H1 type: a project's packs, their hosts and the rules on what those save arrive as one value", () => {
-  const packs = [{ name: "sample", files: [] }];
+  const packs = [{ name: "sample", files: [], documents: [] }];
   const install: ProjectHosts<string>["install"] = () => {
     throw new Error("unused");
   };
@@ -78,11 +78,13 @@ it("L11 H1 type: a project's packs, their hosts and the rules on what those save
   const bare: ProjectPrograms<string> = { packs };
   // @ts-expect-error the hosts alone name no packs
   const lone: ProjectPrograms<string> = { hosts };
+  // @ts-expect-error a pack says which documents it has, also when it has none
+  const silent: ProjectPrograms<string> = { packs: [{ name: "sample", files: [] }], hosts };
   // @ts-expect-error a second list of program names has no place
   const named: ProjectPrograms<string> = { packs, hosts, programs: ["ci"] };
   // @ts-expect-error a host says which rules it has, also when it has none
   const loose: ProjectHosts<string> = { install };
-  expect([bare, lone, named, loose]).toHaveLength(4);
+  expect([bare, lone, silent, named, loose]).toHaveLength(5);
 });
 
 it("T0 type: a host in the list has the project's paid turns and cannot name a budget, and one that asks for less still fits", () => {
@@ -111,7 +113,7 @@ it.effect.prop(
       for (const own of [version(first), version(first + apart)]) {
         const { answers, changes, installation } = yield* prepare<string>(
           {
-            packs: [{ name: "sample", files: [native("worker", worker)] }],
+            packs: [{ name: "sample", files: [native("worker", worker)], documents: [] }],
             hosts: [],
             config: {
               file: { version: own, load: Effect.succeed({ ...config, version: own }) },
@@ -163,7 +165,7 @@ it.effect.each<{
     const error = yield* Effect.flip(
       prepare(
         {
-          packs: [{ name: "sample", files: file ? [file] : [] }],
+          packs: [{ name: "sample", files: file ? [file] : [], documents: [] }],
           hosts: [],
           ...(own && {
             config: { file: { version: wrong, load: own }, answers: () => Effect.succeed([]) },

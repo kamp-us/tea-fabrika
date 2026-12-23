@@ -19,6 +19,16 @@ import {
   rooms,
   scene,
 } from "./Planning.test-support.ts";
+import {
+  briefs,
+  broken,
+  documents,
+  later,
+  roles,
+  texts,
+  versionOf,
+} from "./RoleBriefs.test-support.ts";
+import { roleBriefs } from "./RoleBriefs.ts";
 
 const depth = { arbitrary: { runs: runsFor({ fast: 3, full: 10 }) } };
 type Begun = Effect.Success<ReturnType<Effect.Success<ReturnType<typeof scene>>["begin"]>>;
@@ -240,7 +250,7 @@ it.effect("C1 a request that was told of a plan it found for free buys nothing l
       // The computer stops before the step took its answer in, so the program sends the same use again.
       yield* at.crash;
       place.told.length = 0;
-      if (moves) place.law.role.version = "role-2";
+      if (moves) place.law.inputs.settings = "s2";
       const next = yield* place.life();
       next.planner.state.says = ended(planText());
       yield* next.prepare(later, now, letter);
@@ -253,7 +263,7 @@ it.effect("C1 a request that was told of a plan it found for free buys nothing l
 
 // Plants: send without a look at the reservation; pay for someone who may not write.
 it.effect(
-  "C1 scenario: a job without the ticket's work, no agent, no brief or no right to write buys nothing",
+  "C1 scenario: a job without the ticket's work, no agent or no right to write buys nothing",
   () =>
     Effect.gen(function* () {
       const cases = [
@@ -262,11 +272,6 @@ it.effect(
           why: "agent",
           change: ({ place }: Begun & { place: Effect.Success<ReturnType<typeof scene>> }) =>
             Effect.sync(() => (place.law.noAgent = true)),
-        },
-        {
-          why: "start",
-          change: ({ place }: Begun & { place: Effect.Success<ReturnType<typeof scene>> }) =>
-            Effect.sync(() => (place.law.noBrief = true)),
         },
         { why: "changed", change: ({ at }: Begun) => reword(at) },
         {
@@ -286,6 +291,90 @@ it.effect(
           expect([why, yield* begun.at.counts]).toEqual([why, nothing]);
         }).pipe(play);
     }),
+);
+
+// Plants: look at the planner's role alone; pin the commit first; answer the check with `unverified`; pay first and then look.
+it.effect(
+  "A6 a bad role brief stops a job at its free check and at its paid step, whoever's it is, and nothing is saved or paid",
+  () =>
+    Effect.gen(function* () {
+      for (const role of roles)
+        for (const how of ["missing", "blank", "encoding"] as const)
+          yield* Effect.gen(function* () {
+            const place = yield* scene();
+            place.law.briefs = broken(role, how);
+            const { at, job, brief } = yield* place.begin();
+            at.planner.state.says = ended(planText());
+            const why = `no_${role}_brief`;
+            expect([how, yield* at.check(job, brief)]).toEqual([
+              how,
+              { _tag: "wait", reason: why },
+            ]);
+            expect([how, yield* at.finish(yield* at.prepare(job, brief))]).toEqual([
+              how,
+              blocked(why),
+            ]);
+            expect([why, how, yield* at.counts]).toEqual([why, how, nothing]);
+            expect([why, how, yield* at.held]).toEqual([why, how, []]);
+            expect(at.passed).not.toContain("issue");
+            // The file is put right, kalfa is built again and the project restarted.
+            yield* at.crash;
+            place.law.briefs = briefs;
+            const next = yield* place.life();
+            next.planner.state.says = ended(planText());
+            expect(yield* next.check(job, brief)).toEqual({ _tag: "absent" });
+            expect(yield* next.finish(yield* next.prepare(job, brief))).toMatchObject({
+              _tag: "ready",
+            });
+          }).pipe(play);
+    }),
+);
+
+// Plants: name the brief of today's build in the turn; in the session; compare it with today's in `current`; take the briefs again at each life.
+it.effect.prop(
+  "A8 A9 a job's session and its paid turn name the brief it took, by the file's own SHA-256, wherever the computer stops and whatever is built then",
+  { words: Schema.String },
+  ({ words }) =>
+    Effect.forEach(
+      points,
+      (point) =>
+        Effect.gen(function* () {
+          const place = yield* scene();
+          const planner = "Plan. " + words.toWellFormed();
+          place.law.briefs = roleBriefs(documents({ ...texts, planner }));
+          const { at, job, brief } = yield* place.begin(point);
+          at.planner.state.says = ended(planText());
+          const letter = yield* at.prepare(job, brief);
+          yield* at.until(at.isDown);
+          expect([point, at.isDown()]).toEqual([point, true]);
+          yield* at.crash;
+          place.law.briefs = roleBriefs(documents(later));
+          const next = yield* place.life();
+          next.planner.state.says = ended(planText());
+          yield* next.prepare(job, brief, letter);
+          expect([point, yield* next.finish(letter)]).toMatchObject([point, { _tag: "ready" }]);
+          expect([point, yield* next.counts]).toEqual([point, once]);
+          const { ticket, revision } = brief;
+          const roleBrief = versionOf(planner);
+          expect([point, yield* next.abouts]).toEqual([point, [{ ticket, revision, roleBrief }]]);
+          expect([point, yield* next.sessions]).toMatchObject([point, [{ roleBrief }]]);
+          // A later job works by the new one, and so the plan of the old one does not fit it.
+          yield* next.end(job);
+          const other = yield* next.start();
+          const now = yield* next.tickets.brief(1);
+          yield* next.hold(other, now);
+          expect([point, yield* next.check(other, now)]).toMatchObject([
+            point,
+            { _tag: "stale", differences: [{ _tag: "read", field: "planning" }] },
+          ]);
+          yield* next.finish(yield* next.prepare(other, now));
+          expect((yield* next.abouts).at(-1)).toMatchObject({
+            roleBrief: versionOf(later.planner),
+          });
+        }).pipe(play),
+      { discard: true },
+    ),
+  depth,
 );
 
 // Plant: tell the reason without saving it.
@@ -364,7 +453,9 @@ it.effect(
           const ran = says.how === "refused" ? 0 : 1;
           expect([name, yield* at.counts]).toEqual([name, { ...once, ran, parts: 0, plans: 0 }]);
           const seen = (yield* at.everything) + JSON.stringify(place.told) + lines.join("");
-          expect([name, seen.includes(secret), seen.includes(place.law.role.text)]).toEqual([
+          // Whom the planner is told to be is no part of what it is told to do.
+          const prompts = (yield* at.prompts).join("");
+          expect([name, seen.includes(secret), prompts.includes(texts.planner.trim())]).toEqual([
             name,
             false,
             false,
@@ -767,7 +858,7 @@ it.effect("C4 an answer that needs more thinking is kept for the next job, which
     const prompts = yield* at.prompts;
     expect(prompts).toHaveLength(2);
     expect(prompts[0]).not.toContain("vendor");
-    for (const words of [question.question, "vendor", place.law.role.text, brief.title, brief.body])
+    for (const words of [question.question, "vendor", brief.title, brief.body])
       expect(prompts[1]).toContain(words);
     // The plan was made with that answer, so it fits as long as the answer stands.
     expect(yield* at.check(later, brief)).toMatchObject({ _tag: "ready" });

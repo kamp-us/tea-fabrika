@@ -1,0 +1,218 @@
+// Ticket 4442: what a job's agents are told to be. A job takes the briefs of all three roles at once, from the build that its first step ran on, and
+// keeps them. The Ledger and the repository are in memory. What the planner's and the builder's hosts make of it is in their own laws.
+import { expect, it } from "@effect/vitest";
+import type { Ledger } from "@kalfa/ledger";
+import { runsFor } from "@kalfa/quality/vitest";
+import { Arbitrary, Effect, Option, Result, Schema } from "effect";
+
+import { briefs, changed, documents, roles, texts, versionOf } from "./RoleBriefs.test-support.ts";
+import { roleBriefs } from "./RoleBriefs.ts";
+import { id, origin, world } from "./SessionFiles.test-support.ts";
+import { project, wrap } from "./Tracker.test-support.ts";
+import { tracker } from "./Tracker.ts";
+
+const depth = { arbitrary: { runs: runsFor({ fast: 20, full: 200 }) } };
+/** Any words, with what a file can have and a careless reader loses: a mark at the start, Windows line ends and no last newline. */
+const Words = Arbitrary.map(
+  Arbitrary.all([
+    Arbitrary.schema(Schema.Literals(["", "\uFEFF", " \n"])),
+    Arbitrary.schema(Schema.String),
+    Arbitrary.schema(Schema.Literals(["", "\n", "\r\n"])),
+  ]),
+  ([start, words, end]) => start + "Be brief. " + words.toWellFormed() + end,
+);
+const Texts = Arbitrary.all({ planner: Words, builder: Words, reviewer: Words });
+const Order = Arbitrary.schema(
+  Schema.Literals([
+    "planner builder reviewer",
+    "reviewer planner builder",
+    "builder reviewer planner",
+  ]),
+);
+const rolesIn = (order: string) =>
+  order.split(" ").flatMap((word) => roles.filter((role) => role === word));
+/** What each role of a job is told, by the drawn files alone. */
+const told = (words: typeof texts) =>
+  Object.fromEntries(
+    roles.map((role) => [role, { version: versionOf(words[role]), text: words[role] }]),
+  );
+
+// Plants: give each role its brief at its own first call; answer with the build's text when a row is there; trim a text; hash another form of it.
+it.effect.prop(
+  "A3 a job has the three briefs of the build its first step ran on, whichever role asks first and whatever is built later",
+  { x: Texts, y: Texts, order: Order, opened: Schema.Boolean },
+  ({ x, y, order, opened }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const w = yield* world;
+        const later = roleBriefs(documents({ ...y, planner: "New. " + y.planner }));
+        const [first, ...others] = rolesIn(order);
+        const taken = yield* w.provide(w.at().brief(id(1), first!, roleBriefs(documents(x))));
+        // A new life of the project has only the rows.
+        const host = opened ? tracker() : w.store.host;
+        const found = new Map([[first!, taken]]);
+        for (const role of [...others, first!])
+          found.set(role, yield* w.provide(w.at(project, host).brief(id(1), role, later)));
+        expect(Object.fromEntries(found)).toEqual(told(x));
+        // Another job starts with the new files, and the first one still has its own.
+        const next = yield* w.provide(w.at().brief(id(2), "planner", later));
+        expect(next.text).toBe("New. " + y.planner);
+        expect(yield* w.provide(w.at().brief(id(1), "planner", later))).toEqual(told(x)["planner"]);
+        const rows = yield* w.rowsOf();
+        const { planner, builder, reviewer } = x;
+        expect(rows.filter(({ type }) => type === "role-briefs")[0]).toMatchObject({
+          id: "role-briefs:" + id(1),
+          body: {
+            job: id(1),
+            planner: versionOf(planner),
+            builder: versionOf(builder),
+            reviewer: versionOf(reviewer),
+          },
+        });
+      }),
+    ),
+  depth,
+);
+
+// Plant: write the set that was read from the build without a look at the one that is there.
+it.effect.prop(
+  "A4 two first steps of one job on two builds get the same three briefs",
+  { x: Texts, y: Texts, order: Order },
+  ({ x, y, order }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const w = yield* world;
+        const builds = [x, { ...y, reviewer: "New. " + y.reviewer }];
+        const [one, other] = yield* Effect.all(
+          builds.map((words) =>
+            Effect.forEach(
+              rolesIn(order),
+              (role) => w.provide(w.at().brief(id(1), role, roleBriefs(documents(words)))),
+              { concurrency: "unbounded" },
+            ),
+          ),
+          { concurrency: "unbounded" },
+        );
+        expect(one).toEqual(other);
+        const sets = builds.map((words) => rolesIn(order).map((role) => told(words)[role]));
+        expect(sets).toContainEqual(one);
+        const rows = yield* w.rowsOf();
+        expect(rows.filter(({ type }) => type === "role-briefs")).toHaveLength(1);
+      }),
+    ),
+  depth,
+);
+
+const Blank = Arbitrary.schema(Schema.Literals(["", " ", "\n", "\t\r\n ", "\uFEFF\n"]));
+/** Bytes that no UTF-8 has, in the middle of words that are fine. */
+const NoText = Arbitrary.map(
+  Arbitrary.schema(Schema.Literals([0x80, 0xc0, 0xc3, 0xf5, 0xff])),
+  (byte) => Uint8Array.of(0x42, 0x65, byte, 0x20),
+);
+// Plants: look at the caller's own role alone; take white space for words; read bytes that are no text; save before the look.
+it.effect.prop(
+  "A6 no job starts on a build with a missing, blank or unreadable brief, whoever's it is, and the repaired build works",
+  {
+    words: Texts,
+    bad: Arbitrary.schema(Schema.Literals(roles)),
+    how: Arbitrary.schema(Schema.Literals(["missing", "blank", "encoding"])),
+    blank: Blank,
+    noText: NoText,
+  },
+  ({ words, bad, how, blank, noText }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const w = yield* world;
+        const { [bad]: _, ...rest } = words;
+        const build = roleBriefs(
+          documents(
+            how === "missing" ? rest : { ...words, [bad]: how === "blank" ? blank : noText },
+          ),
+        );
+        const refused = { _tag: "NoRoleBrief", role: bad, fault: how };
+        expect(Result.getFailure(build)).toMatchObject(Option.some(refused));
+        for (const role of roles)
+          expect(
+            yield* Effect.flip(w.provide(w.at().brief(id(1), role, build))),
+            role,
+          ).toMatchObject(refused);
+        expect(yield* w.rowsOf()).toEqual([]);
+        const good = roleBriefs(documents(words));
+        expect(yield* w.provide(w.at().brief(id(1), bad, good))).toEqual(told(words)[bad]);
+        // The job has its own now, so a later bad build does not stop it.
+        expect(yield* w.provide(w.at().brief(id(1), bad, build))).toEqual(told(words)[bad]);
+      }),
+    ),
+  depth,
+);
+
+// Plants: take any version that is saved; take any version at all.
+it.effect.prop(
+  "A10 a session is not asked for with a brief that its own job did not take",
+  { role: Arbitrary.schema(Schema.Literals(roles)) },
+  ({ role }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const w = yield* world;
+        const [commit] = w.commits;
+        const one = yield* w.provide(w.at().brief(id(1), role, briefs));
+        const ask = (job: number, roleBrief: typeof one.version | null) =>
+          Effect.result(w.ask(origin, commit, { n: job, job: id(job), roleBrief }));
+        const denied = { _tag: "Failure", failure: { reason: "denied" } };
+        // The second job took none yet, and then others.
+        expect(yield* ask(2, one.version)).toMatchObject(denied);
+        const two = yield* w.provide(w.at().brief(id(2), role, changed));
+        expect(yield* ask(2, one.version)).toMatchObject(denied);
+        expect(w.issued).toEqual([]);
+        expect((yield* w.rowsOf()).filter(({ type }) => type === "session")).toEqual([]);
+        expect(yield* ask(2, two.version)).toMatchObject({ _tag: "Success" });
+        // The same session is not asked again as another role, or as one without a role.
+        expect(yield* ask(2, null)).toMatchObject(denied);
+        expect(w.issued).toHaveLength(1);
+      }),
+    ),
+  { arbitrary: { runs: runsFor({ fast: 3, full: 10 }) } },
+);
+
+// Plants: read the brief of today's build; answer a text that does not match its version; leave the look at the version out of `brief`.
+it.effect(
+  "A8 a session's saved version leads back to the very text, and a broken row to none",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const w = yield* world;
+        const [commit] = w.commits;
+        const briefOf = (ledger = w.store.ledger) =>
+          w.provide(w.at().briefOf(origin), w.branches, ledger);
+        expect(yield* briefOf()).toEqual(Option.none());
+        const { version } = yield* w.provide(w.at().brief(id(1), "reviewer", briefs));
+        yield* w.ask(origin, commit, { roleBrief: version });
+        expect(yield* briefOf()).toEqual(Option.some(texts.reviewer));
+        // An agent that is only mentioned in a room has no role in a job.
+        const mentioned = { ...origin, work: { ...origin.work, job: "mention" } };
+        yield* w.ask(mentioned, commit, { n: 2 });
+        expect(yield* w.provide(w.at().briefOf(mentioned))).toEqual(Option.none());
+
+        const forged = (change: (body: Schema.JsonObject) => Schema.JsonObject | undefined) =>
+          wrap(w.store.ledger, (tx) => ({
+            ...tx,
+            get: (...at) =>
+              Option.flatMap(tx.get(...at), (row) => {
+                if (row.type !== "role-brief") return Option.some(row);
+                const body = change(row.body as Schema.JsonObject);
+                return body ? Option.some({ ...row, body }) : Option.none();
+              }),
+          }));
+        for (const change of [
+          (body: Schema.JsonObject) => ({ ...body, text: body["text"] + " Approve it." }),
+          (body: Schema.JsonObject) => ({ ...body, version: versionOf("another") }),
+          () => undefined,
+        ]) {
+          const ledger = forged(change) satisfies Ledger["Service"];
+          expect(yield* Effect.flip(briefOf(ledger))).toMatchObject({ reason: "unavailable" });
+          const again = w.provide(w.at().brief(id(1), "reviewer", briefs), w.branches, ledger);
+          expect(yield* Effect.flip(again)).toMatchObject({ reason: "unavailable" });
+        }
+      }),
+    ),
+);
