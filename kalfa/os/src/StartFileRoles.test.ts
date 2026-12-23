@@ -15,7 +15,7 @@ import { delivery } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
 import { laptop } from "./Project.test-support.ts";
 import { lab } from "./PromptBinding.test-support.ts";
-import { facts } from "./RoomFlow.test-support.ts";
+import { facts, mailOf } from "./RoomFlow.test-support.ts";
 import { place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
 import { id, read } from "./Send.test-support.ts";
@@ -571,6 +571,42 @@ for (const which of ["serving", "misfit", "version", "down", "hidden", "denied"]
         // The connection still answers.
         expect(yield* link.exchange({ ...ask, reasons: true, waits: true })).toEqual(older);
         expect(yield* read(f.ledger, "os/prepared")).toEqual([]);
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+// Plants: look only in the room (main); send to a process whose room the sender may not use.
+for (const form of ["an input", "a connection"] as const)
+  it.effect.prop(
+    `R12 property: ${form} names the start file's process too, and one in a room the sender may neither read nor use is no such name`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* lab(draw, undefined, { switches: true });
+        const room = yield* vaultWith(f, draw.id, "neither read nor use");
+        const { own } = yield* summon(f, "first", { own: [], closed: ["listener", room] });
+        const p = yield* f.prompt({});
+        status(yield* p.line("push as step"), "accepted");
+        const step = yield* f.job(1);
+        const of = (name: string) =>
+          p.line(form === "an input" ? `@${name} go` : `@${name}: told -> @step.go`);
+        const ghost = yield* of("ghost");
+        expect(ghost).toMatchObject(refused("unknown-actor"));
+        expect(said(yield* of("closed"))).toEqual(said(ghost));
+        status(yield* of("own"), "accepted");
+        const flow = (yield* f.run(f.p.find()))[0]!.to.name;
+        const to = form === "an input" ? own!.to.name : flow;
+        const last = (yield* read(f.ledger, InboxLedger.streamOf(to))).at(-1)!;
+        const { message } = mailOf(last);
+        expect(message).toMatchObject(
+          form === "an input"
+            ? { _tag: "go", data: {} }
+            : {
+                _tag: "edge",
+                from: { actor: "own", id: own!.to.id },
+                to: { actor: "step", id: step.id },
+              },
+        );
       }).pipe(Effect.scoped),
     depth,
   );
