@@ -263,7 +263,12 @@ describe("R2, a failure leaves the whole pieces as they were", () => {
           from: first - DAY - days * DAY,
           spoil: { at, fault },
         });
-        const failed = at < watch.sent.length;
+        // The open list moves while it is read, so only its last page's count holds.
+        const passedOver =
+          fault === "short" &&
+          watch.sent[at] === "OpenPullRequests" &&
+          watch.sent[at + 1] === "OpenPullRequests";
+        const failed = at < watch.sent.length && !passedOver;
         const last = file.tries.at(-1);
 
         expect(last?.failed === null).toBe(!failed);

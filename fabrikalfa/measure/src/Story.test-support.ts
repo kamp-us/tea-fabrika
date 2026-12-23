@@ -59,7 +59,7 @@ export interface Told {
   readonly tries: ReadonlyArray<TryTold>;
   /** From opened to merged. */
   readonly length: number;
-  /** When the first review was good, if it ever was. */
+  /** When the first stretch of being reviewed began that lasted at all. */
   readonly firstReviewed: Option.Option<number>;
 }
 
@@ -120,7 +120,9 @@ export const tell = (life: Life, opened: number): Told => {
       now += step.seconds;
     } else {
       answers.push(answered(now, "merge-ready"));
-      firstReviewed = Option.orElse(firstReviewed, () => Option.some(now));
+      if (step.seconds + step.running.reduce((sum, each) => sum + each, 0) > 0) {
+        firstReviewed = Option.orElse(firstReviewed, () => Option.some(now));
+      }
       // Running and not running take turns. Each running stretch is told as two builds that overlap.
       for (const [index, seconds] of step.running.entries()) {
         if (index % 2 === 0) {
@@ -178,23 +180,26 @@ export const merged = (
   ...more,
 });
 
+/** Later than any drawn life ends: ten steps of a few 20,000 seconds each. */
+const END = 10_000_000;
+
 export const snapshot = (more: Partial<Snapshot> = {}): Snapshot => ({
   _tag: "Snapshot",
   version: 1,
   repository: "o/r",
-  at: at(86_400),
-  from: at(-86_400 * 30),
+  at: at(END),
+  from: at(-END),
   required: ["ci-required", "gitleaks"],
   merged: [],
   open: [],
-  tries: [{ at: at(86_400), points: 9, failed: null }],
+  tries: [{ at: at(END), points: 9, failed: null }],
   ...more,
 });
 
 export const everything = {
   _tag: "Between",
-  from: at(-86_400 * 30),
-  to: at(86_400),
+  from: at(-END),
+  to: at(END),
 } as const;
 
 export const ticket = (number: number, more: Partial<Ticket> = {}): Ticket => ({

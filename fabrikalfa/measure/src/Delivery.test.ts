@@ -66,7 +66,7 @@ describe("D1, the parts add up to opened to merged", () => {
       for (const { part, minutes, share, n } of all.parts) {
         expect(seconds(minutes)).toBe(told.parts[part]);
         expect(n).toBe(told.parts[part] > 0 ? 1 : 0);
-        expect(share).toBe(
+        expect(share).toEqual(
           told.length === 0 ? null : expect.closeTo(told.parts[part] / told.length, 4),
         );
       }
@@ -243,9 +243,10 @@ describe("D5, a window holds its start and not its end", () => {
         ? ({ _tag: "Last", span: "24h" } as const)
         : ({ _tag: "Between", from: at(from), to: at(to) } as const);
       const answers = asked.map((later) => {
-        vi.useFakeTimers({ now: DateTime.toEpochMillis(at(to + later)) });
+        vi.useFakeTimers({ now: DateTime.toEpochMillis(at(to + later)), toFake: ["Date"] });
         return answer(saved, window);
       });
+      vi.useRealTimers();
 
       const [first] = answers;
       expect(first?.merged.pullRequests.map(({ number }) => number).toSorted()).toEqual([2, 3]);

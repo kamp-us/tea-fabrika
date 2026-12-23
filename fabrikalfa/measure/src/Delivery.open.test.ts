@@ -48,7 +48,7 @@ const pull = (facts: Facts, queued: boolean): Open => {
       : facts.says === "older only"
         ? old
         : facts.says === "names none"
-          ? [...old, answered(start + facts.answered, "merge-ready")]
+          ? [...old, answered(start + 3 + facts.answered, "merge-ready")]
           : [
               ...old,
               answered(start, facts.says === "changes" ? "merge-ready" : "changes", newest),

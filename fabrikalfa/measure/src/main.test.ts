@@ -111,14 +111,17 @@ const computer = (merges: ReadonlyArray<typeof Merge.Type>, gh: Gh = "signed in"
     Effect.gen(function* () {
       yield* TestClock.setTime(clock);
       github.state.clock = clock;
+      const [logged, errors] = [yield* TestConsole.logLines, yield* TestConsole.errorLines];
       const code = yield* program(args);
-      const text = (lines: ReadonlyArray<unknown>) => lines.map(String).join("\n");
+      // The console is one for the whole test, so what earlier runs printed is left out.
+      const text = (lines: ReadonlyArray<unknown>, before: ReadonlyArray<unknown>) =>
+        lines.slice(before.length).map(String).join("\n");
       return {
         code,
-        out: text(yield* TestConsole.logLines),
-        err: text(yield* TestConsole.errorLines),
+        out: text(yield* TestConsole.logLines, logged),
+        err: text(yield* TestConsole.errorLines, errors),
       };
-    }).pipe(Effect.provide([layer, TestConsole.layer]));
+    }).pipe(Effect.provide(layer));
 
   return { at, sent, state, run };
 };
@@ -141,10 +144,10 @@ describe("R4, no text of a stranger, no name and no token leaves the read", () =
     "neither in the file, nor in the answer, nor in an error, however GitHub answers",
     {
       merges: Schema.Array(Merge).check(Schema.isMinLength(1), Schema.isMaxLength(20)),
-      then: Schema.Literals(["refused", "errors", "no network", "limited"]),
+      fault: Schema.Literals(["refused", "errors", "no network", "limited"]),
       had: Schema.Boolean,
     },
-    ({ merges, then, had }) =>
+    ({ merges, fault, had }) =>
       Effect.gen(function* () {
         const mine = computer(merges);
         const seen: Array<string> = [];
@@ -155,7 +158,7 @@ describe("R4, no text of a stranger, no name and no token leaves the read", () =
           expect(readAnswer(good.out).open.count).toBe(2);
           seen.push(good.out, good.err);
         }
-        mine.state.answer = then;
+        mine.state.answer = fault;
         const bad = yield* mine.run(NOW + 3_600_000, ...args);
         seen.push(bad.out, bad.err, ...mine.at.files.values());
 
@@ -220,6 +223,10 @@ describe("C1, the command", () => {
       const bad = yield* mine.run(NOW, "delivery", "--json", "--window", "3w");
       expect(bad).toMatchObject({ code: 1, out: "" });
       expect(bad.err).toContain("--window 7d");
+
+      const typo = yield* mine.run(NOW, "delivery", "--json", "--windw", "7d");
+      expect(typo).toMatchObject({ code: 1, out: "" });
+      expect(typo.err).toContain("--windw");
     }),
   );
 
