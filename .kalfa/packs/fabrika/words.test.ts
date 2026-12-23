@@ -104,7 +104,8 @@ const because = (program: keyof typeof known, why: string) => {
 
 const publish = {
   mode: "an edit needs an executable file or a symlink",
-  exists: "the change request is already open",
+  // True of a change request that ended too, which stands in the way of a new one just as well.
+  exists: "the branch already has a change request",
   none: "there is no change request yet",
   busy: "another publish is still running",
   stale: "it builds on an older commit of the branch",
@@ -114,6 +115,7 @@ const publish = {
   empty: "there is nothing to publish",
   path: "a file path is not allowed",
   denied: "this program may not write that branch",
+  target: "a change cannot go from a branch to itself",
   host: "the code host refused it",
 } as const;
 /** The approved sentence for each way a builder's edit is not taken. */
@@ -224,11 +226,15 @@ const tables: Readonly<Record<string, Table>> = {
     pushed: ({ commit, patchSet, change }) =>
       notice("pushed " + short(commit) + ", patch set " + patchSet + " of change " + change),
     refused: ({ why }) => failed("failed to publish: " + publish[why]),
-    moved: ({ found }) =>
+    // The branch may never have been where the request says, so the words blame nobody.
+    moved: ({ expected, found }) =>
       failed(
-        found === null
-          ? "failed to publish: the branch is gone"
-          : "failed to publish: someone else moved the branch to " + short(found),
+        "failed to publish: " +
+          (found === null
+            ? "the branch is gone"
+            : expected === null
+              ? "the branch is there already, at " + short(found)
+              : "the branch is at " + short(found) + ", not at " + short(expected)),
       ),
   }),
   deliver: table(deliver.declaration, {
@@ -472,7 +478,13 @@ const vectors: readonly (readonly [path: string, name: string, data: Schema.Json
     "changerequest",
     "moved",
     { ...asker, expected: commit, found: "9c1b2aa".padEnd(40, "0") },
-    failed("failed to publish: someone else moved the branch to 9c1b2aa"),
+    failed("failed to publish: the branch is at 9c1b2aa, not at 3f2a9c1"),
+  ],
+  [
+    "changerequest",
+    "moved",
+    { ...asker, expected: null, found: "9c1b2aa".padEnd(40, "0") },
+    failed("failed to publish: the branch is there already, at 9c1b2aa"),
   ],
   [
     "changerequest",

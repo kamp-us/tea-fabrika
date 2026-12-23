@@ -39,6 +39,9 @@ end and say the same, so use `read` where running it twice would do harm.
 | `remove(spec)` | Deletes the container, then the volume with its files, then the network. Run it again after a crash.    |
 | `keep`, `kept` | Leave a container running for one job that outlives this process. See [below](#keep-a-job).             |
 
+`remove` answers `gone`, or `unsure` if none of the three was there and the spec's image is not there either. Then the
+service may run over [the wrong data folder](#the-container-service), and the files may still be in the right one.
+
 In one process these wait for each other on one name, and an open guest holds its name until its scope closes. A `keep`
 holds it until `ready` ends, and `kept` never waits. So do not open one name twice in one scope. Two processes do not wait. The later open stops the earlier one's guest, and when the
 earlier guest's scope closes, that stops the later one's container.
@@ -79,8 +82,11 @@ not with `lost`, and a kept job is not told as `Gone`. See which folder it is wi
 3. Run `container system start --app-root "<the right folder>"`.
 4. Start the processes again.
 
-- **A folder that has the very same image is not noticed.** Then a kept job there is `Gone`, and files are `lost`.
-- **A `remove` passes there and removes nothing.** The container and its files stay in the old folder.
+- **A `remove` passes there, removes nothing and answers `unsure`.** The container and its files stay in the old folder. So
+  do not note them as removed: ask again once the service is back over that folder.
+- **A folder that has the image of the spec is not noticed.** That is the very same image in both folders, or one that was
+  built anew in the wrong folder and then approved. Then a kept job there is `Gone`, files are `lost`, and a `remove` answers
+  `gone` while the files are still in the old folder. So go back to the right folder before you build an image.
 
 ### Keep a job
 
