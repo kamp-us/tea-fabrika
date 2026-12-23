@@ -388,12 +388,13 @@ it.effect(
           const found = yield* reviewer.find(by(starts.first), job, w.boundOf("r1", w.commits[1]));
           w.script.start = starts.again;
           const at = w.step("r1", w.commits[1], ["ada"]);
+          // The brief that the job took, so the agent is the only thing that is missing.
+          const asked = w.about(w.commits[1]);
           const no = yield* reviewer
-            .issue(
-              ["review", "v", Program.DeliveryId.make("r1"), w.messageOf(at)],
-              found,
-              w.about(w.commits[1]),
-            )
+            .issue(["review", "v", Program.DeliveryId.make("r1"), w.messageOf(at)], found, {
+              ...asked,
+              basis: { ...asked.basis, brief: found.brief },
+            })
             .pipe(Effect.flip, Effect.provideService(ProcessLedger.Recipient, at.step));
           expect(no).toEqual({ _tag: "Refused", why: "start" });
           expect(w.turns.size).toBe(0);
