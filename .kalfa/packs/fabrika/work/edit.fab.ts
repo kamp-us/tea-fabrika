@@ -147,6 +147,12 @@ const args = { ticket: Positive, by: Program.ActorName };
 const Work = Schema.Struct({ brief, plan: Recorded });
 /** What to put right, in the words of whoever sends it. The brief and the plan are read from the ticket again. */
 const Fix = Schema.Struct({ notes: Words });
+/**
+ * The same as a script sends it: any text. Each program that says what is wrong checks its words in its own way, and a script joins none of them
+ * to a check of ours. So the step itself looks for words in the notes.
+ */
+const SentFix = Schema.Struct({ notes: Schema.String });
+const hasWords = Schema.is(Words);
 const Input = Schema.Struct({
   args: Schema.Struct(args),
   ask: Schema.TaggedUnion({ write: Work.fields, fix: Fix.fields }),
@@ -184,14 +190,16 @@ const progress = State.make("progress", {
   schema: Schema.Literals(["none", "asked", "answered"]),
   defaultValue: () => "none" as const,
 });
-/** A fix that came while the first write still runs. This one send is refused, and nothing is paid for. */
-export class EarlyFix extends Schema.TaggedError<EarlyFix>()("EarlyFix", {}) {}
+/** A fix with blank notes, or one that came while the first write still runs. This one send is refused, and nothing is paid for. */
+export class RefusedFix extends Schema.TaggedError<RefusedFix>()("RefusedFix", {
+  reason: Schema.Literals(["blank", "early"]),
+}) {}
 
 export const declaration = Program.make("edit", {
   args,
   inputs: {
     write: Work.annotate({ actions: ["write"] }),
-    fix: Fix.annotate({ actions: ["fix"] }),
+    fix: SentFix.annotate({ actions: ["fix"] }),
     "@edited": edited.answer.annotate({ actions: [] }),
   },
   events,
@@ -209,9 +217,10 @@ export const implementation = Program.implement(declaration, {
       }),
     fix: ({ notes }, { args }) =>
       Program.gen(function* () {
+        if (!hasWords(notes)) return yield* new RefusedFix({ reason: "blank" });
         const now = yield* progress;
         if (now === "none") return yield* Program.emit(declaration, "stuck", { why: "nothing" });
-        if (now === "asked") return yield* new EarlyFix();
+        if (now === "asked") return yield* new RefusedFix({ reason: "early" });
         yield* edited({ args, ask: { _tag: "fix", notes }, id: (yield* Program.Step).id });
       }),
     "@edited": ({ result }) =>
