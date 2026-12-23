@@ -232,6 +232,7 @@ it.effect.prop(
       yield* replay;
       yield* t.say(who, a);
       expect((yield* t.drain()).sent).toBe(1);
+      yield* t.remove(again);
       // The room is between two lives, so the line waits. What it named when it was typed is what it removes, whatever was done since.
       const newer = [yield* f.renew("box", "b"), "b"] as const;
       const last = yield* t.wire(who, a, newer);
@@ -241,7 +242,11 @@ it.effect.prop(
       expect(yield* f.type(who, "disconnect " + line, key)).toEqual({ _tag: "pending" });
       yield* t.remove(last);
       yield* f.back(flow);
+      const after = yield* t.wire(who, a, newer);
       expect((yield* f.off(who, line, key)).connection).toBe(last.number);
+      yield* t.say(who, a);
+      expect((yield* t.drain()).sent).toBe(2);
+      expect((yield* f.off(who, line)).connection).toBe(after.number);
     }).pipe(Effect.scoped),
   depth,
 );
