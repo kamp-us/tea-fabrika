@@ -322,6 +322,19 @@ export const typedIn = (
     return left.length ? room.connections(new Set(left)) : [];
   });
 
+/** The scripts that run now and have a line on a process they borrowed, by that process. */
+export const listeners = (tx: Transaction, host: Pick<Reading, "standingOf">) => {
+  const all = Result.getOrThrow(rows(tx, STREAM)).map(({ body }) =>
+    Schema.decodeUnknownSync(Listening)(body),
+  );
+  return (id: Id): readonly To[] =>
+    all.flatMap(({ job, ends }) =>
+      ends.some(({ to }) => to.id === id) && host.standingOf(registered(tx, job), job.id) !== "gone"
+        ? [job]
+        : [],
+    );
+};
+
 /** The program behind each role as it runs now. A start file may have chosen another one than the script was checked with. */
 const programsOf = (tx: Transaction, host: Reading, borrowed: readonly Borrowed[]) =>
   new Map(

@@ -7,7 +7,7 @@ import { Build, Settings } from "@kalfa/ci";
 import * as Builds from "@kalfa/ci/local";
 import * as Changes from "@kalfa/codehost/local";
 import { SettingGroup } from "@kalfa/config";
-import { BranchSettings } from "@kalfa/os";
+import { AcceptedEdits, BranchSettings } from "@kalfa/os";
 import type { PayingHost, QueueingHost } from "@kalfa/os/node";
 import type { Program } from "@kalfa/program";
 import { Context, Effect, Layer, Schema } from "effect";
@@ -16,6 +16,7 @@ import { installChangeReads } from "./ChangeReads.ts";
 import { installChanges } from "./Changes.ts";
 import { installCI, whyBytes } from "./CI.ts";
 import { installDelivery } from "./Delivery.ts";
+import { acceptedEdits } from "./Edits.ts";
 import { type Place, projectHosts, reviewHosts } from "./LocalHosts.ts";
 import type { buildPacks } from "./Packs.ts";
 import { installReviews } from "./Reviews.ts";
@@ -64,7 +65,9 @@ const installing = Effect.fnUntraced(function* (
       duration(pollInterval),
       why,
     );
-    const changes = yield* installChanges(pack, changing);
+    const changes = yield* installChanges(pack, changing).pipe(
+      Effect.provideService(AcceptedEdits, acceptedEdits),
+    );
     const delivery = yield* installDelivery(pack, { ...changing, ci: paths });
     const reads = yield* installChangeReads(pack, changing);
     return {
@@ -118,7 +121,7 @@ type Whole = Effect.Success<ReturnType<typeof withReview>>;
 /**
  * Installs the programs of a project for a runner to hold. The build host and the queue process must work by the project's file already, or
  * this fails and says which one to start. `relationships` are the reviewed rows that say which program may push, queue and publish a verdict.
- * Its caller also gives the `AcceptedEdits` that says which edit a sender may publish. `reviewing` is said by every caller: a project that has
+ * Which edit a sender may publish is read from the project's own rows, and no caller can say otherwise. `reviewing` is said by every caller: a project that has
  * no reviewer yet gives `undefined`, and then it has no `review`.
  */
 export const localPrograms = <R extends Reviewing | undefined>(

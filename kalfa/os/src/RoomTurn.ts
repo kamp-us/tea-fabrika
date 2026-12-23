@@ -33,6 +33,7 @@ import type { Edge } from "./ConnectionWords.ts";
 import { leaving } from "./Disconnect.ts";
 import { registration } from "./Pause.ts";
 import {
+  aliasOf,
   Current,
   local,
   type Occurrence,
@@ -340,7 +341,10 @@ const decide = (room: Room, flow: To, delivery: Program.DeliveryId) =>
         { ...state, counts, children: steps },
         {
           routes,
-          slots: [...ends.values()].map(({ found }) => ({ declaration: found!.declaration })),
+          slots: [...ends.values()].map(({ found, to }) => ({
+            declaration: found!.declaration,
+            start: { program: { text: aliasOf(to.name) } },
+          })),
           questions: [],
         },
         event,

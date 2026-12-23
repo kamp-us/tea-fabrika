@@ -252,7 +252,7 @@ const project = Effect.fnUntraced(function* (
     ready = { installation, changes };
   } else if (!scripted) {
     ready = yield* prepare(
-      { packs: [{ name: "sample", files: [native1] }], hosts: [] },
+      { packs: [{ name: "sample", files: [native1], documents: [] }], hosts: [] },
       { restart },
     );
     for (const change of ready.changes) yield* f.change(change);
@@ -582,19 +582,20 @@ it.live.prop(
   slow,
 );
 
-it.live.prop(
-  "P3 property: nobody pauses, resumes, stops or kills a process in /etc or /packs, whatever the approved file allows, and it goes on answering",
-  { ...draws, given: controls },
-  ({ given, ...draw }) =>
-    Effect.gen(function* () {
-      const f = yield* project(draw, all, { everywhere: true });
-      // Jobs that a person started there too: they get no control, whoever started them.
-      const { found } = yield* f.occupy;
-      const running = yield* f.own();
-      // A file that allows every control, and then the drawn one.
-      for (const [round, file] of [all, given].entries()) {
-        yield* f.approveControls(file);
-        for (const who of f.who)
+// One law for each person, so that a slow machine finishes each inside its limit.
+for (const who of people)
+  it.live.prop(
+    `P3 property: ${who} pauses, resumes, stops or kills no process in /etc or /packs, whatever the approved file allows, and it goes on answering`,
+    { ...draws, given: controls },
+    ({ given, ...draw }) =>
+      Effect.gen(function* () {
+        const f = yield* project(draw, all, { everywhere: true });
+        // Jobs that a person started there too: they get no control, whoever started them.
+        const { found } = yield* f.occupy;
+        const running = yield* f.own();
+        // A file that allows every control, and then the drawn one.
+        for (const [round, file] of [all, given].entries()) {
+          yield* f.approveControls(file);
           yield* Effect.gen(function* () {
             const opened = yield* f.open(f.chains[who]);
             const targets = [
@@ -633,10 +634,10 @@ it.live.prop(
               );
             }
           }).pipe(Effect.scoped);
-      }
-    }).pipe(provided),
-  { ...depth, timeout: 120_000 },
-);
+        }
+      }).pipe(provided),
+    { ...depth, timeout: 120_000 },
+  );
 
 it.live.prop(
   "P4 property: nobody starts a job, makes a connection or removes one in /etc or /packs, at a prompt or through the start door, and the same start in /public runs",
@@ -975,7 +976,7 @@ it.effect.prop(
       // A process of its own that no line starts, and a name that no process can have.
       [
         ["own", "Add a summon line for @own"],
-        ["Own", "No @Own here"],
+        ["Own", "No @Own here. Choose a process for it: with { Own: @name }."],
       ] as const,
       ([role, words]) =>
         Effect.gen(function* () {

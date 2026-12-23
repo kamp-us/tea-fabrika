@@ -9,6 +9,7 @@ import { hostSave, hostWork, ownWork } from "./hostWork.ts";
 import type { Answered, Part, Requested } from "./machine.ts";
 import { SelfKey, UseKey } from "./self.ts";
 import type { Link } from "./timers.ts";
+import { readSaved } from "./unread.ts";
 
 /** Whether the process may still ask for whoever sent its message. A paused job waits here. */
 export const mayRetry = Effect.gen(function* () {
@@ -149,13 +150,12 @@ const answerOf = (
 };
 
 /** A saved answer given back: its success decoded, or its typed error decoded and failed with. One that no longer fits is a defect here. */
-const fromSaved = (tool: Declared, answer: Answered["answer"]): Effect.Effect<unknown, unknown> =>
-  answer._tag === "success"
-    ? Schema.decodeUnknownEffect(json(tool.success))(answer.value).pipe(Effect.orDie)
-    : Schema.decodeUnknownEffect(json(tool.error))(answer.error).pipe(
-        Effect.orDie,
-        Effect.flatMap(Effect.fail),
-      );
+const fromSaved = (tool: Declared, answer: Answered["answer"]): Effect.Effect<unknown, unknown> => {
+  const what = `the saved answer of its tool "${tool.name}"`;
+  return answer._tag === "success"
+    ? readSaved(json(tool.success), answer.value, what)
+    : Effect.flatMap(readSaved(json(tool.error), answer.error, what), Effect.fail);
+};
 
 /**
  * One use, numbered `n`, of a step's tools, in a span named for the tool. A saved answer is checked against the tool's name, sent to the

@@ -157,7 +157,7 @@ it.live.runIf(able)(
               ["review", "v", Program.DeliveryId.make(turn), {}],
               origin,
               { _tag: "prompt", text: turn },
-              { commit, edits: false },
+              { commit, edits: false, roleBrief: null },
               () => Effect.void,
             );
             yield* files.move(

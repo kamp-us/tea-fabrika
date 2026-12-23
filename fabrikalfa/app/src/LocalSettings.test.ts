@@ -73,7 +73,8 @@ const commit = CommitId.make("a".repeat(40));
 const account = (id: number, kind: "person" | "bot") =>
   new HostAccount.HostAccount({ id: HostAccount.AccountId.make(id), name: "n" + id, kind });
 
-// Plants: leave out the project file's own path; take the file's needs in place of the CI one; count a job that does not count.
+// A11 of ticket 4442 too: an agent's approval alone changes no role brief.
+// Plants: leave out the project file's own path; leave out the role briefs; take the file's needs in place of the CI one; count a job that does not count.
 it.effect.prop(
   "F1: a branch's rule asks for the jobs that count and a listed person's review of every CI path, then what the file adds",
   {
@@ -82,6 +83,8 @@ it.effect.prop(
     qualified: between(1, 3),
     path: pick([
       ".kalfa/kalfa.toml",
+      ".kalfa/packs/fabrika/role-briefs/planner.md",
+      ".kalfa/packs/fabrika/README.md",
       "fabrikalfa/app/.fabrikalfa/fabrikalfa.toml",
       ".github/workflows/check.yaml",
       "infra/a/b.ts",
@@ -133,7 +136,7 @@ it.effect.prop(
           paths: Option.some([Schema.decodeUnknownSync(File)(path)]),
         }).length > 0;
       const isCi =
-        !["docs/a.md", "src/kalfa.toml"].includes(path) &&
+        !["docs/a.md", "src/kalfa.toml", ".kalfa/packs/fabrika/README.md"].includes(path) &&
         (path !== "infra/a/b.ts" || ci.length > 0);
       if (isCi) {
         expect(lacks(), path + " with no review").toBe(true);

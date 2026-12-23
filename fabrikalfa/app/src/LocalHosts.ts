@@ -6,7 +6,8 @@
  *
  * After a change to the file, start them again in this order: build host, queue process, project.
  */
-import { accessSync, constants } from "node:fs";
+import { accessSync, constants, existsSync } from "node:fs";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { BuildHost } from "@kalfa/ci";
@@ -17,11 +18,11 @@ import { SettingGroup } from "@kalfa/config";
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as Git from "@kalfa/git/process";
 import { Repository } from "@kalfa/git/Repository";
-import type { Settings as GitSettings } from "@kalfa/git/Settings";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
 import { BranchHosts, ChangeHosts, MayCheck, QueueHosts } from "@kalfa/os";
-import { Context, Effect, Layer, Option, Schema } from "effect";
+import { ConfigProvider, Context, Effect, Layer, Option, Schema } from "effect";
 
+import { gitSettings } from "./LocalGit.ts";
 import { checkHosts, type ProjectRows, readRows, refuse } from "./LocalSettings.ts";
 import { retrying, serveQueue } from "./QueueProcess.ts";
 import type { SavedVerdict } from "./ReviewRows.ts";
@@ -43,21 +44,8 @@ export const Place = Schema.Struct({
 });
 export type Place = typeof Place.Type;
 
-const git: GitSettings = {
-  limits: {
-    commits: 100_000,
-    refs: 100_000,
-    bytes: 1_000_000,
-    files: 100_000,
-    diff: 100_000_000,
-    blob: 10_000_000,
-    time: "1 minute",
-    remote: "10 minutes",
-    kill: "5 seconds",
-    stale: "1 day",
-  },
-  committer: { name: "kalfa", email: "kalfa@localhost" },
-};
+/** The build host's file of the project in this folder: the one place that names it, for the host, the project and a cancel. */
+export const buildsOf = (settings: string) => join(settings, "builds.db");
 
 const buildSettings = SettingGroup.make(
   "kalfa",
@@ -68,7 +56,7 @@ const buildSettings = SettingGroup.make(
 );
 const changeSettings = SettingGroup.make("kalfa", ...Settings.all, Changes.pollInterval);
 const duration = Schema.decodeSync(Schema.DurationFromString);
-const from = ({ settings }: Place) => ({ version: "0.0.0", repo: settings });
+const from = ({ settings }: Pick<Place, "settings">) => ({ version: "0.0.0", repo: settings });
 
 // Another process has each file open too, so a writer waits for its turn.
 const open = (path: string) =>
@@ -99,9 +87,19 @@ const changeHost = Effect.fnUntraced(function* (
   );
   return { host, poll: duration(settings.pollInterval) };
 });
-const repositoryAt = (place: Place) =>
-  Effect.map(Layer.build(Git.layer({ path: place.git, settings: git })), Context.get(Repository));
-const buildValues = (place: Place) =>
+const repositoryAt = (place: Pick<Place, "git">) =>
+  Effect.map(
+    Layer.build(Git.layer({ path: place.git, settings: gitSettings })),
+    Context.get(Repository),
+  );
+/** Opens the project's Git repository, and with it checks the Git found in these folders. */
+export const checkGit = (place: Pick<Place, "git">, path: string) =>
+  repositoryAt(place).pipe(
+    Effect.scoped,
+    Effect.asVoid,
+    Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ PATH: path }))),
+  );
+const buildValues = (place: Pick<Place, "settings">) =>
   buildSettings.pipe(Effect.provide(SettingGroup.layer(buildSettings, from(place))));
 
 // SQLite's own number for a file that another connection holds.
@@ -132,21 +130,38 @@ const onlyOne = Effect.fnUntraced(function* (path: string, kind: string, owner: 
   );
 });
 
-/** Runs the project's jobs for each build it is asked for, until it is stopped. The runner it is given says where they run. */
-export const buildHost = Effect.fn("fabrikalfa.hosts.builds")(function* (place: Place) {
-  // First, so a host that waited here works by the file as it is now, and the lock goes last, after the jobs have ended.
-  yield* onlyOne(place.builds + ".host", "build host", "build host");
+const lockOf = ({ builds }: Pick<Place, "builds">) => builds + ".host";
+/** Makes this process the one build host of the project, until its scope closes. */
+export const holdBuilds = (place: Pick<Place, "builds">) =>
+  onlyOne(lockOf(place), "build host", "build host");
+/** Whether a build host runs for the project now. It asks with a read, so it never keeps one from its start. */
+export const hasBuildHost = (place: Pick<Place, "builds">) =>
+  Effect.sync(() => {
+    if (!existsSync(lockOf(place))) return false;
+    try {
+      const db = new DatabaseSync(lockOf(place), { readOnly: true, timeout: 0 });
+      try {
+        db.prepare("SELECT name FROM sqlite_schema").all();
+      } finally {
+        db.close();
+      }
+      return false;
+    } catch (error) {
+      return isBusy(error);
+    }
+  });
+/** What the project's file says of its build host, without where a job runs. */
+export const buildOptions = Effect.fnUntraced(function* (place: Pick<Place, "settings">) {
   const { commands } = yield* readRows(place.settings);
   const { pollInterval, logBytes, logWait, retryInterval } = yield* buildValues(place);
-  return yield* Builds.serve({
-    database: yield* open(place.builds),
+  return {
     commands,
     poll: duration(pollInterval),
     logBytes,
     logWait: duration(logWait),
     retry: duration(retryInterval),
-  });
-}, Effect.scoped);
+  };
+});
 
 /** Copies finished builds to the code host as checks and merges its queue, until it is stopped. */
 export const queueProcess = Effect.fn("fabrikalfa.hosts.queue")(function* (place: Place) {
@@ -212,6 +227,7 @@ export const projectHosts = (place: Place) =>
             queue: Context.get(context, Changes.Queue),
             rules,
             writer: writer(CodeHost.QueueWriter),
+            withdrawer: writer(CodeHost.WithdrawWriter),
           }),
         ),
       );

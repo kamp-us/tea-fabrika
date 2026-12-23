@@ -12,21 +12,36 @@ type Values<A> = A[keyof A];
 type Given = Parameters<typeof QueueHosts.local>[2];
 
 // Plants: add `Reviews` to `QueueHosts`; then the repository; then put `queue` on `ProjectHost`.
-it("P3a type: `QueueHosts` holds reads and one writer, and never a review, a rule to set, a merge or the repository", () => {
+it("P3a type: `QueueHosts` holds reads, the writer that queues and the one that takes out, and never a review, a rule to set, a merge or the repository", () => {
   expectTypeOf<keyof QueueHosts["Service"]>().toEqualTypeOf<
-    "host" | "repeats" | "holding" | "rule" | "place" | "landing" | "sameChange" | "writer"
+    | "host"
+    | "repeats"
+    | "holding"
+    | "patchSets"
+    | "rule"
+    | "place"
+    | "withdrawn"
+    | "begun"
+    | "landing"
+    | "sameChange"
+    | "writer"
+    | "withdrawer"
   >();
   expectTypeOf<keyof QueueHosts["Service"]["host"]>().toEqualTypeOf<"get">();
   type Written = Effect.Success<ReturnType<QueueHosts["Service"]["writer"]>>;
   expectTypeOf<Written>().toEqualTypeOf<CodeHost.QueueWriter["Service"]>();
+  type TakenOut = Effect.Success<ReturnType<QueueHosts["Service"]["withdrawer"]>>;
+  expectTypeOf<TakenOut>().toEqualTypeOf<CodeHost.WithdrawWriter["Service"]>();
   type Held = Values<QueueHosts["Service"]>;
   expectTypeOf<Extract<Held, Repository["Service"]>>().toBeNever();
   expectTypeOf<Extract<Held, Local.Reviews["Service"]>>().toBeNever();
 });
 
 it("P3a type: the local form is given only the reads of the queue and of the rules", () => {
-  expectTypeOf<keyof Given>().toEqualTypeOf<"host" | "patchSets" | "queue" | "rules" | "writer">();
-  expectTypeOf<keyof Given["queue"]>().toEqualTypeOf<"read" | "merged">();
+  expectTypeOf<keyof Given>().toEqualTypeOf<
+    "host" | "patchSets" | "queue" | "rules" | "writer" | "withdrawer"
+  >();
+  expectTypeOf<keyof Given["queue"]>().toEqualTypeOf<"read" | "merged" | "withdrawn" | "begun">();
   expectTypeOf<keyof Given["rules"]>().toEqualTypeOf<"read">();
 });
 

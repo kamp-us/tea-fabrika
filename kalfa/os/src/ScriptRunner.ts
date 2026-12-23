@@ -65,6 +65,7 @@ import {
 import { type Asked, DefaultRefused, type Pinned, readDefaults, unanswered } from "./Defaults.ts";
 import {
   choose,
+  type Door,
   Current,
   forward,
   local,
@@ -231,7 +232,7 @@ export const shapeOf = (contract: Inspected, steps: readonly Child[]): Shape => 
 });
 export class ScriptHost extends Context.Service<
   ScriptHost,
-  {
+  Door & {
     readonly ledger: Ledger["Service"];
     readonly place: typeof Process.Place.Type;
     readonly resolveChild?: (child: Child) => Child;
@@ -244,8 +245,6 @@ export class ScriptHost extends Context.Service<
       input: Program.Metadata,
       room: string,
     ) => Effect.Effect<boolean, Failure | Refusal>;
-    /** Put on record that a job set this message aside because its sender may not use it, and read that record. */
-    readonly setAside: (job: Job, id: Program.DeliveryId) => Effect.Effect<void>;
     readonly wasSetAside: (tx: Transaction, job: Job, id: Program.DeliveryId) => boolean;
     /**
      * Watch the sources of a job that waits, in place of its last watch, or with no `wait` stop. The news comes as a start message, sent as the
@@ -268,12 +267,14 @@ export class ScriptHost extends Context.Service<
 >()("@kalfa/os/ScriptHost") {}
 
 export const wake = { _tag: "@wake" } as const;
+/** The same for a program that declares its inputs by name. */
+export const namedWake = { ...wake, data: {} } as const;
 /**
  * What whoever starts a program sends it first, as the person behind the start: a script always gets it, a program only when it
  * declares the input. The send's id comes from the start's, so a start tried again sends nothing twice.
  */
 export const startMessage = (script: boolean, { inputs }: Program.Declaration) =>
-  script ? wake : Object.hasOwn(inputs, wake._tag) ? { ...wake, data: {} } : undefined;
+  script ? wake : Object.hasOwn(inputs, wake._tag) ? namedWake : undefined;
 /** Whether the start message is all a program takes. With nobody behind its start, it could never do anything. */
 export const onlyStarts = ({ inputs }: Program.Declaration) =>
   Object.keys(inputs).join() === wake._tag;
@@ -876,6 +877,7 @@ export function runner(
         // who lost access.
         if (paused && (message.ref === paused.ends || (yield* clock({})) >= paused.deadline))
           return yield* ProcessLedger.propagate(BindingExpired);
+        const job = { name: args.name, id };
         const waking = timer || message._tag === wake._tag;
         let held = blocked?.held ?? [];
         let kept = false;
@@ -898,7 +900,7 @@ export function runner(
          * this step, or its run before a crash, had started, so the next message starts the script from nothing.
          */
         const drop = Effect.fnUntraced(function* (turn: Program.DeliveryId | undefined) {
-          if (turn !== undefined) yield* host.setAside({ name: args.name, id }, turn);
+          if (turn !== undefined) yield* host.setAside(job, turn);
           if (prior) return;
           // A step may take its shutdown time to end, and a host that opens must not wait for that.
           yield* ProcessLedger.parked;
@@ -951,7 +953,7 @@ export function runner(
           const holder = yield* host.ledger.transaction((tx) => {
             const read = ProcessLedger.registration(tx, args.name, id);
             const start = Result.isSuccess(read) ? read.success.holder : undefined;
-            const aside = !!turn && host.wasSetAside(tx, { name: args.name, id }, turn);
+            const aside = !!turn && host.wasSetAside(tx, job, turn);
             const first = ProcessLedger.registration(tx, childName(id, 0));
             const begun = Result.isSuccess(first) && first.success.holder !== undefined;
             return { start, root: start && rootOf(tx, start), aside, begun };
@@ -1090,21 +1092,14 @@ export function runner(
             // This step checked its own sender or the wait's, not the oldest input's. The script's own timer, set at once, acts for that one.
             if (paused || !timer) return yield* save(state, "again");
             yield* Wait.set({ ...blocked, waiting: false, held: rest });
-            yield* forward(id, state, contract, next.input, next.data, next);
+            yield* forward(host, job, state, contract, next.input, next.data, next);
             // The script's own timer may have fired during the wait, so set it again.
             const after = yield* Current;
             if (after) yield* save(after, "again");
             return;
           }
-          if (waking)
-            return yield* hear(
-              { name: args.name, id, room: args.room },
-              state,
-              contract,
-              steps,
-              lent,
-            );
-          return yield* forward(id, state, contract, String(message._tag), message.data!);
+          if (waking) return yield* hear({ ...job, room: args.room }, state, contract, steps, lent);
+          return yield* forward(host, job, state, contract, String(message._tag), message.data!);
         });
         return yield* run.pipe(
           // Only a step that ended the wait clears its timers. A failed read keeps them, under the first sender's authority.

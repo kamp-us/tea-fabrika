@@ -8,6 +8,7 @@ import { Effect, Equal, Option, Result, Schema } from "effect";
 
 import { buildersOf } from "./Edits.ts";
 import { sameBrief } from "./Plans.ts";
+import { Version } from "./RoleBriefs.ts";
 import { history } from "./TicketHistory.ts";
 import type { tracker } from "./Tracker.ts";
 
@@ -18,13 +19,17 @@ const About = Schema.fromJsonString(
   Schema.Struct({
     ticket: Positive,
     revision: Positive,
+    roleBrief: Version,
     /** What a review judges. A turn that judges nothing names none, and is saved as it was before a turn could name one. */
     commit: Schema.optionalKey(CommitId),
   }),
 );
 const encodeAbout = Schema.encodeSync(About);
 
-/** What a step asks to be paid for: the reservation its job holds, the brief it accepted, and for a review the commit it judges. */
+/**
+ * What a step asks to be paid for: the reservation its job holds, the brief it accepted, the role brief its agent works by, and for a review
+ * the commit it judges.
+ */
 export const turnFor = (
   {
     ticket,
@@ -32,10 +37,11 @@ export const turnFor = (
     commit,
   }: Pick<typeof brief.Type, "ticket" | "revision"> & { readonly commit?: CommitId },
   reserved: { readonly work: string; readonly version: number },
+  roleBrief: Version,
 ) => ({
   work: Schema.encodeSync(Work)({ ticket, kind: reserved.work }),
   reservation: reserved.version,
-  about: encodeAbout({ ticket, revision, ...(commit && { commit }) }),
+  about: encodeAbout({ ticket, revision, roleBrief, ...(commit && { commit }) }),
 });
 
 /** Whether a verdict on this ticket could still count: it is judged by the plan as it was, and by an agent that nobody asked to build it. */
@@ -73,8 +79,14 @@ export const turnHosts = (
         reservation: Option.getOrNull(
           Option.map(slot, ({ holder, version }) => ({ holder, version })),
         ),
+        // The role brief is the one that this turn was asked with: its job keeps it, whatever is built since.
         about: today
-          ? encodeAbout({ ticket, revision: today.revision, ...(commit && { commit }) })
+          ? encodeAbout({
+              ticket,
+              revision: today.revision,
+              roleBrief: accepted.roleBrief,
+              ...(commit && { commit }),
+            })
           : "no ticket",
         same: isSame && (!commit || (yield* isStillReview(tx, asked, before, today))),
       };

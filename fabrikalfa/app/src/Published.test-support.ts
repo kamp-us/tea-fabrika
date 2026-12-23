@@ -37,13 +37,34 @@ export const publishedOn = (ledger: Ledger["Service"]) =>
     return yield* Effect.die("no " + event);
   });
 
+type Shown = { readonly id: string; readonly details: readonly string[] };
+type Seen = { readonly _tag: string; readonly question?: Shown | undefined };
+/** The question that this line would answer, once it waits there. It only looks, so nothing is sent. */
+export const questionOn = <E, R>(look: (line: string) => Effect.Effect<Seen, E, R>) =>
+  Effect.fnUntraced(function* (line: string) {
+    for (let n = 0; n < 60; n++) {
+      const reply = yield* look(line);
+      if (reply._tag === "confirmationRequired" && reply.question) return reply.question;
+      yield* TestClock.adjust("10 seconds");
+      yield* TestClock.withLive(Effect.sleep("20 millis"));
+    }
+    return yield* Effect.die("not asked: " + line);
+  });
+
+/** A program with no work of its own, and the line that starts it. */
+export interface Scribe {
+  readonly room: string;
+  readonly line: string;
+}
+const reserving: Scribe = { room: "/packs/fabrika/work", line: "reserve --work land" };
 /** `--by @scribe` must name somebody in the room. Which program it runs is for the provider to judge, and this one only waits. */
 export const nameScribe = Effect.fnUntraced(function* <E, R>(
   type: (line: string, id: string) => Effect.Effect<unknown, E, R>,
   ledger: Ledger["Service"],
+  { room, line } = reserving,
 ) {
-  yield* type("from /packs/fabrika/work use reserve", "reserve");
-  yield* type("reserve --work land as scribe", "scribe");
+  yield* type(`from ${room} use ${line.split(" ", 1)[0]}`, "scribe-from");
+  yield* type(line + " as scribe", "scribe");
   // A name counts once its process has started.
   const started = ledger.streams("processes/steps/").pipe(
     Stream.flatMap((stream) => ledger.read(stream, Revision.make(0))),

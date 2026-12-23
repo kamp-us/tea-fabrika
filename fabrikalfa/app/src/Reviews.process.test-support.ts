@@ -15,6 +15,7 @@ import {
 
 import { NodeServices } from "@effect/platform-node";
 import { NoSession } from "@kalfa/agents";
+import { AgentsUnavailable } from "@kalfa/agents/ledger";
 import * as Agent from "@kalfa/agents/program";
 import * as changerequest from "@kalfa/fabrika/changerequest";
 import * as ci from "@kalfa/fabrika/ci";
@@ -26,19 +27,19 @@ import * as reserve from "@kalfa/fabrika/work/reserve";
 import { CommitId } from "@kalfa/git/CommitId";
 import * as Git from "@kalfa/git/process";
 import { Repository } from "@kalfa/git/Repository";
-import { EntryId, Ledger } from "@kalfa/ledger";
+import { EntryId, Ledger, StorageFailed } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { AcceptedEdits, Script, SendDoor, Tree } from "@kalfa/os";
+import { Script, SendDoor, Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Process, Program } from "@kalfa/program";
-import { Cause, Context, Effect, Layer, Result, Schema } from "effect";
+import { Cause, Context, Effect, Layer, Redacted, Result, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
 import { editRows } from "./Authors.test-support.ts";
 import { eventually, filing, holds } from "./ChangeReads.process.test-support.ts";
-import { editsOf, gitSettings, write } from "./Changes.test-support.ts";
+import { editsOf, gitSettings, saveNewest, write } from "./Changes.test-support.ts";
 import {
   computer,
   database,
@@ -68,6 +69,11 @@ const Living = Schema.Struct({
   by: Schema.String,
   /** Whether the project's file lets `review` publish. */
   may: Schema.Boolean,
+  /**
+   * Whether the job has two `review` processes, both asked about the same commit. Then the money's yes cannot be had until one of them joined
+   * the other's turn, and for one look more, so that it has looked at who asked first.
+   */
+  two: Schema.Boolean,
 });
 export const Life = Schema.fromJsonString(Living);
 /** The reference of the nth turn the agent was asked for. */
@@ -156,7 +162,7 @@ const run = Effect.fnUntraced(function* (
   root: string,
   hosts: Place,
   base: string,
-  { first, stop, by, may }: typeof Living.Type,
+  { first, stop, by, may, two }: typeof Living.Type,
 ) {
   const inside = (name: string) => `${root}/${name}`;
   const tell = (name: string, value: unknown) => {
@@ -219,6 +225,8 @@ const run = Effect.fnUntraced(function* (
     ranIn(origin).some(({ reference }) => !heard(reference));
   const isCut = (origin: Agent.Origin) =>
     ranIn(origin).some(({ reference }) => heard(reference)?.how === "stuck");
+  /** The tries for the money's yes that came after one request joined the other's turn. */
+  let tries = 0;
   /** The conversations this life has open. One whose turn still runs never closed. */
   const opened = new Set<string>();
   const turnOf = (reference: string) =>
@@ -247,7 +255,18 @@ const run = Effect.fnUntraced(function* (
       }),
     // The first thing that is asked about a turn, once its money is asked for.
     origin: (reference) =>
-      stop === "take" ? crash : Effect.map(turnOf(reference), ({ origin }) => origin),
+      Effect.gen(function* () {
+        if (two) {
+          const rows = yield* Effect.orDie(read(ledger!, "reviews/" + project));
+          if (rows.some(({ type }) => type === "joined")) tries++;
+          if (tries < 2)
+            return yield* new AgentsUnavailable({
+              reason: new StorageFailed({ cause: Redacted.make("not yet") }),
+            });
+        }
+        if (stop === "take") return yield* crash;
+        return (yield* turnOf(reference)).origin;
+      }),
     send: (agent, reference) =>
       Effect.gen(function* () {
         if (stop === "send") return yield* crash;
@@ -319,7 +338,7 @@ const run = Effect.fnUntraced(function* (
     yield* Layer.build(Git.layer({ path: hosts.git, settings: gitSettings })),
     Repository,
   );
-  // A later life starts with none: only the start of a publish looks one up.
+  // The project finds an edit by its rows. These only make the commits and the rows.
   const edits = editsOf(git);
   const { installed, script } = yield* Effect.gen(function* () {
     return {
@@ -346,7 +365,7 @@ const run = Effect.fnUntraced(function* (
       ),
       script: yield* Script.prepare(pack, "/packs/fabrika", "job"),
     };
-  }).pipe(Effect.provideService(Tree, tree), Effect.provideService(AcceptedEdits, edits.service));
+  }).pipe(Effect.provideService(Tree, tree));
   const known = new Map<string, readonly [Program.Any, string]>();
   for (const [program, at] of [...installed.versions, ...script.versions])
     if (!known.has(Program.binding(program).name))
@@ -409,6 +428,15 @@ const run = Effect.fnUntraced(function* (
             tell(
               "events",
               rows.flatMap(({ event }) => (event._tag === "event" ? [event] : [])),
+            ),
+          ),
+        ),
+        Effect.andThen(read(held, "reviews/" + project)),
+        Effect.tap((rows) =>
+          Effect.sync(() =>
+            tell(
+              "rows",
+              rows.map(({ type }) => type),
             ),
           ),
         ),
@@ -501,13 +529,8 @@ const run = Effect.fnUntraced(function* (
       const asker = { job: to.id, turn: String(n) };
       const drawn = [{ message, edit: write("tea", asker.turn) }];
       const commits = yield* edits.accept(asker, parent, drawn);
-      yield* edit(
-        people.forge,
-        1,
-        parent,
-        edits.all()[n - 1]!.commits.map(({ tree }) => tree),
-        to.id,
-      );
+      yield* edit(people.forge, 1, parent, "open", to.id, edits.all().at(-1));
+      yield* saveNewest(held, edits);
       yield* send(
         "publish" + n,
         n === 1
@@ -524,8 +547,8 @@ const run = Effect.fnUntraced(function* (
       tell("pushed" + n, commit);
       yield* send("build" + n, { _tag: "build", data: { commit } });
       // The second commit is for the second one, and the first one too when the law wants both.
-      if (n === 1 || isBoth) yield* send("check" + n, { _tag: "check", data: { commit } });
-      if (n === 2) yield* send("again" + n, { _tag: "again", data: { commit } });
+      if (n === 1 || isBoth || two) yield* send("check" + n, { _tag: "check", data: { commit } });
+      if (n === 2 || two) yield* send("again" + n, { _tag: "again", data: { commit } });
       return commit;
     });
     const parent = yield* publish(1, CommitId.make(base), "Add tea");

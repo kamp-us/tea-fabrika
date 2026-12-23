@@ -1,5 +1,7 @@
 // What the change read laws share: jobs that hold tickets as Tracker itself saved it, the rows that a send, a writer and a publish leave,
 // written here one at a time in the shapes the product saves, and the local code host over memory Git and SQLite.
+import { createHash } from "node:crypto";
+
 import { ChangeRequest, Check, CodeHost, type Errors, type RefRule, Write } from "@kalfa/codehost";
 import * as Local from "@kalfa/codehost/local";
 import * as changerequest from "@kalfa/fabrika/changerequest";
@@ -25,6 +27,17 @@ import { fact } from "./Work.test-support.ts";
 
 type Id = typeof Process.Id.Type;
 const text = (value: string) => new TextEncoder().encode(value);
+/** What a waiting row keeps of its message, worked out here by hand: a digest of the whole send, with the keys of every object in order. */
+const printOf = (value: Schema.Json) =>
+  createHash("sha256")
+    .update(
+      JSON.stringify(value, (_key, v: unknown) =>
+        v !== null && typeof v === "object" && !Array.isArray(v)
+          ? Object.fromEntries(Object.entries(v).toSorted(([a], [b]) => (a < b ? -1 : 1)))
+          : v,
+      ),
+    )
+    .digest("hex");
 const written = "/packs/fabrika/changerequest";
 const version = "installed";
 const program = Result.getOrThrow(
@@ -49,6 +62,7 @@ const failing = Result.getOrThrow(
             }),
           push: () => Effect.void,
           "@published": () => Effect.void,
+          "@wake": () => Effect.void,
         },
         outputs: () =>
           Effect.succeed({
@@ -233,20 +247,21 @@ export const world = Effect.gen(function* () {
     issuer: Id,
     job: string,
     commits: readonly { readonly tree: string; readonly message: string }[] = [],
+    message: Schema.JsonObject = { _tag: "propose", data: { job, turn: "turn" } },
   ) => {
     const send = request("change" + ++serial, issuer);
     const id = key(send);
     const [sender] = s.origin.senders;
     const reader = { _tag: "human", id: sender.actsFor };
-    const claim = {
+    const claimed = {
       send: { issuer: send.issuer, local: send.local },
       project,
       home: s.origin.computer,
       requester: reader,
       senders: [reader],
       to: { name: to.name, id: to.id, computer: s.origin.computer, room: s.origin.room },
-      fingerprint: "a".repeat(64),
     };
+    const claim = { ...claimed, fingerprint: printOf({ ...claimed, message }) };
     const saved = Effect.fnUntraced(function* (tag: string, body: Schema.JsonObject) {
       yield* append("os/branch-outcomes", tag + ++serial, tag, {
         _tag: tag,
@@ -285,6 +300,10 @@ export const world = Effect.gen(function* () {
           contract: changerequest.outcome,
           call: () => Effect.succeed(null),
         }),
+        Effect.provideService(changerequest.Outside, {
+          contract: changerequest.outside,
+          call: () => Effect.succeed(null),
+        }),
         Effect.provide(
           Layer.effect(
             Journal,
@@ -302,15 +321,18 @@ export const world = Effect.gen(function* () {
       to,
       /** Its writer is down, so it is saved as still to be accepted. */
       held: append("os/pending", id, "pending", claim),
-      accepted: append("os/sends", id, "decision", {
-        ...claim,
-        decision: {
-          _tag: "accepted",
-          stream: "inbox/" + to.name,
-          entry: id,
-          revision: 1,
-          position: 1,
-        },
+      accepted: Effect.gen(function* () {
+        const stream = "inbox/" + to.name;
+        const { revision, position } = yield* append(stream, id, "addressed", {
+          send: claim.send,
+          to: claim.to,
+          senders: claim.senders,
+          message,
+        });
+        yield* append("os/sends", id, "decision", {
+          ...claim,
+          decision: { _tag: "accepted", stream, entry: id, revision, position },
+        });
       }),
       /** Nobody took it: its writer or its sender is closed. */
       denied: append("os/sends", id, "decision", {
@@ -349,6 +371,9 @@ export const world = Effect.gen(function* () {
       }),
     };
   };
+
+  /** The message a program is started with, from the one who started it. Its host sends the same one later, when it has news. */
+  const wake = (to: Writer, issuer: Id) => ask(to, issuer, issuer, [], { _tag: "@wake", data: {} });
 
   // ---- the code host
 
@@ -419,6 +444,7 @@ export const world = Effect.gen(function* () {
     exited,
     writer,
     ask,
+    wake,
     commit,
     open,
     close: (change: Change) => become(db, change, { _tag: "Closed" }),

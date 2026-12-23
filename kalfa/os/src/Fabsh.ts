@@ -8,6 +8,7 @@ import {
   read as parse,
   type Reply,
   Step,
+  type Traced,
   usesOf,
 } from "@kalfa/fabsh";
 import type { HumanId } from "@kalfa/identity";
@@ -18,7 +19,7 @@ import {
   type ControlFailed,
   TreeRefused,
 } from "@kalfa/kernel";
-import { EntryId, type Transaction } from "@kalfa/ledger";
+import type { EntryId, Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Console, Effect, Equal, Match, Result, Schema } from "effect";
@@ -26,6 +27,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import { SecureRandom } from "effect/crypto";
 
 import { isProjects } from "./Access.ts";
+import { say } from "./Answer.ts";
 import { cannotFill } from "./Bindings.ts";
 import { loopBeside, type Reading } from "./BorrowedLines.ts";
 import type { Binding as JobBinding } from "./Confirmation.ts";
@@ -35,6 +37,7 @@ import { oversize } from "./MessageSize.ts";
 import { named } from "./Names.ts";
 import type { Inspection, mount, PackRefused } from "./Pack.ts";
 import type { PostClient } from "./Posts.ts";
+import { answered, chosen } from "./QuestionId.ts";
 import { Read, type reader } from "./Read.ts";
 import type { Query, Snapshot } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
@@ -94,6 +97,8 @@ export interface Fabsh {
     /** The restarts that wait for a member, and the answer to one: its own line, which the row above the prompt gives. */
     readonly restarts?: {
       readonly waiting: Effect.Effect<readonly WaitingRestart[], SendFailed>;
+      /** The one line that answers this offer, or none when this prompt was never shown it. */
+      readonly lineOf: (offer: EntryId) => string | undefined;
       readonly answer: (offer: EntryId) => Effect.Effect<Reply>;
     };
     readonly requests?: Requests;
@@ -147,6 +152,9 @@ export const Request = Schema.Struct({
   source: Schema.optionalKey(Schema.String),
   to: To,
   shared: Schema.optionalKey(Schema.Literal(true)),
+  /** The waiting question that a typed input answers, and whether it is only read again. */
+  question: Schema.optionalKey(Schema.NonEmptyString),
+  look: Schema.optionalKey(Schema.Literal(true)),
 });
 export type Request = typeof Request.Type;
 const Routed = Schema.Struct({
@@ -160,6 +168,15 @@ const faultOf = (
   range: Range,
   explanation = code === "NoProcess" ? noJob : "The computer cannot accept this line.",
 ): Fault => ({ code, range, related: [], explanation });
+/** Each question a reply shows, with the line that answers it. */
+const asked = (reply: Reply, source: string) =>
+  (
+    ("question" in reply && reply.question && [reply.question]) ||
+    ("questions" in reply && reply.questions) ||
+    []
+  ).map(({ id, line, details }) =>
+    [...details, line.startsWith("@") ? source + " --answer " + id : line].join("\n"),
+  );
 const refuse = (...fault: Parameters<typeof faultOf>): Reply => ({
   _tag: "refused",
   fault: faultOf(...fault),
@@ -185,13 +202,16 @@ export const Lacking = Schema.Union([
     why: Schema.Literals(["no-line", "name-taken", "not-running"]),
   }),
   Schema.Struct({
-    name: Process.Name,
+    /** A role, so not always a name that a process can have. */
+    name: Schema.String,
     why: Schema.Literal("unfit"),
     says: Schema.NonEmptyString,
   }),
   Schema.Struct({
     name: Schema.String.check(Schema.makeFilter(isName)),
     why: Schema.Literal("unknown-actor"),
+    /** A script's role has the name, and nobody typed it. No process can have it, so only a binding helps. */
+    fromScript: Schema.optionalKey(Schema.Literal(true)),
   }),
   // Not a process: the program with this name needs a service that the project does not have, and `role` is what it calls it.
   Schema.Struct({ name: Schema.String, why: Schema.Literal("no-host"), role: Schema.String }),
@@ -208,7 +228,9 @@ export const sentence = (lacking: typeof Lacking.Type) => {
     case "unfit":
       return lacking.says;
     case "unknown-actor":
-      return `No @${name} here. Check the name and try again.`;
+      return lacking.fromScript
+        ? `No @${name} here. Choose a process for it: with { ${name}: @name }.`
+        : `No @${name} here. Check the name and try again.`;
     case "no-host":
       return `${name} needs ${JSON.stringify(lacking.role)}, and this project does not supply it.`;
   }
@@ -221,6 +243,7 @@ const faultFor = (lacking: typeof Lacking.Type, range: Range): Fault => ({
   ),
   expected: lacking.name,
   ...(lacking.why === "no-host" ? { actor: lacking.role } : {}),
+  ...(lacking.why === "unknown-actor" && lacking.fromScript ? { actor: lacking.name } : {}),
 });
 /** The refusal a person reads, the same on the project and on a connected computer. `lackingOf` reads it back. */
 export const lacks = (lacking: typeof Lacking.Type, range: Range) => ({
@@ -232,7 +255,7 @@ export const lackingOf = ({ code, expected, actor, explanation }: Fault) =>
     name: expected,
     why: code,
     says: explanation,
-    role: actor,
+    ...(actor === undefined ? {} : { role: actor, fromScript: true }),
   });
 const trouble = (
   cause: ControlFailed | TreeRefused | SendFailed | PackRefused,
@@ -435,12 +458,27 @@ export function fabsh(
     const process = found && "process" in found ? found.process : undefined;
     return process && (yield* seen(read, process.to.room)) ? process : undefined;
   });
+  /** Whether the asker may read an installed program that serves these needs, so that a start line or a binding can be named to them. */
+  const servable = Effect.fnUntraced(function* (needs: readonly Traced[]) {
+    if (!needs.length) return true;
+    for (const registration of admission.rooms!.serving(needs)) {
+      // The project's own code adds a program without a path, and no room hides that one.
+      if (!registration.startsWith("/")) return true;
+      const folder = registration.slice(0, registration.lastIndexOf("/")) || "/";
+      const read = yield* Effect.result(tree.open(folder));
+      if (Result.isSuccess(read)) return true;
+      if (read.failure.reason === "unavailable") return yield* read.failure;
+    }
+    return false;
+  });
   /**
    * The start file's process for each role that this line leaves empty, or why the first one cannot be had. No name in the room matters here.
-   * A role that only a step's operation needs may stay empty: the project answers that step itself, or has no line for it.
+   * A role that only a step's operation needs is the project's own to answer when it has the service, as it is for a start file's line. Where
+   * no program serves a role's steps, neither a start line nor a binding can help, so the refusal says what the `script` needs.
    */
   const filling = Effect.fnUntraced(function* (
     read: Read,
+    script: string,
     { uses, actors }: StartedScript["contract"],
     lent: readonly string[],
     range: Range,
@@ -451,19 +489,22 @@ export function fabsh(
     );
     for (const role of new Set(open.map((use) => use.role))) {
       const own = open.filter((use) => use.role === role);
-      const required = own.some((use) => !("need" in use));
-      if (
-        !required &&
-        own.every((use) => "need" in use && admission.rooms!.answersItself(use.need))
-      )
-        continue;
+      const needs = own.filter((use) => "need" in use);
+      const answer =
+        needs.length === own.length &&
+        admission.rooms!.answersItself(needs.map(({ need }) => need));
+      if (answer) {
+        if (!answer.says) continue;
+        return { filled, refusal: lacks({ name: role, why: "unfit", says: answer.says }, range) };
+      }
+      const nobody = lacks({ name: script, why: "no-host", role }, range);
       // No process can have such a name, so the start file has no line for it.
       if (!isProcessName(role)) {
-        if (required)
-          return { filled, refusal: lacks({ name: role, why: "unknown-actor" }, range) };
-        continue;
+        const unnamed = lacks({ name: role, why: "unknown-actor", fromScript: true }, range);
+        // A role such as "own watch" cannot be typed in a binding either.
+        return { filled, refusal: isName(role) && (yield* servable(needs)) ? unnamed : nobody };
       }
-      const found = yield* admission.rooms!.summonedAs(role, required);
+      const found = yield* admission.rooms!.summonedAs(role, true);
       if (!found) continue;
       const room = "process" in found ? found.process.to.room : found.room;
       const taken = "lacking" in found && found.lacking.why === "name-taken";
@@ -472,7 +513,10 @@ export function fabsh(
         ? room !== undefined && Result.isSuccess(yield* Effect.result(tree.check(room, "read")))
         : room === undefined || (yield* seen(read, room));
       if (!may) return { filled, refusal: refuse("unknown-actor", range) };
-      if ("lacking" in found) return { filled, refusal: lacks(found.lacking, range) };
+      if ("lacking" in found) {
+        const helps = found.lacking.why !== "no-line" || (yield* servable(needs));
+        return { filled, refusal: helps ? lacks(found.lacking, range) : nobody };
+      }
       const { to, ...program } = found.process;
       const says = cannotFill({ actors, uses }, role, role, { ...program, room: to.room });
       if (says) return { filled, refusal: lacks({ name: role, why: "unfit", says }, range) };
@@ -707,6 +751,7 @@ export function fabsh(
       work: Work,
       shared: boolean,
       receiver?: To,
+      input = false,
     ) {
       let to = receiver;
       if (shared && admission.resolve) {
@@ -727,6 +772,8 @@ export function fabsh(
         source: line.source,
         to,
         ...(shared ? { shared: true as const } : {}),
+        ...(input && line.question ? { question: line.question } : {}),
+        ...(input && line.look ? { look: true as const } : {}),
       });
       if (!shared && options.confirm && (yield* options.confirm({ ...to })) === "required")
         return { _tag: "confirmationRequired" } as const;
@@ -735,9 +782,17 @@ export function fabsh(
     const prepare: LineHost["Service"]["prepare"] = (line, node) =>
       Effect.gen(function* () {
         if (node?._tag === "post") return refuse("invalid", node.range);
-        // The line answers the question it was shown with, so it is never a message to that service.
-        if (line.question !== undefined && node?._tag === "input" && options.remote?.restarts)
-          return yield* options.remote.restarts.answer(EntryId.make(line.question));
+        // Jobs of a project room live on the project, so it looks up their names. This laptop's own history has none of them.
+        const joined = !!options.remote && !/^\/users\/[^/]+\/computers\//u.test(path);
+        if (line.question !== undefined && node?._tag === "input") {
+          // The line answers the question it was shown with, so it is never an ordinary message.
+          const question = answered(line.question);
+          const restarts = options.remote?.restarts;
+          if (question._tag === "restart" && restarts?.lineOf(question.id) === line.source)
+            return yield* restarts.answer(question.id);
+          // The project takes no answer from a joined computer yet.
+          if (question._tag !== "script" || joined) return refuse("invalid", node.range);
+        }
         const large = yield* heavy(line.source, node?.range ?? { start: 0, end: 0 });
         if (large) return large;
         // A host that answers controls itself keeps doing so.
@@ -757,8 +812,6 @@ export function fabsh(
           if (!("line" in prepared)) return prepared;
           line = prepared.line;
         }
-        // Jobs of a project room live on the project, so it looks up their names. This laptop's own history has none of them.
-        const joined = !!options.remote && !/^\/users\/[^/]+\/computers\//u.test(path);
         if (
           joined &&
           options.remote &&
@@ -882,6 +935,8 @@ export function fabsh(
         let filled: ReadonlyMap<string, Binding> = new Map();
         const alias = node._tag === "input" ? node.actor.text : undefined;
         const actor = alias === undefined ? undefined : yield* lookup(alias);
+        if (alias && !actor && line.question)
+          return refuse("NoProcess", node.range, say({ _tag: "ended", who: "@" + alias }));
         if (node._tag === "input" && !actor)
           return refuse("unknown-actor", node.actor.range, noJob);
         // Only a person who may start a job here hears which programs are there and what the project has for them.
@@ -953,7 +1008,13 @@ export function fabsh(
               const { args } = call.start;
               const { contract } = script;
               const chosen = lent.map(({ role }) => role);
-              const project = yield* filling(read, contract, chosen, node.range);
+              const project = yield* filling(
+                read,
+                call.start.program.name,
+                contract,
+                chosen,
+                node.range,
+              );
               for (const [role, { to }] of project.filled) lent.push({ ...to, role });
               const { refusal } = project;
               // The script's own check knows only that the role is empty. It speaks first where the start file has no line for it either.
@@ -1032,7 +1093,7 @@ export function fabsh(
           const fault = yield* admission.look(work, unfit).pipe(Effect.provideContext(proof));
           if (fault) return { _tag: "refused", fault } as const;
         }
-        return yield* dispatch(line, work, shared, to);
+        return yield* dispatch(line, work, shared, to, node._tag === "input");
       }).pipe(
         Effect.catch((cause) =>
           Effect.succeed(
@@ -1168,8 +1229,11 @@ export function fabsh(
     return { ...prompt, display: service.display, exportHistory, canExport: service.canExport };
   });
   const prompt = (room: string) => open(room, "prompt");
-  const exec = (room: string, source: string) =>
-    Effect.scoped(Effect.flatMap(open(room, "exec"), (p) => p.line(source)));
+  const exec = (room: string, line: string) => {
+    const [source = line, question] = chosen(line);
+    const input = question ? { source, question } : { source };
+    return Effect.scoped(Effect.flatMap(open(room, "exec"), (p) => p.submit(input)));
+  };
   const run = Command.make(
     "exec",
     { room: Flag.String("room"), line: Argument.String("line") },
@@ -1182,11 +1246,10 @@ export function fabsh(
               ? Console.log(reply.text)
               : reply._tag === "pending" && reply.request
                 ? Effect.andThen(Console.log(reply.request.text), Effect.fail(reply))
-                : reply._tag === "confirmationRequired" && reply.question
-                  ? Console.log([...reply.question.details, reply.question.line].join("\n")).pipe(
-                      Effect.andThen(Effect.fail(reply)),
-                    )
-                  : Effect.fail(reply),
+                : Effect.andThen(
+                    Effect.forEach(asked(reply, chosen(line)[0]!), (text) => Console.log(text)),
+                    Effect.fail(reply),
+                  ),
         ),
       ),
   );

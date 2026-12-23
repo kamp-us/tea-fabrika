@@ -579,6 +579,24 @@ it.prop(
   check,
 );
 
+// Plants: take an empty list; take any text as an item; want a non-empty list by its type.
+it.prop(
+  "D9 a list of commit ids holds at least one, and nothing but full ids, and its type is any list",
+  {
+    ids: Schema.Array(Schema.Array(hex).check(Schema.isMinLength(40), Schema.isMaxLength(40))),
+    at: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 9 })),
+  },
+  ({ ids: drawn, at }) => {
+    expectTypeOf<typeof Program.CommitIds.Type>().toEqualTypeOf<ReadonlyArray<string>>();
+    const ids = drawn.map((digits) => digits.join(""));
+    const is = Schema.is(Program.CommitIds);
+    expect(is(ids)).toBe(ids.length > 0);
+    for (const wrong of ["", "a".repeat(39), "g".repeat(40), 1, null])
+      expect(is([...ids.slice(0, at), wrong, ...ids.slice(at)]), String(wrong)).toBe(false);
+  },
+  check,
+);
+
 it.prop(
   "D9 an actor's name fits only as a record that holds a non-empty name, with the whole process it means or none, and is shown as ActorName",
   { name: Schema.String, to: Schema.Array(Schema.String).check(Schema.isMinLength(4)) },

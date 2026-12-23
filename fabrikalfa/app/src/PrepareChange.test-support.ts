@@ -14,15 +14,7 @@ import * as Ref from "@kalfa/git/Ref";
 import { Repository } from "@kalfa/git/Repository";
 import { EntryId, Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import {
-  AcceptedEdits,
-  BranchHosts,
-  ChangeHosts,
-  QueueHosts,
-  Script,
-  SendDoor,
-  Tree,
-} from "@kalfa/os";
+import { AcceptedEdits, BranchHosts, ChangeHosts, QueueHosts, SendDoor } from "@kalfa/os";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Process, Program, Tool } from "@kalfa/program";
@@ -38,30 +30,20 @@ import {
   Option,
   Result,
   Schema,
-  type Scope,
 } from "effect";
-import { TestClock } from "effect/testing";
 
 import { become, queueAs } from "./ChangeReads.test-support.ts";
 import { installChangeReads } from "./ChangeReads.ts";
 import { editsOf, gitSettings, repository, write } from "./Changes.test-support.ts";
 import { installChanges } from "./Changes.ts";
-import {
-  computer,
-  database,
-  mounted,
-  place,
-  project,
-  publicationsOf,
-  read as rowsOf,
-  Target,
-} from "./CI.test-support.ts";
+import { database, mounted, place, project, read as rowsOf, Target } from "./CI.test-support.ts";
 import { deliveryHost } from "./Delivery.test-support.ts";
 import { scene as folder } from "./LocalHosts.test-support.ts";
 import type { buildPacks } from "./Packs.ts";
 import { joined, planning } from "./PlanningHost.test-support.ts";
-import { nameScribe } from "./Published.test-support.ts";
+import { type Installed, type Life, stage, until } from "./ScriptStage.test-support.ts";
 import { history, idOf } from "./TicketHistory.ts";
+import { ticketHosts } from "./Tickets.ts";
 import { TicketAdmission, tracker } from "./Tracker.ts";
 
 const ROOM = "/packs/fabrika/work/";
@@ -75,188 +57,6 @@ type Pack = Effect.Success<ReturnType<typeof buildPacks>>;
 type Brief = (typeof work.check.input.Type)["brief"];
 type Plan = Extract<typeof work.check.answer.Type, { _tag: "ready" }>["plan"];
 const toJson = Schema.decodeUnknownSync(Schema.Json);
-
-/** Moves the test clock on, a second at a time, with a moment for real work after each. A script looks for its steps' news every ten seconds. */
-export const passes = (seconds: number) =>
-  Effect.gen(function* () {
-    for (let n = 0; n < seconds; n++) {
-      yield* TestClock.adjust("1 second");
-      yield* TestClock.withLive(Effect.sleep("2 millis"));
-    }
-  });
-/** Moves the clock until there is something to see. */
-export const until = Effect.fnUntraced(function* <A, E, R>(
-  what: string,
-  look: Effect.Effect<A | undefined, E, R>,
-) {
-  for (let n = 0; n < 1000; n++) {
-    const found = yield* look;
-    if (found !== undefined) return found;
-    yield* passes(1);
-  }
-  return yield* Effect.die(what + " never came");
-});
-
-/** What a law's hosts bring to a stage: more programs than the scripts name, and the services of all of them. */
-interface Installed {
-  readonly programs: ReadonlyMap<Program.Any, string>;
-  readonly admissions?: Parameters<typeof Node.openWith>[0]["admissions"];
-  readonly services: (
-    host: Node.PayingHost,
-    versionOf: (name: string) => ProgramVersion,
-  ) => Effect.Effect<Context.Context<never>, never, Scope.Scope>;
-}
-
-/** One project file with these scripts of the pack ready to start. */
-const stage = Effect.fnUntraced(function* <E, R>(
-  file: string,
-  pack: Pack,
-  scripts: readonly string[],
-  install: (by: Effect.Success<ReturnType<typeof mounted>>) => Effect.Effect<Installed, E, R>,
-) {
-  const by = yield* mounted(file, pack, true);
-  const { caller } = by;
-  const senders = [caller] as const;
-  // A prepared script keeps its tree, and the host alone holds the file while it is open. So one tree reads through whoever has the file.
-  let source: Tree["Service"];
-  const readBy = Tree.pipe(
-    Effect.provide(Tree.layer({ project, computer: place, senders })),
-    Effect.map((built) => void (source = built)),
-  );
-  const tree = Tree.of({
-    open: (path) => Effect.suspend(() => source.open(path)),
-    resume: (from) => Effect.suspend(() => source.resume(from)),
-    check: (...args) => Effect.suspend(() => source.check(...args)),
-  });
-  const { installed, prepared } = yield* Effect.gen(function* () {
-    const db = Sqlite.fromNodeSqlite(yield* database(file));
-    yield* readBy.pipe(Effect.provide(Sqlite.layer(db)));
-    const prepared = new Map<string, Effect.Success<ReturnType<typeof Script.prepare>>>();
-    for (const path of scripts) {
-      const at = path.lastIndexOf("/");
-      prepared.set(path, yield* Script.prepare(pack, path.slice(0, at), path.slice(at + 1)));
-    }
-    return { installed: yield* install(by), prepared };
-  }).pipe(Effect.provideService(Tree, tree), Effect.scoped);
-  const known = new Map<string, readonly [Program.Any, string]>();
-  for (const from of [installed.programs, ...[...prepared.values()].map((each) => each.versions)])
-    for (const [program, version] of from) {
-      const { name } = Program.binding(program);
-      if (!known.has(name)) known.set(name, [program, version]);
-    }
-  const versionOf = (name: string) => ProgramVersion.make(known.get(name)![1]);
-
-  let isNamed = false;
-  /** One life of the project, from here to the end of the scope. */
-  const open = Effect.gen(function* () {
-    let trusted: Node.PayingHost | undefined;
-    const runner = yield* Node.openWith(
-      {
-        file,
-        computer,
-        programs: [...known.values()].map(([program]) => program),
-        versions: new Map(known.values()),
-        senders,
-        ...(installed.admissions ? { admissions: installed.admissions } : {}),
-      },
-      (host) => {
-        trusted = host;
-        return Effect.andThen(
-          readBy.pipe(Effect.provideService(Ledger, host.ledger)),
-          Effect.map(installed.services(host, versionOf), Context.add(Tree, tree)),
-        );
-      },
-    ).pipe(Effect.provideService(Tree, tree));
-    const host = trusted!;
-    const { ledger } = host;
-    const door = SendDoor.bound(project, place, senders);
-    const live = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-      effect.pipe(Effect.provideService(SendDoor, door), Effect.provideService(Tree, tree));
-    const prompt = yield* live(
-      runner
-        .fabsh({
-          packs: new Map([["fabrika", pack]]),
-          script: ({ name }) =>
-            Effect.succeed(
-              [...prepared].find(([path]) => path.endsWith("/" + name))![1].declaration,
-            ),
-        })
-        .prompt("/public"),
-    );
-    const type = (line: string, id: string) => live(prompt.line(line, Program.DeliveryId.make(id)));
-    // Before anything else starts, since the helper waits for the first process there is.
-    if (!isNamed) yield* nameScribe(type, ledger);
-    isNamed = true;
-    /** Types the one line that starts a program, and gives the process it started. */
-    const start = Effect.fnUntraced(function* (path: string, line: string, id: string) {
-      const at = path.lastIndexOf("/");
-      yield* type(`from ${path.slice(0, at)} use ${path.slice(at + 1)}`, "from-" + id);
-      const reply = yield* type(line, id);
-      if (reply._tag !== "accepted") return yield* Effect.die(reply);
-      const { send } = (yield* live(runner.find())).find(
-        ({ decision }) => decision._tag === "accepted" && decision.entry === reply.entry,
-      )!;
-      const step = yield* until("the start of " + path, live(runner.step(send)));
-      if (step.result._tag !== "started") return yield* Effect.die(step.result);
-      const { to } = step.result;
-      return Target.make({ name: to.name, id: to.id, owner: step.to.id });
-    });
-    const send = Effect.fnUntraced(function* (
-      { name, id }: typeof Target.Type,
-      key: string,
-      message: { readonly _tag: string; readonly data: Schema.Json },
-    ) {
-      const to = { name, id, room: "public", computer: place };
-      const { _tag } = yield* live(runner.submit(to, Program.DeliveryId.make(key), message));
-      if (_tag !== "accepted") return yield* Effect.die(`${key}: ${_tag}`);
-    });
-    /** Everything one process said, its end included. */
-    const said = (path: string, target: typeof Target.Type) =>
-      Effect.map(publicationsOf(ledger, ...known.get(path)!).events(target), (rows) =>
-        rows.map(({ event }) => event),
-      );
-    /** The n-th step of a script, once it has started. */
-    const stepOf = (owner: typeof Target.Type, slot: number) => {
-      const name = Script.childName(owner.id, slot);
-      return until(
-        "step " + slot,
-        Effect.map(rowsOf(ledger, ProcessLedger.streamOf(name)), ([first]) =>
-          first
-            ? Target.make({
-                name,
-                id: Schema.decodeUnknownSync(ProcessLedger.Starting)(first.body).id,
-                owner: owner.id,
-              })
-            : undefined,
-        ),
-      );
-    };
-    return {
-      host,
-      ledger,
-      type,
-      start,
-      send,
-      stepOf,
-      said,
-      /** Everything the typed script itself said so far. */
-      told: (target: typeof Target.Type) => said(SCRIPT, target),
-      /** The same once it has ended, with a while after it in which anything too much would show. */
-      ends: Effect.fnUntraced(function* (target: typeof Target.Type) {
-        yield* until(
-          "the ending",
-          Effect.map(said(SCRIPT, target), (all) =>
-            all.some(({ _tag }) => _tag !== "event") ? all : undefined,
-          ),
-        );
-        yield* passes(12);
-        return yield* said(SCRIPT, target);
-      }),
-    };
-  });
-  return { open, caller, prepared };
-});
-type Life = Effect.Success<Effect.Success<ReturnType<typeof stage>>["open"]>;
 
 /** Starts the script as a person does. */
 const prepares = (life: Life, ticket: number) =>
@@ -657,7 +457,6 @@ export const world = Effect.fnUntraced(function* (
       }),
     ),
   );
-  // The ticket hosts and the rule on what may be saved belong together. No installed host answers `reserve` or `assign_ticket` yet (4320).
   const tickets = tracker();
   const file = s.root + "/project.db";
   const install = Effect.fnUntraced(function* ({
@@ -695,86 +494,16 @@ export const world = Effect.fnUntraced(function* (
     const services: Installed["services"] = (host, versionOf) =>
       Effect.gen(function* () {
         opened = host;
-        /** The saved request of the step that asks, as the project itself checks and names it. */
-        const origin = Effect.fnUntraced(function* (path: string, id: Program.DeliveryId) {
-          const step = yield* ProcessLedger.currentDelivery;
-          if (!step) return yield* Effect.die("no delivery");
-          const row = yield* host.ledger.transaction((tx) =>
-            Option.getOrThrow(tx.get(InboxLedger.streamOf(step.name), EntryId.make(id))),
-          );
-          const { send, to, message } = Schema.decodeUnknownSync(ProcessLedger.Addressed)(row.body);
-          const writer = versionOf(path);
-          const { recipient, senders } = yield* host.bind(path, writer, id, message);
-          const request = { issuer: send.issuer, local: EntryId.make(send.local) };
-          const scope = {
-            project,
-            computer: place,
-            room: to.room,
-            recipient,
-            writer,
-            sentAt: row.arrivedAt,
-            request,
-          };
-          const operation = path.slice(path.lastIndexOf("/") + 1);
-          return {
-            bound: { ...scope, senders },
-            asked: {
-              id: Program.DeliveryId.make(idOf(request)),
-              metadata: {
-                identity: { _tag: "stamped", senders },
-                tickets: { ...scope, operation },
-              },
-            },
-            /** The outermost script the step belongs to, as this request saw the ticket. */
-            jobFor: ({ ticket, revision }: Brief) =>
-              Effect.map(host.jobOf([path, writer, id, message]), (job) => ({
-                id: job,
-                step: step.name,
-                project,
-                ticket,
-                revision,
-              })),
-            live: Context.make(Ledger, host.ledger).pipe(
-              Context.add(SendDoor, SendDoor.bound(project, place, senders)),
-            ),
-          } as const;
-        });
-        return Context.make(ReadTicket, {
-          contract: read,
-          call: ({ args, id }) =>
-            Effect.gen(function* () {
-              const { bound, asked, live } = yield* origin(TICKETS + "read_ticket", id);
-              const { reading } = yield* tickets
-                .bind({ ...bound, _tag: "read_ticket", args })
-                .pipe(Effect.provideContext(live));
-              return yield* reading.call({ args, ...asked });
-            }).pipe(Effect.orDie),
-        }).pipe(
-          Context.add(Reserve, {
-            contract: reserve,
-            call: ({ args, brief, id }) =>
-              Effect.gen(function* () {
-                const { bound, asked, jobFor, live } = yield* origin(ROOM + "reserve", id);
-                const { reserving } = yield* tickets
-                  .bind({ ...bound, _tag: "reserve", args, brief, job: yield* jobFor(brief) })
-                  .pipe(Effect.provideContext(live));
-                return yield* reserving.call({ args, brief, ...asked });
-              }).pipe(Effect.orDie),
-          }),
-          Context.add(AssignTicket, {
-            contract: assign,
-            call: ({ change, id }) =>
-              Effect.gen(function* () {
-                const { bound, asked, jobFor, live } = yield* origin(TICKETS + "assign_ticket", id);
-                const job = change._tag === "if_empty" ? { job: yield* jobFor(change.brief) } : {};
-                const { assigning } = yield* tickets
-                  .bind({ ...bound, _tag: "assign_ticket", change, ...job })
-                  .pipe(Effect.provideContext(live));
-                return yield* assigning.call({ change, ...asked });
-              }).pipe(Effect.orDie),
-          }),
-          Context.merge(yield* planner.services(host)),
-          Context.merge(Context.merge(yield* changes.services(host), yield* reads.services(host))),
+        const at = { project, computer: place, repository };
+        const { install } = ticketHosts(
+          (path) => Effect.succeed(versionOf("/packs/fabrika/" + path)),
+          tickets,
+        );
+        return Context.mergeAll(
+          yield* install(at, host),
+          yield* planner.services(host),
+          yield* changes.services(host),
+          yield* reads.services(host),
         );
       }).pipe(Effect.orDie);
     return {

@@ -1,6 +1,6 @@
 /**
- * What each agent session's files are: the commit a whole job starts from, the commit one session was asked for with, and each commit it was
- * moved to since. All rows are in one stream of the project's history, and only the tracker's guard lets them in.
+ * What a job's agent sessions start with: the commit and the role briefs that a whole job took, what one session was asked for with, and each
+ * commit it was moved to since. All their rows are in one stream of the project's history, and only the tracker's guard lets them in.
  */
 import * as Agent from "@kalfa/agents/program";
 import { RepositoryPath } from "@kalfa/codehost";
@@ -12,16 +12,29 @@ import { EntryId, Ledger, type LedgerAdmission, type Transaction } from "@kalfa/
 import { BranchHosts } from "@kalfa/os";
 import type { PayingHost } from "@kalfa/os/node";
 import { Process } from "@kalfa/program";
-import { Effect, Equal, Option, Redacted, Result, Schema, Semaphore } from "effect";
+import { Effect, Equal, Option, Record, Redacted, Result, Schema, Semaphore } from "effect";
 import * as Digest from "effect/crypto/Digest";
 
+import { type Role, type RoleBriefs, Version } from "./RoleBriefs.ts";
 import { strict, TicketFailure, unavailable } from "./TicketHistory.ts";
 
 const Target = { repository: RepositoryPath.RepositoryPath, branch: Ref.BranchName };
-/** What `ask` is told of a session's files. `edits` says that there will be work to publish. */
-const Files = { commit: CommitId, edits: Schema.Boolean };
+/**
+ * What `ask` is told of a session. `edits` says that there will be work to publish. `roleBrief` is null for an agent that has no role in a job,
+ * such as one that was only mentioned in a room.
+ */
+const Files = { commit: CommitId, edits: Schema.Boolean, roleBrief: Schema.NullOr(Version) };
 /** The commit of the target branch that a job took the first time it needed the code. */
 const Pinned = Schema.TaggedStruct("pinned", { job: Process.Id, ...Target, commit: CommitId });
+/** The exact text of one role brief. */
+const Brief = Schema.TaggedStruct("role-brief", { version: Version, text: Schema.String });
+/** The role briefs that a job took, all at once, so that its reviewer has none newer than its planner. */
+const Taken = Schema.TaggedStruct("role-briefs", {
+  job: Process.Id,
+  planner: Version,
+  builder: Version,
+  reviewer: Version,
+});
 /** One session, by every part of what names its home, and the outermost job it works for. */
 const Session = Schema.TaggedStruct("session", {
   job: Process.Id,
@@ -41,6 +54,13 @@ type Append = (
 /** The first name of the stream. Its rows pass the tracker's admission alone. */
 export const prefix = "session-files/";
 const pinnedId = (job: typeof Process.Id.Type) => EntryId.make("pinned:" + job);
+const takenId = (job: typeof Process.Id.Type) => EntryId.make("role-briefs:" + job);
+const briefId = (version: Version) => EntryId.make("role-brief:" + version);
+const versionOf = (text: string) =>
+  Effect.map(
+    Digest.Digest.use((digest) => digest.digestHex(Digest.sha256, new TextEncoder().encode(text))),
+    (hash) => Version.make(hash),
+  );
 const sessionId = (session: Named) =>
   Effect.map(
     Digest.Digest.use((digest) =>
@@ -123,6 +143,8 @@ export const sessionFiles = (append: Append) => {
         Effect.mapError((cause) => (Schema.is(TicketFailure)(cause) ? cause : unavailable(cause))),
       );
     });
+    const taken = rowsOf(Taken, ({ job }) => job);
+    const texts = rowsOf(Brief, ({ version }) => version);
 
     /**
      * The commit a job starts from, for as long as it runs: the branch's own at the first call, and that one ever after, wherever the
@@ -146,6 +168,56 @@ export const sessionFiles = (append: Append) => {
       return (yield* step((tx) => pins.first(tx, id, row))).commit;
     });
 
+    /** The saved text of a version that some row names. A text that is gone, or is not the one of its version, is a fault of the project. */
+    const textOf = Effect.fnUntraced(function* (version: Version) {
+      const row = yield* step((tx) => texts.read(tx, briefId(version), version));
+      if (Option.isNone(row) || (yield* versionOf(row.value.text)) !== version)
+        return yield* Effect.fail(unavailable("a role brief that is not what its version says"));
+      return row.value.text;
+    });
+
+    /**
+     * What an agent of this role is told in this job, for as long as the job runs: the briefs of the build that its first step ran on, whatever
+     * is built later. That step takes all three, and saves nothing when one of them cannot be used. The job is the outermost one, as in `pin`.
+     */
+    const brief = Effect.fn("SessionFiles.brief")(function* (
+      job: typeof Process.Id.Type,
+      role: Role,
+      build: RoleBriefs,
+    ) {
+      const id = takenId(job);
+      let kept = Option.getOrUndefined(yield* step((tx) => taken.read(tx, id, job)));
+      if (!kept) {
+        const words = yield* Effect.fromResult(build).pipe(
+          Effect.tapError(({ role, fault }) =>
+            Effect.logWarning("a job cannot start without its role briefs", role, fault),
+          ),
+        );
+        const briefFor = (role: Role) =>
+          Effect.map(versionOf(words[role]), (version) =>
+            Brief.make({ version, text: words[role] }),
+          );
+        const made = yield* Effect.all({
+          planner: briefFor("planner"),
+          builder: briefFor("builder"),
+          reviewer: briefFor("reviewer"),
+        });
+        const row = Taken.make({ job, ...Record.map(made, ({ version }) => version) });
+        kept = yield* step((tx) =>
+          Result.gen(function* () {
+            // Another first step of this job may have saved another build's by now. Then these are nobody's.
+            const first = yield* taken.first(tx, id, row);
+            if (Equal.equals(first, row))
+              for (const each of Object.values(made))
+                yield* texts.first(tx, briefId(each.version), each);
+            return first;
+          }),
+        );
+      }
+      const version = kept[role];
+      return { version, text: yield* textOf(version) };
+    });
+
     /**
      * What a session was asked for with, at the commit it was last moved to, or nothing. Whoever fills its home reads this, and never a
      * branch. A person's room and work belong in the project's rows, not in a trace, so nothing here that names a session gives one.
@@ -161,16 +233,23 @@ export const sessionFiles = (append: Append) => {
       );
     }, Effect.withTracerEnabled(false));
 
+    /** The text of the role brief that a session was asked for with, or nothing: it has no such session, or that one has no role. */
+    const briefOf = Effect.fnUntraced(function* (session: Named) {
+      const version = Option.getOrUndefined(yield* of(session))?.roleBrief;
+      return version ? Option.some(yield* textOf(version)) : Option.none();
+    }, Effect.withTracerEnabled(false));
+
     /**
      * The one way for a step to ask an agent's session for work. Its files are saved before `issue` makes the private prompt. A session with
-     * work to publish stands on one commit, so the same one with another commit is refused: that needs another job name in `origin`. With
-     * nothing to publish it may be asked at another commit, and then `move` puts that one there before the prompt is sent.
+     * work to publish stands on one commit, so the same one with other files is refused: other files need another job name in `origin`. With
+     * nothing to publish it may be asked at another commit, and then `move` puts that one there before the prompt is sent. A role brief that
+     * the job itself did not take is refused too.
      */
     const ask = Effect.fnUntraced(function* <A, E, R>(
       request: Parameters<PayingHost["jobOf"]>[0],
       origin: Agent.Origin,
       prompt: Agent.PrivateRequest,
-      { commit, edits }: Schema.Struct.Type<typeof Files>,
+      { commit, edits, roleBrief }: Schema.Struct.Type<typeof Files>,
       issue: (origin: Agent.Origin, prompt: Agent.PrivateRequest) => Effect.Effect<A, E, R>,
     ) {
       const job = yield* host.jobOf(request).pipe(
@@ -181,12 +260,21 @@ export const sessionFiles = (append: Append) => {
       const row = yield* Schema.decodeUnknownEffect(
         Session,
         strict,
-      )({ _tag: "session", job, start, work, commit, edits }).pipe(
+      )({ _tag: "session", job, start, work, commit, edits, roleBrief }).pipe(
         Effect.mapError((cause) => no("invalid", cause)),
       );
       yield* known(row.commit);
       const id = yield* sessionId(row);
-      const kept = yield* step((tx) => sessions.first(tx, id, row));
+      const kept = yield* step((tx) =>
+        Result.gen(function* () {
+          if (row.roleBrief) {
+            const own = Option.getOrUndefined(yield* taken.read(tx, takenId(job), job));
+            if (![own?.planner, own?.builder, own?.reviewer].includes(row.roleBrief))
+              return yield* Result.fail(no("denied", "a role brief this job did not take"));
+          }
+          return yield* sessions.first(tx, id, row);
+        }),
+      );
       const same = edits ? row : { ...row, commit: kept.commit };
       if (!Equal.equals(kept, same)) return yield* no("denied", "this session has other files");
       return yield* issue(origin, prompt);
@@ -243,6 +331,6 @@ export const sessionFiles = (append: Append) => {
       },
       Effect.withTracerEnabled(false),
     );
-    return { pin, ask, of, move };
+    return { pin, ask, of, move, brief, briefOf };
   };
 };

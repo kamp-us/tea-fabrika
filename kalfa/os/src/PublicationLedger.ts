@@ -6,9 +6,10 @@ import { ProjectId } from "@kalfa/identity";
 import { child, EntryId, EntryName, type Position, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
-import { Option, Result, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 
 import { Reader } from "./Access.ts";
+import { digest } from "./Send.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
 /** Only the runner may write here. `BranchWrites` reads it by attempt alone, so these rows share it. */
@@ -105,6 +106,32 @@ const isTag = Schema.is(
 /** The id of a row: what it is, then the digest of the branch or of the request it belongs to. */
 export const keyOf = (tag: Tag, owner: EntryId, ...at: readonly number[]) =>
   child(EntryName.make([tag, ...at].join("-")), owner);
+
+/** What the rows and the tries of one request are named after. */
+export const ownerOfRequest = ({
+  project,
+  name,
+  id,
+  request,
+}: Pick<Place, "project" | "name" | "id"> & { readonly request: EntryId }) =>
+  Effect.map(digest([project, name, id, request]), (hex) => EntryId.make(hex));
+
+/** The id of one try to make a step's commit. `BranchWrites` saves it before anything is sent. */
+export const attemptOf = (owner: EntryId, step: number, count: number) =>
+  child(EntryName.make(["commit", step, count].join("-")), owner);
+/** Tries are numbered from 1 with no gap. */
+export const nextTry = (
+  tx: Pick<Transaction, "get">,
+  from: string,
+  key: (count: number) => EntryId,
+) => {
+  let count = 1;
+  while (Option.isSome(tx.get(from, key(count)))) count++;
+  return count;
+};
+/** The count of the next try to make a step's commit. */
+export const nextCommit = (tx: Pick<Transaction, "get">, owner: EntryId, step: number) =>
+  nextTry(tx, "os/branch-writes", (count) => attemptOf(owner, step, count));
 
 export const append = (tx: Transaction, key: EntryId, row: Row) =>
   tx.append(stream, key, { type: row._tag, body: row });
@@ -213,35 +240,65 @@ export const requestsOf = (view: View, { project }: Pick<Place, "project">) =>
     return [...requests.values()];
   });
 
+/** One accepted push, as the rows tell it so far. */
+interface Published
+  extends Pick<Place, "name" | "id" | "branch">, Pick<Asked, "request" | "job" | "turn" | "edit"> {
+  /** How it ended, or none while it goes on. */
+  readonly answer: Answer | undefined;
+  /** Oldest first. `commit` is the one the bot made of it, once a row says so. */
+  readonly commits: readonly (Pick<Asked["commits"][number], "accepted" | "tree"> & {
+    readonly commit: CommitId | undefined;
+  })[];
+}
 /**
- * Each accepted push of a repository, whoever asked for it and whatever became of it, oldest first. Its commits are known by their trees
- * before the first one can land, and by their ids once a row says so. A commit without its push is a failure.
+ * Each accepted push of a repository, whoever asked for it and whatever became of it, oldest first. Its commits are known before the first
+ * one can land, and by the ids they got once a row says so. A commit without its push is a failure.
  */
-export const commitsOf = (view: View, at: Pick<Place, "project" | "repository">) =>
+export const publishesOf = (view: View, at: Pick<Place, "project" | "repository">) =>
   Result.gen(function* () {
-    const pushes = new Map<
-      string,
-      Pick<Place, "branch"> & {
-        answered: boolean;
-        readonly commits: { readonly tree: TreeId; commit: CommitId | undefined }[];
-      }
-    >();
+    const pushes = new Map<string, Published>();
     for (const row of yield* rowsOf(view)) {
       if (row.project !== at.project || row.repository !== at.repository) continue;
       if (Row.guards.claimed(row)) continue;
       const key = JSON.stringify([row.name, row.id, row.request]);
       const push = pushes.get(key);
       if (Row.guards.asked(row)) {
-        const commits = row.commits.map(({ tree }) => ({ tree, commit: undefined }));
-        pushes.set(key, { branch: row.branch, answered: false, commits });
+        const { name, id, branch, request, job, turn, edit } = row;
+        const commits = row.commits.map(({ accepted, tree }) => ({
+          accepted,
+          tree,
+          commit: undefined,
+        }));
+        pushes.set(key, {
+          name,
+          id,
+          branch,
+          request,
+          job,
+          turn,
+          edit,
+          answer: undefined,
+          commits,
+        });
       } else if (Row.guards.settled(row)) {
-        const made = push?.commits[row.step - 1];
-        if (!made) return yield* Result.fail("a saved commit has no saved push");
-        made.commit = row.commit;
-      } else if (push && Row.guards.answered(row)) push.answered = true;
+        const { step, commit } = row;
+        const made = push?.commits[step - 1];
+        if (!push || !made) return yield* Result.fail("a saved commit has no saved push");
+        pushes.set(key, { ...push, commits: push.commits.with(step - 1, { ...made, commit }) });
+      } else if (push && Row.guards.answered(row)) pushes.set(key, { ...push, answer: row.answer });
     }
     return [...pushes.values()];
   });
+
+/** The same pushes by their commits alone, for whoever asks what the bot made and not who asked for it. */
+export const commitsOf = (...at: Parameters<typeof publishesOf>) =>
+  Result.map(publishesOf(...at), (all) =>
+    all.map(({ branch, answer, commits }) => ({
+      branch,
+      answered: answer !== undefined,
+      commits: commits.map(({ tree, commit }) => ({ tree, commit })),
+    })),
+  );
 
 /** Each publish of a change that ended as pushed, with the commit the change had then, and where the first request that opened or published it was sent. */
 export const pushedTo = (
@@ -261,6 +318,72 @@ export const pushedTo = (
       if (pushed) pushes.push({ ...from, commit: pushed.commit });
     }
     return { pushes, first };
+  });
+
+/**
+ * Who made the patch set that holds `commit`, by the saved rows: a push of the job that `isOurs` accepts, or somebody outside it. The host
+ * account says nothing, since every job may push as the same one. `sets` are all of the change's, read before the rows: a push of ours has
+ * its `asked` row before it writes. Unsure while such a push on this branch has no answer, and for a commit that no set holds.
+ */
+export const madeBy = <E>(
+  view: View,
+  at: Pick<Place, "project" | "repository" | "branch"> & {
+    readonly change: typeof ChangeRequest.ChangeNumber.Type;
+    readonly sets: readonly { readonly patchSet: number; readonly commit: CommitId }[];
+    readonly commit: CommitId;
+  },
+  isOurs: (job: string, issuer: typeof Process.Id.Type) => Result.Result<boolean, E>,
+) =>
+  Result.gen(function* () {
+    const set = at.sets.findLast(({ commit }) => commit === at.commit);
+    if (!set) return "unsure" as const;
+    const isFirst = at.sets.find(({ commit }) => commit === at.commit) === set;
+    const requests = new Map<string, From & { settled: boolean; answer?: Answer }>();
+    for (const { row, from } of yield* requested(view, at)) {
+      if (row.branch !== at.branch) continue;
+      const key = JSON.stringify([row.name, row.id, row.request]);
+      const one = requests.get(key) ?? { ...from, settled: false };
+      requests.set(key, one);
+      if (Row.guards.settled(row) && row.commit === at.commit) one.settled = true;
+      if (Row.guards.answered(row)) one.answer = row.answer;
+    }
+    let made = false;
+    for (const { job, issuer, settled, answer } of requests.values()) {
+      const isPushed = answer && Answer.guards.pushed(answer);
+      const isMade = isPushed
+        ? answer.change === at.change &&
+          answer.patchSet === set.patchSet &&
+          answer.commit === at.commit
+        : // One that ended early names no set. The commit it left is its own where the change first held it.
+          settled && isFirst;
+      if ((answer && !isMade) || !(yield* isOurs(job, issuer))) continue;
+      if (!answer) return "unsure" as const;
+      made = true;
+    }
+    return made ? ("ours" as const) : ("outside" as const);
+  });
+
+/** Each request of one writer that its branch was written for, oldest first, with the commits it made there. No answer means it is still on its way. */
+export const requestsOn = (
+  view: View,
+  at: Pick<Place, "project" | "repository" | "branch" | "id">,
+) =>
+  Result.map(rowsOf(view), (all) => {
+    const requests = new Map<
+      EntryId,
+      { readonly asked: Asked; readonly landed: CommitId[]; answer?: Answer }
+    >();
+    for (const row of all) {
+      if (Row.guards.claimed(row) || row.project !== at.project) continue;
+      if (row.repository !== at.repository || row.branch !== at.branch || row.id !== at.id)
+        continue;
+      if (Row.guards.asked(row)) requests.set(row.request, { asked: row, landed: [] });
+      const one = requests.get(row.request);
+      if (!one) continue;
+      if (Row.guards.settled(row)) one.landed.push(row.commit);
+      if (Row.guards.answered(row)) one.answer = row.answer;
+    }
+    return [...requests.values()];
   });
 
 /** What the saved rows prove about one writer's branch: its last confirmed commit, and whether that still stands. */

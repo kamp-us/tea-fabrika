@@ -5,6 +5,7 @@ import { NodeCrypto } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { Build } from "@kalfa/ci";
 import type { CommitId } from "@kalfa/git/CommitId";
+import { Process } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -66,6 +67,8 @@ const life = (
     Effect.gen(function* () {
       const ask = yield* w.open();
       for (const id of ids) void (yield* ask(id, commit, options));
+      // What waits for the money's yes has not begun.
+      for (let look = 0; look < 100 && w.script.isHeld; look++) yield* TestClock.adjust("1 second");
       yield* settle;
     }),
   );
@@ -214,11 +217,14 @@ it.effect.prop(
       right: choose(checks.right),
       size: choose(checks.size),
     }),
+    refused: Schema.Boolean,
   },
-  ({ broken }: { readonly broken: Broken }) =>
+  ({ broken, refused }: { readonly broken: Broken; readonly refused: boolean }) =>
     local(
       Effect.gen(function* () {
         const w = yield* worldOf(broken.plan !== "no plan");
+        // Nobody was asked to build, so it says nothing of this change.
+        if (refused) yield* w.edit(agents.scout, w.ticket, w.root, "refused");
         const { script } = w;
         yield* w.build();
         const made = yield* w.commit();
@@ -326,8 +332,9 @@ it.effect.prop(
       Object.keys(between) as [keyof typeof between, ...(keyof typeof between)[]],
     ),
     first: Schema.Literals(["approved", "changes", "unclear"]),
+    refused: Schema.Boolean,
   },
-  ({ what, first }) =>
+  ({ what, first, refused }) =>
     local(
       Effect.gen(function* () {
         const w = yield* world;
@@ -345,6 +352,7 @@ it.effect.prop(
           unclear: stuck("unclear"),
         };
         expect(yield* asked(w, "r1", commit)).toEqual(answers[first]);
+        if (refused) yield* w.edit(agents.ranger, w.ticket, w.root, "refused");
         const old = yield* w.checkOf(commit);
         // From here on every bought turn says this.
         script.says = () => ({ _tag: "changes", notes: ["Second."] });
@@ -518,30 +526,65 @@ it.effect.each(["asker", "payer", "start"] as const)(
     ),
 );
 
-it.effect.each(["here", "gone"] as const)(
-  "V11 vector: a request that joins an open turn asks for itself when that one is refused, or its asker is gone (%s)",
-  (first) =>
+/** The money's yes cannot be had until another request joined the turn, and for some looks more. Then this happens. */
+const holdUntilJoined = (w: World, then: Effect.Effect<unknown, unknown>) => {
+  let looks = 0;
+  w.script.isHeld = true;
+  w.script.held = Effect.gen(function* () {
+    if (!(yield* kindsOf(w)).includes("joined") || ++looks < 4) return;
+    w.script.isHeld = false;
+    yield* then;
+  });
+};
+// Plants: ask for the first asker as another process; take one without access for one that is gone; wait for one that is gone.
+it.effect.each([
+  { first: "is refused", turns: 2 },
+  { first: "is gone", turns: 2 },
+  { first: "loses access for a while", turns: 1 },
+  { first: "has to wait for the money's yes", turns: 1 },
+] as const)(
+  "V11 vector: a request that joined an unsent turn leaves it to its first asker, and asks for itself only when that one $first",
+  ({ first, turns }) =>
     local(
       Effect.gen(function* () {
         const w = yield* world;
+        const { script } = w;
         const commit = yield* w.build();
         // The first one's process ends before its turn is sent.
         yield* lifeUntil(w, ["take", "before"], "r1", commit);
-        if (first === "gone") w.script.gone.add("r1");
-        else {
-          w.script.refuses = "asker";
-          w.script.refusesOnce = true;
+        if (first === "is gone") script.gone.add("r1");
+        if (first === "is refused") {
+          script.refuses = "asker";
+          script.refusesOnce = true;
         }
+        if (first === "loses access for a while") {
+          script.lost.add("r1");
+          yield* life(w, ["r1", "r2"], commit);
+          expect(w.answers).toEqual([]);
+          expect(yield* kindsOf(w)).toEqual(["asked", "joined"]);
+          script.lost.clear();
+        }
+        if (first === "has to wait for the money's yes") holdUntilJoined(w, Effect.void);
         yield* life(w, ["r1", "r2"], commit);
         const answers = new Map(w.answers.map(({ id, answer }) => [id, answer]));
-        expect(answers.get("r1")).toEqual(first === "gone" ? undefined : stuck("asker"));
         expect(answers.get("r2")).toEqual(approved(commit));
+        expect(answers.get("r1")).toEqual(
+          first === "is gone"
+            ? undefined
+            : first === "is refused"
+              ? stuck("asker")
+              : approved(commit),
+        );
         expect(w.paid).toHaveLength(1);
+        expect(w.turns.size).toBe(turns);
         const ends = (yield* w.rows).filter(({ _tag }) => _tag === "failed");
-        expect(ends).toMatchObject([{ request: "r1", why: first === "gone" ? "start" : "asker" }]);
+        expect(ends).toMatchObject(
+          turns === 1 ? [] : [{ request: "r1", why: first === "is gone" ? "start" : "asker" }],
+        );
       }),
     ),
 );
+
 // Plant: keep the first turn that a request joined.
 it.effect(
   "V11 vector: a request that joined a second turn is answered by that one after a restart",
@@ -866,6 +909,23 @@ const news: Readonly<
     own: "changed",
     after: "approved",
   },
+  // Another job had it in between, so the reservation is a new one.
+  "the job loses the ticket and takes it again": {
+    change: (w) =>
+      Effect.gen(function* () {
+        const other = yield* w.job();
+        const brief = yield* w.brief(w.ticket);
+        yield* w.endings.ended(w.asking.owner);
+        expect(yield* w.take(other, brief)).toMatchObject({ _tag: "held" });
+        yield* w.endings.ended(other.owner);
+        yield* w.endings.released(other.owner);
+        yield* w.asking.restart(Process.Pid.make("again"));
+        expect(yield* w.take(w.asking, brief)).toMatchObject({ _tag: "held" });
+      }),
+    fresh: "approved",
+    own: "changed",
+    after: "approved",
+  },
   "the ticket's words": {
     change: (w) => w.move("words"),
     fresh: "plan",
@@ -920,6 +980,7 @@ const news: Readonly<
 const moments = [
   "between the check and the save",
   "saved and not sent",
+  "between the last check and the row that lets it go",
   "marked as sent, and its prompt did not leave yet",
   "while the turn runs",
   "ended and not published",
@@ -929,131 +990,155 @@ const askers = ["first run", "restart", "joined", "joined, and the first one is 
 /** Whether the change comes inside a life. */
 const isWithinLife = (when: (typeof moments)[number], who: (typeof askers)[number]) =>
   who === "first run" ||
+  when === "between the last check and the row that lets it go" ||
   (who.startsWith("joined") &&
     when !== "while the turn runs" &&
     when !== "at a reuse" &&
     !(who !== "joined" && when === "saved and not sent"));
 
-// Plants: send a saved turn without the checks; save `sent` after the prompt; judge a turn with `sent` again; leave the authors, the change, the right, the ticket's inputs or the asker out of them; save
+// One law for each asker, so that each keeps well inside its time.
+// Plants: save the `sent` row without another look at the project's rows; leave the reservation's version out; send a saved turn without the checks; save `sent` after the prompt; judge a turn with `sent` again; leave the authors, the change, the right, the ticket's inputs or the asker out of them; save
 // nothing of a turn that they end; check nothing in the transaction that saves the turn; look for the authors only before the turn; end a
 // turn that was sent because a newer commit came; let whoever joined it answer with the word of a turn that was never sent.
-it.effect.prop(
-  "V16 every free check is true at the moment of sending, and its reviewer wrote none of the code at the moment its verdict is published or passed on",
-  {
-    what: Schema.Literals(Object.keys(news) as [string, ...string[]]),
-    when: Schema.Literals(moments),
-    who: Schema.Literals(askers),
-  },
-  ({ what: drawn, when, who }) =>
-    local(
-      Effect.gen(function* () {
-        const what = news[drawn]!.lives && isWithinLife(when, who) ? "nothing" : drawn;
-        const { change, silences, isElsewhere, ...told } = news[what]!;
-        const w = yield* world;
-        const { script } = w;
-        const commit = yield* w.build();
-        const now = change(w);
-        const isJoined = who.startsWith("joined");
-        const id = isJoined ? "r2" : "r1";
-        /** The first one ends once its turn is saved. */
-        const leave = Effect.sync(() => {
-          if (who === "joined, and the first one is gone") script.gone.add("r1");
-        });
-        const silent = () => undefined;
-        const approves = script.says;
-        /** Which of the three words holds in this cell. */
-        let column: "fresh" | "own" | "after" = "after";
-        switch (when) {
-          case "between the check and the save":
-            column = "fresh";
-            if (who === "restart") {
-              yield* lifeUntil(w, ["issue", "after"], "r1", commit);
-              yield* now;
-            } else w.meet("issue", now);
-            yield* life(w, isJoined ? ["r1", "r2"] : ["r1"], commit);
-            break;
-          case "saved and not sent":
-            // The one that joined it then asks for itself.
-            column = isJoined ? "fresh" : "own";
-            if (who !== "first run") yield* lifeUntil(w, ["take", "after"], "r1", commit);
-            yield* leave;
-            if (isWithinLife(when, who)) w.meet("take", now);
-            else yield* now;
-            yield* life(w, who === "joined" ? ["r1", "r2"] : [id], commit);
-            break;
-          case "marked as sent, and its prompt did not leave yet":
-          case "ended and not published": {
-            const call = when === "ended and not published" ? "look" : "send";
-            if (who !== "first run") yield* lifeUntil(w, [call, "before"], "r1", commit);
-            yield* leave;
-            if (isWithinLife(when, who)) w.meet(call, now);
-            else yield* now;
-            yield* life(w, [id], commit);
-            break;
-          }
-          case "while the turn runs":
-            if (who === "first run") script.during = now;
-            else {
-              script.says = silent;
-              yield* life(w, ["r1"], commit);
+for (const who of askers)
+  it.effect.prop(
+    `V16 every free check is true at the moment of sending, and its reviewer wrote none of the code at the moment its verdict is published or passed on (${who})`,
+    {
+      what: Schema.Literals(Object.keys(news) as [string, ...string[]]),
+      when: Schema.Literals(moments),
+    },
+    ({ what: drawn, when }) =>
+      local(
+        Effect.gen(function* () {
+          const what = news[drawn]!.lives && isWithinLife(when, who) ? "nothing" : drawn;
+          const { change, silences, isElsewhere, ...told } = news[what]!;
+          const w = yield* world;
+          const { script } = w;
+          const commit = yield* w.build();
+          const now = change(w);
+          const isJoined = who.startsWith("joined");
+          const id = isJoined ? "r2" : "r1";
+          /** The first one ends once its turn is saved. */
+          const leave = Effect.sync(() => {
+            if (who === "joined, and the first one is gone") script.gone.add("r1");
+          });
+          const silent = () => undefined;
+          const approves = script.says;
+          /** Which of the three words holds in this cell. */
+          let column: "fresh" | "own" | "after" = "after";
+          switch (when) {
+            case "between the check and the save":
+              column = "fresh";
+              if (who === "restart") {
+                yield* lifeUntil(w, ["issue", "after"], "r1", commit);
+                yield* now;
+              } else w.meet("issue", now);
+              yield* life(w, isJoined ? ["r1", "r2"] : ["r1"], commit);
+              break;
+            case "saved and not sent":
+              // The one that joined it then asks for itself.
+              column = isJoined ? "fresh" : "own";
+              if (who !== "first run") yield* lifeUntil(w, ["take", "after"], "r1", commit);
               yield* leave;
-              if (isJoined) yield* life(w, ["r2"], commit);
-              yield* now;
-              script.says = approves;
-              w.finish({ _tag: "approved" });
+              if (!isWithinLife(when, who)) yield* now;
+              else if (who === "joined")
+                holdUntilJoined(
+                  w,
+                  Effect.sync(() => w.meet("take", now)),
+                );
+              else w.meet("take", now);
+              yield* life(w, who === "joined" ? ["r1", "r2"] : [id], commit);
+              break;
+            case "between the last check and the row that lets it go": {
+              // What no row of the project says is not seen any more, and the verdict is true of its own commit.
+              column = isElsewhere ? "after" : isJoined ? "fresh" : "own";
+              // One that is gone has no last check, so here every first asker is there. Its asker is the last thing that is looked at before the row.
+              const arm = Effect.sync(() =>
+                w.meet(
+                  "take",
+                  Effect.sync(() => w.meet("asker r1", now)),
+                ),
+              );
+              if (who !== "first run") yield* lifeUntil(w, ["take", "after"], "r1", commit);
+              if (isJoined) holdUntilJoined(w, arm);
+              else yield* arm;
+              yield* life(w, isJoined ? ["r1", "r2"] : ["r1"], commit);
+              break;
             }
-            yield* life(w, [id], commit);
-            break;
-          case "at a reuse":
-            expect(yield* asked(w, "r0", commit)).toEqual(approved(commit));
-            if (who === "first run") w.meet("look", now);
-            else {
-              if (who === "restart") column = "fresh";
-              yield* lifeUntil(w, [isJoined ? "answer" : "look", "before"], id, commit);
-              yield* now;
+            case "marked as sent, and its prompt did not leave yet":
+            case "ended and not published": {
+              const call = when === "ended and not published" ? "look" : "send";
+              if (who !== "first run") yield* lifeUntil(w, [call, "before"], "r1", commit);
+              yield* leave;
+              if (isWithinLife(when, who)) w.meet(call, now);
+              else yield* now;
+              yield* life(w, [id], commit);
+              break;
             }
-            yield* life(w, [id], commit);
-            break;
-        }
-        const isSent = column === "after" || when === "at a reuse";
-        // A verdict that is on its commit already needs no right to be passed on.
-        const isPassedOn = when === "at a reuse" && what === "the right is taken away";
-        const word = column === "after" && isPassedOn ? "approved" : told[column];
-        const shown = (why: string | undefined) =>
-          why === undefined ? undefined : why === "approved" ? approved(commit) : stuck(why);
-        const answer = () => w.answers.find((each) => each.id === id)?.answer;
-        const cell = [what, when, who].join(", ");
-        expect(answer(), cell).toEqual(shown(word));
-        // A turn on the new inputs is a new one.
-        const again =
-          when === "at a reuse" &&
-          column === "fresh" &&
-          (what === "another plan" || what === "one job more");
-        const bought = isSent ? (again ? 2 : 1) : word === "approved" ? 1 : 0;
-        expect(w.paid, cell).toHaveLength(bought);
-        const isKept = silences && column === "after" && when !== "at a reuse";
-        expect(w.posted, cell).toHaveLength(isKept ? 0 : bought);
-        const ends = (yield* w.rows).filter(({ _tag }) => _tag === "failed");
-        const { own } = told;
-        const isSaved =
-          when === "saved and not sent" ||
-          (when === "between the check and the save" && isElsewhere && who !== "restart");
-        const isEnded = isSaved && own !== undefined && own !== "approved";
-        if (when !== "saved and not sent" || who !== "joined, and the first one is gone")
-          expect(ends, cell).toMatchObject(isEnded ? [{ why: own }] : []);
-        else if (what === "nothing")
-          // Nobody else can take it up. After a change nothing asks for it any more, so then it only stays unsent.
-          expect(ends, cell).toMatchObject([{ request: "r1", why: "start" }]);
-        if (what !== "the asker loses access") return;
-        script.asker = "Live";
-        yield* life(w, isJoined && !script.gone.has("r1") ? ["r1", "r2"] : [id], commit);
-        expect(answer(), cell).toEqual(approved(commit));
-        expect(w.paid, cell).toHaveLength(1);
-        expect(w.posted, cell).toHaveLength(1);
-      }),
-    ),
-  { ...depth(150, 1500), timeout: 180_000 },
-);
+            case "while the turn runs":
+              if (who === "first run") script.during = now;
+              else {
+                script.says = silent;
+                yield* life(w, ["r1"], commit);
+                yield* leave;
+                if (isJoined) yield* life(w, ["r2"], commit);
+                yield* now;
+                script.says = approves;
+                w.finish({ _tag: "approved" });
+              }
+              yield* life(w, [id], commit);
+              break;
+            case "at a reuse":
+              expect(yield* asked(w, "r0", commit)).toEqual(approved(commit));
+              if (who === "first run") w.meet("look", now);
+              else {
+                if (who === "restart") column = "fresh";
+                yield* lifeUntil(w, [isJoined ? "answer" : "look", "before"], id, commit);
+                yield* now;
+              }
+              yield* life(w, [id], commit);
+              break;
+          }
+          const isSent = column === "after" || when === "at a reuse";
+          // A verdict that is on its commit already needs no right to be passed on.
+          const isPassedOn = when === "at a reuse" && what === "the right is taken away";
+          const word = column === "after" && isPassedOn ? "approved" : told[column];
+          const shown = (why: string | undefined) =>
+            why === undefined ? undefined : why === "approved" ? approved(commit) : stuck(why);
+          const answer = () => w.answers.find((each) => each.id === id)?.answer;
+          const cell = [what, when, who].join(", ");
+          expect(answer(), cell).toEqual(shown(word));
+          // A turn on the new inputs is a new one.
+          const again =
+            when === "at a reuse" &&
+            column === "fresh" &&
+            (what === "another plan" || what === "one job more");
+          const bought = isSent ? (again ? 2 : 1) : word === "approved" ? 1 : 0;
+          expect(w.paid, cell).toHaveLength(bought);
+          const isKept = silences && column === "after" && when !== "at a reuse";
+          expect(w.posted, cell).toHaveLength(isKept ? 0 : bought);
+          const ends = (yield* w.rows).filter(({ _tag }) => _tag === "failed");
+          const { own } = told;
+          const isSaved =
+            when === "saved and not sent" ||
+            (when === "between the last check and the row that lets it go" && !isElsewhere) ||
+            (when === "between the check and the save" && isElsewhere && who !== "restart");
+          const isEnded = isSaved && own !== undefined && own !== "approved";
+          if (when !== "saved and not sent" || who !== "joined, and the first one is gone")
+            expect(ends, cell).toMatchObject(isEnded ? [{ why: own }] : []);
+          else if (what === "nothing")
+            // Nobody else can take it up. After a change nothing asks for it any more, so then it only stays unsent.
+            expect(ends, cell).toMatchObject([{ request: "r1", why: "start" }]);
+          if (what !== "the asker loses access") return;
+          script.asker = "Live";
+          yield* life(w, isJoined && !script.gone.has("r1") ? ["r1", "r2"] : [id], commit);
+          expect(answer(), cell).toEqual(approved(commit));
+          expect(w.paid, cell).toHaveLength(1);
+          expect(w.posted, cell).toHaveLength(1);
+        }),
+      ),
+    { ...depth(48, 475), timeout: 180_000 },
+  );
 
 it.effect(
   "V16 vector: a turn that was cut off leaves no check either once its agent was asked to build",
@@ -1079,101 +1164,104 @@ const leaves = {
 } as const;
 // Plants: go by the looks of any turn; save a look only when the commit's last one was another; put a verdict over a check that changed since
 // the host first looked; save nothing before the post; write a verdict again when the host shows another check.
-it.effect.prop(
-  "V17 a verdict that a person took away or wrote over is never put back, whatever turns came before it and wherever the host stops",
-  {
-    /** The verdict of a turn before it on the same commit. */
-    earlier: Schema.Literals(["none", "the same text", "another text"]),
-    who: Schema.Literals(["the same agent", "another agent", "another agent with the same name"]),
-    did: Schema.Literals(["nothing", "removed", "another state", "another text"]),
-    restart: Schema.Literals([
-      "none",
-      "before the change",
-      "between the change and the next look",
-      "between the post and its row, with the change before the restart",
-    ]),
-    /** Whether the host stops once more, before whatever it looks at or writes next. */
-    twice: Schema.Boolean,
-    isOld: Schema.Boolean,
-    isRead: Schema.Boolean,
-  },
-  ({ earlier, who, did, restart, twice, isOld, isRead }) =>
-    local(
-      Effect.gen(function* () {
-        const w = yield* world;
-        const { script } = w;
-        const commit = yield* w.build();
-        const by = who === "another agent" ? "ranger" : "scout";
-        if (earlier !== "none") {
-          script.says = () =>
-            earlier === "the same text" ? { _tag: "approved" } : { _tag: "changes", notes };
-          yield* asked(w, "r0", commit);
-          // Otherwise its own verdict would answer.
-          if (who === "the same agent")
-            yield* w.postByHand(commit, { state: "Failed", summary: "Look again" });
-        }
-        if (who === "another agent with the same name")
-          script.names.set("scout", { ...agents.ranger, name: agents.scout.name });
-        script.says = () => ({ _tag: "approved" });
-        const before = w.posted.length;
-        const change = did === "nothing" ? Effect.void : w.postByHand(commit, leaves[did]);
-        const ask = (id: string, maxAge: "1 minute" | "10 hours") =>
-          life(w, [id], commit, { by, maxAge });
-        const stopped = (name: string, when: "before" | "after") =>
-          Effect.gen(function* () {
-            const hit = yield* w.stopAt(name, when);
-            yield* Effect.scoped(
-              Effect.gen(function* () {
-                const over = yield* (yield* w.open())("r1", commit, { by, maxAge: "10 hours" });
-                yield* inTime(Effect.raceFirst(hit, over));
-              }),
-            );
-            w.goOn();
-          });
-        if (restart === "none") yield* ask("r1", "10 hours");
-        else
-          yield* restart.startsWith("between the post")
-            ? stopped("post", "after")
-            : stopped("answer", "before");
-        if (restart === "before the change") yield* ask("r1", "10 hours");
-        yield* change;
-        if (twice) yield* stopped("look", "before");
-        if (twice) yield* stopped("post", "before");
-        yield* ask("r1", "10 hours");
-        const cell = [earlier, who, did, restart, twice].join(", ");
-        expect(w.answers.at(-1), cell).toEqual({ id: "r1", answer: approved(commit) });
-        // The host had these very words on this commit already.
-        const isThere = earlier === "the same text" && who === "another agent with the same name";
-        const mine = () => w.posted.slice(before).filter(({ state }) => state === "Passed");
-        expect(mine(), cell).toHaveLength(isThere ? 0 : 1);
-        const check = yield* w.checkOf(commit);
-        if (did !== "nothing")
-          expect(check).toMatchObject(did === "removed" ? { state: "None" } : leaves[did]);
-        const paid = w.paid.length;
-        expect(paid, cell).toBe(earlier === "none" ? 1 : 2);
+// One law for each place of a restart, since together they come close to the time of one.
+for (const restart of [
+  "none",
+  "before the change",
+  "between the change and the next look",
+  "between the post and its row, with the change before the restart",
+] as const)
+  it.effect.prop(
+    "V17 a verdict that a person took away or wrote over is never put back, whatever turns came before it and wherever the host stops (a restart: " +
+      restart +
+      ")",
+    {
+      /** The verdict of a turn before it on the same commit. */
+      earlier: Schema.Literals(["none", "the same text", "another text"]),
+      who: Schema.Literals(["the same agent", "another agent", "another agent with the same name"]),
+      did: Schema.Literals(["nothing", "removed", "another state", "another text"]),
+      /** Whether the host stops once more, before whatever it looks at or writes next. */
+      twice: Schema.Boolean,
+      isOld: Schema.Boolean,
+      isRead: Schema.Boolean,
+    },
+    ({ earlier, who, did, twice, isOld, isRead }) =>
+      local(
+        Effect.gen(function* () {
+          const w = yield* world;
+          const { script } = w;
+          const commit = yield* w.build();
+          const by = who === "another agent" ? "ranger" : "scout";
+          if (earlier !== "none") {
+            script.says = () =>
+              earlier === "the same text" ? { _tag: "approved" } : { _tag: "changes", notes };
+            yield* asked(w, "r0", commit);
+            // Otherwise its own verdict would answer.
+            if (who === "the same agent")
+              yield* w.postByHand(commit, { state: "Failed", summary: "Look again" });
+          }
+          if (who === "another agent with the same name")
+            script.names.set("scout", { ...agents.ranger, name: agents.scout.name });
+          script.says = () => ({ _tag: "approved" });
+          const before = w.posted.length;
+          const change = did === "nothing" ? Effect.void : w.postByHand(commit, leaves[did]);
+          const ask = (id: string, maxAge: "1 minute" | "10 hours") =>
+            life(w, [id], commit, { by, maxAge });
+          const stopped = (name: string, when: "before" | "after") =>
+            Effect.gen(function* () {
+              const hit = yield* w.stopAt(name, when);
+              yield* Effect.scoped(
+                Effect.gen(function* () {
+                  const over = yield* (yield* w.open())("r1", commit, { by, maxAge: "10 hours" });
+                  yield* inTime(Effect.raceFirst(hit, over));
+                }),
+              );
+              w.goOn();
+            });
+          if (restart === "none") yield* ask("r1", "10 hours");
+          else
+            yield* restart.startsWith("between the post")
+              ? stopped("post", "after")
+              : stopped("answer", "before");
+          if (restart === "before the change") yield* ask("r1", "10 hours");
+          yield* change;
+          if (twice) yield* stopped("look", "before");
+          if (twice) yield* stopped("post", "before");
+          yield* ask("r1", "10 hours");
+          const cell = [earlier, who, did, restart, twice].join(", ");
+          expect(w.answers.at(-1), cell).toEqual({ id: "r1", answer: approved(commit) });
+          // The host had these very words on this commit already.
+          const isThere = earlier === "the same text" && who === "another agent with the same name";
+          const mine = () => w.posted.slice(before).filter(({ state }) => state === "Passed");
+          expect(mine(), cell).toHaveLength(isThere ? 0 : 1);
+          const check = yield* w.checkOf(commit);
+          if (did !== "nothing")
+            expect(check).toMatchObject(did === "removed" ? { state: "None" } : leaves[did]);
+          const paid = w.paid.length;
+          expect(paid, cell).toBe(earlier === "none" ? 1 : 2);
 
-        // The next request of the same agent is answered by it only while it is there.
-        script.says = () => ({ _tag: "changes", notes: ["Second."] });
-        script.looks = isRead;
-        if (isOld) yield* TestClock.adjust("2 minutes");
-        yield* ask("r2", isOld ? "1 minute" : "10 hours");
-        const answer = w.answers.find(({ id }) => id === "r2")?.answer;
-        expect(mine(), cell).toHaveLength(isThere ? 0 : 1);
-        if (isRead) {
-          const stands = did === "nothing";
-          expect(answer, cell).toEqual(
-            stands ? approved(commit) : { _tag: "changes", commit, notes: ["Second."] },
-          );
-          expect(w.paid, cell).toHaveLength(stands ? paid : paid + 1);
-          return;
-        }
-        // The change was seen only by a host that looked again after it. Any other host goes by its last look while that is young.
-        const isSeen = did !== "nothing" && restart.startsWith("between the post") && !isThere;
-        expect(answer, cell).toEqual(isOld || isSeen ? undefined : approved(commit));
-      }),
-    ),
-  { ...depth(150, 1500), timeout: 180_000 },
-);
+          // The next request of the same agent is answered by it only while it is there.
+          script.says = () => ({ _tag: "changes", notes: ["Second."] });
+          script.looks = isRead;
+          if (isOld) yield* TestClock.adjust("2 minutes");
+          yield* ask("r2", isOld ? "1 minute" : "10 hours");
+          const answer = w.answers.find(({ id }) => id === "r2")?.answer;
+          expect(mine(), cell).toHaveLength(isThere ? 0 : 1);
+          if (isRead) {
+            const stands = did === "nothing";
+            expect(answer, cell).toEqual(
+              stands ? approved(commit) : { _tag: "changes", commit, notes: ["Second."] },
+            );
+            expect(w.paid, cell).toHaveLength(stands ? paid : paid + 1);
+            return;
+          }
+          // The change was seen only by a host that looked again after it. Any other host goes by its last look while that is young.
+          const isSeen = did !== "nothing" && restart.startsWith("between the post") && !isThere;
+          expect(answer, cell).toEqual(isOld || isSeen ? undefined : approved(commit));
+        }),
+      ),
+    { ...depth(38, 375), timeout: 180_000 },
+  );
 
 // ---- one case for each guard that no crossed law can reach
 

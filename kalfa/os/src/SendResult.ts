@@ -1,8 +1,16 @@
-import { type Entry, EntryId, type Ledger, Position, Revision } from "@kalfa/ledger";
+import {
+  type Entry,
+  EntryId,
+  type Ledger,
+  Position,
+  Revision,
+  type Transaction,
+} from "@kalfa/ledger";
 import { type Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Option, Schema } from "effect";
 
+import { Origin } from "./ScriptDecision.ts";
 import { evidence, failure, keyOf } from "./Send.ts";
 
 export const Notice = Schema.Struct({
@@ -57,6 +65,46 @@ const refusedWords = ({ program, reason, waited }: typeof Refusal.Type) => {
   );
 };
 
+const Waits = Schema.Struct({ reason: Schema.Literal("question"), line: Schema.NonEmptyString });
+/** What the sender of a message to a script reads when a question, or the end of a step, is why it went nowhere. */
+export function unsent(
+  tx: Pick<Transaction, "get">,
+  {
+    send,
+    decision,
+    held,
+    outcome,
+  }: Pick<ReturnType<typeof evidence>["saved"], "send" | "decision" | "held"> & {
+    readonly outcome?: SendResult;
+  },
+): string | undefined {
+  const answers = held?.by.startsWith("answer");
+  // Its step was gone when it came, or ended before it took it.
+  const late = outcome?._tag === "untouched";
+  if (held && (late || (decision._tag === "refused" && decision.reason === "NoProcess")))
+    return `${held.step} ended. ${answers ? "Your notes weren't sent" : "Not sent: " + held.words}.`;
+  if (outcome ? !late && outcome._tag !== "refused" : decision._tag === "accepted") return;
+  const row = Option.getOrUndefined(tx.get("os/refusals", keyOf(send)));
+  const mail =
+    decision._tag === "accepted" ? tx.get(decision.stream, decision.entry) : Option.none();
+  const { origin } = Option.getOrUndefined(mail)?.metadata ?? {};
+  const mark = held ?? (Schema.is(Origin)(origin) ? origin : undefined);
+  // The job was over before it took the answer. The words are the line, which starts with the job's name.
+  const answer = mark?.by === "answer" ? mark.words : undefined;
+  if (late) return answer && answer.split(" ")[0] + " ended. Your notes weren't sent.";
+  // An answer that was refused before its script took it leaves its question open.
+  const line = Schema.is(Waits)(row?.body) ? row.body.line : answer;
+  return line ? line + " waits for an answer. Nothing was sent." : undefined;
+}
+/** Whether this is the saved refusal of this message, for either of the two reasons. */
+export const refuses = (body: Schema.Json, fact: object) =>
+  Equal.equals(
+    body,
+    Schema.is(Waits)(body)
+      ? { ...fact, reason: "question", line: body.line }
+      : { ...fact, reason: "denied" },
+  );
+
 /**
  * The runner saves a take or a refusal after the receipt, for the same inbox entry. With both, a script took the message and then set it
  * aside, so the refusal comes later and is what the sender hears.
@@ -78,7 +126,7 @@ export function admission(
     (refusal &&
       (refusal.position <= (take ?? row).position ||
         refusal.type !== "refused" ||
-        !Equal.equals(refusal.body, { ...fact, reason: "denied" }) ||
+        !refuses(refusal.body, fact) ||
         !Equal.equals(refusal.metadata.writer, { _tag: "runner" })))
   )
     throw new Error("invalid take or refusal");
