@@ -173,6 +173,35 @@ it.effect(
     }).pipe(Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto))),
 );
 
+// Plants: drop the line of `withdrawn` or of `stuck`; drop either limit. The checker refuses each.
+it.effect(
+  "F0 scenario: the decided finish_change script has its three steps, two arguments, three inputs and five events, and an end to its rounds",
+  () =>
+    Effect.gen(function* () {
+      const { Script }: typeof import("@kalfa/os") = load("@kalfa/os");
+      const { children, declaration, summary } = yield* Script.prepare(
+        pack,
+        "/packs/fabrika/work",
+        "finish_change",
+      ).pipe(Effect.provideService(Tree, yield* treeOf(pack)));
+      expect(children.map((child) => child.registration)).toEqual([
+        "/packs/fabrika/ci",
+        "/packs/fabrika/review",
+        "/packs/fabrika/deliver",
+      ]);
+      expect(Object.keys(declaration.args)).toEqual(["by", "reviewMaxAge"]);
+      expect(Object.keys(declaration.inputs)).toEqual(["check", "observe", "follow"]);
+      expect(Object.keys(declaration.events).sort()).toEqual([
+        "changes",
+        "failed",
+        "landed",
+        "merge_failed",
+        "stopped",
+      ]);
+      expect(summary.worstCase).toEqual({ _tag: "known", rounds: 7 });
+    }).pipe(Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto))),
+);
+
 // Plants: in fabsh, compare a field that may be left out with its mark on; make `commits` a list with a check.
 it.effect("P5 scenario: a script hands an edit's list of commits to propose", () =>
   Effect.gen(function* () {

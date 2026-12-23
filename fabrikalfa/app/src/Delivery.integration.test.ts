@@ -604,7 +604,7 @@ it.effect(
         // The host's services are there to be found, under names this law would see.
         const names = [...f.local.mapUnsafe.keys()].filter((name) => name.startsWith("@kalfa/"));
         expect(names.filter((name) => hidden.test(name))).toEqual(names);
-        expect(names).toHaveLength(9);
+        expect(names).toHaveLength(10);
         const plan = yield* Script.prepare(f.pack, "/packs/fabrika", "wrap").pipe(
           Effect.provideService(Tree, f.tree),
         );
