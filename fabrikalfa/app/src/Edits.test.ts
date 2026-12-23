@@ -2052,7 +2052,7 @@ it.effect(
 
 // Plant: look from the edit's own parent, which a fresh home does not have.
 it.effect(
-  "F3b the edit of a fix is verified in the home it was made in, and an older edit while its own home is as it was",
+  "F3b the edit of a fix is verified in the home it was made in, and an older edit while its commits still start its own home's line",
   () =>
     Effect.gen(function* () {
       for (const fresh of [false, true]) {
@@ -2065,9 +2065,7 @@ it.effect(
         const { name } = yield* at.turnOf("f1");
         expect(name === at.job).toBe(!fresh);
         expect(yield* at.check("last", edit)).toEqual({ _tag: "verified", edit, check: "last" });
-        expect(yield* at.check("older", first.edit)).toMatchObject(
-          fresh ? { _tag: "verified" } : failed("changed"),
-        );
+        expect(yield* at.check("older", first.edit)).toMatchObject({ _tag: "verified" });
         // A yes that is there stays.
         if (fresh) yield* world.rework(at.made, more("here", 8));
         expect(yield* at.check("last", edit)).toMatchObject({ _tag: "verified" });
