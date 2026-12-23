@@ -62,9 +62,9 @@ const short = (value: Schema.Json, size: number) =>
   Hex.encode(hash(encode.encode(canonical(value)))).slice(0, size);
 const ownerTag = (owner: Id) => short(owner, 8);
 /** The same after a restart, and new for each event that asks, also when it says the same words again. */
-const questionId = ({ owner, trigger, line, branch }: Question) =>
-  ownerTag(owner) +
-  short([owner, trigger.source, trigger.revision, trigger.index, line, branch], 24);
+const questionId = ({ owner, trigger, line }: Question) =>
+  // A line listens to one step and takes one of its branches for each event, so neither has to be in here.
+  ownerTag(owner) + short([owner, trigger.revision, trigger.index, line], 24);
 /** Whether a saved row says that this message was refused. That is final: a job never takes it later. */
 const refusedAt = (tx: Pick<Transaction, "get">, send: typeof Send.Type) => {
   const key = keyOf(send);
@@ -130,7 +130,7 @@ type Route = Pick<Inspected["routes"][number], "line" | "otherwise"> &
   };
 /** What the walk reads of a checked script, or of a room whose connections stand as the lines of one. */
 interface Lines {
-  readonly contract: Pick<Inspected, "inputs" | "uses"> &
+  readonly contract: Pick<Inspected, "inputs"> &
     Parameters<typeof stepAlias>[0] & { readonly routes: readonly Route[] };
   /** One for each slot. A step of a room has none while this host lacks its version. */
   readonly children: readonly (
@@ -147,10 +147,8 @@ interface Level {
   readonly parent: Omit<Place, "input"> | undefined;
 }
 type Place = { readonly level: Level; readonly slot: number; readonly input: string };
-const holderOf = ({ tx }: Machines, { name, id }: To) => {
-  const { holder } = Result.getOrThrow(ProcessLedger.registration(tx, name));
-  return holder?.id === id ? holder : undefined;
-};
+const holderOf = ({ tx }: Machines, { name }: To) =>
+  Result.getOrThrow(ProcessLedger.registration(tx, name)).holder;
 function levelOf(on: Machines, job: To, parent?: Level["parent"]): Level | undefined {
   const holder = holderOf(on, job);
   const program = holder && on.executable(holder);
@@ -202,7 +200,6 @@ function roomOf(on: Machines, job: To): Level["parent"] {
     script: {
       contract: {
         inputs: new Map(),
-        uses: [],
         slots: all.map(({ actor }) => ({ start: { program: { text: actor } } })),
         routes: live.flatMap(({ number, edge }) =>
           targetsOf(edge).map((end, i) => {
@@ -356,7 +353,7 @@ function effects(on: Here, way: readonly Place[], question: Question): Effects {
   const rooms = new Set<string>();
   const texts: string[] = [];
   const costs: Cost[] = [];
-  const versions: Schema.Json[] = [];
+  const versions: (string | null)[] = [];
   let missing: Block | undefined;
   let unpaid = false;
   const at = (level: Level, slot: number) => {
@@ -364,17 +361,14 @@ function effects(on: Here, way: readonly Place[], question: Question): Effects {
     rooms.add(level.job.room).add(room ?? level.job.room);
   };
   at(place.level, asker(place.level, question));
-  for (const { level, slot } of [...way, ...caps]) at(level, slot);
+  // A script takes nothing from a person who may not use what it borrows, whichever step that is for.
+  for (const { level } of [...way, ...steps])
+    for (const lent of level.launch.borrowed) if (lent._tag === "process") rooms.add(lent.to.room);
   for (const { level, slot, input, script, typed } of steps) {
     at(level, slot);
     const step = childOf(level, slot);
-    for (const { role, path, choice } of level.script.contract.uses) {
-      const lent = level.launch.borrowed.find((b) => b.role === role);
-      if (path[0]?.slot === slot && choice._tag === "outstanding" && lent?._tag === "process")
-        rooms.add(lent.to.room);
-    }
     const holder = holderOf(on, step);
-    versions.push([step.id, holder?.version ?? null, input]);
+    versions.push(holder?.version ?? null);
     if (script) continue;
     const alias = aliasAt({ level, slot });
     const child = level.script.children[slot];
@@ -396,7 +390,6 @@ function effects(on: Here, way: readonly Place[], question: Question): Effects {
     else unpaid = true;
   }
   const canSee = (room: string) =>
-    Result.isSuccess(state.gate.check(room, "read")) &&
     Result.isSuccess(proof(state, room, host.project, host.computer, readers));
   if (![...rooms].every(canSee)) {
     const hidden: Block = { _tag: "hidden" };
@@ -424,7 +417,7 @@ function effects(on: Here, way: readonly Place[], question: Question): Effects {
   return {
     blocked: missing,
     details: [...header(on, place, question), ...details],
-    facts: [details, versions, wires, another ? [] : waiting.map((h) => h.local)],
+    facts: [details, versions, wires],
   };
 }
 
@@ -540,6 +533,12 @@ export function answerKind<Placed extends Result.Result<unknown, unknown>>(
     }
     const chosen = open.filter((question) => !want || questionId(question) === want);
     if (!at || !chosen.length) {
+      // Where the way stops at a script, that one can have asked, and this host may lack its version.
+      const stop = places.at(-1);
+      const last = stop && startOf(stop.level, stop.slot);
+      const unread = last && holderOf(on, childOf(stop.level, stop.slot));
+      if (unread && !on.executable(unread))
+        return refused({ _tag: "noVersion", step: aliasAt(stop), line });
       // The job goes on, so the step that asked for this answer is what ended.
       const own = places.find(({ level }) => want?.startsWith(ownerTag(level.job.id)));
       return own ? refused({ _tag: "ended", who: aliasAt(own) }) : ended;
