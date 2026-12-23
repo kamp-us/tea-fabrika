@@ -226,6 +226,7 @@ it("PC8 scenario: the Check namespace exposes the post schema and helper but no 
     "CheckPost",
     "CheckSet",
     "CheckState",
+    "CheckSummary",
     "postCheck",
   ]);
 });

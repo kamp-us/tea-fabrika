@@ -8,7 +8,7 @@ import { NoSession } from "@kalfa/agents";
 import { AgentsUnavailable, UnknownTurn } from "@kalfa/agents/ledger";
 import * as Mac from "@kalfa/agents/mac";
 import * as Agent from "@kalfa/agents/program";
-import { handshake, type hold, peer } from "@kalfa/agents/test/peer";
+import { computer as containers, handshake, type hold, image, peer } from "@kalfa/agents/test/peer";
 import * as ci from "@kalfa/fabrika/ci";
 import * as edit from "@kalfa/fabrika/work/edit";
 import { Repository } from "@kalfa/git/Repository";
@@ -61,7 +61,6 @@ const version = ProgramVersion.make("c".repeat(64));
 type Wire = Effect.Success<ReturnType<typeof hold>["wire"]>;
 const program = Agent.supervise(Schedule.spaced("50 millis"));
 const place = Process.Place.make("payer");
-const folder = (n: number) => ({ device: "1", inode: String(n), path: "/worker-" + n });
 const authority: ControlAuthority = {
   verify: () => Result.fail("denied"),
   policy: () => ({ project: "allow" }),
@@ -78,7 +77,7 @@ const Told = Schema.Struct({
 });
 
 /** One project and one paying computer with `names` prepared workers, across any number of lives. */
-const world = Effect.fnUntraced(function* (names: readonly string[], dollars: number, spare = 0) {
+const world = Effect.fnUntraced(function* (names: readonly string[], dollars: number) {
   const fs = yield* FileSystem.FileSystem;
   const home = yield* fs.makeTempDirectoryScoped();
   const file = join(home, "project.db");
@@ -96,19 +95,23 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
       );
     }),
   );
-  /** One account of the computer, which has one session for good. Its prompts go to the agent it serves. */
-  const account = (setup: string, i: number, prompts: Queue.Queue<Wire>) => {
-    const n = 10 + i * 10;
-    const place: Mac.Place = {
-      project,
-      owner: caller.actsFor,
-      harness: "first",
-      uid: 501 + n,
-      setup,
-      folder: folder(n),
-      objects: folder(n + 1),
-      home: folder(n + 2),
-    };
+  /** Each agent, with one harness for each home that its sessions got, oldest first. */
+  const workers = names.map((name) => ({
+    agent: Sender.cases.agent.make({
+      id: AgentId.make(name),
+      name: AgentName.make(name),
+      actsFor: caller.actsFor,
+    }),
+    homes: [] as ReturnType<typeof peer>[],
+    prompts: Effect.runSync(Queue.unbounded<Wire>()),
+  }));
+  const box = containers();
+  /** The harness that works in each folder. */
+  const folders = new Map<string, ReturnType<typeof peer>>();
+  /** A new session's home gets a harness of its own, whose prompts go to its agent. */
+  const furnish = (id: string, folder: string) => {
+    const { homes, prompts } = workers.find(({ agent }) => agent.id === id)!;
+    const n = 10 + folders.size * 10;
     const p = peer(n, [
       { protocolVersion: 1, agentCapabilities: { sessionCapabilities: { resume: {} } } },
       handshake(n)[1]!,
@@ -116,34 +119,8 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
         Queue.offerUnsafe(prompts, wire);
       }),
     ]);
-    return { place, p };
-  };
-  /** Each agent with its account. The first one has the spare accounts too. */
-  const workers = names.map((name, i) => {
-    const prompts = Effect.runSync(Queue.unbounded<Wire>());
-    const agent = Sender.cases.agent.make({
-      id: AgentId.make(name),
-      name: AgentName.make(name),
-      actsFor: caller.actsFor,
-    });
-    const accounts = [
-      account(name, i, prompts),
-      ...Array.from({ length: i ? 0 : spare }, (_, at) =>
-        account("spare " + at, names.length + at, prompts),
-      ),
-    ];
-    return { agent, accounts, prompts, sessions: new Map<string, Mac.Place>() };
-  });
-  /** A session keeps its account. A new one gets the agent's next account, or the last when none is left. */
-  const placeOf = ({
-    work,
-  }: {
-    readonly work: { readonly agent: string; readonly job: string };
-  }) => {
-    const { accounts, sessions } = workers.find(({ agent }) => agent.id === work.agent)!;
-    const place = sessions.get(work.job) ?? (accounts[sessions.size] ?? accounts.at(-1)!).place;
-    sessions.set(work.job, place);
-    return place;
+    homes.push(p);
+    folders.set(folder, p);
   };
   const nameOf = (name: string) => Process.Name.make(caller.actsFor + "/" + name);
   /** What the tickets would say. The test moves it by hand, since no installed project holds tickets yet. */
@@ -172,7 +149,7 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
   type Request = Parameters<ReturnType<Node.PayingHost["turns"]>["ask"]>[0];
   /** The saved request each turn was asked with, and its step. */
   const requests = new Map<string, { request: Request; step: typeof Process.Id.Type }>();
-  const origins = new Map<string, Parameters<Mac.Workers["current"]>[0]>();
+  const origins = new Map<string, Parameters<Mac.Sessions["current"]>[0]>();
   const refused: unknown[] = [];
   const soon = <A>(what: string, look: Effect.Effect<A | undefined, unknown>) =>
     Effect.repeat(look, {
@@ -189,14 +166,14 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
   const lose = { yes: 0 };
   let heldYes = 0;
   /**
-   * What happens after a turn is asked for and before its prompt is sent, whether anyone may still use the agents, and whether there is proof
-   * that nothing a life before started still runs.
+   * What happens after a turn is asked for and before its prompt is sent, whether anyone may still use the agents, and what a container
+   * waits for before it opens: an open is the proof that nothing a life before started still runs in it.
    */
   const between: {
     send: (worker: number) => Effect.Effect<unknown, unknown>;
     access: boolean;
-    proof: boolean;
-  } = { send: () => Effect.void, access: true, proof: true };
+    proof: Effect.Effect<unknown>;
+  } = { send: () => Effect.void, access: true, proof: Effect.void };
 
   const life = Effect.gen(function* () {
     const scope = yield* Scope.fork(yield* Effect.scope);
@@ -309,7 +286,6 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
           authorize: (origin) => Effect.succeed(origin.work),
           look: (origin) => Effect.succeed(origin.work),
           open: (origin) => ({
-            folder: placeOf(origin).folder.path,
             permissions: { _tag: "reject" },
             declaration: Program.make(origin.work.role, {
               args: {},
@@ -330,8 +306,6 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
             Effect.isSuccess(
               registry.send(nameOf(receipt.work.role), message, { id: receipt.token.id }),
             ),
-          // The whole computer went down, so nothing it started can still run. A law may take the proof of that away.
-          exited: () => Effect.sync(() => between.proof),
           waits: { cancel: "50 millis", cost: "50 millis" },
           failure: (cause) =>
             Effect.sync(() => {
@@ -351,20 +325,24 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
           },
         },
         {
-          rows: workers
-            .flatMap(({ accounts }) => accounts)
-            .map(({ place, p }) => ({
-              place,
-              harness: p.row,
-              inspect: () => Effect.succeed({ place, clean: true }),
-            })),
-          storage: Effect.succeed({ service: folder(1), book: folder(2) }),
+          // A law may keep back the proof that a container stopped.
+          containers: box.process((moment) =>
+            moment === "before open" ? Effect.suspend(() => between.proof) : Effect.void,
+          ),
+          spec: { image },
+          fill: (origin, { folder }) => Effect.sync(() => furnish(origin.work.agent, folder)),
+          harnesses: {
+            first: {
+              harness: {
+                start: (folder) => Effect.suspend(() => folders.get(folder)!.row.start(folder)),
+              },
+            },
+          },
           current: (origin) =>
             Effect.succeed({
               origin,
               owner: caller.actsFor,
               payer: caller.actsFor,
-              place: placeOf(origin),
               senders: [caller],
               refuse: () => Effect.void,
             }),
@@ -581,10 +559,10 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
     spend(wire, amount);
     wire.respond({ stopReason: "end_turn" });
   };
-  /** What each account of the first agent was asked: to open a session, to take one up again, and each prompt's text. */
+  /** What each home of the first agent was asked, oldest first: to open a session, to take one up again, and each prompt's text. */
   const harness = () =>
-    workers[0]!.accounts.map(({ p }) =>
-      p.calls.flatMap(({ method, params }) =>
+    workers[0]!.homes.map(({ calls }) =>
+      calls.flatMap(({ method, params }) =>
         method === "session/prompt"
           ? [JSON.stringify(params)]
           : method.startsWith("session/")
@@ -595,8 +573,8 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
   /** How many prompts each agent was sent. */
   const sent = () =>
     workers.map(
-      ({ accounts }) =>
-        accounts.flatMap(({ p }) => p.calls).filter((c) => c.method === "session/prompt").length,
+      ({ homes }) =>
+        homes.flatMap(({ calls }) => calls).filter((c) => c.method === "session/prompt").length,
     );
   /** The answers the step's agent was sent about one turn, once there is one. */
   const answers = (at: Life, reference: string, worker = 0) =>
@@ -1133,7 +1111,7 @@ it.live(
   () =>
     run(
       Effect.gen(function* () {
-        const w = yield* world(["scout"], 20, 1);
+        const w = yield* world(["scout"], 20);
         const brief = yield* filed(w.file, [w.caller]);
         const { serve } = yield* editsOn;
         let at = yield* w.life;
@@ -1190,7 +1168,7 @@ it.live(
         const went = () =>
           w.harness().map((calls) => calls.map((call) => (call.startsWith("{") ? "prompt" : call)));
         const before = ["session/new", "prompt", "prompt", "session/resume", "prompt"];
-        expect(went()).toEqual([before, []]);
+        expect(went()).toEqual([before]);
         const [first] = w.harness();
         expect(first![2]).toContain("first notes");
         expect(first![4]).toContain("second notes");
@@ -1198,16 +1176,17 @@ it.live(
 
         // The computer goes down while that turn runs, and nobody can say whether its agent still works.
         w.spend(wire, 1);
-        w.between.proof = false;
+        const proof = yield* Deferred.make<void>();
+        w.between.proof = Deferred.await(proof);
         yield* crash;
         yield* fix("third notes");
         yield* Effect.sleep("6 seconds");
         expect(yield* tags).toEqual([...done, ...done, "asked", "taken"]);
-        expect(went()).toEqual([before, []]);
+        expect(went()).toEqual([before]);
         expect(yield* yeses).toBe(3);
 
         // Then there is proof that it is gone, so that turn was cut off, and the fix that waited takes a session of its own.
-        w.between.proof = true;
+        yield* Deferred.succeed(proof, undefined);
         const last = yield* w.prompted();
         expect(yield* tags).toEqual([
           ...done,
@@ -1232,7 +1211,7 @@ it.live(
 // Plant: count every turn whose ask the project took in the name of a fresh session.
 for (const crashes of [false, true])
   it.live(
-    "C7 a write that the project refused once its session was open leaves the builder's one account to the next write" +
+    "C7 a write that the project refused once its session was open leaves its session to the next write" +
       (crashes ? ", also after the agents process starts again" : ""),
     () =>
       run(
@@ -1274,6 +1253,8 @@ for (const crashes of [false, true])
           w.finish(yield* w.prompted(), 0.5);
           expect((yield* until(6)).at(-1)).toMatchObject({ _tag: "stuck", why: "worktree" });
           expect(w.sent()).toEqual([1]);
+          // Each session has a home, so another one would show here.
+          expect(w.harness()).toHaveLength(1);
         }),
       ),
     60_000,
