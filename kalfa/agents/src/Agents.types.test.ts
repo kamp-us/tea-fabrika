@@ -160,7 +160,7 @@ const contract = (service: Agents["Service"], saved: Session) => {
     (
       id: SessionId,
       input: { readonly text: string; readonly id?: TurnId },
-    ) => Stream.Stream<Update | Ended, NoSession | HarnessFailed | TurnIdReused, never>
+    ) => Stream.Stream<Update | Ended, NoSession | SignedOut | HarnessFailed | TurnIdReused, never>
   >();
   expectTypeOf(service.session).toEqualTypeOf<
     (id: SessionId) => Effect.Effect<Session, NoSession>
@@ -169,7 +169,7 @@ const contract = (service: Agents["Service"], saved: Session) => {
     (
       id: SessionId,
       turn: { readonly text: string; readonly id?: TurnId },
-    ) => Effect.Effect<Ended, NoSession | HarnessFailed | TurnIdReused, never>
+    ) => Effect.Effect<Ended, NoSession | SignedOut | HarnessFailed | TurnIdReused, never>
   >();
   expectTypeOf(service.cancel).toEqualTypeOf<
     (id: SessionId, turn: TurnId) => Effect.Effect<void, never, never>

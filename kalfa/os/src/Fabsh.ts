@@ -8,6 +8,7 @@ import {
   read as parse,
   type Reply,
   Step,
+  type Traced,
   usesOf,
 } from "@kalfa/fabsh";
 import type { HumanId } from "@kalfa/identity";
@@ -27,6 +28,7 @@ import { SecureRandom } from "effect/crypto";
 
 import { isProjects } from "./Access.ts";
 import { cannotFill } from "./Bindings.ts";
+import { loopBeside, type Reading } from "./BorrowedLines.ts";
 import type { Binding as JobBinding } from "./Confirmation.ts";
 import { unready } from "./ConnectionWords.ts";
 import { unaccepted } from "./Defaults.ts";
@@ -184,13 +186,16 @@ export const Lacking = Schema.Union([
     why: Schema.Literals(["no-line", "name-taken", "not-running"]),
   }),
   Schema.Struct({
-    name: Process.Name,
+    /** A role, so not always a name that a process can have. */
+    name: Schema.String,
     why: Schema.Literal("unfit"),
     says: Schema.NonEmptyString,
   }),
   Schema.Struct({
     name: Schema.String.check(Schema.makeFilter(isName)),
     why: Schema.Literal("unknown-actor"),
+    /** A script's role has the name, and nobody typed it. No process can have it, so only a binding helps. */
+    fromScript: Schema.optionalKey(Schema.Literal(true)),
   }),
   // Not a process: the program with this name needs a service that the project does not have, and `role` is what it calls it.
   Schema.Struct({ name: Schema.String, why: Schema.Literal("no-host"), role: Schema.String }),
@@ -207,7 +212,9 @@ export const sentence = (lacking: typeof Lacking.Type) => {
     case "unfit":
       return lacking.says;
     case "unknown-actor":
-      return `No @${name} here. Check the name and try again.`;
+      return lacking.fromScript
+        ? `No @${name} here. Choose a process for it: with { ${name}: @name }.`
+        : `No @${name} here. Check the name and try again.`;
     case "no-host":
       return `${name} needs ${JSON.stringify(lacking.role)}, and this project does not supply it.`;
   }
@@ -220,6 +227,7 @@ const faultFor = (lacking: typeof Lacking.Type, range: Range): Fault => ({
   ),
   expected: lacking.name,
   ...(lacking.why === "no-host" ? { actor: lacking.role } : {}),
+  ...(lacking.why === "unknown-actor" && lacking.fromScript ? { actor: lacking.name } : {}),
 });
 /** The refusal a person reads, the same on the project and on a connected computer. `lackingOf` reads it back. */
 export const lacks = (lacking: typeof Lacking.Type, range: Range) => ({
@@ -231,7 +239,7 @@ export const lackingOf = ({ code, expected, actor, explanation }: Fault) =>
     name: expected,
     why: code,
     says: explanation,
-    role: actor,
+    ...(actor === undefined ? {} : { role: actor, fromScript: true }),
   });
 const trouble = (
   cause: ControlFailed | TreeRefused | SendFailed | PackRefused,
@@ -383,10 +391,13 @@ interface Admission {
   readonly resolve?: (
     work: Work,
   ) => Effect.Effect<To | "required" | undefined, SendFailed, SendDoor>;
-  /** Read something for the sender of this work, once they may do it. */
+  /**
+   * Read something for the sender of this work, once they may do it. `where` is the name and room of a running job, for a sender who may read
+   * that room.
+   */
   readonly look?: <A>(
     work: Work,
-    read: (tx: Transaction) => A,
+    read: (tx: Transaction, reading: Reading, where: Parameters<typeof loopBeside>[4]) => A,
   ) => Effect.Effect<A, SendFailed, SendDoor>;
   readonly inspect?: (query: Query) => Effect.Effect<Snapshot, SendFailed, SendDoor>;
   readonly starts?: ReadStarts<SendDoor>;
@@ -431,12 +442,27 @@ export function fabsh(
     const process = found && "process" in found ? found.process : undefined;
     return process && (yield* seen(read, process.to.room)) ? process : undefined;
   });
+  /** Whether the asker may read an installed program that serves these needs, so that a start line or a binding can be named to them. */
+  const servable = Effect.fnUntraced(function* (needs: readonly Traced[]) {
+    if (!needs.length) return true;
+    for (const registration of admission.rooms!.serving(needs)) {
+      // The project's own code adds a program without a path, and no room hides that one.
+      if (!registration.startsWith("/")) return true;
+      const folder = registration.slice(0, registration.lastIndexOf("/")) || "/";
+      const read = yield* Effect.result(tree.open(folder));
+      if (Result.isSuccess(read)) return true;
+      if (read.failure.reason === "unavailable") return yield* read.failure;
+    }
+    return false;
+  });
   /**
    * The start file's process for each role that this line leaves empty, or why the first one cannot be had. No name in the room matters here.
-   * A role that only a step's operation needs may stay empty: the project answers that step itself, or has no line for it.
+   * A role that only a step's operation needs is the project's own to answer when it has the service, as it is for a start file's line. Where
+   * no program serves a role's steps, neither a start line nor a binding can help, so the refusal says what the `script` needs.
    */
   const filling = Effect.fnUntraced(function* (
     read: Read,
+    script: string,
     { uses, actors }: StartedScript["contract"],
     lent: readonly string[],
     range: Range,
@@ -447,19 +473,22 @@ export function fabsh(
     );
     for (const role of new Set(open.map((use) => use.role))) {
       const own = open.filter((use) => use.role === role);
-      const required = own.some((use) => !("need" in use));
-      if (
-        !required &&
-        own.every((use) => "need" in use && admission.rooms!.answersItself(use.need))
-      )
-        continue;
+      const needs = own.filter((use) => "need" in use);
+      const answer =
+        needs.length === own.length &&
+        admission.rooms!.answersItself(needs.map(({ need }) => need));
+      if (answer) {
+        if (!answer.says) continue;
+        return { filled, refusal: lacks({ name: role, why: "unfit", says: answer.says }, range) };
+      }
+      const nobody = lacks({ name: script, why: "no-host", role }, range);
       // No process can have such a name, so the start file has no line for it.
       if (!isProcessName(role)) {
-        if (required)
-          return { filled, refusal: lacks({ name: role, why: "unknown-actor" }, range) };
-        continue;
+        const unnamed = lacks({ name: role, why: "unknown-actor", fromScript: true }, range);
+        // A role such as "own watch" cannot be typed in a binding either.
+        return { filled, refusal: isName(role) && (yield* servable(needs)) ? unnamed : nobody };
       }
-      const found = yield* admission.rooms!.summonedAs(role, required);
+      const found = yield* admission.rooms!.summonedAs(role, true);
       if (!found) continue;
       const room = "process" in found ? found.process.to.room : found.room;
       const taken = "lacking" in found && found.lacking.why === "name-taken";
@@ -468,7 +497,10 @@ export function fabsh(
         ? room !== undefined && Result.isSuccess(yield* Effect.result(tree.check(room, "read")))
         : room === undefined || (yield* seen(read, room));
       if (!may) return { filled, refusal: refuse("unknown-actor", range) };
-      if ("lacking" in found) return { filled, refusal: lacks(found.lacking, range) };
+      if ("lacking" in found) {
+        const helps = found.lacking.why !== "no-line" || (yield* servable(needs));
+        return { filled, refusal: helps ? lacks(found.lacking, range) : nobody };
+      }
       const { to, ...program } = found.process;
       const says = cannotFill({ actors, uses }, role, role, { ...program, room: to.room });
       if (says) return { filled, refusal: lacks({ name: role, why: "unfit", says }, range) };
@@ -923,8 +955,8 @@ export function fabsh(
         for (const name of actorsOf(args)) endpoints.set(name.text, yield* known(name));
         let message: Schema.Json;
         let to: To | undefined;
-        /** Why a program this line's `with` chose has no answer for a default the line leaves out. */
-        let unanswerable: ((tx: Transaction) => Fault | undefined) | undefined;
+        /** Why a process behind one of the script's roles, chosen by this line's `with` or by the project, cannot do what the script asks of it. */
+        let unfit: Parameters<NonNullable<typeof admission.look<Fault | undefined>>>[1] | undefined;
         if (call._tag === "input" && actor) {
           if (actor.registration.split("/").at(-1) !== actor.declaration.name)
             return refuse("declaration", node.range);
@@ -949,15 +981,24 @@ export function fabsh(
               const { args } = call.start;
               const { contract } = script;
               const chosen = lent.map(({ role }) => role);
-              const project = yield* filling(read, contract, chosen, node.range);
+              const project = yield* filling(
+                read,
+                call.start.program.name,
+                contract,
+                chosen,
+                node.range,
+              );
               for (const [role, { to }] of project.filled) lent.push({ ...to, role });
+              const { refusal } = project;
+              // The script's own check knows only that the role is empty. It speaks first where the start file has no line for it either.
+              if (refusal?._tag === "refused" && refusal.fault.code !== "no-line") return refusal;
               yield* Effect.fromResult(script.check(args, lent));
-              if (project.refusal) return project.refusal;
+              if (refusal) return refusal;
               filled = project.filled;
               const line = node._tag === "summon" ? node.start : node;
               const typed = ("bindings" in line && line.bindings) || [];
               if (lent.length)
-                unanswerable = (tx) => {
+                unfit = (tx, reading, where) => {
                   const asked = (role: string, by: string, binding: Binding) =>
                     unaccepted(tx, contract.uses, args, role, by, binding);
                   for (const { field, value } of typed) {
@@ -969,7 +1010,7 @@ export function fabsh(
                     const name = Process.Name.make(role);
                     if (says) return lacks({ name, why: "unfit", says }, node.range).fault;
                   }
-                  return undefined;
+                  return loopBeside(tx, reading, contract, lent, where);
                 };
             }
             const all = [
@@ -1021,10 +1062,8 @@ export function fabsh(
           ),
           ...(actor ? { actor: { registration: actor.registration, version: actor.version } } : {}),
         });
-        if (unanswerable && admission.look) {
-          const fault = yield* admission
-            .look(work, unanswerable)
-            .pipe(Effect.provideContext(proof));
+        if (unfit && admission.look) {
+          const fault = yield* admission.look(work, unfit).pipe(Effect.provideContext(proof));
           if (fault) return { _tag: "refused", fault } as const;
         }
         return yield* dispatch(line, work, shared, to);

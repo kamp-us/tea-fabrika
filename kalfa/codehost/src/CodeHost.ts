@@ -200,6 +200,11 @@ export class QueueWriter extends Context.Service<QueueWriter, Write.Writer<"queu
   "@kalfa/codehost/QueueWriter",
 ) {}
 
+/** Takes entries out of this host's merge queue, each by the request that made it. */
+export class WithdrawWriter extends Context.Service<WithdrawWriter, Write.Writer<"withdraw">>()(
+  "@kalfa/codehost/WithdrawWriter",
+) {}
+
 /** Reads and writes repository variables through a grant for that repository. */
 export class RepositoryVariables extends Context.Service<
   RepositoryVariables,
