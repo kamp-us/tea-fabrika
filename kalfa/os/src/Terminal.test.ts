@@ -2,16 +2,28 @@ import { expect, it } from "@effect/vitest";
 import { ProjectId } from "@kalfa/identity";
 import { Position, Revision } from "@kalfa/ledger";
 import { Program } from "@kalfa/program";
-import { Deferred, Effect, Fiber, Option, type PlatformError, Schema, Stream } from "effect";
+import {
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Option,
+  type PlatformError,
+  Result,
+  Schema,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 
+import { saver } from "./AccessSetup.ts";
+import { agentRooms } from "./AgentRoom.ts";
 import { connect } from "./Connection.ts";
 import { setup as setupShell } from "./Fabsh.test-support.ts";
 import { requests, picture } from "./Follow.test-support.ts";
 import { projectHost } from "./Gateway.ts";
 import * as HostSettings from "./HostSettings.ts";
-import { SendDoor, SendFailed } from "./index.ts";
+import { SendDoor, SendFailed, Tree } from "./index.ts";
 import { setup as setupJobs } from "./JobRows.test-support.ts";
 import { setup } from "./Mentions.test-support.ts";
 import { delivery } from "./node.test-support.ts";
@@ -830,6 +842,95 @@ it.effect.prop(
       }
     }).pipe(Effect.scoped),
   depth,
+);
+
+/** The line a person types on, as it stands once this letter is in it. */
+const promptLine = Effect.fnUntraced(function* (s: Screen) {
+  yield* s.send(type("x"));
+  const frame = yield* s.see("> x");
+  return frame
+    .replaceAll(/\p{Cc}\[[\d;?]*[a-z]/giu, "")
+    .split(/[\r\n]/u)
+    .at(-1);
+});
+
+it.effect.prop(
+  "R2 property: the prompt of an agent's room shows its path and not its random id, and none of its rooms can be renamed meanwhile",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, A, a, open } = yield* network(draw);
+      const agent = yield* f.summon;
+      const id = yield* agentRooms(f.ledger, { project: f.project, sender: f.host })(agent.id);
+      const path = "/users/" + agent.actsFor + "/agents/" + agent.name;
+      const remote = A.remote(yield* open(a));
+      const { posts } = remote;
+      const s = yield* screen(f, f.p.fabsh({ remote }), path);
+      expect(yield* promptLine(s)).toBe(path + "> x");
+      yield* s.send(key("pageup"));
+      expect(yield* s.see("Posting in ")).toContain("Posting in " + path + "\r\n");
+      const words = "post" + draw.id;
+      yield* s.send(key("escape"), key("c", undefined, true), type("#" + words), enter);
+      yield* s.see("#  " + words);
+      expect((yield* posts.read(id)).map((row) => row.words)).toEqual([words]);
+      expect(s.output.join("")).not.toContain(id);
+
+      // The prompt read its room's name once, so no writer of the project may change it now.
+      const save = yield* saver(f.project, f.host);
+      const name = "new" + draw.word;
+      const rename = (parent: string, room: string) =>
+        f.ledger
+          .transaction((tx) => {
+            const body = { _tag: "renamed", parent, room, name } as const;
+            return Result.succeed(save(tx)(Tree.stream, { type: "changed", body }));
+          })
+          .pipe(Effect.exit, Effect.map(Exit.isSuccess));
+      const { route } = yield* posts.open(path);
+      const [, users, home, agents] = route;
+      expect(route).toEqual(["root", "users", home, agents, id]);
+      const renamed: string[] = [];
+      if (yield* rename(users!, home!)) renamed.push("home");
+      if (yield* rename(home!, agents!)) renamed.push("agents");
+      if (yield* rename(agents!, id)) renamed.push("room");
+      expect(renamed).toEqual([]);
+      expect((yield* posts.open(path)).room).toBe(id);
+      // The same call renames a room whose prompt shows its id.
+      yield* f.add("public", f.room, f.path.slice(8));
+      expect(yield* rename("public", f.room)).toBe(true);
+      expect((yield* posts.open("/public/" + name)).room).toBe(f.room);
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect("R2 pinned: every room that is not under /users/ shows its id", () =>
+  Effect.gen(function* () {
+    const { f, A, a, open } = yield* network({ id: 1, word: 2, order: true });
+    yield* f.add("public", f.room, f.path.slice(8));
+    const shell = f.p.fabsh({ remote: A.remote(yield* open(a)) });
+    const shown: Record<string, string | undefined> = {};
+    const rooms = {
+      "/": "root",
+      "/users": "users",
+      "/public": "public",
+      "/bin": "bin",
+      "/packs": "packs",
+      "/proc": "proc",
+      "/etc": "etc",
+      "/private": "private",
+      [f.path]: f.room,
+    };
+    for (const path of Object.keys(rooms)) {
+      const s = yield* screen(f, shell, path);
+      shown[path] = yield* promptLine(s);
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+    }
+    expect(shown).toEqual(
+      Object.fromEntries(Object.entries(rooms).map(([path, id]) => [path, id + "> x"])),
+    );
+  }).pipe(Effect.scoped),
 );
 
 it.effect.prop(
@@ -2094,7 +2195,7 @@ it.effect.prop(
       ) {
         const tab = yield* screen(on, shell);
         const words = "mine" + draw.word;
-        yield* tab.send(type("# " + words), enter);
+        yield* tab.send(type("#" + words), enter);
         yield* tab.see("#   " + words);
         yield* tab.send(key("pageup"));
         const shown = yield* tab.see(header);
