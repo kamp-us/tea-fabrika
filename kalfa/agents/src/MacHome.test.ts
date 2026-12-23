@@ -704,7 +704,7 @@ for (const { at, told, break: make } of failures)
         expect(f.refusals).toEqual(told);
         kept({ ...f, box: only(f) });
       }).pipe(Effect.provide(services)),
-    few,
+    { arbitrary: { runs: 2 } },
   );
 
 it.effect.prop(

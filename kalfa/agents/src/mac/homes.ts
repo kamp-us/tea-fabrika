@@ -31,7 +31,9 @@ export interface Homes {
   /**
    * Puts the project's files into `folder`. It runs in the job's own container, after its start test and before any agent
    * program. After a crash or a failure it runs again, on whatever it left, and once it answered never again. `Refused`
-   * and a defect make the turn wait, and only `Refused` is told to the asker. `NoSession` refuses the turn for good.
+   * and a defect make the turn wait, and only `Refused` is told to the asker. `NoSession` refuses the turn for good. A
+   * change of the settings never waits: it is refused, and the next request asks again. Use the home it is given:
+   * `home(origin)` of the same job answers `NoSession` until this is done.
    */
   readonly fill: (origin: Origin, home: SessionHome) => Effect.Effect<void, NoSession | Refused>;
 }

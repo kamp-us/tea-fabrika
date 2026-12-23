@@ -2,7 +2,7 @@ import { Refused } from "@kalfa/container";
 import { type HumanId, Membership, Sender } from "@kalfa/identity";
 import { Ledger } from "@kalfa/ledger";
 import { Process, type Program } from "@kalfa/program";
-import { Effect, Equal, Option, Schema } from "effect";
+import { Cause, Effect, Equal, Option, Schema } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
 import { Agents } from "../Agents.ts";
@@ -48,7 +48,8 @@ export interface Sessions extends Homes {
         readonly harness: Harness;
         /**
          * Puts the owner's login into the home, through standard input. It runs at every start, before the harness. It
-         * fails as `fill` does, but the text of its failures is left out, since that could hold the login.
+         * fails as `fill` does, but the text of its failures is left out, since that could hold the login. Use the home
+         * it is given: `home(origin).read` of the same job waits for this start, and so for ever.
          */
         readonly signIn?: (
           home: SessionHome,
@@ -63,7 +64,7 @@ const same = Schema.toEquivalence(Work);
 const deny = () => new NoSession();
 /** Only who may refuses a prompt that never started. After any other failure it waits. */
 const later =
-  (prompt: Unstarted) =>
+  (prompt: Unstarted | boolean) =>
   <A, E extends { readonly _tag: string }, R>(check: Effect.Effect<A, E, R>) =>
     check.pipe(
       Effect.catch((error) =>
@@ -297,6 +298,10 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
             tell(origin, refuse, { _tag: "separation", why: words[reason] }, prompt),
           ),
           Effect.tapErrorTag("NoSession", () => tell(origin, refuse, { _tag: "access" }, prompt)),
+          // No harness ran, so a change of the settings that came first costs the job nothing.
+          Effect.catchTag("NoSession", (error) =>
+            action === "open" && !prompt ? Effect.die(error) : Effect.fail(error),
+          ),
         );
       heard.delete(key(origin));
       yield* allowed(origin, action, prompt);
@@ -309,7 +314,13 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
           const entry = launches.get(folder);
           launches.delete(folder);
           if (!entry) return yield* deny();
-          const { spawner } = yield* enter(entry).pipe(later(entry.prompt));
+          const { spawner } = yield* enter(entry).pipe(
+            // An open that fails goes to the provider with its cause. A reopen answers its caller, so the cause stays here.
+            later(entry.action === "open"),
+            Effect.tapError((error) =>
+              error._tag === "NoSession" ? Effect.void : host.failure(Cause.fail(error)),
+            ),
+          );
           return yield* harness
             .start(folder)
             .pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
