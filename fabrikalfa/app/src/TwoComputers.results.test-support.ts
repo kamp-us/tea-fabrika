@@ -16,12 +16,16 @@ export class NotRun extends Error {
 export type Result = "passed" | "the product is wrong" | "the check stopped" | "not run";
 /** What nobody thought of is a fault of the check: only a step that looked can say that the product is wrong. */
 export const resultOf = (name: string | undefined): Result =>
-  name === "not run" ? name : "the product is wrong";
+  name === "the product is wrong" || name === "not run" ? name : "the check stopped";
 
 /** The steps of one run, one after another. After the first that does not pass, or that never came back, no other starts. */
 export const inTurn = () => {
+  let open = true;
   return async <A>(body: () => Promise<A>): Promise<A> => {
+    if (!open) throw new NotRun("An earlier step stopped the run.");
+    open = false;
     const answer = await body();
+    open = true;
     return answer;
   };
 };
@@ -33,7 +37,15 @@ export const masked = (text: string, names: Names) => {
     .flatMap(([label, values]) => values.map((value) => [value, label] as const))
     .filter(([value]) => value)
     .sort(([one], [other]) => other.length - one.length);
-  return all.reduce((told, [value, label]) => told.replace(value, `<${label}>`), text);
+  if (!all.length) return text;
+  // One pass, the longest first: a name inside another one, or inside a label, is not read twice.
+  const any = new RegExp(
+    all.map(([value]) => value.replaceAll(/[$()*+.?[\\\]^{|}]/gu, "\\$&")).join("|"),
+    "giu",
+  );
+  const labelOf = (found: string) =>
+    all.find(([value]) => value.toLowerCase() === found.toLowerCase())?.[1] ?? "name";
+  return text.replace(any, (found) => `<${labelOf(found)}>`);
 };
 
 /** The same error, masked. Any other error is one of the check. */
@@ -52,6 +64,7 @@ export const lastLine = (commit: string, results: readonly Result[]) => {
     commit,
     `${count("passed")} passed`,
     `${count("the product is wrong")} wrong`,
+    `${count("not run")} not run`,
     stopped ? `the check stopped in ${stopped}` : "the check did not stop",
   ].join(" · ");
 };

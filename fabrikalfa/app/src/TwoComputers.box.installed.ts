@@ -17,7 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 
 import { tickets } from "./TwoComputers.project.test-support.ts";
 import { installedCheck } from "./TwoComputers.run.test-support.ts";
@@ -83,6 +83,7 @@ beforeAll(async () => {
   process.kill = never;
   ChildProcess.prototype.kill = never;
 });
+beforeEach(() => rm(at("lost"), { force: true }));
 afterAll(async () => {
   Object.assign(process.env, before);
   process.kill = kills[0];

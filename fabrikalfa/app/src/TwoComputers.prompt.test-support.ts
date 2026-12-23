@@ -1,5 +1,5 @@
 // A person at a room prompt, typed through tmux. A tab is closed by typing too, so nothing here ends a program by force.
-import { look, type Question, rowsOf, word } from "./TwoComputers.answer.test-support.ts";
+import { known, look, type Question, rowsOf, word } from "./TwoComputers.answer.test-support.ts";
 import { CheckStopped, ProductWrong } from "./TwoComputers.results.test-support.ts";
 
 export interface Options {
@@ -17,6 +17,7 @@ const quick = 30_000;
 const pause = 1_500;
 
 export const prompts = ({ tmux, shell, clock, wait }: Options) => {
+  let opened = 0;
   const done = async (...args: readonly string[]) => {
     const { status, out } = await tmux(...args);
     if (status !== 0) throw new CheckStopped(`tmux ${args[0]} did not work: ${out}`);
@@ -62,7 +63,7 @@ export const prompts = ({ tmux, shell, clock, wait }: Options) => {
   /** Opens a new tab, runs this in it, and closes it however that ended. */
   const tab = async <A>(who: string, body: (name: string) => Promise<A>) => {
     // A name is used once, so a tab that stayed open is never taken for a new one.
-    const name = who;
+    const name = `${who}-${++opened}`;
     const { home, command } = shell(who);
     await done("new-session", "-d", "-s", name, "-x", "1000", "-y", "50", "-c", home, command);
     if (!(await until(() => inShell(name), quick)))
@@ -71,7 +72,11 @@ export const prompts = ({ tmux, shell, clock, wait }: Options) => {
       (value) => ({ value }),
       (error: unknown) => ({ error }),
     );
-    await close(name).catch((open: Error) => console.log(open.message));
+    await close(name).catch((open: Error) => {
+      // An open prompt says more than what went wrong in it: nobody knows what the next one would show.
+      const before = "error" in ended ? ` Before that: ${String(ended.error)}` : "";
+      throw new CheckStopped(open.message + before);
+    });
     if ("error" in ended) throw ended.error;
     return ended.value;
   };
@@ -126,6 +131,10 @@ export const prompts = ({ tmux, shell, clock, wait }: Options) => {
         ask: async ({ line, by, answer }) => {
           // A command leaves no row on the screen, so a post right before it says where to look from.
           const mark = await post(word());
+          if (known(answer, [...typed, line], await screen()))
+            throw new CheckStopped(
+              `“${answer}” was there before the question, so it proves nothing.`,
+            );
           await say(line);
           const { found, shown } = await find({ post: mark, by, answer }, wait);
           if (found !== "answered")

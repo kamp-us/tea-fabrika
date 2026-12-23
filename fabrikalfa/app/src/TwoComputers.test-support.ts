@@ -67,7 +67,12 @@ export const fault = (
 ) => {
   const { code, far, kalfa, said } = ended;
   const text = `${what} ended with ${code}. ${said}`.trim();
-  return far || kalfa || !far ? new ProductWrong(text) : new CheckStopped(text);
+  if (code === REFUSED)
+    return new CheckStopped(`${what}: refused, this run did not make that folder.`);
+  if (far && code === 255) return new CheckStopped(`${what}: ssh failed. ${said}`);
+  // 126 and 127 are the shell's own: the program is not there.
+  if (typeof code === "string" || code === 126 || code === 127) return new CheckStopped(text);
+  return kalfa ? new ProductWrong(text) : new CheckStopped(text);
 };
 
 interface Begun {
@@ -83,7 +88,6 @@ const begin = (command: string, args: readonly string[], { env, cwd }: Begun) =>
   child.stderr.on("data", (data: Buffer) => errors.push(data));
   // A program that ends early closes its input. Its end says why.
   child.stdin.on("error", () => {});
-  void child.kill;
   const ended = new Promise<number | string>((resolve) => {
     child.on("error", (error: NodeJS.ErrnoException) => resolve(error.code ?? "an error"));
     child.on("close", (code, signal) => resolve(code ?? signal ?? "no code"));
@@ -99,7 +103,7 @@ const begin = (command: string, args: readonly string[], { env, cwd }: Begun) =>
 };
 /** The environment of every command that is not `kalfa`: no home, no setting of this person. */
 export const plain = () => ({
-  ...(process.env as Record<string, string>),
+  PATH: process.env["PATH"] ?? "",
   LANG: "en_US.UTF-8",
   // `ssh` finds its own settings without HOME. Its agent it cannot find by itself.
   ...(process.env["SSH_AUTH_SOCK"] && { SSH_AUTH_SOCK: process.env["SSH_AUTH_SOCK"] }),
@@ -137,7 +141,8 @@ export type There =
   | { readonly kind: "nothing" | "link" | "file" }
   | { readonly kind: "folder"; readonly mark?: string; readonly real: string };
 /** Whether a run may write into, or remove, what is at the path of its folder. */
-export const isOurs = (there: There, made: Made) => there.kind !== "nothing" && made.run !== "";
+export const isOurs = (there: There, made: Made) =>
+  there.kind === "folder" && there.mark === made.mark && there.real === made.real;
 const lookAt = async (path: string): Promise<There> => {
   const stat = await lstat(path).catch(() => undefined);
   if (!stat) return { kind: "nothing" };
@@ -147,8 +152,12 @@ const lookAt = async (path: string): Promise<There> => {
   return { kind: "folder", real: await realpath(path), ...(mark !== undefined && { mark }) };
 };
 /** The shell's own form of `isOurs`. It leaves the shell in the folder. */
-const guard = ({ run }: Made) =>
-  [`d="$HOME/${FOLDER}/${run}"`, `cd "$d" || exit ${REFUSED}`].join("\n");
+const guard = ({ run, mark, real }: Made) =>
+  [
+    `d="$HOME/${FOLDER}/${run}"`,
+    `[ -d "$d" ] && [ ! -L "$d" ] && [ "$(cat "$d/mark" 2>/dev/null)" = ${quoted(mark)} ] && [ "$(cd "$d" && pwd -P)" = ${quoted(real)} ] || exit ${REFUSED}`,
+    `cd "$d" || exit ${REFUSED}`,
+  ].join("\n");
 
 export const here = {
   /** Makes the folder of a run. One that exists is refused, whatever it is. */
@@ -156,7 +165,7 @@ export const here = {
     const all = join(homeHere(), FOLDER);
     await mkdir(all, { recursive: true, mode: 0o700 });
     const path = join(all, run);
-    await mkdir(path, { recursive: true, mode: 0o700 }).catch(() => {
+    await mkdir(path, { mode: 0o700 }).catch(() => {
       throw new CheckStopped(`The folder ${path} exists already.`);
     });
     const mark = randomUUID();
@@ -205,14 +214,15 @@ export const there = (reach: Reach) => {
     make: async ({ run, mark }: Made): Promise<Made> => {
       const script = [
         "umask 077",
-        `mkdir -p "$HOME/${FOLDER}" && cd "$HOME/${FOLDER}" && mkdir -p ${run} && cd ${run} || exit 1`,
+        `mkdir -p "$HOME/${FOLDER}" && cd "$HOME/${FOLDER}" && mkdir ${run} && cd ${run} || exit 1`,
         `printf %s ${quoted(mark)} > mark && pwd -P`,
       ].join("\n");
       const real = await bare("A new folder there", script);
       return { run, mark, real: real.toString("utf8").trim() };
     },
     inside,
-    remove: (made: Made) => inside(made, "The clean-up there", `cd .. && rm -rf -- run-*`),
+    remove: (made: Made) =>
+      inside(made, "The clean-up there", `cd .. && rm -rf -- ${quoted(made.run)}`),
     /** A program that serves until it is told to stop. The first thing the shell says is the process that it becomes. */
     serve: (made: Made, name: string, command: string) =>
       serving(
@@ -320,7 +330,6 @@ const serving = (name: string, far: boolean, child: ReturnType<typeof begin>) =>
       child.write("stop\n");
       await needs("stopped", until(["stopped"], 60_000, from));
       child.end();
-      process.kill(process.pid, 0);
       // A program whose link is down waits up to 30 seconds for the other side.
       const ended = await Promise.race([
         child.ended,
@@ -353,7 +362,7 @@ export const mayForce = (asked: {
   readonly holds: boolean;
   /** The project computer is not this one. */
   readonly apart: boolean;
-}) => asked.started || asked.holds;
+}) => asked.named && asked.started && asked.holds && asked.apart;
 /** Stops a program of this run there, by force. */
 export const forceStop = async (
   computer: ProjectComputer,
@@ -392,8 +401,7 @@ export const scripts = {
 export const runName = () => "run-" + randomUUID().slice(0, 8);
 /** The folder of a home, and of the `kalfa` and Node that its programs use: nothing of the person who started the check. */
 export const kalfaEnv = (home: string, node: string, ...first: readonly string[]) => ({
-  ...plain(),
-  USER_HOME: home,
+  HOME: home,
   PATH: [...first, dirname(node), "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(":"),
   LANG: "en_US.UTF-8",
 });

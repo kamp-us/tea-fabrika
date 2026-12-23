@@ -28,7 +28,10 @@ export const look = (screen: string, { post, by, answer }: Question): Found => {
   const at = rows.findLastIndex(
     (one) => one.sign === "#" && one.by === post.by && one.text === post.text,
   );
-  return screen.includes(answer) && at < rows.length && by ? "answered" : "no answer";
+  if (at < 0) return "lost";
+  return rows.slice(at + 1).some((one) => one.by === by && one.text === answer)
+    ? "answered"
+    : "no answer";
 };
 /** Whether this text was there before anybody could answer. Then it proves nothing. */
 export const known = (answer: string, typed: readonly string[], screen: string) =>
