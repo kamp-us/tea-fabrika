@@ -1,0 +1,24 @@
+# Claude Code for a session's container: our own image (kalfa/container), plus Node and the adapter that speaks ACP.
+# `../src/claude.ts` starts it by the path below, so an image with another version starts nothing.
+# Build it on this computer, over an image that is here already:
+#   container build --tag <name> --build-arg BASE=<our own image> --file Containerfile .
+ARG BASE
+
+FROM docker.io/library/node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS node
+WORKDIR /opt/claude-agent-acp/0.109.1
+# The adapter's own dependencies have ranges, so the lockfile is what makes two builds the same.
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
+# Node needs this one library that our own image does not have.
+RUN mkdir /libraries && cp --dereference /usr/lib/*-linux-gnu/libatomic.so.1 /libraries/
+
+FROM ${BASE}
+COPY --from=node /libraries/ /usr/local/lib/
+COPY --from=node /usr/local/bin/node /usr/local/bin/
+COPY --from=node /opt/claude-agent-acp/0.109.1 /opt/claude-agent-acp/0.109.1
+RUN ldconfig && node --version
+# In Manual, Claude asks before it acts. Only then do a session's `ask` and `reject` mean anything. This is a second
+# layer that nothing counts on: Claude decides when it asks, and the container is the fence.
+RUN mkdir -p /etc/claude-code \
+  && printf '%s' '{"permissions":{"defaultMode":"default"}}' > /etc/claude-code/managed-settings.json \
+  && chmod 644 /etc/claude-code/managed-settings.json
