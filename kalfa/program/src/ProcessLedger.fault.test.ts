@@ -356,7 +356,7 @@ for (const part of ["message", "state"] as const)
     depth,
   );
 
-// DE9. Plant: take the mark off a deferred request.
+// DE9. Plant: take the mark off a deferred request and off the hand-off around it. One of the two alone holds the rule.
 it.effect.prop(
   "DE9 property: a request the host cannot hand off saves no end, and is handed off at the next open",
   { ...draw, size: pick([false, true]) },
@@ -399,8 +399,8 @@ it.effect.prop(
   depth,
 );
 
-// DE10. Plants: do not count a refused hand-off as the host's, and the first two end the program; take the mark off the check before a
-// later try, and the other two do.
+// DE10. Plants: run the body outside `refusable` and do not count a refusal as the host's, and the first two end the program (one of the two
+// alone holds the rule); take the mark off the check before a later try, and the other two do.
 for (const [at, trouble] of [
   ["a later try", "is refused"],
   ["the first use", "is refused"],
