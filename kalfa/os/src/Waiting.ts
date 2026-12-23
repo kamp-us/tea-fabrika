@@ -286,14 +286,15 @@ export interface Shown {
   readonly text: string;
   readonly sent?: Pick<Sent, "source" | "since" | "end"> & {
     readonly local: Submission["local"];
+    readonly connected: boolean;
   };
 }
 interface Left extends Pick<Sent, "source" | "since"> {
   readonly call: Call;
   /** The prompts that showed it. Each hears for itself how it ended. */
   readonly prompts: Set<Launch["prompt"]>;
-  /** A row of its job came, so the row is the answer. An `unnamed` answer is an older project's, which does not say which start a row is for. */
-  answered?: "named" | "unnamed";
+  /** A row of its job came, so the row is the answer. */
+  answered?: true;
   end?: Sent["end"];
   told?: true;
 }
@@ -329,10 +330,10 @@ export function sentStarts() {
       [...starts].flatMap(([key, start]) =>
         inRoom(start, read) && !start.answered && (!start.end || start.end.quiet) ? [key] : [],
       ),
-    heard: (read: Read, asked: readonly EntryId[], { rows, refused, started }: JobReply) => {
+    heard: ({ rows, refused, started }: JobReply) => {
       for (const { job } of rows) {
         const start = job.send && starts.get(job.send);
-        if (start) start.answered = "named";
+        if (start) start.answered = true;
       }
       for (const { send, reason } of refused ?? []) refuse(send, reason);
       for (const send of started ?? []) {
@@ -341,15 +342,13 @@ export function sentStarts() {
         const job = jobOf({ source: start.source, entry: "prompt" });
         start.end = { text: job + " started", quiet: true };
       }
-      if (!refused && rows.some(({ job }) => job.starter === read.readers[0].id))
-        for (const send of asked) starts.get(send)!.answered ??= "unnamed";
     },
     lines: (read: Read, prompt: Launch["prompt"]): readonly Shown[] => {
       if (connected === undefined) return [];
       const shown: Shown[] = [];
       for (const [id, start] of starts) {
         const { call, source, since, prompts, end, answered, told } = start;
-        if (!inRoom(start, read) || answered === "unnamed") continue;
+        if (!inRoom(start, read)) continue;
         // One that ended is news for the prompts that showed it, or else for the first that looks.
         if (!prompts.has(prompt) && (answered || told)) continue;
         prompts.add(prompt);
@@ -359,7 +358,7 @@ export function sentStarts() {
           : "sent, waiting for connection · no need to type it again";
         const { local } = call.send;
         const over = end && !answered ? { end } : {};
-        shown.push({ id, text, sent: { local, source, since, ...over } });
+        shown.push({ id, text, sent: { local, connected, source, since, ...over } });
       }
       return shown;
     },

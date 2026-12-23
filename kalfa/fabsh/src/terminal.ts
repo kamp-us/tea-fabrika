@@ -38,8 +38,8 @@ export interface RoomFrame<E, R> {
   readonly membership: Membership;
   readonly rows: readonly Row[];
   readonly peers: ReadonlySet<string>;
-  /** The sends that a row answers, by the row's id. Their states leave in the paint that prints it. */
-  readonly answers?: ReadonlyMap<string, readonly string[]>;
+  /** The send that a row answers, by the row's id. Its state leaves in the paint that prints the row. */
+  readonly answers?: ReadonlyMap<string, string>;
   readonly current: Effect.Effect<boolean, E, R>;
   readonly applied: (result: "covered" | "held" | "stale") => Effect.Effect<void>;
 }
@@ -689,10 +689,9 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
               }
             }
             // The state and the answer to it change places in one paint.
-            let answered = false;
-            for (const send of frame.answers?.get(row.id) ?? [])
-              if (starts.answer(send)) answered = true;
-            if ((show(row) || (answered && !obscured())) && !ended) yield* paint(false);
+            const send = frame.answers?.get(row.id);
+            if (send !== undefined) starts.answer(send);
+            if (show(row) && !ended) yield* paint(false);
           }
           if (changed && !ended && "offset" in edit.focus) yield* paint(false);
           yield* frame.applied(held ? "held" : "covered");

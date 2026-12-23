@@ -124,13 +124,10 @@ export function routing(settings: Settings) {
     senders,
   );
   const starts = sentStarts();
-  let restored = false;
   /** The starts an earlier run sent and got no receipt for. They go out again when the connection is back. */
   const restoreStarts = Effect.gen(function* () {
-    if (restored) return;
     const outgoing = yield* saved.pending("outgoing");
     const now = yield* Clock.currentTimeMillis;
-    restored = true;
     for (const { call, decision, source } of outgoing.values())
       if (!decision && source !== undefined && own(call)) starts.left(call, source, now);
   });
@@ -294,10 +291,9 @@ export function routing(settings: Settings) {
       ...client,
       /** The reply also says which of this computer's starts it answers. */
       followJobs: Effect.fnUntraced(function* (query: Parameters<typeof client.followJobs>[0]) {
-        const { read } = query;
-        const open = starts.open(read);
+        const open = starts.open(query.read);
         const reply = yield* client.followJobs({ ...query, open });
-        starts.heard(read, open, reply);
+        starts.heard(reply);
         return reply;
       }),
     };
@@ -318,7 +314,6 @@ export function routing(settings: Settings) {
     list: waits.list,
     cancel: waits.cancel,
     lines: Effect.fnUntraced(function* (path, read, prompt) {
-      yield* restoreStarts;
       return [...(yield* waits.lines(path, read, prompt)), ...starts.lines(read, prompt)];
     }),
     /** The launches of this prompt that waited and have left since, so it can say how they started. */

@@ -250,7 +250,7 @@ When the answer takes more than a second, a row above the prompt says where the 
 | `filing started`                                          | The job runs and has nothing to tell yet.                                                                             |
 | `filing not started · the name is taken.`                 | The line arrived and nothing was started. The reason follows the name.                                                |
 
-A laptop on an older `kalfa` reads the second line for a missing host too. Update the project computer first, then the laptops: a project on an older `kalfa` does not know what a newer laptop asks when it opens a room, and closes the connection.
+A laptop on an older `kalfa` reads the second line for a missing host too. Update the project computer first, then the laptops: a project on an older `kalfa` does not know what a newer laptop asks when it opens a room, and closes the connection. Rooms do not open from an updated laptop until the project is updated too.
 
 ## Name the rooms and who may use them
 

@@ -32,7 +32,7 @@ export function unanswered(after = 1000, most = 3) {
   const replying = new Set<string>();
   const answer = (id: string) => {
     heard.add(id);
-    return open.delete(id);
+    open.delete(id);
   };
   const due = (now: number) =>
     [...open.values()]

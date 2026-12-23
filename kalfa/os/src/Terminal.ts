@@ -15,8 +15,10 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import {
   Clock,
   Deferred,
+  Duration,
   Effect,
   Equal,
+  FiberHandle,
   Match,
   Queue,
   Schema,
@@ -331,50 +333,92 @@ const remind = Effect.fnUntraced(function* (unread: Unread, wake: Effect.Effect<
 const startIn = (source: string) => readLine(source, "prompt").nodes[0]?._tag === "start";
 /** The starts of this person that left and have no answer yet, as one prompt follows them. */
 const followStarts = Effect.fnUntraced(function* (
+  /** What this computer knows now. Some of its lines are handed out once, so all of them go to `print`. */
   waiting: Effect.Effect<readonly Shown[], SendFailed>,
+  print: (lines: readonly Shown[]) => Effect.Effect<void>,
   lineId: (key: Program.DeliveryId) => Program.DeliveryId | undefined,
   after: number,
   /** Asks the project for rows once more. */
   again: Effect.Effect<unknown>,
 ) {
-  const scope = yield* Effect.scope;
+  const events = yield* Queue.unbounded<{ sent: readonly Sent[] }>();
+  const oneRead = (yield* Semaphore.make(1)).withPermits(1);
   const wake = yield* Queue.sliding<void>(1);
+  const series = yield* FiberHandle.make();
   const typed: Program.DeliveryId[] = [];
   const settled = new Set<string>();
-  let open: readonly Sent[] = [];
   const sending = new Set<Program.DeliveryId>();
-  const sentOf = ({ id, text, sent }: Shown): Sent[] => {
-    if (!sent || settled.has(id)) return [];
-    const { local, ...rest } = sent;
-    const entry = typed.find((key) => lineId(key) === local);
-    return [{ id, text, ...rest, ...(entry ? { entry } : {}) }];
-  };
+  let open: readonly Sent[] = [];
+  let away = false;
+  let heard = false;
+  let held = false;
+  /** Rows come with a wake or every ten seconds. A start is asked about sooner, each time after twice the wait. */
+  const chase = Effect.gen(function* () {
+    let wait = 500;
+    for (let past = wait; past < Duration.toMillis(recheck); past += wait) {
+      yield* Effect.sleep(wait);
+      if (away || !open.length) return;
+      yield* again;
+      wait *= 2;
+    }
+  });
   const settle = (ids: Iterable<string>) => {
     for (const id of ids) settled.add(id);
     open = open.filter(({ id }) => !settled.has(id));
   };
-  return {
-    settle,
-    wake: Queue.offer(wake, undefined),
-    open: () => open.map(({ id }) => id),
-    /** What is open now, for the writer. A start that ended goes to it once. */
-    look: Effect.fnUntraced(function* (shown: readonly Shown[]) {
+  const read = oneRead(
+    Effect.gen(function* () {
+      const shown = yield* waiting;
       const now = yield* Clock.currentTimeMillis;
       const before = open.length;
-      open = shown.flatMap(sentOf);
+      const back = away;
+      away = shown.some(({ sent }) => sent && !sent.connected);
+      // With no connection the project cannot say more first, and what was said then stays.
+      heard ||= away;
+      held = false;
+      open = shown.flatMap(({ id, text, sent }): Sent[] => {
+        if (!sent || settled.has(id)) return [];
+        const { local, connected: _, ...rest } = sent;
+        const entry = typed.find((key) => lineId(key) === local);
+        // The first rows of a new prompt can hold the answer to an older start. An end is said at once, since it is handed out once.
+        if (!heard && !entry && !sent.end) {
+          held = true;
+          return [];
+        }
+        return [{ id, text, ...rest, ...(entry ? { entry } : {}) }];
+      });
       const sent = open;
+      yield* print(shown);
+      if (before || sent.length) yield* Queue.offer(events, { sent });
+      // The reply to a typed line says first how it ended.
       settle(
-        // The reply to a typed line says first how it ended.
         sent.flatMap(({ id, entry, end, since }) =>
           end && !(entry && sending.has(entry)) && (!end.quiet || now - since >= after) ? [id] : [],
         ),
       );
-      return before || sent.length ? [{ sent }] : [];
+      if (back && !away && open.length) yield* FiberHandle.run(series, chase);
+      return sent;
     }),
+  );
+  return {
+    settle,
+    wake: Queue.offer(wake, undefined),
+    /** The project told this prompt about its jobs. */
+    heard: Effect.suspend(() => {
+      if (heard) return Effect.void;
+      heard = true;
+      return Queue.offer(wake, undefined);
+    }),
+    changes: Stream.fromQueue(events),
     /** This computer knows at any moment if the connection is up, so it looks often while a start is open. */
-    pause: Effect.suspend(() =>
-      Effect.sleep(sending.size || open.length ? "1 second" : recheck),
-    ).pipe(Effect.raceFirst(Queue.take(wake))),
+    look: Effect.gen(function* () {
+      for (;;) {
+        yield* Effect.ignore(read);
+        yield* Effect.sleep(sending.size || open.length || held ? "1 second" : recheck).pipe(
+          Effect.raceFirst(Queue.take(wake)),
+        );
+      }
+    }),
     submit: <A extends { readonly _tag: string; readonly request?: unknown }>(
       id: Program.DeliveryId,
       submission: Effect.Effect<A>,
@@ -383,24 +427,15 @@ const followStarts = Effect.fnUntraced(function* (
         typed.push(id);
         sending.add(id);
         yield* Queue.offer(wake, undefined);
-        const reply = yield* submission.pipe(
-          Effect.ensuring(Effect.sync(() => sending.delete(id))),
-        );
-        const shown = yield* waiting.pipe(Effect.orElseSucceed((): readonly Shown[] => []));
-        const sent = shown.flatMap(sentOf).find(({ entry }) => entry === id);
+        const reply = yield* submission;
+        const known = yield* read.pipe(Effect.orElseSucceed((): readonly Sent[] => []));
+        const sent = known.find(({ entry }) => entry === id);
         if (!sent) return reply;
         if (reply._tag !== "accepted" && (reply._tag !== "pending" || reply.request))
           settle([sent.id]);
-        else {
-          if (!open.some((item) => item.id === sent.id)) open = [...open, sent];
-          // The rows that follow the reply can be a moment too early for the answer.
-          yield* Effect.sleep(after / 2).pipe(
-            Effect.andThen(Effect.suspend(() => (settled.has(sent.id) ? Effect.void : again))),
-            Effect.forkIn(scope),
-          );
-        }
+        else yield* FiberHandle.run(series, chase);
         return { ...reply, sent };
-      }),
+      }).pipe(Effect.ensuring(Effect.sync(() => sending.delete(id)))),
   };
 });
 
@@ -434,47 +469,55 @@ export const inTerminal = Effect.fnUntraced(function* (
   const refresh = yield* Queue.unbounded<boolean>();
   const retry = Stream.tick(recheck).pipe(Stream.drop(1));
   const questionChanges = yield* Queue.sliding<void>(1);
+  // These lines come from this computer, so they show with no connection too.
+  const requestRows = (lines: readonly Shown[]) =>
+    Effect.map(Clock.currentTimeMillis, (at) =>
+      lines.flatMap(({ id, text, sent }): Row[] =>
+        sent
+          ? []
+          : [
+              {
+                _tag: "request",
+                id,
+                text,
+                project: pin.project,
+                room: pin.room,
+                at,
+                reader: identity(pin),
+              },
+            ],
+      ),
+    );
+  const printed = yield* Queue.unbounded<Row>();
   // Only the rows of jobs say how a start ended, so a prompt without them does not follow one.
   const starts =
     waiting && followJobs && prompt.lineId && membership && change && page
       ? yield* followStarts(
           waiting,
+          (lines) =>
+            Effect.flatMap(requestRows(lines), (rows) => Queue.offerAll(printed, rows)).pipe(
+              Effect.asVoid,
+            ),
           prompt.lineId,
           preferences.sentAfter ?? 1000,
           Queue.offer(refresh, false),
         )
       : undefined;
-  // These lines come from this computer, so they show with no connection too.
-  const waitingRows = waiting
-    ? Stream.concat(
-        Stream.succeed(undefined),
-        starts ? Stream.fromEffectRepeat(starts.pause) : Stream.tick(recheck),
-      ).pipe(
-        Stream.mapEffect(() =>
-          Effect.gen(function* () {
-            const lines = yield* waiting;
-            const at = yield* Clock.currentTimeMillis;
-            const rows = lines.flatMap(({ id, text, sent }): Row[] =>
-              sent
-                ? []
-                : [
-                    {
-                      _tag: "request",
-                      id,
-                      text,
-                      project: pin.project,
-                      room: pin.room,
-                      at,
-                      reader: identity(pin),
-                    },
-                  ],
-            );
-            return [...rows, ...(starts ? yield* starts.look(lines) : [])];
-          }).pipe(Effect.catchTag("SendFailed", () => Effect.succeed([]))),
-        ),
-        Stream.flattenIterable,
+  const waitingRows = starts
+    ? Stream.merge(
+        Stream.merge(Stream.fromQueue(printed), starts.changes),
+        Stream.drain(Stream.fromEffect(starts.look)),
       )
-    : Stream.empty;
+    : waiting
+      ? Stream.concat(Stream.succeed(undefined), Stream.tick(recheck)).pipe(
+          Stream.mapEffect(() =>
+            Effect.flatMap(waiting, requestRows).pipe(
+              Effect.catchTag("SendFailed", () => Effect.succeed([])),
+            ),
+          ),
+          Stream.flattenIterable,
+        )
+      : Stream.empty;
   // Each merge can hold one more update back, so the updates pass only one.
   const signals = Stream.merge(
     Stream.map(updates, (update) => ({ update, recheck: true })),
@@ -701,7 +744,7 @@ export const inTerminal = Effect.fnUntraced(function* (
   // The place moves only with a reply that arrived. A lost one is asked for again.
   let place: Omit<JobQuery, "read"> = { follow: followId(), history: true };
   // Another person's live row shows only while the join it was read under still holds.
-  const jobs: { row: JobRow; peer: boolean; join?: string; answers: readonly string[] }[] = [];
+  const jobs: { row: JobRow; peer: boolean; join?: string }[] = [];
   const pullJobs = Effect.fnUntraced(
     function* (state: Membership) {
       if (!followJobs) return;
@@ -709,17 +752,12 @@ export const inTerminal = Effect.fnUntraced(function* (
         const { rows, after, more, refused, started } = yield* serial(followJobs(place));
         // These answers have no row. The next look at this computer's own list says them.
         if (starts && (refused?.length || started?.length)) yield* starts.wake;
-        for (const row of rows) {
-          const { send, starter } = row.job;
-          const own = starter === pin.readers[0].id;
+        for (const row of rows)
           jobs.push({
             row,
-            peer: !place.history && !own,
-            // An older project does not say which start its job answers, so there any row of an own job ends the wait.
-            answers: send ? [send] : own && !refused ? (starts?.open() ?? []) : [],
+            peer: !place.history && row.job.starter !== pin.readers[0].id,
             ...(state._tag === "joined" ? { join: state.join } : {}),
           });
-        }
         const opened = place.after?.through !== after.through;
         place = { ...place, after };
         // The history is whole once a reply opens no job. What a busy job says after that must not hold back the posts.
@@ -796,15 +834,15 @@ export const inTerminal = Effect.fnUntraced(function* (
       const last = part.through === current.head;
       const rows: Row[] = [];
       const peers = new Set<string>();
-      const answers = new Map<string, readonly string[]>();
-      const job = ({ row, peer, join, answers: sends }: (typeof jobs)[number]) => {
+      const answers = new Map<string, string>();
+      const job = ({ row, peer, join }: (typeof jobs)[number]) => {
         const line = jobLine(pin, row);
         if (peer) {
           if (personal || held || state._tag !== "joined") return;
           if (join !== undefined && join !== state.join) return;
           peers.add(line.id);
         }
-        if (sends.length) answers.set(line.id, sends);
+        if (row.job.send) answers.set(line.id, row.job.send);
         rows.push(line);
       };
       for (const row of part.rows) {
@@ -878,7 +916,8 @@ export const inTerminal = Effect.fnUntraced(function* (
         });
         const outcome = yield* Deferred.await(applied);
         if (outcome === "stale") return;
-        for (const sends of answers.values()) starts?.settle(sends);
+        starts?.settle(answers.values());
+        if (last && starts && place.after) yield* starts.heard;
         if (started) yield* started.shown;
         if (project && peers.size) {
           if (outcome === "covered")
