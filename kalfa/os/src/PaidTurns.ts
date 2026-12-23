@@ -435,11 +435,7 @@ function make(scope: Scope, hosts: TurnHosts) {
     return yield* step((tx, at) =>
       Result.gen(function* () {
         const found = yield* known(tx, report.reference);
-        if (
-          !found ||
-          !runs(scope, owner, found.turn.asked) ||
-          !tiedTo(found.read, found.turn, report.turn)
-        )
+        if (!found || !runs(scope, owner, found.turn.asked))
           return yield* Result.fail(refused("denied"));
         const { computer } = found.turn;
         if (computer !== owner.key) {
@@ -448,6 +444,8 @@ function make(scope: Scope, hosts: TurnHosts) {
           // It does not end the turn of the computer that heard yes. It is taken, since a worker repeats a failed report.
           if (computer !== undefined) return undefined;
         }
+        if (!tiedTo(found.read, found.turn, report.turn))
+          return yield* Result.fail(refused("denied"));
         const id = reportId(report);
         // The first one counts. A report that comes again changes nothing.
         if (tx.get(turns, id)._tag === "Some") return undefined;
