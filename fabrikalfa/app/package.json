@@ -12,6 +12,7 @@
     "./edits": "./src/Edits.ts",
     "./listener": "./src/Listener.ts",
     "./packs": "./src/Packs.ts",
+    "./planning": "./src/Planning.ts",
     "./programs": "./src/LocalPrograms.ts",
     "./session-fill": "./src/SessionFill.ts",
     "./turns": "./src/AgentTurns.ts"
