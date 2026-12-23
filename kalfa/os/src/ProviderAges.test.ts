@@ -70,7 +70,7 @@ const answering = [
 // M3. Plants: leave out the check, and every age that is too short is sent; pass only a longer age, and `equal` waits; let a process that says
 // nothing pass, or an age that cannot be read; answer no interval for a step of a script, and a sibling never serves.
 it.effect.prop(
-  "M3 property: for each age against what its process says, by whoever can serve it then and by all the ways to ask, a call goes to its process at once when the age is as long as the interval or none was given, and else nothing is sent, the step's work runs once, one deadline is saved and one line says why",
+  "M3 property: for each age against what its process says, by whichever process its script chose and by all the ways to ask, a call goes to its process at once when the age is as long as the interval or none was given, and else nothing is sent, the step's work runs once, one deadline is saved and one line says why",
   draws,
   (draw) =>
     tried(
@@ -130,6 +130,62 @@ it.effect.prop(
           // Nobody can take the name of a step, so its wait always ends the job.
           yield* until(limit);
           expect(yield* s.seen, why).toMatchObject({ calls: [], reasons: ["BindingExpired"] });
+        }),
+    ),
+  times,
+);
+
+/** What the leaf asks of the host's own service, which says nothing of how often it checks. */
+const unchecked = {
+  short: { age: 1 },
+  long: { age: 3600 },
+  "none given": {},
+  fixed: { fixed: true },
+  "cannot be read": { age: S, garbled: "every" },
+  "step not known": { age: S, unknown: true },
+} satisfies Readonly<Record<string, Case & { readonly fixed?: true }>>;
+
+// M3, a role nobody chose a process for. Plant: hold the host's own service to the age too, and the call waits.
+it.effect.prop(
+  "M3 property: a call for a role nobody chose a process for goes to the host's own service and is not checked: for each age, given, fixed, unreadable or none, and each way to ask, it goes at once, with no row, no deadline and no line",
+  draws,
+  (draw) =>
+    tried(
+      cross(Object.keys(unchecked) as Array<keyof typeof unchecked>, ways),
+      ([kind, way], told) =>
+        Effect.gen(function* () {
+          const why = JSON.stringify({ kind, way });
+          const { age, garbled, unknown, fixed }: Case & { readonly fixed?: true } =
+            unchecked[kind];
+          const own: number[] = [];
+          const s = yield* bed(draw, told, way, {
+            own,
+            chosen: false,
+            // A process of that name runs and is too slow. The script did not choose it.
+            given: { shortest: seconds(7200) },
+            scripts: scriptsOf("saved", "push" + (age === undefined ? "" : ` --every ${age}sec`)),
+            change: resaved(() => (garbled ? { [garbled]: "soon" } : {})),
+            asks: fixed ? { age: { _tag: "fixed", value: seconds(1) } } : {},
+          });
+          s.before(() =>
+            Effect.sync(() => {
+              if (unknown) s.f.unknown.add(version(1));
+            }),
+          );
+          yield* s.ask();
+          yield* until(1000);
+          expect({ ...(yield* s.seen), own, rows: yield* saved(s.f), work: s.work() }, why).toEqual(
+            {
+              calls: [],
+              limits: [],
+              reasons: [],
+              told: [],
+              starts: 1,
+              own: [1],
+              rows: [],
+              work: 1,
+            },
+          );
         }),
     ),
   times,

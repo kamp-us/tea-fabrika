@@ -13,7 +13,7 @@ const waits = cross(["first look", "already waiting"] as const, [
 
 // M3, over time. Plants: count the slow process as one that is opening, and no deadline is saved; or say the line at each look.
 it.effect.prop(
-  "M3 property: whether the slow process is there at the first look or comes while the call already waits, a fast one that comes before the deadline gets the call once and no other gets it, else the job ends with BindingExpired at the one deadline, also over a restart or a pause; the line comes once for each process that is too slow, and once more after a restart",
+  "M3 property: whether the slow process is there at the first look or comes while the call already waits, a fast one that comes before the deadline gets the call once and no other gets it, else the job ends with BindingExpired at the one deadline, also over a restart or a pause; the line comes once each time the reason changes, and once more after a restart",
   draws,
   (draw) =>
     tried(

@@ -348,7 +348,7 @@ watch_request --request 42 as normal
 - After the start, each call checks the age again against the process that runs then, also when a step of the script serves
   it. If that process checks too rarely, or does not say how often it can check, nothing is sent and the step does not run
   again. The call waits for one that is fast enough, and at its limit the job ends with `BindingExpired`. The log says the
-  same line as before the start, once for each process that is too slow. A step of a script cannot be replaced, so give its
+  same line as before the start, once each time the reason changes. A step of a script cannot be replaced, so give its
   watch a longer age, or its listener a shorter minimum. A call that was sent is not checked again, and an answer that
   came stays the step's answer when it grows older than the age. In the installed product a step's call does not take this
   path yet ([4043](https://github.com/kamp-us/tea-fabrika/issues/4043)).
