@@ -1,6 +1,6 @@
 // What an agents process does at its start, and once a minute, with the starts its book still holds.
 import { expect, it } from "@effect/vitest";
-import { Effect, Schema } from "effect";
+import { Effect, Fiber, Schema } from "effect";
 
 import { normal } from "./Ledger.test-support.ts";
 import { apart, look, minute } from "./MacApart.test-support.ts";
@@ -107,6 +107,58 @@ it.effect.prop(
     }).pipe(Effect.provide(services)),
   runs,
 );
+
+for (const how of ["kill", "stop"] as const)
+  it.effect.prop(
+    "A24 a " +
+      how +
+      " whose caller goes away while the first container stops still ends the agent's other sessions, also one in a paid turn",
+    { ...inputs, again: Schema.Literals(["the same call", "the sweep", "nobody"]) },
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* apart(draw);
+        const { containers } = f.sessions;
+        const { open } = containers;
+        let stopping = 0;
+        let slow = true;
+        // Each container takes ten seconds to stop.
+        Object.assign(containers, {
+          open: (spec: Parameters<typeof open>[0]) =>
+            Effect.tap(open(spec), () =>
+              Effect.addFinalizer(() =>
+                Effect.suspend(() => {
+                  stopping++;
+                  return slow ? Effect.sleep("10 seconds") : Effect.void;
+                }),
+              ),
+            ),
+        });
+        const [idle, busy] = [f.jobs[0]!, f.jobs[1]!];
+        yield* f.send(idle.work);
+        yield* minute;
+        f.harness.prompt = () => {};
+        yield* f.send(busy.work);
+        yield* reach("the paid turn", () => busy.wires.length > 0);
+        // Nobody moves the clock once the law is over.
+        yield* Effect.addFinalizer(() => Effect.sync(() => (slow = false)));
+        const running = () => [idle, busy].filter(({ home }) => f.box.running(home.name)).length;
+        expect(running()).toBe(2);
+        const { start } = f.origin;
+        // The idle one of a stop closes by itself once its cost can come no more, so nobody waits for it.
+        const caller = yield* Effect.forkChild(f.host.provider.retire(start, how));
+        yield* reach("the first stop", () => stopping > 0 || caller.pollUnsafe() !== undefined);
+        const gone = yield* Effect.forkChild(Fiber.interrupt(caller));
+        yield* rest;
+        if (draw.again === "the same call")
+          yield* Effect.forkChild(f.host.provider.retire(start, how));
+        if (draw.again === "the sweep") yield* Effect.forkChild(f.host.stopOver);
+        for (let i = 0; i < 5; i++) yield* minute;
+        expect(running()).toBe(0);
+        expect(yield* count(f, "stopped")).toBe(1);
+        yield* Fiber.join(gone);
+      }).pipe(Effect.scoped, Effect.provide(services)),
+    runs,
+  );
 
 it.effect.prop(
   "A13 a start whose agent left while this process was away is stopped here, and no other one",

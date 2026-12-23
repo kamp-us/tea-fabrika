@@ -319,7 +319,7 @@ export const fixture = Effect.fnUntraced(function* (
         refusals.push(words);
       }),
     origin: o,
-    senders: [...contributors, senders[o.work.starter === other ? 1 : 0]!],
+    senders: [senders[o.work.starter === other ? 1 : 0]!, ...contributors],
     owner: human,
     payer: human,
   });
