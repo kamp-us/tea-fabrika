@@ -1,0 +1,24 @@
+{
+  "$schema": "../../node_modules/oxlint/configuration_schema.json",
+  "extends": ["../../.oxlintrc.json"],
+  "ignorePatterns": ["**/fixtures/**", "**/experiments/results/**", ".claude/**"],
+  "overrides": [
+    {
+      "files": ["src/**/*.ts"],
+      "excludeFiles": ["src/GitHub.ts", "src/main.ts", "src/*.test.ts", "src/*.test-support.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@kalfa/github", "@kalfa/github/*"],
+                "message": "Only GitHub.ts knows GitHub's words, and only main.ts joins its Layer."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

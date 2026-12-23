@@ -86,6 +86,14 @@ export const PositiveInt = Schema.Int.check(Schema.isGreaterThan(0));
 /** Text containing a non-whitespace character. Preserves the text as supplied. */
 export const NonBlankString = Schema.String.check(Schema.isPattern(/\S/u));
 
+/**
+ * A full commit id, as git prints it: 40 lowercase hex digits. A script hands a checked commit only to an input with this very check, or to one
+ * that takes any text. An equal check written again is refused.
+ */
+export const CommitId = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u)).annotate({
+  identifier: "commit",
+});
+
 const Actor = Schema.Struct({
   name: Schema.NonEmptyString,
   to: Schema.optionalKey(
