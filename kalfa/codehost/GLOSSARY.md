@@ -249,6 +249,11 @@ _Avoid_: check run, status, status check, commit status, build, job
 The exact text a host gives a check for a caller to ask for it.
 _Avoid_: job id, status context
 
+**Check summary**:
+The text a check carries beside its state, such as a reviewer's notes. A check may have none, and one that another
+program wrote may be longer than one we may post.
+_Avoid_: output, body, description, annotation
+
 **Check set**:
 The newest check of each exact name on one repository commit.
 _Avoid_: check history, required checks
@@ -283,7 +288,7 @@ Putting a check, or a new state of one, on a commit.
 _Avoid_: report, set status, publish
 
 **Check post**:
-The name and state supplied to put a check on a commit.
+The name, the state and, when there is one, the summary supplied to put a check on a commit.
 _Avoid_: status payload, check run request
 
 ### Writes
