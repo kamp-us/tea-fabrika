@@ -24,6 +24,7 @@
   "dependencies": {
     "@alchemy.run/cloudflare": "catalog:",
     "@effect/platform-node": "catalog:",
+    "@kalfa/agents": "workspace:*",
     "@kalfa/ci": "workspace:*",
     "@kalfa/codehost": "workspace:*",
     "@kalfa/config": "workspace:*",
@@ -43,7 +44,6 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
-    "@kalfa/agents": "workspace:*",
     "@kalfa/cli": "workspace:*",
     "@kalfa/quality": "workspace:*",
     "@kalfa/records": "workspace:*",
