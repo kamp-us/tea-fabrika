@@ -305,7 +305,8 @@ watch_request --request 42 as normal
   with a `with` is refused for now.
 - A typed `@x` means the room's own step `x`. If the room has none, it means the process the start file's line `x` started.
   A step has its name as soon as its line is accepted, so until it starts, `@x` is refused as unknown. A choice that cannot
-  be used is refused. It never gives way to another process.
+  be used is refused. It never gives way to another process. A connection such as `@x: done -> @y.check` joins only the
+  room's own steps, so a process of the start file is refused there.
 - A script typed at the prompt gets each role no `with` fills from the start file's process of that name, by its id. A room
   step with the same name neither fills the role nor hides it. The process has to be the program, version and room the
   script was checked with, serve what the steps ask of the role, and be in a room the sender may use. Otherwise the line is
