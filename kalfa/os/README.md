@@ -256,7 +256,7 @@ A laptop on an older `kalfa` reads the second line for a missing host too. Updat
 
 The jobs of `ci` run in a process of their own, the build host. It starts and stops apart from the project: a kill of either leaves the other as it is. Each job runs in an Apple container, so the project computer needs Apple's `container` tool, and an image.
 
-1. Build the image from [`Containerfile`](../container/Containerfile), and take the digest that `image inspect` shows, as [the container package says](../container/README.md).
+1. Build the image from [`Containerfile`](../container/Containerfile), and take the digest that `image inspect` shows, as [the container package says](../container/README.md). Keep that image: a second build of the same file gives another digest, and then `kalfa.toml` needs the new one. For the same reason each project computer has a digest of its own.
 2. Add these rows to `kalfa.toml`. Each job of `[ci.jobs]` needs a command here. A command starts in the commit's files. It gets `HOME`, `PATH=/usr/local/bin:/usr/bin:/bin`, `LANG` and `TMPDIR`, and nothing of this computer's environment. The last two tables are for the merge rules, which every process of the project checks at its start. If your file has one of these tables already, add only the rows it lacks: a table may stand there once. `qualified` holds the account ids of who reviews a change to CI. The accounts are the project's own: you pick each `id`, a whole number used once. The project writes as `project`, and `people` are the members who may review, each `member` written as in `[access]`.
 
    ```toml
@@ -292,6 +292,22 @@ The build host says why a job waits, in a line with state `waiting`, and tries a
 Type `stop` to stop it. Its jobs go on in their containers, and the line says how many. The next start reads their results.
 
 `kalfa project cancel build BUILD` ends one build, by the id in its line. It works with the project and the build host down. A build whose job runs ends once the build host has stopped that job. An id that is unknown or already over is refused, and nothing changes.
+
+**The data folder.** After a restart of the Mac the container service does not run, and the build host starts it. The service does not remember which folder its data is in. If that is not the container tool's own default, name it in `~/.kalfa/kalfa.toml` on the project computer:
+
+```toml
+[containers]
+data = "/Volumes/One Disk/containers"
+```
+
+- **To see the folder,** run `container system status` while the right service runs. It is at `paths.appRoot`.
+- **Without the setting** the build host starts the default folder, if there is one. Then the image and the containers seem to be gone. They are still in the other folder.
+- **It is about a computer and no project,** so the project's `kalfa.toml` may not hold it, and `serve builds` refuses one that does. The variable `KALFA_CONTAINERS_DATA` sets it too. The path starts at `/`.
+- **It is used only to start a service that is down.** One that runs stays over its folder. The build host reads the setting at its start, so start it again after a change.
+
+**`The image in ci.local.image is not on this computer`.** If you built it before, do not build it again yet: the service may run from another data folder. Look at `paths.appRoot` first, and go back to [the right folder](../container/README.md#the-container-service) if it is another one. Build the image only if the folder is right.
+
+**`A start was asked for and has not answered yet`.** The build host looks again by itself, and jobs go on once the service is there. If it still is not after a few minutes, run `container system start` in a terminal, with `--app-root "<your data folder>"` after it if you set one. That shows what the tool says.
 
 **`Do not build the image yet`.** The host started a job, and now finds neither its container nor its image. Most likely the container service runs from another data folder, and the job still goes on in the old one.
 
