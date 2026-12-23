@@ -33,7 +33,7 @@ works, and takes the exact contents of that worktree back out.
 | `check` | in your own repository | 2.38 | The `Snapshot`.                                                                    |
 
 `Git` is the oldest version a call works with. The two sides can have different ones: a bundle or a pack of a newer git
-reads on an older one. The image of `@kalfa/container` brings Debian 13's git, 2.47. Where the worktree is, an older git
+reads on an older one. The image of `@kalfa/container` brings Debian 13's git, 2.47. Where the worktree is, a git older
 than 2.41 makes `open` and `take` fail with the read's own failure: they never go on with the attributes of the files in
 force.
 
