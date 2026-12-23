@@ -73,7 +73,7 @@ const brief = Schema.Struct({
 });
 
 /** Each way a check ends blocked, with its sentence for the caller and for the room. */
-const reasons = {
+export const reasons = {
   absent: "There is no recorded plan.",
   stale: "The plan no longer fits the work.",
   denied: "The plan check was refused.",
@@ -124,7 +124,7 @@ const results = {
     plan: Schema.optionalKey(Recorded),
   },
 };
-const Result = Schema.TaggedUnion(results);
+export const Result = Schema.TaggedUnion(results);
 export const check = {
   role: "work",
   path: [],
