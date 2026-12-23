@@ -945,11 +945,13 @@ const played = (told: readonly (typeof Unnamed.Type)[], args?: Schema.JsonObject
     const at = yield* held(w);
     const other = yield* held(w, []);
     const free = yield* w.job();
+    /** The ticket that each job took last. */
+    const newest = { now: at.ticket, earlier: at.ticket, other: other.ticket };
     for (const { stage, who, from, claimed, host, gone, more } of told) {
       const job =
         { "another ticket": other.now, "no ticket": free, earlier: at.jobs[0]! }[who as string] ??
         at.now;
-      let ticket = who === "another ticket" ? other.ticket : at.ticket;
+      const of = who === "another ticket" ? "other" : who === "earlier" ? "earlier" : "now";
       const takesMore = more !== "no" && (who === "now" || who === "another ticket");
       const next = takesMore ? yield* w.file() : 0;
       const take = Effect.gen(function* () {
@@ -957,8 +959,9 @@ const played = (told: readonly (typeof Unnamed.Type)[], args?: Schema.JsonObject
       });
       if (takesMore && more === "before") {
         yield* take;
-        ticket = next;
+        newest[of] = next;
       }
+      const ticket = newest[of];
       const isNamed = claimed || (who !== "no ticket" && who !== "another job's name");
       const nameOf = (id: string) =>
         !isNamed
@@ -978,7 +981,10 @@ const played = (told: readonly (typeof Unnamed.Type)[], args?: Schema.JsonObject
       const far = isNamed ? stages.indexOf(stage) : Math.min(stages.indexOf(stage), 2);
       if (far === 0) yield* ask.held;
       else yield* ask.accepted;
-      if (takesMore && more === "after") yield* take;
+      if (takesMore && more === "after") {
+        yield* take;
+        newest[of] = next;
+      }
       if (far === 2) yield* ask.turnedAway;
       if (far > 2) yield* ask.asked;
       if (far > 3 && stage !== "refused") {
