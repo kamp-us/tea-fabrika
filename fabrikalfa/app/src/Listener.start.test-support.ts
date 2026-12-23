@@ -131,7 +131,12 @@ export const started = Effect.fnUntraced(function* (
     optional: new Map([
       [
         listener.Reader.key,
-        { readAll: listener.readAll, origin: listener.origin, redeliver: listener.redeliver },
+        {
+          readAll: listener.readAll,
+          origin: listener.origin,
+          fromAsker: listener.fromAsker,
+          redeliver: listener.redeliver,
+        },
       ],
     ]),
     available: () => true,
