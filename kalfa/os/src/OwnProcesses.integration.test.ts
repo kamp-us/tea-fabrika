@@ -589,6 +589,8 @@ it.live.prop(
         expect(service.status).toBe("started");
         return { to: service.to, rows: yield* saved(opened.ledger) };
       }).pipe(Effect.scoped);
+      // Nothing saved speaks of a visitor: the right is worked out at each check.
+      expect(first.rows.filter((row) => JSON.stringify(row.body).includes("visitor"))).toEqual([]);
       // The answer a kalfa without this right saved: its door gave the member no use of the room.
       yield* Effect.gen(function* () {
         const opened = yield* f.open(f.chains.member);
