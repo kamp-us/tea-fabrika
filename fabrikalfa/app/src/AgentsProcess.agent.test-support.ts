@@ -3,7 +3,7 @@
 import { appendFileSync, existsSync } from "node:fs";
 import { createInterface } from "node:readline";
 
-/** What one prompt costs. The harness reports it before it answers. */
+/** What one prompt costs. It reports this at once, or when a law that wants it quiet lets it. */
 export const DOLLARS = 0.5;
 
 if (import.meta.main) {
@@ -26,15 +26,23 @@ if (import.meta.main) {
     if (method !== "session/prompt") return answer({ sessionId: "stand-in" });
     appendFileSync(folder + "/prompts", process.pid + "\n");
     const cost = { amount: DOLLARS * ++prompts, currency: "USD" };
-    say({
-      method: "session/update",
-      params: {
-        sessionId: params.sessionId,
-        update: { sessionUpdate: "usage_update", used: 1, size: 2, cost },
-      },
-    });
+    let told = false;
+    const report = () => {
+      told = true;
+      say({
+        method: "session/update",
+        params: {
+          sessionId: params.sessionId,
+          update: { sessionUpdate: "usage_update", used: 1, size: 2, cost },
+        },
+      });
+      appendFileSync(folder + "/told", process.pid + "\n");
+    };
+    const quiet = existsSync(folder + "/quiet");
     const look = setInterval(() => {
-      if (!existsSync(folder + "/go")) return;
+      const may = existsSync(folder + "/go");
+      if (!told && (may || !quiet || existsSync(folder + "/tell"))) report();
+      if (!may) return;
       clearInterval(look);
       answer({ stopReason: "end_turn" });
     }, 20);

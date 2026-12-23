@@ -6,6 +6,7 @@ import { once } from "node:events";
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { expect, it } from "@effect/vitest";
 import { Ledger } from "@kalfa/ledger";
@@ -17,7 +18,12 @@ import { Order, ours, savedOn } from "./AgentsProcess.process.test-support.ts";
 import { database, put } from "./CI.test-support.ts";
 
 type Saved = Effect.Success<ReturnType<typeof savedOn>>;
-const usual = { hold: false, restarts: [1000, 1000, 1000, 1000, 1000], patience: 1000 };
+const usual: Omit<typeof Order.Type, "side"> = {
+  hold: false,
+  dies: null,
+  restarts: [1000, 1000, 1000, 1000, 1000],
+  patience: 1000,
+};
 
 /** One project's folder, and the processes that a law starts in it. */
 const world = Effect.gen(function* () {
@@ -69,6 +75,9 @@ const world = Effect.gen(function* () {
     child.stdout.once("data", () => (up = true));
     return {
       up: until("the " + side + " side", () => up),
+      over: Effect.promise(() => ended),
+      /** It is still there and does nothing more, not even with what already reached it. */
+      freeze: Effect.sync(() => child.kill("SIGSTOP")),
       kill: Effect.promise(() => {
         child.kill("SIGKILL");
         return ended;
@@ -90,6 +99,22 @@ const world = Effect.gen(function* () {
     prompted: until("a prompt", () => prompts() > 0),
     /** From now on the agent answers. */
     answer: Effect.sync(() => put(at("go"), "")),
+    /** The agent does not say what its turn costs until `tell`, which waits until it did. */
+    quiet: Effect.sync(() => put(at("quiet"), "")),
+    tell: Effect.andThen(
+      Effect.sync(() => put(at("tell"), "")),
+      until("the agent's cost", () => text("told") !== ""),
+    ),
+    /** Whether the agents process saved that cost, in one of its streams or in any. */
+    costSaved: (stream = "%") => {
+      const db = new DatabaseSync(at("agents.db"), { readOnly: true, timeout: 5000 });
+      try {
+        const query = "SELECT 1 FROM ledger_entries WHERE stream LIKE ? AND body LIKE ?";
+        return !!db.prepare(query).get(stream, '%"amount":' + DOLLARS + "%");
+      } finally {
+        db.close();
+      }
+    },
     /** The project was asked who may, in the middle of the agent's step. */
     handing: until("the hand-over", () => existsSync(at("held"))),
     /** Waits for something the project saved, while the project is open. */
@@ -134,34 +159,50 @@ it.live(
 );
 
 // The step hears nothing until its project opens again: nobody tells a saved answer twice yet.
-it.live(
-  "T2 the agents process is killed during a turn: its next life stops the old agent, sends no second prompt and tells the project that the turn is stuck, and the step hears that once after its project opened again",
-  () =>
-    Effect.gen(function* () {
-      const w = yield* world;
-      const first = yield* w.open("agents");
-      const project = yield* w.open("project");
-      yield* w.prompted;
-      yield* first.kill;
-      // The agent does not notice. Only its container ends it.
-      expect(w.agents()).toHaveLength(1);
-      const agents = yield* w.open("agents");
-      yield* w.saves("the end of the turn", ({ told }) => told.includes("stuck"));
-      expect(w.agents()).toEqual([]);
-      yield* looks;
-      yield* project.kill;
-      const { told } = yield* w.saved;
-      expect(told).toEqual(["unknown", "stuck", "cost " + DOLLARS]);
-      const again = yield* w.open("project");
-      yield* w.saves("an answer", over);
-      yield* looks;
-      yield* again.kill;
-      yield* agents.kill;
-      expect(w.prompts()).toBe(1);
-      expect(yield* w.saved).toEqual({ told, answers: ["stuck"] });
-    }).pipe(Effect.scoped),
-  90_000,
-);
+for (const [when, known] of [
+  ["after it saved the cost", true],
+  ["after the agent told its cost and before anything of that is saved", false],
+] as const)
+  it.live(
+    "T2 the agents process is killed during a turn, " +
+      when +
+      ": its next life stops the old agent, sends no second prompt and tells the project that the turn is stuck, and the step hears that once after its project opened again",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* world;
+        if (!known) yield* w.quiet;
+        const first = yield* w.open("agents");
+        const project = yield* w.open("project");
+        yield* w.prompted;
+        if (known)
+          // The turn's own row. The session's history has the amount a moment before.
+          yield* w.until("the saved cost", () => w.costSaved("agents/spending"));
+        else {
+          yield* first.freeze;
+          yield* w.tell;
+          expect(w.costSaved()).toBe(false);
+        }
+        yield* first.kill;
+        // The agent does not notice. Only its container ends it.
+        expect(w.agents()).toHaveLength(1);
+        const agents = yield* w.open("agents");
+        yield* w.saves("the end of the turn", ({ told }) => told.includes("stuck"));
+        expect(w.agents()).toEqual([]);
+        yield* looks;
+        yield* project.kill;
+        const { told } = yield* w.saved;
+        // Unknown is no amount at all: never zero, and never a guess.
+        expect(told).toEqual(["unknown", "stuck", known ? "cost " + DOLLARS : "cost"]);
+        const again = yield* w.open("project");
+        yield* w.saves("an answer", over);
+        yield* looks;
+        yield* again.kill;
+        yield* agents.kill;
+        expect(w.prompts()).toBe(1);
+        expect(yield* w.saved).toEqual({ told, answers: ["stuck"] });
+      }).pipe(Effect.scoped),
+    90_000,
+  );
 
 it.live(
   "T3 the project is killed during a turn, and the turn ends while it is away: one prompt, one answer in the step, one cost",
@@ -215,6 +256,34 @@ for (const [what, state] of Object.entries(states))
         const agents = state ? yield* w.open("agents") : first;
         yield* w.prompted;
         yield* w.answer;
+        yield* w.saves("the end", over);
+        yield* looks;
+        yield* again.kill;
+        yield* agents.kill;
+        expect(w.prompts()).toBe(1);
+        expect(yield* w.saved).toEqual(whole);
+      }).pipe(Effect.scoped),
+    90_000,
+  );
+
+for (const dies of ["taking", 0, 10, 100] as const)
+  it.live(
+    "T5 the project is killed " +
+      (dies === "taking"
+        ? "inside the step that takes the answer"
+        : dies + " ms after it saved the answer") +
+      ", and opens again without waiting for itself: one prompt, one answer, one cost",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* world;
+        const agents = yield* w.open("agents");
+        const project = yield* w.start("project", { dies });
+        yield* w.prompted;
+        yield* w.answer;
+        yield* project.over;
+        expect((yield* w.saved).answers).toEqual(["ended"]);
+        const again = yield* w.open("project", { patience: 15_000 });
+        expect(w.took()).toBeLessThan(6000);
         yield* w.saves("the end", over);
         yield* looks;
         yield* again.kill;

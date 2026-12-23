@@ -32,6 +32,7 @@ import {
   Option,
   Queue,
   Result,
+  Schedule,
   Schema,
   Stream,
 } from "effect";
@@ -55,6 +56,11 @@ export const Order = Schema.fromJsonString(
      * call itself.
      */
     hold: Schema.Boolean,
+    /**
+     * The project kills itself this many milliseconds after it saved the answer for the agent, or inside the step in which the
+     * agent takes it.
+     */
+    dies: Schema.NullOr(Schema.Union([Schema.Int, Schema.Literal("taking")])),
     /** The waits before each new start of the agent program, in milliseconds. */
     restarts: Schema.Array(Schema.Int),
     /** How long the agent's step tries to reach the agents process, in milliseconds. */
@@ -62,8 +68,8 @@ export const Order = Schema.fromJsonString(
   }),
 );
 /** The version of both programs. Every start installs the same ones. */
-export const version = ProgramVersion.make("c".repeat(64));
-export const agent = Sender.cases.agent.make({
+const version = ProgramVersion.make("c".repeat(64));
+const agent = Sender.cases.agent.make({
   id: AgentId.make("scout-1"),
   name: AgentName.make("scout"),
   actsFor: HumanId.make("member"),
@@ -79,6 +85,7 @@ const Told = Schema.Struct({
 const Ended = Schema.Struct({
   message: Schema.TaggedStruct("ended", { data: Schema.toCodecJson(Agent.Prompt.answer) }),
 });
+const ended = Schema.decodeUnknownOption(Ended);
 /** What the project saved of the turn: what the agents process told it, and each answer the agent's step was sent. */
 export const savedOn = Effect.fnUntraced(function* (ledger: Ledger["Service"]) {
   const turns = yield* read(ledger, "os/turns");
@@ -90,7 +97,7 @@ export const savedOn = Effect.fnUntraced(function* (ledger: Ledger["Service"]) {
       .filter(Schema.is(Told))
       .map(({ report: { _tag, cost } }) => (cost ? _tag + " " + cost.amount : _tag)),
     answers: inbox.flatMap(({ body }) =>
-      Option.match(Schema.decodeUnknownOption(Ended)(body), {
+      Option.match(ended(body), {
         onNone: () => [],
         onSome: ({ message: { data } }) => [
           data.result._tag === "success" ? data.result.value.outcome : "refused",
@@ -207,7 +214,7 @@ const agentsSide = Effect.fnUntraced(function* (
 
 const projectSide = Effect.fnUntraced(function* (
   folder: string,
-  { hold, restarts, patience }: typeof Order.Type,
+  { hold, restarts, patience, dies }: typeof Order.Type,
   failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>,
 ) {
   const file = join(folder, "project.db");
@@ -317,7 +324,14 @@ const projectSide = Effect.fnUntraced(function* (
           }).pipe(Effect.orDie);
         return Context.make(ci.Observe, { contract: ci.observe, call: () => Effect.void }).pipe(
           Context.add(ci.Check, { contract: ci.check, call: check }),
-          Context.add(Agent.Turns, turns),
+          Context.add(Agent.Turns, {
+            ...turns,
+            call: (operation) => {
+              if (dies === "taking" && operation._tag === "consume")
+                process.kill(process.pid, "SIGKILL");
+              return turns.call(operation);
+            },
+          }),
         );
       }),
   );
@@ -331,6 +345,18 @@ const projectSide = Effect.fnUntraced(function* (
     Effect.forkScoped,
   );
   if (!first) return;
+  if (typeof dies === "number") {
+    const name = InboxLedger.streamOf(Process.Name.make(agent.actsFor + "/" + agent.name));
+    yield* read(ledger, name).pipe(
+      Effect.repeat({
+        until: (inbox) => inbox.some(({ body }) => Option.isSome(ended(body))),
+        schedule: Schedule.spaced("1 millis"),
+      }),
+      Effect.andThen(Effect.sleep(dies)),
+      Effect.andThen(Effect.sync(() => process.kill(process.pid, "SIGKILL"))),
+      Effect.forkScoped,
+    );
+  }
 
   if (!device || !host?.agents) return yield* Effect.die("not the first start");
   const { home, services } = yield* host.agents;

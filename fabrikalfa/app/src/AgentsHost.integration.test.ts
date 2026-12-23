@@ -6,13 +6,26 @@ import { join } from "node:path";
 
 import { expect, it } from "@effect/vitest";
 import { NoSession } from "@kalfa/agents";
-import { AgentId } from "@kalfa/identity";
-import { Ledger } from "@kalfa/ledger";
+import * as Agent from "@kalfa/agents/program";
+import { AgentId, AgentName, HumanId } from "@kalfa/identity";
+import { EntryId, Ledger } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
 import type { PayingHost } from "@kalfa/os/node";
 import { dial } from "@kalfa/os/socket";
 import { Process } from "@kalfa/program";
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schema } from "effect";
+import {
+  Arbitrary,
+  Cause,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Option,
+  Result,
+  Schema,
+} from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import { Socket } from "effect/socket";
 
 import { sockets } from "./AgentsCalls.ts";
@@ -21,7 +34,8 @@ import { every } from "./AgentsSocket.test-support.ts";
 import { askProject } from "./AgentsSocket.ts";
 import { project } from "./CI.test-support.ts";
 
-const world = Effect.gen(function* () {
+/** `takes` is whether an agent takes the answer it is offered. */
+const world = Effect.fnUntraced(function* (takes = true) {
   const folder = yield* Effect.acquireRelease(
     Effect.sync(() => {
       const path = mkdtempSync(join(tmpdir(), "host-"));
@@ -30,12 +44,25 @@ const world = Effect.gen(function* () {
     }),
     (path) => Effect.sync(() => rmSync(path, { recursive: true, force: true })),
   );
+  // A private socket is refused if others could reach it for a moment.
+  yield* Effect.acquireRelease(
+    Effect.sync(() => process.umask(0o077)),
+    (old) => Effect.sync(() => process.umask(old)),
+  );
   const ledger = yield* Ledger;
   const opened = yield* Deferred.make<Effect.Success<NonNullable<PayingHost["agents"]>>>();
   const recorded: unknown[] = [];
+  const offered: string[] = [];
   const host = {
     ledger,
-    bind: () => Effect.die("no agent is up"),
+    bind: () =>
+      Effect.succeed({
+        answer: (token: string) =>
+          Effect.sync(() => {
+            offered.push(token);
+            return takes;
+          }),
+      }),
     turns: () => ({
       own: {
         admit: () => Effect.die("not asked"),
@@ -61,11 +88,14 @@ const world = Effect.gen(function* () {
   const ask = yield* askProject(Effect.void).pipe(
     Effect.provideServiceEffect(Socket.Socket, dial(folder, sockets.project)),
   );
-  const open = Effect.gen(function* () {
-    const services = yield* Layer.build(Process.layerMemory());
-    yield* Deferred.succeed(opened, { services } as never);
-  });
-  return { ledger, turns, ask, open, recorded };
+  /** Opens the project, with this process under every name. */
+  const open = (id?: typeof Process.Id.Type) =>
+    Deferred.succeed(opened, {
+      services: Context.make(Process, {
+        whereis: () => Effect.succeed(Option.fromUndefinedOr(id && { id, program: "agent" })),
+      } as unknown as Process["Service"]),
+    } as never);
+  return { ledger, turns, ask, open, recorded, offered };
 });
 const layer = Memory.layer();
 const few = { arbitrary: { runs: 3 } };
@@ -75,7 +105,7 @@ it.live.prop(
   { lookup: every.lookup, record: every.record },
   (drawn) =>
     Effect.gen(function* () {
-      const w = yield* world;
+      const w = yield* world();
       const prompt = drawn.lookup.input as Parameters<typeof w.ask.lookup>[0];
       const { start, work, caller } = drawn.lookup.answer as typeof Prompted.Type;
       const mine = { start, caller, work: { ...work, agent: prompt.agent } };
@@ -98,7 +128,7 @@ it.live.prop(
       );
       yield* Effect.sleep("300 millis");
       expect(w.recorded).toEqual([]);
-      yield* w.open;
+      yield* w.open();
       yield* Fiber.join(cost);
       expect(w.recorded).toEqual([drawn.record.input]);
     }).pipe(Effect.scoped, Effect.provide(layer)),
@@ -110,7 +140,7 @@ it.live.prop(
   { call: every.call },
   ({ call }) =>
     Effect.gen(function* () {
-      const w = yield* world;
+      const w = yield* world();
       const before = performance.now();
       const exit = yield* Effect.exit(
         w.turns.call(call.input as Parameters<typeof w.turns.call>[0]),
@@ -127,14 +157,50 @@ it.live.prop(
   { send: every.send },
   ({ send }) =>
     Effect.gen(function* () {
-      const w = yield* world;
+      const w = yield* world();
       const sent = yield* Effect.forkChild(
         w.ask.send(send.input as Parameters<typeof w.ask.send>[0]),
       );
       yield* Effect.sleep("300 millis");
       expect(sent.pollUnsafe()).toBeUndefined();
-      yield* w.open;
+      yield* w.open();
       expect(yield* Fiber.join(sent)).toBe(false);
     }).pipe(Effect.scoped, Effect.provide(layer)),
   few,
+);
+
+it.live.prop(
+  "H4 an answer goes to its agent, also when that one is only down for now. One it does not take is asked again, and only one whose name another agent has gets a no",
+  {
+    send: every.send,
+    started: Arbitrary.schema(Agent.Receipt),
+    life: Arbitrary.schema(Schema.Literals(["down", "deaf", "over"])),
+  },
+  ({ send, started, life }) =>
+    Effect.gen(function* () {
+      const takes = life !== "deaf";
+      const other = life === "over" ? Process.Id.make(SecureRandom.uuidV4Unsafe()) : undefined;
+      const reply = send.input as Parameters<typeof w.ask.send>[0];
+      const { agent } = reply.receipt.work;
+      const [human, name] = [HumanId.make("member"), AgentName.make("scout")];
+      const none = { typed: null, resolved: null };
+      const id = EntryId.make(agent);
+      const ledger = yield* Ledger;
+      const request = { project, name, harness: "first", model: none, effort: none };
+      yield* ledger.append("agents/requests", id, {
+        type: "requested",
+        body: { ...request, human, agent },
+      });
+      yield* ledger.append("agents/summons", id, {
+        type: "summoned",
+        body: { ...started, agent, name: human + "/" + name },
+      });
+      const w = yield* world(takes);
+      yield* w.open(other);
+      const sent = yield* Effect.result(w.ask.send(reply));
+      expect(w.offered).toEqual(other ? [] : [reply.receipt.token.id]);
+      if (other || takes) expect(sent).toEqual(Result.succeed(!other));
+      else expect(Result.isFailure(sent) && sent.failure._tag).toBe("AgentsUnavailable");
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  { arbitrary: { runs: 12 } },
 );
