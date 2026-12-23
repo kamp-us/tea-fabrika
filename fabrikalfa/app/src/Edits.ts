@@ -271,15 +271,19 @@ const jobIn = (
     const end = ended.get(row.request);
     return end ? [{ ...row, end }] : [];
   });
+  /** A refused turn is as if it never was: no prompt was sent, so its session is still unused. */
+  const ran = ends.filter(({ end }) => Row.guards.accepted(end) || end.why !== "refused");
   return {
     /** How many turns it asked for. */
     count: all.length,
+    /** How many of them ran. */
+    ran: ran.length,
     /** An earlier one that has no end. Nothing else may begin beside it. */
     open: all.find((row) => !ended.has(row.request)),
     /** The words on its ticket that it was last asked to work by. */
     revision: all.at(-1)?.revision,
-    /** Its last turn that ran. A refused one is as if it never was. */
-    last: ends.findLast(({ end }) => Row.guards.accepted(end) || end.why !== "refused"),
+    /** Its last turn that ran. */
+    last: ran.at(-1),
     /** Its accepted edits, oldest first. */
     edits: ends.flatMap(({ end }) => (Row.guards.accepted(end) ? [end.edit] : [])),
   };
@@ -472,7 +476,7 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
         const parent = edit ? lastOf(edit) : yield* files.pin(yield* desk.jobOf(bound), target);
         // A fresh session's name holds its commit too: a write and a fix that start together ask for the same place with other files.
         const { work } = origin;
-        const name = before.count === 0 ? work.job : [work.job, before.count + 1, parent].join("/");
+        const name = before.ran === 0 ? work.job : [work.job, before.ran + 1, parent].join("/");
         const session = (yield* sessionOf(origin, before, parent)) ?? {
           origin: { ...origin, work: { ...work, job: name } },
           commit: parent,
