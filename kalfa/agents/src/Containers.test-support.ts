@@ -2,13 +2,14 @@
  * Test code only: a computer's containers in memory, with the promises of `@kalfa/container`. An open begins with a stop, a
  * volume is made by `make` alone, and an open guest holds its name. It proves nothing about a real container.
  */
-import { type Containers, type Guest, Refused, type Spec } from "@kalfa/container";
+import { type Containers, type Guest, Refused, Spec } from "@kalfa/container";
 import { Effect, Semaphore, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
-export type Moment = `${"before" | "after"} ${"make" | "open" | "remove"}`;
+export type Moment = `${"before" | "after"} ${"make" | "open" | "remove"}` | "before stop";
 export interface Call {
-  readonly what: "make" | "open" | "stop" | "read" | "remove";
+  /** `stop` is a container that ended, and `look` an ask to stop one, whether it was there or not. */
+  readonly what: "make" | "open" | "look" | "stop" | "read" | "remove";
   readonly name: string;
   readonly args: ReadonlyArray<string>;
 }
@@ -33,6 +34,13 @@ export const computer = () => {
   let elsewhere = false;
   const there = (spec: Spec) => !elsewhere && spec.image === approved;
   const absent = () => new Refused({ reason: "image", detail: "no such image" });
+  /** What has the name of a spec, and is somebody else's. */
+  const foreign = ({ name, labels }: Spec) => {
+    const found = boxes.get(name)?.spec.labels;
+    return found && Object.entries(labels).some(([key, text]) => found[key] !== text)
+      ? Effect.fail(new Refused({ reason: "foreign", detail: "a container without our labels" }))
+      : Effect.void;
+  };
   const note = (what: Call["what"], name: string, args: Call["args"] = []) =>
     void calls.push({ what, name, args });
 
@@ -80,12 +88,20 @@ export const computer = () => {
       } as Guest;
     };
     return {
-      find: () => Effect.die("nobody lists containers"),
+      find: (labels) =>
+        Effect.sync(() =>
+          [...boxes].flatMap(([name, { spec }]) =>
+            Object.entries(labels).every(([key, text]) => spec.labels[key] === text)
+              ? [{ name, labels: spec.labels }]
+              : [],
+          ),
+        ),
       make: Effect.fnUntraced(function* (spec) {
         const { name } = spec;
         note("make", name);
         yield* Effect.gen(function* () {
           yield* at("before make", name);
+          yield* foreign(spec);
           if (!there(spec)) return yield* absent();
           if (!volumes.has(name)) {
             if (boxes.has(name))
@@ -102,6 +118,7 @@ export const computer = () => {
         yield* Semaphore.takeScoped(lock(name), 1);
         note("open", name);
         yield* at("before open", name);
+        yield* foreign(spec);
         if (!there(spec)) return yield* absent();
         if (!volumes.has(name))
           return yield* new Refused({ reason: "lost", detail: "no volume has this name" });
@@ -118,6 +135,18 @@ export const computer = () => {
         yield* at("after open", name);
         return guest(name, token);
       }),
+      stop: Effect.fnUntraced(function* (spec) {
+        const { name } = spec;
+        note("look", name);
+        yield* Effect.gen(function* () {
+          yield* at("before stop", name);
+          yield* foreign(spec);
+          const box = boxes.get(name);
+          if (!box?.runs) return;
+          note("stop", name);
+          box.runs = undefined;
+        }).pipe(Semaphore.withPermit(lock(name)));
+      }),
       /**
        * As the real one: the container goes first, then the volume, and what is gone already is no failure. With neither there
        * and no image, it cannot say that they are gone.
@@ -127,6 +156,7 @@ export const computer = () => {
         note("remove", name);
         return yield* Effect.gen(function* () {
           yield* at("before remove", name);
+          yield* foreign(spec);
           const found = !elsewhere && (boxes.has(name) || volumes.has(name));
           if (found) {
             boxes.delete(name);
@@ -162,6 +192,15 @@ export const computer = () => {
     /** A person builds the image anew and deletes the old one. */
     rebuild: (next: string) => {
       approved = next;
+    },
+    /** Someone else makes a container with this name, which runs, or a volume alone, and puts a file in it. */
+    put: (name: string, labels: Spec["labels"], alone = false) => {
+      if (!alone)
+        boxes.set(name, {
+          spec: { ...Spec.make({ name, labels: { any: "one" }, image }), labels },
+          runs: {},
+        });
+      volumes.set(name, new Map([["theirs", name]]));
     },
     /** Someone else deletes a volume. */
     lose: (name: string) => volumes.delete(name),

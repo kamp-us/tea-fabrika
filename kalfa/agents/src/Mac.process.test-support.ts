@@ -360,6 +360,8 @@ export const side = Effect.fnUntraced(function* (dir: string, given: Given) {
     homeName,
     send,
     outcome,
+    /** The agent is stopped for good. */
+    stop: host.provider.retire(start, "stop"),
     /** One prompt, from the asking to its end. */
     prompt: Effect.fnUntraced(function* (session: Session, text: string) {
       return yield* outcome(yield* send(session, text));

@@ -602,6 +602,101 @@ law(
   120_000,
 );
 
+law(
+  "R3 a stopped agent's container, volume and network go, and nothing that somebody else made beside them",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const { start } = yield* desk;
+        const [ours, taken] = [
+          { role: "planner", job: "stopped" },
+          { role: "reviewer", job: "stopped" },
+        ];
+        const old = yield* start();
+        for (const session of [ours, taken])
+          expect(yield* old.prompt(session, "first")).toBe("ended");
+        const [own, other] = [old.homeName(ours), old.homeName(taken)];
+        yield* old.close;
+        const now = yield* start();
+        yield* now.stop;
+
+        /** A container that runs, with a volume and a network of its name, made by hand with these labels. */
+        const local = image.split("@")[0]!;
+        const kinds = ["container", "volume", "network"] as const;
+        const theirs: string[] = [];
+        const put = Effect.fnUntraced(function* (
+          name: string,
+          labels: ReadonlyArray<string>,
+          only?: "volume",
+        ) {
+          const flags = labels.flatMap((label) => ["--label", label]);
+          yield* Effect.addFinalizer(() =>
+            Effect.gen(function* () {
+              yield* by("delete", "--force", name);
+              yield* by("volume", "delete", name);
+              yield* by("network", "delete", name);
+            }),
+          );
+          theirs.push(name);
+          expect((yield* by("volume", "create", ...flags, name)).ok).toBe(true);
+          if (only) return;
+          expect((yield* by("network", "create", ...flags, name)).ok).toBe(true);
+          const made = yield* by(
+            "create",
+            ...["--name", name, ...flags, "--volume", `${name}:/session`, "--network", name],
+            ...[local, "/usr/bin/sleep", "infinity"],
+          );
+          expect(made.ok).toBe(true);
+          expect((yield* by("start", name)).ok).toBe(true);
+        });
+        const beside = `kalfa-beside-${process.pid}-`;
+        const digest = "d".repeat(64);
+        yield* put(beside + "project", [`kalfa.session=${digest}`, "kalfa.project=another"]);
+        yield* put(beside + "build", ["kalfa.build=b1"]);
+        yield* put(beside + "book", [`kalfa.session=${digest}`, `kalfa.project=${now.project}`]);
+        yield* put(beside + "hand", []);
+        yield* put(beside + "login", [], "volume");
+        // Somebody removed one of our homes, and made something of their own under its exact name.
+        const remover = yield* make({ tool });
+        const labels = { "kalfa.session": other.digest, "kalfa.project": now.project };
+        yield* remover.remove(Spec.make({ name: other.name, image, labels }));
+        yield* put(other.name, []);
+
+        /** Which of the three have this name, and whether the container runs. */
+        const listed = (name: string) =>
+          Effect.gen(function* () {
+            const found = yield* Effect.forEach(kinds, (kind) =>
+              Effect.map(
+                by(
+                  ...(kind === "container" ? ["list", "--all"] : [kind, "list"]),
+                  "--format",
+                  "json",
+                ),
+                ({ out }) => out.includes(`"${name}"`),
+              ),
+            );
+            const state = (yield* by("inspect", name)).out;
+            return { found, runs: /"state"\s*:\s*"running"/.test(state) };
+          });
+        const before = yield* Effect.forEach(theirs, listed);
+        expect(before.map(({ runs }) => runs)).toEqual([true, true, true, true, false, true]);
+        expect((yield* listed(own.name)).found).toEqual([true, true, true]);
+        const said: unknown[] = [];
+        const look = now.host.clear({
+          edits: () => Effect.succeed(false),
+          say: (left) => Effect.sync(() => void said.push(left)),
+        });
+        yield* look;
+        yield* look;
+        expect((yield* listed(own.name)).found).toEqual([false, false, false]);
+        expect(yield* Effect.forEach(theirs, listed)).toEqual(before);
+        expect(said).toEqual([{ name: other.name, why: "foreign" }]);
+        expect(now.failures).toEqual([]);
+      }),
+    ),
+  120_000,
+);
+
 const roles = ["planner", "builder", "reviewer"];
 const jobs = ["first job", "second job"];
 

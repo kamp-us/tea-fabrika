@@ -8,6 +8,7 @@ import { fixture, type Install } from "./Mac.test-support.ts";
 import * as Mac from "./mac.ts";
 import { rest } from "./ProgramTurnStart.test-support.ts";
 
+type Clear = Effect.Success<ReturnType<typeof Mac.makeApart>>["clear"];
 type Draw = Parameters<typeof fixture>[0];
 type People = Omit<Effect.Success<ReturnType<Mac.Sessions["current"]>>, "refuse">;
 /** Time for one more look at every turn that waits. */
@@ -48,6 +49,8 @@ export const apart = Effect.fnUntraced(function* (
     /** How many of the next sentences do not arrive. */
     lose: 0,
     side: undefined as Omit<Mac.ProjectSide, "refuse"> | undefined,
+    /** The look of the newest process at the homes in its book. */
+    clear: undefined as Clear | undefined,
   };
   const through = <A, E, R>(
     what: Question["what"],
@@ -78,7 +81,7 @@ export const apart = Effect.fnUntraced(function* (
       lookup: (input) => through("lookup", host.lookup(input)),
       send: (receipt, message) => through("send", host.send(receipt, message)),
     };
-    return yield* Mac.makeApart(book, asked, local, {
+    const made = yield* Mac.makeApart(book, asked, local, {
       allowed: (ask) =>
         through(
           "allowed",
@@ -108,6 +111,8 @@ export const apart = Effect.fnUntraced(function* (
           }),
         ),
     });
+    door.clear = made.clear;
+    return made;
   });
   const f = yield* fixture(draw, script, 2, "window", undefined, install);
   const prompts = () => f.p.calls.filter((c) => c.method === "session/prompt").length;
