@@ -334,9 +334,10 @@ const decide = (room: Room, flow: To, delivery: Program.DeliveryId) =>
       const counts = fresh.map((one) => state.counts.find((c) => c.line === one.line) ?? one);
       const senders = Option.getOrUndefined(stamp(event.metadata.identity))?.senders;
       const over = ProcessLedger.Event.guards.ended(event.event);
+      const steps = [...ends.values()].map(({ to }) => to);
       const { next } = yield* pick(
         flow.id,
-        { ...state, counts, children: [...ends.values()].map(({ to }) => to) },
+        { ...state, counts, children: steps },
         {
           routes,
           slots: [...ends.values()].map(({ found }) => ({ declaration: found!.declaration })),
@@ -344,6 +345,7 @@ const decide = (room: Room, flow: To, delivery: Program.DeliveryId) =>
         },
         event,
         ids.indexOf(event.source),
+        steps,
         ({ line }) => together((!over && senders) || [], contributors.get(line)!),
         ({ line }) => line,
       );
