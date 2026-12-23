@@ -1,5 +1,5 @@
 import { expect } from "@effect/vitest";
-import { ActorName, type Reply, Step } from "@kalfa/fabsh";
+import { type Reply, Step } from "@kalfa/fabsh";
 import { AgentId, AgentName, Change, type HumanId, ProjectId, Sender } from "@kalfa/identity";
 import { RoomId } from "@kalfa/kernel";
 import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
@@ -52,13 +52,13 @@ const go = Schema.Struct({}).annotate({ actions: [] });
 export const bot = Program.make("bot", {
   args: {
     agent: Schema.optionalKey(Schema.String),
-    by: Schema.optionalKey(ActorName),
-    also: Schema.optionalKey(ActorName),
+    by: Schema.optionalKey(Program.ActorName),
+    also: Schema.optionalKey(Program.ActorName),
     helper: Schema.optionalKey(Step),
   },
   inputs: {
     note: go,
-    ask: Schema.Struct({ who: ActorName, helper: Schema.optionalKey(Step) }).annotate({
+    ask: Schema.Struct({ who: Program.ActorName, helper: Schema.optionalKey(Step) }).annotate({
       actions: [],
     }),
     mention: Schema.Struct({

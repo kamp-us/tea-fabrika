@@ -1,3 +1,4 @@
+import { Program } from "@kalfa/program";
 import { Duration, Option, Predicate, Result, Schema, SchemaAST } from "effect";
 
 import { Value } from "../Syntax.ts";
@@ -6,9 +7,8 @@ import { once } from "./programs.ts";
 
 export type Field = Schema.Codec<unknown, unknown>;
 
-const Name = Schema.Struct({ name: Schema.NonEmptyString });
 const Selection = Schema.Struct({
-  ...Name.fields,
+  name: Schema.NonEmptyString,
   version: Schema.NonEmptyString,
   source: Schema.optionalKey(
     Schema.Struct({ room: Schema.NonEmptyString, registration: Schema.NonEmptyString }),
@@ -22,19 +22,6 @@ const StepData = Schema.Struct({
   ),
 });
 
-const Actor = Schema.Struct({
-  ...Name.fields,
-  to: Schema.optionalKey(
-    Schema.Struct({
-      name: Schema.NonEmptyString,
-      id: Schema.NonEmptyString,
-      computer: Schema.NonEmptyString,
-      room: Schema.NonEmptyString,
-    }),
-  ),
-});
-/** An actor named with @ in a line. A host that looked the name up adds the process it meant. */
-export const ActorName = Schema.declare(Schema.is(Actor), { identifier: "ActorName" });
 /** The name and version of the visible program selected for an argument. */
 export const ProgramSelection = Schema.declare(Schema.is(Selection), {
   identifier: "ProgramSelection",
@@ -66,7 +53,7 @@ const shapes = once((type: SchemaAST.AST): ReadonlySet<Shape> => {
     } else if (SchemaAST.isDeclaration(ast)) {
       if (ast.run === DurationSchema) shapes.add("duration");
       else if (ast.run === Step.ast.run) shapes.add("step");
-      else if (ast.run === ActorName.ast.run) shapes.add("actor");
+      else if (ast.run === Program.ActorName.ast.run) shapes.add("actor");
       else if (ast.run === ProgramSelection.ast.run) shapes.add("program");
     } else if (
       SchemaAST.isNumber(ast) ||
