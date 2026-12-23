@@ -215,9 +215,7 @@ export const requestsOf = (view: View, { project }: Pick<Place, "project">) =>
 
 /** One accepted push, as the rows tell it so far. */
 interface Published
-  extends
-    Pick<Place, "name" | "id" | "branch">,
-    Pick<Asked, "request" | "job" | "turn" | "edit"> {
+  extends Pick<Place, "name" | "id" | "branch">, Pick<Asked, "request" | "job" | "turn" | "edit"> {
   /** How it ended, or none while it goes on. */
   readonly answer: Answer | undefined;
   /** Oldest first. `commit` is the one the bot made of it, once a row says so. */
