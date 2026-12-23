@@ -6,9 +6,12 @@ import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/l
 import { Context, Effect, Layer, Schema, Scope } from "effect";
 import { Digest } from "effect/crypto";
 
+import { type Declarations, KnownPrograms } from "./Bindings.ts";
 import { assemble } from "./build-pack.ts";
 import { approvals } from "./Control.test-support.ts";
 import { controls } from "./Control.ts";
+import { none } from "./Given.test-support.ts";
+import { contextOf } from "./Given.ts";
 import { Script } from "./index.ts";
 import { copy } from "./node.test-support.ts";
 import { native, script, source, version } from "./Pack.test-support.ts";
@@ -414,7 +417,7 @@ export const lab = Effect.fnUntraced(function* (
     replacements: builds,
     registry: Effect.fnUntraced(function* ({
       runner,
-      services,
+      checked,
       programs,
       versions,
       installation,
@@ -426,46 +429,52 @@ export const lab = Effect.fnUntraced(function* (
           Layer.provide(Layer.succeed(RemoteLedger, runner)),
         ),
       );
-      const all = Context.merge(Context.add(provided, Scope.Scope, yield* Effect.scope), services);
       const watches = watcher(runner);
-      const runtime = scriptSetup
-        ? Context.add(Context.add(all, Tree, scriptSetup.tree), ScriptHost, {
-            ledger: runner,
-            place: computer.place,
-            verify: () => Effect.succeed(true),
-            permits: () => true,
-            setAside: () => Effect.void,
-            wasSetAside: () => false,
-            // The real watch. The project's member tells the job, as they send it everything else here.
-            watch: (job, _, wait) =>
-              watches.set(
-                job,
-                wait && {
-                  ...wait,
-                  tell: (id) =>
-                    member
-                      .append("inbox/" + job.name, key(id), {
-                        type: "message",
-                        body: { _tag: "@wake" },
-                      })
-                      .pipe(Effect.as("told" as const), Effect.orDie),
-                },
-              ),
-            unwatch: watches.end,
-            dispatch: (_, action) =>
-              Effect.sync(() => {
-                calls.push(action.to.name);
-              }),
-          })
-        : all;
+      const known: Declarations = (program, version) =>
+        installation.candidates(program, version)[0]?.declaration;
+      const scripts = scriptSetup
+        ? Context.make(KnownPrograms, known).pipe(
+            Context.add(ScriptHost, {
+              ledger: runner,
+              place: computer.place,
+              verify: () => Effect.succeed(true),
+              permits: () => true,
+              setAside: () => Effect.void,
+              wasSetAside: () => false,
+              // The real watch. The project's member tells the job, as they send it everything else here.
+              watch: (job, _, wait) =>
+                watches.set(
+                  job,
+                  wait && {
+                    ...wait,
+                    tell: (id) =>
+                      member
+                        .append("inbox/" + job.name, key(id), {
+                          type: "message",
+                          body: { _tag: "@wake" },
+                        })
+                        .pipe(Effect.as("told" as const), Effect.orDie),
+                  },
+                ),
+              unwatch: watches.end,
+              dispatch: (_, action) =>
+                Effect.sync(() => {
+                  calls.push(action.to.name);
+                }),
+            }),
+          )
+        : Context.empty();
+      const supplies = scriptSetup
+        ? { ...none, installer: Context.make(Tree, scriptSetup.tree) }
+        : none;
       return yield* ProcessLedger.recoverOn(runner, {
         programs,
-        installation,
+        installation: { ...installation, contextOf: contextOf(supplies, scripts, checked) },
         versions,
         root,
         place: computer.place,
         guard: yield* guard,
-      }).pipe(Effect.provideContext(runtime));
+      }).pipe(Effect.provideContext(Context.add(provided, Scope.Scope, yield* Effect.scope)));
     }),
     available: () => state.root,
     authorize: () => state.launch,

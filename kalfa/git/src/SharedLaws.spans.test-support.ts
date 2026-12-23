@@ -179,6 +179,37 @@ const reading = (seeded: Seeded, history: History, tip: CommitId.CommitId) => {
   ]);
 };
 
+/** The span of `readFiles`: how many paths were asked for, how many files they hold and their size, and never a path or a byte. */
+const readingMany = (seeded: Seeded, history: History, tip: CommitId.CommitId) => {
+  const files = history.nodes[history.nodes.length - 1]?.files ?? [];
+  const paths = [...files.map((each) => pathFrom(each.path)), pathFrom(`${CANARY}-gone`)];
+  const bytes = files.reduce((total, each) => total + each.content.length, 0);
+  const missing = commitIdFrom("e".repeat(40));
+
+  return [
+    {
+      call: "readFiles",
+      note: "some files",
+      run: Effect.as(seeded.repository.readFiles(tip, paths), NO_EXTRA),
+      expected: {
+        "vcs.ref.head.revision": tip,
+        "kalfa.git.paths": paths.length,
+        "kalfa.git.files": files.length,
+        "kalfa.git.bytes": bytes,
+      },
+    },
+    {
+      call: "readFiles",
+      note: "an unknown commit",
+      run: Effect.as(Effect.result(seeded.repository.readFiles(missing, paths)), {
+        present: {},
+        absent: ["kalfa.git.files", "kalfa.git.bytes"],
+      }),
+      expected: { "vcs.ref.head.revision": missing, "kalfa.git.paths": paths.length },
+    },
+  ];
+};
+
 /** S9: the spans. */
 export const spans: Laws = (subject, run) => {
   // Plant: name a span `Repository.walk`; annotate the author's name; put the walk's ids under a bare `include`; name
@@ -189,6 +220,7 @@ export const spans: Laws = (subject, run) => {
   // Ticket 1937: let `squash` call the wrapped `walk` or `rebase`, so a child span shows: red; annotate the caller's message or name: red.
   // Ticket 1935, slice 1: annotate the path a read asked for, or the bytes, (a) red; let `readText` call the wrapped `readFile`, two spans:
   // red; set `kalfa.git.bytes` on a read that found no file: red; leave `kalfa.git.found` out: red.
+  // Ticket 4446: put the paths `readFiles` was asked for in its span: red; count the paths as `kalfa.git.files`: red.
   it.effect.prop(
     "S9 spans: each call, the write and merge calls too, ends one span named git.<call> with the attributes the plan gives, and leaks nothing",
     { texture: textureArb },
@@ -304,6 +336,7 @@ export const spans: Laws = (subject, run) => {
                 expected: { "vcs.ref.base.revision": a, "vcs.ref.head.revision": b },
               },
               ...reading(seeded, shape.history, b),
+              ...readingMany(seeded, shape.history, b),
               ...editSpans(seeded, shape.history, b, commitIdFrom(missingId(texture, 7, ids))),
             ];
 

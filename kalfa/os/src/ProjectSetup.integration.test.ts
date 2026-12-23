@@ -9,6 +9,7 @@ import { delimiter, join } from "node:path";
 
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
+import * as Git from "@kalfa/git/process";
 import { EntryId, Ledger, Revision } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
 import { runsFor } from "@kalfa/quality/vitest";
@@ -456,6 +457,182 @@ it.effect.prop(
   { ...depth, timeout: 60_000 },
 );
 
+/** The line a person reads on a Git that is too old, by the plan of ticket 4496. */
+const tooOld = (found: string) =>
+  `This computer has Git ${found}. The project needs Git 2.39 or newer. Install a newer Git, then run this again. To see which one is used, run: git version`;
+/** The line for a Git that cannot be run, by amendment 1 to that plan. */
+const noGitRuns =
+  "Git could not be run on this computer. The project needs Git 2.39 or newer. Install it, then run this again. To see if it runs, use: git version";
+const Version = Schema.Struct({
+  major: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4 })),
+  minor: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 99 })),
+  patch: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 9 })),
+  form: Schema.Literals(["", " (Apple Git-145)", ".windows.1"]),
+});
+type Version = typeof Version.Type;
+const numbers = ({ major, minor, patch }: Version) => [major, minor, patch].join(".");
+const isOld = ({ major, minor }: Version) => major < 2 || (major === 2 && minor < 39);
+/** The drawn version, and the ones on both sides of 2.39. */
+const around = (drawn: Version): readonly Version[] => [
+  drawn,
+  { ...drawn, major: 2, minor: 38 },
+  { ...drawn, major: 2, minor: 39 },
+  { ...drawn, major: 2, minor: 100 },
+  { ...drawn, major: 10, minor: 0 },
+];
+/** A `git` of its own `PATH` that says it is another version, writes down each call, and is the real one for all else. */
+const fakeGit = Effect.fnUntraced(function* (home: string) {
+  const bin = join(home, "fake");
+  const said = join(bin, "said");
+  const calls = join(bin, "calls");
+  const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  yield* Effect.promise(async () => {
+    await fs.mkdir(bin);
+    await fs.writeFile(
+      join(bin, "git"),
+      `#!/bin/sh\necho "$*" >> "${calls}"\nfor word in "$@"; do last=$word; done\nif [ "$last" = version ]; then cat "${said}"; exit 0; fi\nexec "${real}" "$@"\n`,
+      { mode: 0o700 },
+    );
+  });
+  const under = (path: string) =>
+    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATH: path } })));
+  return {
+    /** Runs `effect` with this git, and gives what it answered and each call it made. */
+    as: Effect.fnUntraced(function* <A, E, R>(version: Version, effect: Effect.Effect<A, E, R>) {
+      yield* Effect.promise(async () => {
+        await fs.writeFile(said, `git version ${numbers(version)}${version.form}\n`);
+        await fs.writeFile(calls, "");
+      });
+      const result = yield* Effect.result(effect).pipe(
+        under(bin + delimiter + process.env["PATH"]),
+      );
+      const text = yield* Effect.promise(() => fs.readFile(calls, "utf8"));
+      return { result, calls: text.split("\n").slice(0, -1) };
+    }),
+    /** With no git at all. */
+    none: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      Effect.result(effect).pipe(under(join(home, "nowhere"))),
+  };
+});
+const onlyTheVersion = [expect.stringMatching(/ version$/u)];
+
+// Plants: ask after the rooms are told; ask after `git init`; say the line for a new Git too.
+it.effect.prop(
+  "L29 property: on a Git older than 2.39 configure says which one it found and needs, asks nothing else, tells no room and changes nothing, whatever was set up before, and on a newer one it works as ever",
+  { files: Arbitrary.schema(Files), drawn: Arbitrary.schema(Version) },
+  Effect.fnUntraced(function* ({ files, drawn }) {
+    const first = { ...files, more: "rows" } as const;
+    const next = { ...first, text: first.text + "!" };
+    for (const before of ["nothing", "a setup", "a cut setup"] as const)
+      for (const good of [true, false])
+        yield* Effect.gen(function* () {
+          const f = yield* lab;
+          const git = yield* fakeGit(f.home);
+          yield* f.put(first);
+          if (before === "a setup") yield* f.set;
+          if (before === "a cut setup") {
+            const cut = stopping(4, false, f.ledger);
+            yield* Effect.exit(
+              Effect.flatMap(f.approval, (approved) =>
+                configure(f.home, f.folder, cut.ledger, approved),
+              ).pipe(Effect.provide(cut.layer)),
+            );
+            expect(cut.count.writes, "the setup was cut").toBeGreaterThan(4);
+          }
+          yield* f.put(next);
+          const approved = yield* f.approval;
+          if (!good) yield* Effect.promise(() => fs.rm(join(f.home, "start.fab")));
+          const told: string[] = [];
+          const setUp = configure(f.home, f.folder, f.ledger, approved, (room) =>
+            Effect.sync(() => void told.push(room)),
+          );
+          const old = yield* f.held;
+          const versions = around(drawn);
+          for (const version of versions.filter(isOld)) {
+            const place = `${before}, ${good ? "good" : "bad"} files, ${numbers(version)}`;
+            const { result, calls } = yield* git.as(version, setUp);
+            expect(reasonOf(result), place).toBe(tooOld(numbers(version)));
+            expect(calls, place).toEqual(onlyTheVersion);
+            expect(told, place).toEqual([]);
+            expect(yield* f.held, place).toEqual(old);
+          }
+          expect(reasonOf(yield* git.none(setUp)), "with no git").toBe(noGitRuns);
+          expect(told, "with no git").toEqual([]);
+          expect(yield* f.held, "with no git").toEqual(old);
+          for (const version of versions.filter((one) => !isOld(one))) {
+            const place = `${before}, ${good ? "good" : "bad"} files, ${numbers(version)}`;
+            told.length = 0;
+            const { result } = yield* git.as(version, setUp);
+            if (good) {
+              expect(Result.isSuccess(result) && result.success, place).toBe(
+                first.owner + "/" + first.name,
+              );
+              expect(told, place).toEqual([lines.openRoom("/public/a")]);
+              expect(yield* f.get, place).toEqual(shown(next, f.folder));
+            } else {
+              expect(reasonOf(result), place).toBe(lines.noFile("start.fab"));
+              expect(yield* f.held, place).toEqual(old);
+            }
+          }
+        }).pipe(Effect.scoped);
+  }, Effect.provide(NodeServices.layer)),
+  { ...depth, timeout: 60_000 },
+);
+
+// Plants: do not ask in `configured`; ask before it knows of a setup; refuse there when Git cannot be run.
+it.effect.prop(
+  "L30 property: a finished setup does not open on a Git older than 2.39 and says so, opens on a good one again, and with no setup Git is not asked",
+  { files: Arbitrary.schema(Files), drawn: Arbitrary.schema(Version) },
+  Effect.fnUntraced(
+    function* ({ files, drawn }) {
+      const f = yield* lab;
+      const git = yield* fakeGit(f.home);
+      for (const version of around(drawn)) {
+        const { result, calls } = yield* git.as(version, f.get);
+        expect(Result.isSuccess(result) && result.success, "no setup").toBeUndefined();
+        expect(calls, "no setup").toEqual([]);
+      }
+      yield* f.put(files);
+      yield* f.set;
+      const held = yield* f.held;
+      // An old Git, then a good one, over and over: nothing stays from the refusal.
+      for (const version of around(drawn)) {
+        const { result, calls } = yield* git.as(version, f.get);
+        if (isOld(version)) {
+          expect(reasonOf(result)).toBe(tooOld(numbers(version)));
+          expect(calls).toEqual(onlyTheVersion);
+        } else expect(Result.isSuccess(result) && result.success).toEqual(shown(files, f.folder));
+        expect(yield* f.held).toEqual(held);
+      }
+      // A Git that cannot be run is the next step's to say, as it was.
+      const none = yield* git.none(f.get);
+      expect(Result.isSuccess(none) && none.success).toEqual(shown(files, f.folder));
+    },
+    Effect.scoped,
+    Effect.provide(NodeServices.layer),
+  ),
+  { ...depth, timeout: 60_000 },
+);
+
+// Fixed: one number, in three lines a person reads. The line for a Git that cannot be run names the version that a refusal needs.
+it.effect("the version in the words is the one that Git's own check needs", () =>
+  Effect.gen(function* () {
+    const f = yield* lab;
+    const git = yield* fakeGit(f.home);
+    const { result } = yield* git.as(
+      { major: 2, minor: 38, patch: 1, form: "" },
+      Git.check({ limits: { bytes: 1_000, time: "10 seconds", kill: "5 seconds" } }),
+    );
+    const error = Result.isFailure(result) ? result.failure : undefined;
+    expect(error).toMatchObject({ _tag: "GitTooOld", found: "2.38.1" });
+    const { needs } = Schema.decodeUnknownSync(Schema.Struct({ needs: Schema.String }))(error);
+    expect(lines.noGit).toContain(`Install Git ${needs} or newer`);
+    expect(lines.noRead).toContain(`Git ${needs} or newer`);
+    expect(lines.gitNotRun).toContain(`needs Git ${needs} or newer`);
+    expect(tooOld("2.38.1")).toBe(lines.oldGit("2.38.1", needs));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 // Fixed: the exact words are the point, and there is one of each. The other laws take them from the file.
 it("the words a person types and reads about a setup", () => {
   expect([computer, command, usage]).toEqual([
@@ -480,6 +657,7 @@ it("the words a person types and reads about a setup", () => {
     notNamed: lines.notNamed("/bin"),
     noPlace: lines.noPlace("/packs/a/b"),
     otherCopy: lines.otherCopy("1f"),
+    oldGit: lines.oldGit("2.38.1", "2.39"),
     noBranch: lines.noBranch(
       "main",
       "acme/shop",
@@ -516,7 +694,11 @@ it("the words a person types and reads about a setup", () => {
     noKey:
       "This computer's key may not set up the project. It is not a member's key, or it was removed. Run this on the project computer with the home folder it was set up in.",
     noGit:
-      "The project's Git folder could not be made. Install Git 2.38 or newer and run this again.",
+      "The project's Git folder could not be made. Install Git 2.39 or newer and run this again.",
+    oldGit:
+      "This computer has Git 2.38.1. The project needs Git 2.39 or newer. Install a newer Git, then run this again. To see which one is used, run: git version",
+    gitNotRun:
+      "Git could not be run on this computer. The project needs Git 2.39 or newer. Install it, then run this again. To see if it runs, use: git version",
     notSaved: "The project's setup could not be saved. Run it again: " + run,
     unfinished: "The project's setup is not finished. Run: " + run,
     otherCopy:
@@ -527,7 +709,7 @@ it("the words a person types and reads about a setup", () => {
     notLoaded: "The programs in this kalfa do not load. Install this kalfa again.",
     notStarted: "The start file could not be started. Run kalfa project serve again.",
     noRead:
-      "The project's Git folder could not be read. Check that Git 2.38 or newer is installed and run this again.",
+      "The project's Git folder could not be read. Check that Git 2.39 or newer is installed and run this again.",
     noBranch:
       "The project has no branch main yet, so no job can start from it or merge into it. In a full clone of acme/shop on this computer, run: git push --no-verify --force-with-lease=main: /srv/ada/.kalfa-mini/.kalfa/repository.git '6e8e4cc8ee18d4a2d8187677e4df2f5ae18ca195^0:refs/heads/main'",
   });

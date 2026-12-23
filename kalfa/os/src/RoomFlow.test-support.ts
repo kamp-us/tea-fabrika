@@ -16,6 +16,7 @@ import {
 } from "effect";
 
 import { RoomPublication } from "./ExportRows.ts";
+import { none, bare } from "./Given.test-support.ts";
 import { type Fabsh, SendDoor } from "./index.ts";
 import { delivery, started } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
@@ -243,7 +244,7 @@ const install = Effect.fnUntraced(function* <
     });
     const caller = yield* connect(chain);
     const registry = yield* rooms
-      .recover(caller.p.sendFrom, caller.p.scripts)
+      .recover(caller.p.sendFrom, caller.p.scripts, none)
       .pipe(
         Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
         Effect.provideService(RemoteLedger, runner),
@@ -355,8 +356,9 @@ export const builds = (
     missing: other({ programs: [], versions: new Map() }),
     waiting: {
       ...rooms,
-      executable: (start: ProcessLedger.Starting) =>
+      executable: bare((start: ProcessLedger.Starting) =>
         start.id === job ? undefined : rooms.executable(start),
+      ),
     },
     "room updated": other({ flow: { ...shared, version: version(1) } }),
   };

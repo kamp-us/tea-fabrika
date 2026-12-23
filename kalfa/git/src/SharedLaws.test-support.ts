@@ -1,4 +1,4 @@
-// The laws every adapter of `Repository` passes (S1 to S46), in groups, and the index of those groups. `RepositoryTest.suite`
+// The laws every adapter of `Repository` passes (S1 to S48), in groups, and the index of those groups. `RepositoryTest.suite`
 // runs every group; the memory adapter runs one group a file, through `part`. Each group is written in its own file,
 // SharedLaws.<group>.test-support.ts, or for rebase and squash in Rebase.test-support.ts and Squash.test-support.ts (K7).
 // A runner gives a `Subject`: how to seed a history into its own kind of store. Each law draws a texture, makes one

@@ -92,8 +92,10 @@ It answers once the child is ready, a `Process.StartAnswer`:
 | `already_present { id? }`      | The name is held with no live pid: a start still waiting for its child, or a restart owed.                                                   |
 | `not_started { reason }`       | The child's init failed. `reason` is `error { class }` or `defect { class }`, named by the class, never the message. The name is free again. |
 
-- The child runs with the services of the call that started it. `RequirementsOf<P>` is its program's needs without
-  states, and the `Supervisor` for a supervised one.
+- The child runs with the services of the call that started it, and none of its step's. `RequirementsOf<P>` is its
+  program's needs without states, and the `Supervisor` for a supervised one.
+- A host on the Ledger can say what each program gets. The child then takes nothing from the call that started it. See
+  [What an installed program is given](./ledger.md#what-an-installed-program-is-given).
 - Its `program.run` span is a root, linked to the call's span.
 - A name stays starting until its first ready life, whatever its init's deaths.
 - `startChild` links nothing. An ordinary unlinked child outlives its parent. A fresh parent with the same

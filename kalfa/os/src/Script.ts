@@ -14,6 +14,7 @@ import { Effect, Equal, Match, Result, Schema } from "effect";
 import { type Lent, lentAs, type Shape, sliceFor } from "./Bindings.ts";
 import type { declaration as Launch, implementation as runner } from "./InterpreterBuild.ts";
 import { type Inspection, type mount, mismatch, type PackRefused } from "./Pack.ts";
+import { runsWith } from "./RunsWith.ts";
 import {
   ScriptHost,
   childName,
@@ -258,7 +259,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
       const args = yield* Schema.decodeUnknownEffect(
         Schema.toCodecJson(Schema.Struct(contract.declaration.args)),
         { onExcessProperty: "error" },
-      )(launch.args);
+      )(launch.args).pipe(runsWith());
       const checked = yield* Effect.fromResult(check(args, launch.borrowed));
       const owner = yield* ProcessLedger.Recipient;
       if (!owner) return yield* mismatch();
