@@ -1,6 +1,8 @@
-// O1 to O9: what an open waits for. It waits until everything of a restored process's own was read and checked, and never for the world
+// O1 to O10: what an open waits for. It waits until everything of a restored process's own was read and checked, and never for the world
 // outside, so a step or an init that was cut goes on after the open. Every law runs on `@kalfa/ledger/memory`, and moves the clock only
 // where it says so: an open that waits for a host never ends here.
+import { inspect } from "node:util";
+
 import { expect, it } from "@effect/vitest";
 import { type RemoteLedger, StorageFailed } from "@kalfa/ledger";
 import {
@@ -33,6 +35,7 @@ import {
 } from "./Process.test-support.ts";
 import { run, world } from "./ProcessLedger.acting.test-support.ts";
 import { mail, place, ready } from "./ProcessLedger.recover.test-support.ts";
+import { entriesOf } from "./ProcessLedger.test-support.ts";
 
 const depth = { arbitrary: { runs: 12, seed: SEED } };
 
@@ -715,3 +718,95 @@ it.effect.prop(
   },
   depth,
 );
+
+// O10. Plants: give the state's first value for one that does not fit; end the step where it cannot read; report the schema's own error.
+for (const what of ["state", "tool answer", "tool error"] as const)
+  it.effect.prop(
+    `O10 property: a saved ${what} that does not fit the program stays as it was saved, its report names the process and what it could not read but never the value, and a program that fits goes on with the same message once`,
+    { guarded: both, supervised: both, mailed: both, later: pick(["mended", "stopped"]) },
+    ({ guarded, supervised, mailed, later }) => {
+      const { heard, reporter } = hearing();
+      return Effect.gen(function* () {
+        const up = Deferred.makeUnsafe<void>();
+        // The key is a part of the value too, and the schema's own words show it.
+        const secret = { "private-key": "private-word" };
+        const ran = { tool: 0, asked: 0 };
+        const over: unknown[] = [];
+        const versionOf = (word: Schema.Codec<any, any>) => {
+          const schema = Schema.Record(Schema.String, word);
+          const Notes = State.make("notes", { schema, defaultValue: () => ({}) });
+          const look = Tool.make("look", {
+            parameters: Schema.Int,
+            success: schema,
+            error: schema,
+            execute: () =>
+              Effect.suspend(() => {
+                ran.tool++;
+                return what === "tool error" ? Effect.fail(secret) : Effect.succeed(secret);
+              }),
+          });
+          const body = Program.make("desk").pipe(
+            Program.inputs(Schema.Int, function* (n) {
+              if (n === 1) return yield* Notes.set(secret);
+              const found =
+                n === 2 && what !== "state"
+                  ? yield* Effect.catch(look(n), Effect.succeed)
+                  : yield* Notes;
+              ran.asked++;
+              yield* Deferred.await(up);
+              over.push([n, found]);
+            }),
+          );
+          return supervised ? body.pipe(Program.supervise({ restart: policyOf(1) })) : body;
+        };
+        const fits = versionOf(Schema.String);
+        const w = yield* world([fits], guarded);
+        const first = yield* w.open;
+        const { id } = ready(yield* first.p.startChild({ name, program: fits }, { id: "start" }));
+        // Each life first saves that it opened the journal.
+        const saved = Effect.map(entriesOf(w.ledger, "journal/" + name + "#" + id), (rows) =>
+          rows.filter((row) => !row.id.startsWith("opened:")),
+        );
+        yield* w.tell(name, "m1", 1);
+        yield* w.tell(name, "m2", 2);
+        yield* until(() => ran.asked === 1, "the step that is cut");
+        yield* settle();
+        yield* first.close;
+        const before = yield* saved;
+
+        const unfit = yield* world([versionOf(Schema.Int)], guarded);
+        const life = yield* opens(unfit.open);
+        yield* until(() => heard.length > 0, "the fault is reported");
+        if (mailed) yield* w.tell(name, "m3", 3);
+        yield* settle(1_000);
+        expect(yield* saved, "nothing is written over it or past it").toEqual(before);
+        if (later === "stopped") {
+          // Without a host behind it, a stop cannot end a process that died of trouble: it fails, and the process stays.
+          const stop: Effect.Effect<void, unknown> = guarded
+            ? (yield* unfit.decide(name)).carry("stop")
+            : life.p.terminateChild(name, { id: "end" });
+          const ending = yield* Effect.forkScoped(Effect.exit(stop));
+          yield* settle();
+          yield* TestClock.adjust("5 seconds");
+          const ended = yield* Fiber.join(ending);
+          expect(inspect(ended, { depth: Infinity, customInspect: false })).not.toContain(
+            "private",
+          );
+        }
+        yield* life.close;
+        expect(heard).toHaveLength(1);
+        const told = inspect(heard[0], { depth: Infinity, customInspect: false });
+        expect(told).not.toContain("private");
+        expect(told).toContain(name);
+        expect(told).toContain(what === "state" ? "notes" : "look");
+
+        yield* Deferred.succeed(up, undefined);
+        yield* opens(w.open);
+        yield* settle(1_000);
+        const goesOn = [[2, secret], ...(mailed ? [[3, secret]] : [])];
+        expect(over).toEqual(later === "stopped" && guarded ? [] : goesOn);
+        expect(ran.tool, "the tool is not asked again").toBe(what === "state" ? 0 : 1);
+      }).pipe(run, Effect.scoped, Effect.provide(reporter));
+    },
+    depth,
+  );
