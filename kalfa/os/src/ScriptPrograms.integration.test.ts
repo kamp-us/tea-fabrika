@@ -227,7 +227,7 @@ it("S4 scenario: a script typed in a room goes on after a kill in its inner step
   });
 }, 240_000);
 
-// S4. Plants: save a job with no list of what it uses; load the scripts through the project's saved rooms.
+// S4. Plant: save a job with no list of what it uses.
 it("S4 scenario: a script job held after an update goes on by itself to its end when its build is back, for each kind of change", async () => {
   await project("from /packs/sample use worker\n", async (p) => {
     const one = join(p.temp, "build one", "out");

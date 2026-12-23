@@ -77,7 +77,8 @@ const Change = Schema.Struct({
   answers: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3 })),
 });
 
-// S2. Plants: save a job with no list of what it uses; load the scripts through the project's saved rooms.
+// S2. Plants: save a job with no list of what it uses; let a read of the installed rooms change with any program in
+// them, as the project's saved rooms do. The fast depth can miss the second one.
 it.effect.prop(
   "S2 property: a typed script job is held exactly while something in it differs, and goes on by itself with the same id and no work done twice",
   {

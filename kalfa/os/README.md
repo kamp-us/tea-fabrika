@@ -192,7 +192,7 @@ use = ["human:b"]
 lint = { counts = true }
 ```
 
-This app's `kalfa` also holds the project's own config. The lines `from . use config` and `summon config as config` start it. Each `serve` reads the project's settings, such as `review-max-age` under `[delivery]` in `kalfa.toml`, before anything starts. A person's own `~/.kalfa/kalfa.toml` does not change them.
+This app's `kalfa` also holds the project's own config. The lines `from . use config` and `summon config as config` start it. Each `serve` reads the project's settings, such as `review-max-age` under `[delivery]` in `kalfa.toml`, before anything starts. A person's own `~/.kalfa/kalfa.toml` does not change them. A variable of the environment where `serve` runs, here `KALFA_DELIVERY_REVIEW_MAX_AGE`, beats `kalfa.toml`.
 
 `kalfa.toml` is a reviewed file. Its installer names the commit it was read at, `COMMIT` below, and its SHA-256, which `shasum -a 256 kalfa.toml` prints.
 
@@ -220,13 +220,15 @@ This app's `kalfa` also holds the project's own config. The lines `from . use co
 3. `serve` applies the approved file before anything starts, and prints one line with state `room` for each room that it made or changed, as it was saved. Then it prints one line with state `program` for each line of the start file, then `ready`. A started program shows `started` and its process id.
 4. Kill the `kalfa` process, then run `kalfa project serve` again. Expect the same id, now `running`, and no `room` line.
 
-A prompt of the project knows these names. A typed `@ci` means the room's own step `ci`, then your own agent `ci`, then the process this file started. A script gets each role that its line's `with` leaves empty from the process of that name, while the person may use its room. A line whose process is not running, or is not the program the script needs, is refused with the reason, and nothing starts. `kalfa project serve` gives its prompts no scripts yet ([4561](https://github.com/kamp-us/tea-fabrika/issues/4561)).
+A prompt of the project knows these names. A typed `@ci` means the room's own step `ci`, then your own agent `ci`, then the process this file started. A script gets each role that its line's `with` leaves empty from the process of that name, while the person may use its room. A line whose process is not running, or is not the program the script needs, is refused with the reason, and nothing starts. `kalfa project serve` loads the scripts of its packs that name no role. For each program it leaves out, it first prints one line with state `unloaded`, the reason and what would load it. The others still run. Scripts with `use @role`, and scripts with a step that a running program could serve, come with [4561](https://github.com/kamp-us/tea-fabrika/issues/4561). A line of the start file that names a script is refused for now, and the refusal says what to type in a room instead. After [4518](https://github.com/kamp-us/tea-fabrika/pull/4518) the same line starts it.
+
+A job of a script keeps the versions it started with. After an update of `kalfa` that changes one of them, the job waits. It goes on by itself once a `kalfa` with those versions runs again.
 
 A project keeps its repository for good. The start file and the rows of `kalfa.toml` may change: stop `kalfa`, run step 1 again with the new commit and SHA-256, and the next `serve` applies the difference and starts each new name once. A refused line of the start file shows its reason and does not stop `serve`. A missing setting, such as `ci.jobs`, stops it before anything starts. So does a copy that is not the approved one.
 
 ## Start a program from a room
 
-A member can also start a program of the project's pack by its name, from a room where they may start jobs. A room cannot start the pack's scripts yet. The room's `from` line comes first, once per prompt:
+A member can also start a program of the project's pack by its name, from a room where they may start jobs. The room's `from` line comes first, once per prompt:
 
 ```text
 from /packs/fabrika/tickets use file_ticket
@@ -235,10 +237,10 @@ file_ticket --title "Help link" --body "Link to support" --criteria "[\"Keyboard
 
 The job runs on the project computer and says what it did in the room, so everyone who reads the room sees it, also after the prompt was closed or the project was started again.
 
-| What you read                                                                         | What it means                                                                                                                                                |
-| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `deliver needs "codehost", and this project does not supply it. Nothing was started.` | The pack has the program, and this `kalfa` has no host for what it needs. Build a `kalfa` that has the host.                                                 |
-| `The project could not accept this line.`                                             | One of four things, and it does not say which: there is no such name, you may not start jobs in this room, an argument is mistyped, or the name is a script. |
+| What you read                                                                         | What it means                                                                                                                                                                                                                               |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deliver needs "codehost", and this project does not supply it. Nothing was started.` | The pack has the program, and this `kalfa` has no host for what it needs. Build a `kalfa` that has the host.                                                                                                                                |
+| `The project could not accept this line.`                                             | One of four things, and it does not say which: there is no such name, you may not start jobs in this room, an argument is mistyped, or this `kalfa` could not load that program or has a newer version of it than the project's rooms list. |
 
 A laptop on an older `kalfa` reads the second line for a missing host too. Update the project computer first, then the laptops.
 
