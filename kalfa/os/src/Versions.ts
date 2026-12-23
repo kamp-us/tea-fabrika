@@ -135,12 +135,12 @@ export function installation(
     !options?.waiting && waiting.has(start.id) ? undefined : resolve(start);
   const build = (program: object | undefined) => (program ? builds.get(program) : undefined);
   const inspect = Effect.fnUntraced(
-    function* (ledger: Ledger["Service"]) {
+    function* (ledger: Ledger["Service"], held: ReadonlySet<typeof Process.Id.Type> = new Set()) {
       const histories = yield* ProcessLedger.registrationsOn(ledger);
       const foreign = owner && ProcessLedger.foreignStarts(histories, owner);
       const required: Required[] = [];
       const missing: Required[] = [];
-      const blocked = new Set<typeof Process.Id.Type>();
+      const blocked = new Set(held);
       const owners = new Map<typeof Process.Id.Type, Start>();
       const changed = new Set<typeof Process.Name.Type>();
       for (const { holder: start, life, selections } of histories) {
@@ -275,7 +275,7 @@ export function installation(
             );
             if (decided) continue;
             const input = Schema.decodeUnknownSync(Input, strict)(message);
-            if (Input.guards.edge(input)) continue;
+            if (!Input.guards.start(input)) continue;
             const { program } = input.start;
             const registration = program.source.registration;
             const selected = input.selections.find(
@@ -346,9 +346,13 @@ export function installation(
       }
     }
   });
-  const load = Effect.fnUntraced(function* (ledger: Ledger["Service"]) {
+  /** Reads every saved job once, at the open. A job in `held` waits with its children, as one does whose version is missing. */
+  const load = Effect.fnUntraced(function* (
+    ledger: Ledger["Service"],
+    held?: ReadonlySet<typeof Process.Id.Type>,
+  ) {
     yield* announce(ledger);
-    const { report, blocked, changed } = yield* inspect(ledger);
+    const { report, blocked, changed } = yield* inspect(ledger, held);
     for (const id of blocked) waiting.add(id);
     if (Availability.guards.waiting(report))
       for (const item of report.missing)

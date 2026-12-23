@@ -59,6 +59,8 @@ const Recorded = Schema.Struct({
 export const brief = Schema.Struct({
   ticket: Positive,
   revision: Positive,
+  /** Who filed it. Nobody else is named here later. */
+  author: Person,
   title: Id,
   titleVersion: Positive,
   body: Schema.String,

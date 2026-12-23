@@ -196,3 +196,14 @@ export const register = Effect.fnUntraced(function* (
   yield* n.f.fact({ ...life, _tag: "started", pid });
   return { registration, pid };
 });
+
+/** The room a path leads to now, as the project tells a joined computer. */
+export const pinOf = (
+  host: { exchange: ProjectHost["exchange"] },
+  binding: Binding,
+  path: string,
+) =>
+  Effect.gen(function* () {
+    const answer = yield* host.exchange(binding, { _tag: "openRoom", path });
+    return answer._tag === "openedRoom" ? answer.read : yield* Effect.die(answer);
+  });

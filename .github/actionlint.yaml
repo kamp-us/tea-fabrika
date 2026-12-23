@@ -1,0 +1,5 @@
+# actionlint 1.7.12, the newest, does not know GitHub's `queue` key yet. Delete this file when it does.
+paths:
+  .github/workflows/mutation.yaml:
+    ignore:
+      - 'unexpected key "queue" for "concurrency" section'

@@ -20,7 +20,7 @@ import {
   prepare,
   propose,
 } from "./Changes.test-support.ts";
-import { database, Target } from "./CI.test-support.ts";
+import { database, put, Target } from "./CI.test-support.ts";
 
 /** Each mode that is killed, and the host write it is killed after. */
 export const kills = { branch: "commit 1", later: "commit 2", open: "open 1" } as const;
@@ -70,10 +70,10 @@ const run = Effect.fnUntraced(function* (mode: string, root: string, base: Commi
   if (first) {
     const { to, target } = yield* app.start("one", branch);
     const ids = yield* host.edits.accept(asker, base, commits);
-    writeFileSync(file("edits"), Schema.encodeSync(Edits)(host.edits.all()));
+    put(file("edits"), Schema.encodeSync(Edits)(host.edits.all()));
     const answer = yield* app.submit(to, "d1", propose(base, ids));
     if (answer._tag !== "accepted") return yield* Effect.die(answer);
-    writeFileSync(file("target"), Schema.encodeSync(saved)(target));
+    put(file("target"), Schema.encodeSync(saved)(target));
   }
   if (mode !== "finish") return yield* Effect.never;
   const target = Schema.decodeUnknownSync(saved)(readFileSync(file("target"), "utf8"));

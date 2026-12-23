@@ -1,5 +1,6 @@
 import { type Cause, Context, Effect, type Schema, type Tracer } from "effect";
 
+import type { Opened } from "../Journal.ts";
 import type { DeliveryId, Metadata } from "../Step.ts";
 import type { LocalDecision, Starting } from "./facts.ts";
 import type { Feed } from "./feed.ts";
@@ -66,16 +67,22 @@ export interface Hooks {
   /** The journal key: one per start of a name, kept across a supervised child's restarts, so a name started again begins with nothing. */
   readonly journal: string;
   readonly link: Tracer.AnySpan | undefined;
+  /** The journal this run opened, told again when it opens it anew for a new version. */
+  readonly opened?: (opened: Opened) => void;
   /** A life begins with this pid, before it boots: a step it runs again at boot already calls as this pid. */
   readonly begin: (pid: Pid) => Effect.Effect<void>;
   /** A life booted, its init or its step run again included, and takes its first message next. */
   readonly resume?: ((revision: number) => void) | undefined;
   readonly feed?: (feed: Feed) => void;
-  readonly stopping?: () => boolean;
+  readonly stopping?: (cause: Cause.Cause<unknown>) => boolean;
   /** Whether a life that failed before it was ready met an outage, now waited out, and boots again under its own pid. `ran` says that a
    * step had started, so its outside work repeats. */
   readonly again?: (pid: Pid, cause: Cause.Cause<unknown>, ran: boolean) => Effect.Effect<boolean>;
   readonly ready: (pid: Pid) => Effect.Effect<void>;
+  /** The program's own code died, on an input or in its init, with this `Cause`. A tool that cannot save its answer dies there too. */
+  readonly broke?: (cause: Cause.Cause<unknown>) => void;
+  /** Whether this death was the host's trouble. A process that only died of it is saved no end, also when its restarts run out. */
+  readonly spared?: (cause: Cause.Cause<unknown>) => boolean;
   /**
    * A supervised life died on a defect, this one, and its restart policy is about to be asked: the pid has ended, and no pid is live until
    * the next life is ready. The pid's exit reason is known here, before the policy is asked, so a kill in the wait still leaves it on record.

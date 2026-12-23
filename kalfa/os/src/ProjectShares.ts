@@ -8,8 +8,8 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Equal, Result, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import { continuity } from "./Continuity.ts";
 import { Saved } from "./FileLedger.ts";
-import { continuity } from "./MentionAccess.ts";
 import type { PrivateRows } from "./PostContent.ts";
 import { transaction } from "./PostLedger.ts";
 import { Binding, fingerprint } from "./RoutingLedger.ts";

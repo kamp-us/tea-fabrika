@@ -2,8 +2,8 @@ name: scheduled
 
 # Full depth across every package, including integration and visual tests. A push to main can replay the Git
 # comparison when its inputs match. Daily and manual runs execute every integration file fresh. Pull requests
-# and the merge queue run only the plain tests their change reaches (check.yaml, turbo `--affected`), except that a
-# pull request that reaches @kalfa/os also runs its integration tests.
+# and the merge queue run only the tests their change reaches (check.yaml, turbo `--affected`): the plain ones, and the
+# integration tests of @kalfa/os and, in the queue, of the app.
 # A red run is the record, and on main it opens one ticket. Its page annotates a failing test by name when the error's
 # stack reaches the test file; a failure from inside an async fast-check property is not annotated yet, and its name is
 # in the failed job's log (https://github.com/kamp-us/tea-fabrika/issues/3720).
@@ -24,8 +24,10 @@ on:
   # By hand, on main or on a branch: the full run of that ref.
   workflow_dispatch:
 
-# A newer push can replace a waiting run on its ref. Daily runs have their own group so a landing cannot
-# displace the fresh check. Manual runs still share their ref's group with pushes.
+# A newer push can replace a waiting run on its ref, and its tree holds the replaced commit. A run in progress always
+# finishes unless a person stops it, so every push is in a full run that ends (ticket 4359). One finished run per push would take
+# about 6 of the 20 machines GitHub gives us: 91 pushes in 18 hours, 14 to 66 minutes a run. Daily runs have their own
+# group so a landing cannot displace the fresh check. Manual runs still share their ref's group with pushes.
 concurrency:
   group: scheduled-${{ github.event_name == 'schedule' && 'daily' || github.ref }}
   cancel-in-progress: false

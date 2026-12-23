@@ -41,7 +41,9 @@ export const personalHost = Effect.fnUntraced(function* (draw: Parameters<typeof
     Effect.provide(Memory.layer(undefined, admission.list).pipe(Layer.provide(admission.layer))),
   );
   const issuer = yield* owner(ledger, computer);
-  const home = yield* personal(ledger, issuer).pipe(
+  // A real laptop prepares before its host opens. Here one ledger does both, so the host's own writer prepares.
+  const first = yield* stamped(Context.make(Ledger, ledger), [f.guest]);
+  const home = yield* personal(first.runner, issuer).pipe(
     Effect.provideService(Secrets.Secrets, secrets),
     Effect.provide(permission(f.member)),
   );
