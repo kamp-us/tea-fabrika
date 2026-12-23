@@ -22,6 +22,8 @@ and fails with git's errors.
 - [How to open a repository on disk](open-a-repository.md): build the `/process` layer and read why it would not open.
 - [How to test against a repository in memory](test-with-a-memory-store.md): seed a store, and play a second writer in a
   test.
+- [How to take the work of a program you do not trust](take-an-untrusted-worktree.md): give it a private worktree, and
+  take out exactly what it holds.
 - [How to fetch from a remote](fetch-from-a-remote.md): by name or URL, with no credential or a token, and in a test.
 
 ## Reading and landing

@@ -9,10 +9,9 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { type Array, Clock, Effect, Equal, Redacted, Result, Schema } from "effect";
 
 import { barred, standing } from "./BranchWrites.ts";
-import { pauses, registration, roomName, waiting } from "./Pause.ts";
-import { roomStarter } from "./RoomFlow.ts";
-import { stamp } from "./Send.ts";
-import { rows, strict, stream as tree } from "./TreeLedger.ts";
+import { ownerOf } from "./JobOwner.ts";
+import { pauses, waiting } from "./Pause.ts";
+import { strict, stream as tree } from "./TreeLedger.ts";
 import {
   Ask,
   Asked,
@@ -37,7 +36,6 @@ import {
   turns,
   type Why,
 } from "./TurnRows.ts";
-import { projectOf } from "./Writers.ts";
 
 export class TurnRefused extends Schema.TaggedError<TurnRefused>()("TurnRefused", {
   reason: Schema.Literals(["invalid", "denied", "changed", "ended", "unavailable"]),
@@ -163,46 +161,6 @@ function lineOf(
       return `${dollars(known)} of ${dollars(amount ?? 0)} is spent.${silent(" more")} No further turn starts until ${raiser ? raiser + " raises the budget, or " : ""}someone stops the job.`;
     case "missing":
       return `${missing} turns reported no cost in dollars${since < missing ? `, ${since} of them since ${raiser} last looked` : ""}, and ${dollars(known)} of ${dollars(amount ?? 0)} is known to be spent. No further turn starts until ${looks}someone stops the job.`;
-  }
-}
-
-/** The outermost job a step works for, and the person who started it: none for a job of the start file. */
-function ownerOf(tx: Transaction, { root, computer }: Scope, step: Pick<Binding, "name" | "id">) {
-  const seen = new Set<string>();
-  let current = { name: step.name, id: step.id };
-  for (;;) {
-    if (seen.has(current.id)) throw new Error("cyclic process owner");
-    seen.add(current.id);
-    const { holder, claimed, starts, effective } = registration(tx, current);
-    const parent = holder?.parent;
-    if (!holder || holder.id !== current.id || holder.place !== computer || !parent?.id)
-      throw new Error("missing process owner");
-    const above = { name: Process.Name.make(parent.process), id: parent.id };
-    if (above.id === root) {
-      const row = Result.getOrThrow(rows(tx, ProcessLedger.streamOf(current.name))).find(
-        ({ position }) => position === claimed,
-      );
-      // A service may run a newer version since. Its row keeps the first one.
-      const first = starts.find(({ position }) => position === claimed)?.start;
-      if (
-        !row ||
-        !first ||
-        !Equal.equals(row.body, first) ||
-        !Equal.equals(effective(first), holder)
-      )
-        throw new Error("missing start");
-      if (projectOf(row.metadata)._tag === "Some") return { job: current.id, person: null };
-      const chain = stamp(row.metadata.identity);
-      if (chain._tag === "None") throw new Error("missing starter");
-      return { job: current.id, person: chain.value.senders[0].actsFor };
-    }
-    const flow = registration(tx, above).holder;
-    if (flow?.room && flow.role === "flow" && above.name === roomName(flow.room)) {
-      const room = { ...above, room: flow.room, computer };
-      const starter = Result.getOrThrow(roomStarter(tx, room, current));
-      return { job: current.id, person: starter.actsFor };
-    }
-    current = above;
   }
 }
 

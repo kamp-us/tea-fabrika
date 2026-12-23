@@ -84,6 +84,8 @@ export class Refused extends Schema.TaggedError<Refused, { readonly brand: uniqu
       "failed",
     ]),
     detail: Schema.String,
+    /** Only with `failed`: the image has no filter file, so no start passes before it is built again. */
+    rebuild: Schema.optionalKey(Schema.Literal(true)),
   },
 ) {
   override get message(): string {

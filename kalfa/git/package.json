@@ -33,6 +33,7 @@
     "./Repository": "./src/Repository.ts",
     "./Settings": "./src/Settings.ts",
     "./Tree": "./src/Tree.ts",
+    "./Worktree": "./src/Worktree.ts",
     "./package.json": "./package.json"
   },
   "publishConfig": {
@@ -51,6 +52,7 @@
       "./Repository": "./dist/Repository.js",
       "./Settings": "./dist/Settings.js",
       "./Tree": "./dist/Tree.js",
+      "./Worktree": "./dist/Worktree.js",
       "./package.json": "./package.json"
     },
     "access": "public"
