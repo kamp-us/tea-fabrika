@@ -120,7 +120,8 @@ _Avoid_: cached default, resolved config, snapshot
 
 **Refused age**:
 How a job ends, before any step, when a step asks for fresher answers than the **shortest interval** of the **process** that
-runs now allows. The log names the step, both times and the age to give. A job that has started never ends this way.
+runs now allows. The log names the step, both times and the age to give. A job that has started never ends this way: its
+**provider call** waits to the **recovery deadline** for a process that checks often enough.
 _Avoid_: stale start, timeout, expired
 
 **External installer**:
@@ -295,6 +296,7 @@ _Avoid_: timeout, lease, retry limit, freshness
 **Provider call**:
 A step's request to the process its script chose for that role. The process that gets it is saved before it leaves, with
 the request's input, and no other process ever gets it. While nobody can take it, it waits to the **recovery deadline**.
+A process that checks too rarely for the age the step asks for, or does not say how often it checks, cannot take it.
 _Avoid_: receipt (Program's word for an accepted inbox send), dispatch, RPC
 
 **Lost recipient**:
