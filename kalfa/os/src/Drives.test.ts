@@ -11,6 +11,9 @@ import { Arbitrary, Context, Effect, Exit, Option, Result, Schema } from "effect
 
 import { Reader } from "./Access.ts";
 import { readAccess } from "./AccessFile.ts";
+import { job as controlOf, line as typed } from "./Confirmation.test-support.ts";
+import { approvals } from "./Control.test-support.ts";
+import { controls } from "./Control.ts";
 import {
   type Crash,
   driver,
@@ -234,6 +237,50 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+it.effect(
+  "R5 scenario: a person still reads their own messages and jobs in the room, and is asked before the script ends, once its program has sent messages there",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* lab({ id: 1, word: 2, order: false });
+      yield* f.setup("packs");
+      yield* f.grant("packs", "user", f.them);
+      yield* f.share;
+      const { value } = yield* f.life(row, (p) =>
+        Effect.gen(function* () {
+          yield* p.deploy(line(f));
+          yield* f.settle();
+          const job = yield* jobOf(f);
+          const b = yield* f.stepOf(job.id, 1);
+          expect((yield* f.sends).map(({ to }) => to.name)).toContain(b.name);
+          const guest = yield* p.as(f.guest);
+          yield* guest.send(job, "asked", { _tag: "again", data: { n: 7 } });
+          yield* f.settle();
+          const { read: pin } = yield* (yield* f.browser([f.guest], f.ledger)).open(
+            "/packs/sample",
+          );
+          const seen = yield* guest.inspect({ read: pin });
+          const { runner } = yield* stamped(Context.make(Ledger, f.ledger), [f.host]);
+          const place = { project: f.project, place: f.computer };
+          const bound = yield* controls(place, [f.host], approvals().authority);
+          const to = { ...job, room: f.room, computer: f.computer };
+          const ask = controlOf(to, "stop", "ask", { _tag: "ask" });
+          return {
+            job,
+            b,
+            seen,
+            asked: yield* bound.forRunner(runner, f.root)(typed(ask), "prompt", ask),
+          };
+        }),
+      );
+      const { job, b, seen, asked } = Option.getOrThrow(value);
+      expect(seen.jobs.map(({ id }) => id)).toEqual([job.id]);
+      expect(asked).toMatchObject({
+        question: { details: expect.arrayContaining(["Step " + b.name]) },
+      });
+    }).pipe(Effect.scoped),
+  { timeout: 120_000 },
+);
+
 it.effect.prop(
   "R6 property: a guard lets a script start its own step as the project, and no start that is anything else",
   draws,

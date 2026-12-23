@@ -247,6 +247,7 @@ export const lab = Effect.fnUntraced(function* (
       const allow = Effect.provideService(SendDoor, sendDoor);
       return {
         ...q,
+        inspect: (query: Parameters<typeof q.inspect>[0]) => q.inspect(query).pipe(allow),
         send: (to: Job, key: string, message: Schema.Json) =>
           q.submit({ ...to, room, computer: f.computer }, delivery(key), message).pipe(allow),
         line: Effect.fnUntraced(function* (program: string, key: string) {
@@ -395,6 +396,8 @@ export const lab = Effect.fnUntraced(function* (
   return {
     ...f,
     ledger,
+    /** Brings what the people's own rows say since the lab was made to the project's Ledger. */
+    share: copy(f.ledger, ledger),
     installation,
     pack,
     room,
