@@ -15,7 +15,8 @@ import { SendDoor, Tree } from "@kalfa/os";
 import * as Node from "@kalfa/os/node";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
-import { Arbitrary, Context, Effect, Layer, Schema } from "effect";
+import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
+import { Arbitrary, Context, Effect, Layer, Schema, Stream } from "effect";
 
 import {
   computer,
@@ -364,6 +365,26 @@ export const stage = Effect.fnUntraced(function* (file: string, pack: Pack) {
 
   /** The saved tickets of the closed project. */
   const saved = closed(Effect.flatMap(Ledger, (ledger) => read(ledger, TRACKER)));
+  /** The mail that the jobs of one program got, as the closed file holds it. */
+  const mail = (program: Name) =>
+    closed(
+      Effect.gen(function* () {
+        const ledger = yield* Ledger;
+        const names = yield* Stream.runCollect(ledger.streams("processes/"));
+        const facts = yield* Effect.forEach(names, (name) => read(ledger, name));
+        const jobs = facts.flat().flatMap(({ body }) => {
+          const start = Schema.decodeUnknownOption(ProcessLedger.Starting)(body);
+          return start._tag === "Some" && start.value.program === `${tickets}/${program}`
+            ? [start.value.process]
+            : [];
+        });
+        const rows = yield* Effect.forEach(jobs, (job) => read(ledger, InboxLedger.streamOf(job)));
+        return rows.flat().map(({ arrivedAt, body }) => ({
+          arrivedAt,
+          body: Schema.decodeUnknownSync(ProcessLedger.Addressed)(body),
+        }));
+      }),
+    );
   /** Damages the closed file: a row of the tickets that no reader understands. It gives back what mends it. */
   const damage = Effect.gen(function* () {
     const id = EntryId.make(crypto.randomUUID());
@@ -427,7 +448,7 @@ export const stage = Effect.fnUntraced(function* (file: string, pack: Pack) {
         Effect.provideService(SendDoor, SendDoor.bound(project, place, senders)),
       );
   }, Effect.scoped);
-  return { people, open, saved, damage, take, change };
+  return { people, open, saved, mail, damage, take, change };
 });
 
 /** A line holds no line break, and any other printable text can stand between its quotes. */
