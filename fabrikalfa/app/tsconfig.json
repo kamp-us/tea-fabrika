@@ -10,6 +10,11 @@
         "name": "@effect/language-service",
         // Two processes talk with Effect's own calls and their format. Each list replaces the base list for its files.
         "overrides": [
+          // A law reads the project file with the operating system's own reader. This is what that package allows itself.
+          {
+            "include": ["../../kalfa/os/src/BranchSettings.ts"],
+            "options": { "allowedExperimentalApis": ["effect/Glob"] }
+          },
           {
             "include": ["src/AgentsCalls.ts", "src/AgentsSocket.ts"],
             "options": {
