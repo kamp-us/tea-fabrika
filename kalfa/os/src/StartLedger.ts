@@ -370,27 +370,29 @@ export function book(tx: Transaction, host: Host) {
 }
 
 /**
- * What the project's scripts mean by a role, whatever its start file says now: the program that a running job took for it, or else the one
- * that the project started under that name, which keeps the name. The answer is a program's registration.
+ * The programs that the project's processes hold, as the start history tells them, each by its registration. `names` has the last one the
+ * project started under each name, which keeps the name whatever the start file says now. `jobs` has every running job of a script, with
+ * the programs that it took for its roles. A `with` may have chosen them, so they say nothing about any other job.
  */
-export function heldPrograms(tx: Transaction): ReadonlyMap<string, string> {
+export function heldPrograms(tx: Transaction) {
   const names = new Map<string, string>();
-  const roles = new Map<string, string>();
+  const jobs: { readonly script: string; readonly roles: ReadonlyMap<string, string> }[] = [];
   for (const { body } of unwrap(rows(tx, startup))) {
     const { record } = unwrap(decode(body));
     if (!Record.guards.confirmed(record)) continue;
     const { name, id, program, bindings, launch } = record.start;
     names.set(name, program);
     const { holder, life } = registration(tx, name, id);
-    // Only a script's roles, which its saved launch tells from a program's.
+    // Only a script's job has a saved launch.
     if (!launch || holder?.id !== id || life.closing) continue;
-    for (const { role, name } of bindings) {
-      // The provider was started before the job that it is bound to.
+    // A provider was started before the job that it is bound to.
+    const roles = bindings.flatMap(({ role, name }) => {
       const provider = names.get(name);
-      if (provider) roles.set(role, provider);
-    }
+      return provider ? [[role, provider] as const] : [];
+    });
+    jobs.push({ script: program, roles: new Map(roles) });
   }
-  return new Map([...names, ...roles]);
+  return { names, jobs };
 }
 
 /**

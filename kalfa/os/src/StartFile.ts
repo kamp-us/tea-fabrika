@@ -3,7 +3,7 @@ import { Directory, RoomId } from "@kalfa/kernel";
 import { EntryId } from "@kalfa/ledger";
 import { Process, type Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Equal, Result, Schema } from "effect";
+import { Effect, Result, Schema } from "effect";
 
 import { native } from "./build-pack.ts";
 import type { OpenFailed } from "./OpenFailed.ts";
@@ -38,6 +38,7 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
   const versions = new Map<Program.Any, string>();
   const natives = new Map<string, Program.Any>();
   const scripts = new Map<string, { plan: Plan; room: string; version: ProgramVersion }>();
+  const refused = new Map<string, { room: string; version: ProgramVersion }>();
   const packs = options.packs.map(installed);
   const changes = [...options.changes, ...options.packs.flatMap((p) => p.changes)];
   for (const change of changes) yield* Effect.fromResult(tree.apply(change));
@@ -62,7 +63,13 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
         if (checked.load) return yield* checked.load;
         if (!options.script) return;
         const file = { path, version, room, reading: checked.detail.reading };
-        const plan = yield* options.script(file);
+        const plan = yield* options
+          .script(file)
+          .pipe(
+            Effect.tapErrorTag("PackRefused", () =>
+              Effect.sync(() => refused.set(path, { room, version })),
+            ),
+          );
         if (
           plan.registration !== path ||
           plan.version !== version ||
@@ -100,6 +107,14 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
     prepared.add(executable);
     entries.set(path, executable);
   }
+  // A script may load only with the programs that its caller's job took. The caller needs it, so it is installed as the caller loaded it.
+  // The loop also visits what it adds, so a script further down is found too.
+  for (const { plan } of scripts.values())
+    for (const [path, imported] of plan.imports) {
+      const at = refused.get(path);
+      if (at && "spec" in imported && !scripts.has(path))
+        scripts.set(path, { ...at, plan: imported });
+    }
   // Each prepared root has a private runner for every imported script. Link from
   // the leaves up so the registry, startup and nested launches all use one runner.
   const link = (path: string): Plan | undefined => {
@@ -111,11 +126,11 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
     for (const [key, imported] of plan.imports) {
       if ("spec" in imported) {
         const installed = link(key);
+        // The two may mean other programs by a role. A called script's runner takes the program that its caller hands it.
         if (
           !installed ||
           installed.version !== imported.version ||
-          installed.source !== imported.source ||
-          !Equal.equals([...installed.actors], [...imported.actors])
+          installed.source !== imported.source
         )
           return;
         for (const [program, id] of installed.versions) selected.set(program, id);

@@ -6,7 +6,7 @@
 import { TreeRefused } from "@kalfa/kernel";
 import { EntryId, Ledger } from "@kalfa/ledger";
 import type { ProcessLedger } from "@kalfa/program/ledger";
-import { type Context, Effect, Schema, type Scope } from "effect";
+import { Array as Arr, type Context, Effect, Schema, type Scope } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 
 import { assemble } from "./build-pack.ts";
@@ -69,13 +69,15 @@ export interface Limits {
 
 const registration = "/etc/config";
 const unreadable = failed("storage");
-/** The roles that the packs' scripts ask for an argument that a start leaves out. */
+/** What the packs' scripts ask when a start leaves an argument out: each role, and the operation it must answer. */
 const askedOf = (packs: readonly Parameters<typeof checked>[0][]) =>
   packs
     .flatMap((pack) => [...(checked(pack)?.values() ?? [])].flatMap((room) => [...room.values()]))
     .flatMap(({ detail }) => (detail._tag === "script" ? detail.reading.nodes : []))
     .flatMap((line) => (line._tag === "args" ? line.items : []))
-    .flatMap((item) => item.default?.actor.text ?? []);
+    .flatMap(({ default: asked }) =>
+      asked ? [{ role: asked.actor.text, operation: asked.field.text }] : [],
+    );
 /** What loading a pack's scripts takes from the host: the runner it installs, and the start file whose names their roles mean. */
 export interface Scripts {
   readonly interpreter: Parameters<typeof prepareWithInterpreter>[0];
@@ -107,9 +109,12 @@ export const prepare = Effect.fn("os.project.prepare")(
       config && installed ? config.answers(place, installed.version) : Effect.succeed(undefined);
     /**
      * The same programs with the packs' scripts. A role that a script names means the program the project holds under that name, or else the
-     * one that the start file starts under it. So a start file that loses a name takes no script away from a running job. A role that nobody
-     * starts and a script asks for a default means the program that would answer: the line that lacks it can then say which name is missing.
-     * A script that cannot be read is left out, and only the lines that name it are refused.
+     * one that the start file starts under it. A role that nobody starts means a program that answers what the scripts ask of it, if there is
+     * one: a line that lacks the role can then say which name is missing.
+     *
+     * A script that does not load with those programs may still have a running job, which took others. It loads with what such a job took, so
+     * a changed start file takes no script away from a running job. Which job does not matter, since each one stands by its own choice.
+     * Any other script that cannot be read is left out, and only the lines that name it are refused.
      */
     const withScripts = Effect.fn("os.project.scripts")(
       function* ({ interpreter, source }: Scripts) {
@@ -119,21 +124,29 @@ export const prepare = Effect.fn("os.project.prepare")(
         );
         const { entries } = installation;
         const { definitions } = review({ deploy: "scripts", source }, installation);
+        const asked = askedOf(packs);
         const answering = (role: string) =>
-          installed ?? [...entries.values()].find(({ declaration }) => declaration.name === role);
-        const meant = new Map<string, Entry | undefined>(
-          askedOf(packs).map((role) => [role, answering(role)]),
-        );
-        for (const { name, program } of definitions.values()) meant.set(name, entries.get(program));
-        for (const [role, program] of held)
-          if (entries.has(program)) meant.set(role, entries.get(program));
-        const actors = new Map(
-          [...meant].flatMap(([role, entry]) => {
-            if (!entry) return [];
-            const { source, version, declaration } = entry;
-            return [[role, { ...source, version, declaration }] as const];
-          }),
-        );
+          [...(installed ? [installed] : []), ...entries.values()].find(({ declaration }) =>
+            asked.some(
+              (one) =>
+                one.role === role &&
+                declaration.provides?.some(({ operation }) => operation === one.operation),
+            ),
+          );
+        const answerers = asked.map(({ role }) => [role, answering(role)] as const);
+        const named = [
+          ...[...definitions.values()].map(({ name, program }) => [name, program] as const),
+          ...held.names,
+        ].map(([name, program]) => [name, entries.get(program)] as const);
+        /** What each role means. The last one that names a program for it counts. */
+        const actorsOf = (...meant: readonly (readonly [string, Entry | undefined])[]) =>
+          new Map(
+            meant.flatMap(([role, entry]) => {
+              if (!entry) return [];
+              const { source, version, declaration } = entry;
+              return [[role, { ...source, version, declaration }] as const];
+            }),
+          );
         const load = prepareWithInterpreter(interpreter);
         return yield* prepareStartup({
           ...options,
@@ -142,13 +155,28 @@ export const prepare = Effect.fn("os.project.prepare")(
             const pack = packs.find((_, i) =>
               path.startsWith(`/packs/${programs.packs[i]!.name}/`),
             )!;
-            return load(pack, path.slice(0, at), path.slice(at + 1), actors).pipe(
-              Effect.mapError((error) =>
-                Schema.is(TreeRefused)(error) && error.reason === "unavailable"
-                  ? unreadable(error)
-                  : mismatch(error),
-              ),
-              Effect.provideService(Tree, tree),
+            const loadWith = (actors: ReturnType<typeof actorsOf>) =>
+              load(pack, path.slice(0, at), path.slice(at + 1), actors).pipe(
+                Effect.mapError((error) =>
+                  Schema.is(TreeRefused)(error) && error.reason === "unavailable"
+                    ? unreadable(error)
+                    : mismatch(error),
+                ),
+                Effect.provideService(Tree, tree),
+              );
+            const taken = held.jobs.flatMap(({ script, roles }) =>
+              script === path ? [roles] : [],
+            );
+            return Arr.dedupe(taken).reduce(
+              (loaded, roles) => {
+                const took = [...roles].map(
+                  ([role, program]) => [role, entries.get(program)] as const,
+                );
+                // A script that it calls may ask a role under another name, so the project's name for that role does not decide either.
+                const again = () => loadWith(actorsOf(...named, ...answerers, ...took));
+                return Effect.catchTag(loaded, "PackRefused", again);
+              },
+              loadWith(actorsOf(...answerers, ...named)),
             );
           },
         });
