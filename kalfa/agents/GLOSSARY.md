@@ -16,6 +16,11 @@ reopen after a restart. A summoned agent's private session belongs to one starte
 A name alone never selects a session.
 _Avoid_: run, thread, conversation, chat
 
+**Session home**:
+The container and volume that one private **session** works in. It belongs to one job for good, and stays until that job's
+work is published.
+_Avoid_: worker, account, place, sandbox
+
 **Prompt**:
 The text sent to a session to start a turn.
 _Avoid_: message (Program's), brief, ask, instruction

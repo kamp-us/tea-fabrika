@@ -30,6 +30,7 @@ import { TestClock } from "effect/testing";
 import { KnownPrograms, shortestInterval } from "./Bindings.ts";
 import { connectionsOf } from "./Connections.ts";
 import { answer, on, wire } from "./Defaults.test-support.ts";
+import { contextOf } from "./Given.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
 import { answers, InspectDeps, InspectHelp, inspector } from "./Inspect.ts";
 import { bin } from "./InspectHost.ts";
@@ -797,17 +798,18 @@ it.effect.prop(
         native("worker", n.pair("worker"), version(1)),
         native("plain", n.pair("plain", n.Word), version(1)),
       ],
-      script: "task",
-      lines: [
-        "from . use plain",
-        "args    --said",
-        "inputs  go only.go",
-        "        end only.end",
-        "outputs finished { word, mark }",
-        "plain --said $said as only",
-        "@only: over -> finished!",
-        "@only: told -> passed",
-      ].join("\n"),
+      scripts: {
+        task: [
+          "from . use plain",
+          "args    --said",
+          "inputs  go only.go",
+          "        end only.end",
+          "outputs finished { word, mark }",
+          "plain --said $said as only",
+          "@only: over -> finished!",
+          "@only: told -> passed",
+        ].join("\n"),
+      },
       installer,
     });
     const runtime = yield* runtimeKeys;
@@ -1162,22 +1164,16 @@ it.effect.prop(
         program("marked", { args: { mark: Near("default") } }),
         program("hears", { takes: Told }),
         program("says", { told: Word }),
-        script(
-          "defaults",
-          "use @config\nfrom . use marked\ninputs go m.go\nargs --mark = @config.mark\nmarked --mark $mark as m",
-        ),
-        script(
-          "reads",
-          "use @other\nfrom . use hears, says\ninputs go s.go\nhears as h\nsays as s\n@other: told -> @h.go { mark: mark }\n@s: told -> @other.go { mark: mark }",
-        ),
-        script(
-          "paths",
-          "use @config\nfrom . use reads\ninputs go r.go\nreads with { other: @config } as r",
-        ),
       ],
-      script: "task",
-      lines: "from . use asks\ninputs go only.go\nasks as only",
-      actors: { config: "good", other: "other" },
+      scripts: {
+        task: "from . use asks\ninputs go only.go\nasks as only",
+        defaults:
+          "use @config\nfrom . use marked\ninputs go m.go\nargs --mark = @config.mark\nmarked --mark $mark as m",
+        reads:
+          "use @other\nfrom . use hears, says\ninputs go s.go\nhears as h\nsays as s\n@other: told -> @h.go { mark: mark }\n@s: told -> @other.go { mark: mark }",
+        paths: "use @config\nfrom . use reads\ninputs go r.go\nreads with { other: @config } as r",
+      },
+      roles: { config: "good", other: "other" },
       installer,
     });
     const runtime = yield* runtimeKeys;
@@ -1385,3 +1381,25 @@ it.effect.prop(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
 );
+
+// Plant: swap the two in `known`.
+it("pinned: a program gets the host's own service, also when the installer returned one for the same need", () => {
+  const { service, contract } = offered[0]!;
+  const supplied = (n: number) =>
+    Context.make(service, { contract, call: () => Effect.succeed(n) });
+  const declaration = Program.make("asks", {
+    args: {},
+    inputs: {},
+    outputs: {},
+    events: {},
+    startup: { actions: [] },
+    needs: [{ service, contract }],
+  });
+  const implementation = Program.implement(declaration, { inputs: {} });
+  const program = Result.getOrThrow(
+    Program.bind({ declaration, implementation }, { name: "/bin/asks" }),
+  );
+  const [installer, host] = [supplied(1), supplied(2)] as unknown as Context.Context<never>[];
+  const given = contextOf({ installer: installer!, host: host! }, Context.empty())(program);
+  expect(Context.getOption(given, service)).toEqual(Context.getOption(host!, service));
+});

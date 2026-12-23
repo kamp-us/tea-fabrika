@@ -427,6 +427,38 @@ it.effect.prop(
   depth,
 );
 
+// Plants: print the text as one row; show it as a refusal.
+it.effect.prop(
+  "T7 an answer of several lines prints one row for each, says every line again when asked again, and wears no refusal",
+  { name: identifier, count: integer(1, 5) },
+  ({ name, count }) =>
+    Effect.gen(function* () {
+      const said = Array.from({ length: count }, (_, i) => `disconnect @${name + i}: a -> @b.c`);
+      const text = ["Connected here:", ...said].join("\n");
+      let turn = 0;
+      const s = yield* open(() => Effect.succeed({ _tag: "canceled", id: "list" + turn++, text }), {
+        canColor: true,
+        size: large,
+      });
+      for (const last of ["one", "two"]) {
+        const from = s.output.length;
+        yield* s.send(type("disconnect"), enter);
+        yield* s.until(said.at(-1)!);
+        yield* s.show(notice(last));
+        yield* s.until(last);
+        const printed = s.output.slice(from).join("");
+        const rows = cells(printed, 100).lines.map(strip);
+        expect(rows.flatMap((row) => /to you\s+·\s+(.*?)\s*$/u.exec(row)?.[1] ?? [])).toEqual([
+          "Connected here:",
+          ...said,
+        ]);
+        expect(printed).not.toContain("38;2;255;149;146");
+        expect(printed).not.toContain("u000a");
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 it.effect.prop(
   "T9 end, write failure and interruption release every reader and discard drafts",
   { name: identifier },

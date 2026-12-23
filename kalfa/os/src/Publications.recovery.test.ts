@@ -60,7 +60,7 @@ it.effect.prop(
       const count = first.commits.length;
       const dry = yield* w.site();
       w.meet({});
-      yield* w.publish(w.bindingOf(dry, w.request()), w.propose(first.commits));
+      yield* w.publish(w.bindingOf(dry, w.request()), yield* w.propose(first.commits));
       const points = w.calls().length;
       const plans = [
         // Each run takes every second point, and the draw says which half.
@@ -74,7 +74,7 @@ it.effect.prop(
       for (const [n, plan] of plans.entries()) {
         const at = yield* w.site();
         const b = w.bindingOf(at, w.request());
-        const asked = w.propose(first.commits);
+        const asked = yield* w.propose(first.commits);
         w.meet(plan);
         const exit = yield* Effect.exit(w.publish(b, asked));
         expect(pending(exit), JSON.stringify(plan)).toBe(true);
@@ -86,7 +86,7 @@ it.effect.prop(
         // A fix on the open change recovers the same way, at the same kinds of points.
         const second = w.chain(first.after.at(-1), draw.steps.slice(0, 3));
         const fix = w.bindingOf(at, w.request());
-        const push = w.push(second.commits, number, head);
+        const push = yield* w.push(second.commits, number, head);
         w.meet(plan);
         const lost = yield* Effect.exit(w.publish(fix, push));
         // A push has no open, so the last points of a propose may never come.
@@ -97,7 +97,7 @@ it.effect.prop(
       for (const [lost] of w.back.commits.entries()) {
         const at = yield* w.site();
         const b = w.bindingOf(at, w.request());
-        const asked = w.propose(w.back.commits);
+        const asked = yield* w.propose(w.back.commits);
         w.meet({ lose: { at: lost, how: "landed" } });
         expect(pending(yield* Effect.exit(w.publish(b, asked)))).toBe(true);
         yield* whole(w, at, w.back, yield* w.settle(b, asked));
@@ -118,7 +118,7 @@ it.effect.prop(
         for (const how of ["landed", "never", "late"] as const) {
           const at = yield* w.site();
           const b = w.bindingOf(at, w.request());
-          const asked = w.propose(chain.commits);
+          const asked = yield* w.propose(chain.commits);
           w.meet({ lease: "loose", lose: { at: lost, how } });
           expect(pending(yield* Effect.exit(w.publish(b, asked)))).toBe(true);
           const moves = w.movesOf(at.branch);
@@ -155,7 +155,7 @@ it.effect.prop(
           for (const lost of [true, false]) {
             const at = yield* w.site();
             const b = w.bindingOf(at, w.request());
-            const asked = w.propose(commits);
+            const asked = yield* w.propose(commits);
             const want = commits[step]!;
             let found: CommitId | undefined;
             const move = Effect.gen(function* () {
@@ -209,7 +209,7 @@ it.effect.prop(
       for (const kind of ["title", "target", "draft", "two", "newest"] as const) {
         const at = yield* w.site();
         const b = w.bindingOf(at, w.request());
-        const asked = w.propose(commits);
+        const asked = yield* w.propose(commits);
         w.meet({ lose: { at: count, how: "never" } });
         expect(pending(yield* Effect.exit(w.publish(b, asked)))).toBe(true);
         const head = (yield* w.headOf(at.branch))!;
@@ -235,7 +235,7 @@ it.effect.prop(
       // Our own change may lag behind the branch in the look after a lost open. Nobody moved, so the publish waits.
       const at = yield* w.site();
       const b = w.bindingOf(at, w.request());
-      const asked = w.propose(commits);
+      const asked = yield* w.propose(commits);
       w.meet({ lose: { at: count, how: "landed" } });
       expect(pending(yield* Effect.exit(w.publish(b, asked)))).toBe(true);
       w.meet({
@@ -265,7 +265,7 @@ it.effect.prop(
           const start = Effect.gen(function* () {
             const at = yield* w.site();
             const b = w.bindingOf(at, w.request());
-            const asked = w.propose(chain.commits);
+            const asked = yield* w.propose(chain.commits);
             if (lost !== undefined) {
               w.meet({ lose: { at: lost, how } });
               expect(pending(yield* Effect.exit(w.publish(b, asked)))).toBe(true);
@@ -289,7 +289,7 @@ it.effect.prop(
       // While a request is accepted nothing is sent yet: a failed read waits, and a host that says no ends it.
       const held = yield* w.site();
       w.meet({});
-      yield* w.publish(w.bindingOf(held, w.request()), w.propose(chain.commits));
+      yield* w.publish(w.bindingOf(held, w.request()), yield* w.propose(chain.commits));
       const { id, newest } = (yield* w.changesOf(held.branch))[0]!;
       const fix = w.chain(chain.after.at(-1)).commits;
       for (const start of ["propose", "push"] as const) {
@@ -305,7 +305,9 @@ it.effect.prop(
           const exit = yield* Effect.exit(
             w.publish(
               b,
-              start === "push" ? w.push(fix, id.number, newest) : w.propose(chain.commits),
+              start === "push"
+                ? yield* w.push(fix, id.number, newest)
+                : yield* w.propose(chain.commits),
             ),
           );
           return { b, exit };
@@ -344,14 +346,14 @@ it.effect.prop(
       for (let landed = 1; landed <= count; landed++) {
         const at = yield* w.site();
         w.meet({ refuse: { at: landed } });
-        const half = yield* w.publish(w.bindingOf(at, w.request()), w.propose(commits));
+        const half = yield* w.publish(w.bindingOf(at, w.request()), yield* w.propose(commits));
         const head = (yield* w.headOf(at.branch))!;
         expect(half).toEqual(refused("host", head));
         const rest: readonly NewCommit[] = commits.slice(landed);
         // The rest can meet the same losses as a first publish.
         const lost = draw.pick % (rest.length + 1);
         const b = w.bindingOf(at, w.request());
-        const asked = w.propose(rest, head);
+        const asked = yield* w.propose(rest, head);
         w.meet({ lose: { at: lost, how: draw.order ? "landed" : "never" } });
         expect(pending(yield* Effect.exit(w.publish(b, asked)))).toBe(true);
         const { moves } = yield* whole(w, at, chain, yield* w.settle(b, asked));
@@ -363,19 +365,22 @@ it.effect.prop(
       w.meet({});
       const missing = yield* w.publish(
         mistaken,
-        w.propose(commits, w.root, { target: "no-such-branch" }),
+        yield* w.propose(commits, w.root, { target: "no-such-branch" }),
       );
       const reached = (yield* w.headOf(wrong.branch))!;
       expect(missing).toEqual(refused("host", reached));
       expect(yield* w.causeOf(mistaken)).toEqual({ tag: "NoSuchBranch", path: null });
-      const named = yield* w.publish(w.bindingOf(wrong, w.request()), w.propose([], reached));
+      const named = yield* w.publish(
+        w.bindingOf(wrong, w.request()),
+        yield* w.propose([], reached),
+      );
       yield* whole(w, wrong, chain, named);
       // Our change was opened, but the answer could not name it. The next propose goes on with it.
       for (const kind of ["on top", "late", "found"] as const)
         for (const empty of [true, false]) {
           const at = yield* w.site();
           const b = w.bindingOf(at, w.request());
-          const asked = w.propose(commits);
+          const asked = yield* w.propose(commits);
           let head: CommitId | undefined;
           let found: CommitId | undefined;
           const top = Effect.gen(function* () {
@@ -410,7 +415,7 @@ it.effect.prop(
             if (base === found) continue;
             w.meet({});
             expect(
-              yield* w.publish(w.bindingOf(at, w.request()), w.propose(commits, base)),
+              yield* w.publish(w.bindingOf(at, w.request()), yield* w.propose(commits, base)),
             ).toEqual({ _tag: "moved", expected: base, found, head });
             expect(w.sends()).toBe(0);
           }
@@ -418,7 +423,7 @@ it.effect.prop(
           if (kind !== "late") files.set("made", { mode: "100644", text: "theirs" });
           const more = w.chain(files, empty ? [] : draw.steps.slice(0, 2));
           const next = w.bindingOf(at, w.request());
-          const on = w.propose(more.commits, found);
+          const on = yield* w.propose(more.commits, found);
           w.meet({
             lose: {
               at: draw.pick % (more.commits.length + 1),
@@ -432,7 +437,7 @@ it.effect.prop(
       for (const kind of ["title", "target", "draft", "two", "ended", "newest"] as const) {
         const at = yield* w.site();
         w.meet({ refuse: { at: count } });
-        yield* w.publish(w.bindingOf(at, w.request()), w.propose(commits));
+        yield* w.publish(w.bindingOf(at, w.request()), yield* w.propose(commits));
         const head = (yield* w.headOf(at.branch))!;
         const elsewhere = Ref.BranchName.make(at.branch + "-target");
         yield* w.point(elsewhere, w.root);
@@ -451,7 +456,7 @@ it.effect.prop(
           },
         });
         expect(
-          yield* w.publish(w.bindingOf(at, w.request()), w.propose(commits, head)),
+          yield* w.publish(w.bindingOf(at, w.request()), yield* w.propose(commits, head)),
           kind,
         ).toEqual(refused("exists", head));
         expect(w.sends()).toBe(0);
@@ -461,14 +466,16 @@ it.effect.prop(
         for (const rest of [commits, []]) {
           const at = yield* w.site();
           w.meet({ refuse: { at: count } });
-          yield* w.publish(w.bindingOf(at, w.request()), w.propose(commits));
+          yield* w.publish(w.bindingOf(at, w.request()), yield* w.propose(commits));
           const head = (yield* w.headOf(at.branch))!;
           const found =
             kind === "gone" ? undefined : yield* w.foreign([head], write("made", "x"), "theirs");
           yield* w.point(at.branch, found);
           w.meet({});
           const more = rest.length ? [{ message: "more", edit: remove("plain") }] : [];
-          expect(yield* w.publish(w.bindingOf(at, w.request()), w.propose(more, head))).toEqual({
+          expect(
+            yield* w.publish(w.bindingOf(at, w.request()), yield* w.propose(more, head)),
+          ).toEqual({
             _tag: "moved",
             expected: head,
             found: found ?? null,
@@ -479,6 +486,232 @@ it.effect.prop(
             Option.fromUndefinedOr(found),
           );
         }
+    }),
+  depth,
+);
+
+/** A branch that a person pushed: 1 to 4 commits with plain Git, none of them through a publish. */
+const byHand = Effect.fnUntraced(function* (w: World, at: Site) {
+  const chain = w.chain();
+  const base = (yield* w.make(chain.commits, w.root)).at(-1)!;
+  yield* w.point(at.branch, base);
+  return { chain, base };
+});
+/** The rows of one kind that name this branch. */
+const rowsAt = (w: World, { branch }: Pick<Site, "branch">, kind: string) =>
+  Effect.map(w.rowsOf(outcomes), (rows) =>
+    rows.filter(
+      ({ type, body }) =>
+        type === kind && Schema.is(Schema.Struct({ branch: Schema.Literal(branch) }))(body),
+    ),
+  );
+
+// https://github.com/kamp-us/tea-fabrika/issues/4307. Plants: save `asked` with no `claimed` row beside it; open again with no look at the host.
+it.effect.prop(
+  "P2 takeover: one killed at any point or losing any reply ends with one change and one claim, and moves nothing; when a person pushes again before it goes on, their commit stays, it answers `moved`, and there is one change at most",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const dry = yield* w.site();
+      const { base: at0 } = yield* byHand(w, dry);
+      w.meet({});
+      yield* w.publish(w.bindingOf(dry, w.request()), yield* w.propose([], at0));
+      const points = w.calls().length;
+      const plans = [
+        ...Array.from({ length: points }, (_, at) => ({ kill: at })),
+        ...(["landed", "never", "late"] as const).map((how) => ({ lose: { at: 0, how } })),
+      ];
+      for (const plan of plans)
+        for (const again of [false, true]) {
+          const label = JSON.stringify([plan, again]);
+          const at = yield* w.site();
+          const { chain, base } = yield* byHand(w, at);
+          const b = w.bindingOf(at, w.request());
+          const asked = yield* w.propose([], base);
+          w.meet(plan);
+          expect(pending(yield* Effect.exit(w.publish(b, asked))), label).toBe(true);
+          // Nobody else can come in between a saved request and its claim.
+          const saved = yield* rowsAt(w, at, "asked");
+          expect(yield* rowsAt(w, at, "claimed"), label).toHaveLength(saved.length);
+          const answered = yield* rowsAt(w, at, "answered");
+          const theirs = again ? yield* w.foreign([base], write("made", "x"), "theirs") : base;
+          yield* w.point(at.branch, theirs);
+          const answer = yield* w.settle(b, asked);
+          expect(w.movesOf(at.branch), label).toEqual([]);
+          expect(yield* w.headOf(at.branch), label).toBe(theirs);
+          const changes = yield* w.changesOf(at.branch);
+          if (!again || answered.length > 0) {
+            expect(changes, label).toHaveLength(1);
+            expect(answer, label).toMatchObject({
+              _tag: "pushed",
+              change: changes[0]!.id.number,
+              commit: base,
+            });
+            expect(yield* rowsAt(w, at, "claimed"), label).toHaveLength(1);
+            if (!again) yield* w.holds(at.branch, chain);
+            continue;
+          }
+          // Before the takeover was saved the branch is nobody's, so the answer names no commit of this writer.
+          const taken = saved.length > 0;
+          expect(answer, label).toEqual({
+            _tag: "moved",
+            expected: base,
+            found: theirs,
+            head: taken ? base : null,
+          });
+          expect(changes, label).toHaveLength(taken ? 1 : 0);
+          expect(yield* rowsAt(w, at, "claimed"), label).toHaveLength(taken ? 1 : 0);
+        }
+    }),
+  depth,
+);
+
+// Plants: claim in a second transaction, after the one that saves the request; name the base as this writer's commit before the claim is saved;
+// save the takeover as a branch to make.
+it.effect.prop(
+  "P3 takeover: of two processes that take the same pushed branch over, in any order of their steps, one opens the one change and the other is refused",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const dry = yield* w.site();
+      const { base: at0 } = yield* byHand(w, dry);
+      w.meet({});
+      yield* w.publish(w.bindingOf(dry, w.request()), yield* w.propose([], at0));
+      const points = w.calls().length;
+      for (let first = 0; first < points; first++)
+        // The second one goes on to its end, or stops at one of its own steps and ends after the first.
+        for (const stop of [
+          undefined,
+          (first + draw.pick) % points,
+          (3 * first + draw.pick) % points,
+        ]) {
+          const label = JSON.stringify({ first, stop });
+          const at = yield* w.site();
+          const { chain, base } = yield* byHand(w, at);
+          const a = w.bindingOf(at, w.request());
+          const b = w.bindingOf({ ...(yield* w.site()), branch: at.branch }, w.request());
+          const askedA = yield* w.propose([], base);
+          const askedB = yield* w.propose([], base);
+          let step = 0;
+          let inner: number | undefined;
+          let opened = 0;
+          w.meet({
+            before: () =>
+              Effect.gen(function* () {
+                if (inner !== undefined) {
+                  if (inner++ === stop) return yield* Effect.die("killed");
+                  return;
+                }
+                if (step++ !== first) return;
+                inner = 0;
+                yield* Effect.exit(w.publish(b, askedB));
+                opened = (yield* w.changesOf(at.branch)).length;
+                // From here on only the first one's own steps are left.
+                inner = Number.NEGATIVE_INFINITY;
+              }),
+          });
+          yield* Effect.exit(w.publish(a, askedA));
+          const answers = [yield* w.settle(a, askedA), yield* w.settle(b, askedB)];
+          const won = answers.filter(({ _tag }) => _tag === "pushed");
+          const lost = answers.filter(({ _tag }) => _tag !== "pushed");
+          const changes = yield* w.changesOf(at.branch);
+          expect(changes, label).toHaveLength(1);
+          expect(won, label).toMatchObject([{ change: changes[0]!.id.number, commit: base }]);
+          // It claimed nothing, so no commit of the branch is its own to go on from.
+          expect(lost, label).toMatchObject([{ _tag: "refused", head: null }]);
+          // One that asked before the claim and looks after the open is told of the change, which is as true.
+          const whys = opened > 0 ? ["denied", "exists"] : ["denied"];
+          expect(whys, label).toContain(lost[0]?._tag === "refused" && lost[0].why);
+          expect(yield* rowsAt(w, at, "claimed"), label).toHaveLength(1);
+          // The request is saved with the claim or not at all, so the one that lost it saved none.
+          expect(yield* rowsAt(w, at, "asked"), label).toMatchObject([
+            { body: { branchIs: "held" } },
+          ]);
+          expect(w.movesOf(at.branch), label).toEqual([]);
+          yield* w.holds(at.branch, chain);
+        }
+    }),
+  depth,
+);
+
+// Plants: name the base as this writer's commit before the claim is saved.
+it.effect.prop(
+  "P3 takeover: a request too big for a row claims nothing and names no commit, and a target deleted after the look is found by the open, when the branch is this process's",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const at = yield* w.site();
+      const { base } = yield* byHand(w, at);
+      const big = w.bindingOf(at, w.request());
+      const title = "t".repeat(2_000_001);
+      for (let tries = 0; tries < 2; tries++) {
+        w.meet({});
+        expect(yield* w.publish(big, yield* w.propose([], base, { title, turn: "big" }))).toEqual(
+          refused("host"),
+        );
+        expect(w.sends()).toBe(0);
+      }
+      expect(yield* w.causeOf(big)).toEqual({ tag: "TooBig", path: null });
+      expect(yield* rowsAt(w, at, "claimed")).toEqual([]);
+      expect(yield* w.changesOf(at.branch)).toEqual([]);
+
+      const other = { ...(yield* w.site()), branch: at.branch };
+      const late = w.bindingOf(other, w.request());
+      const asked = yield* w.propose([], base);
+      const main = yield* w.headOf(w.main);
+      w.meet({ before: (name) => (name === "open" ? w.point(w.main, undefined) : Effect.void) });
+      expect(yield* w.publish(late, asked)).toEqual(refused("host", base));
+      expect(yield* w.causeOf(late)).toEqual({ tag: "NoSuchBranch", path: null });
+      expect(yield* rowsAt(w, at, "claimed")).toHaveLength(1);
+      yield* w.point(w.main, main);
+      w.meet({});
+      const [thief, own] = [at, other].map((site) => w.bindingOf(site, w.request()));
+      expect(yield* w.publish(thief!, yield* w.propose([], base))).toEqual(refused("denied"));
+      expect(yield* w.publish(own!, yield* w.propose([], base))).toMatchObject({
+        _tag: "pushed",
+        commit: base,
+      });
+      expect(w.movesOf(at.branch)).toEqual([]);
+    }),
+  depth,
+);
+
+// Plant: answer a moved head as our own commit, and go on from it.
+it.effect.prop(
+  "P4 takeover: what a person pushes after it is found by the next write, which answers `moved` and leaves their commits as they are",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      for (let count = 1; count <= 3; count++) {
+        const at = yield* w.site();
+        const { chain, base } = yield* byHand(w, at);
+        w.meet({});
+        expect(
+          yield* w.publish(w.bindingOf(at, w.request()), yield* w.propose([], base)),
+        ).toMatchObject({ _tag: "pushed", commit: base });
+        const [change] = yield* w.changesOf(at.branch);
+        const theirs = [base];
+        for (let n = 0; n < count; n++)
+          theirs.push(yield* w.foreign([theirs.at(-1)!], write("made", "x" + n), "theirs " + n));
+        const found = theirs.at(-1)!;
+        yield* w.point(at.branch, found);
+        const fix = w.chain(chain.after.at(-1)).commits;
+        w.meet({});
+        const push = yield* w.push(fix, change!.id.number, base);
+        expect(yield* w.publish(w.bindingOf(at, w.request()), push)).toEqual({
+          _tag: "moved",
+          expected: base,
+          found,
+          head: base,
+        });
+        expect((yield* w.history(at.branch, base)).map(({ id }) => id)).toEqual(theirs.slice(1));
+        expect(w.movesOf(at.branch)).toEqual([]);
+        expect(yield* w.changesOf(at.branch)).toHaveLength(1);
+      }
     }),
   depth,
 );
@@ -507,12 +740,12 @@ it.effect.prop(
           const at = yield* w.site(parent);
           const holder = whose === "its own" ? at : parent;
           const b = w.bindingOf(at, w.request());
-          const asked = w.propose(commits);
+          const asked = yield* w.propose(commits);
           const parked = yield* Deferred.make<void>();
           w.meet({
             // The pause comes while the request is accepted, or right after a commit.
             after: (name, nth) =>
-              (landed ? name === "write" && nth === landed : name === "trees")
+              (landed ? name === "write" && nth === landed : name === "edit" && nth === 1)
                 ? w.hold("pause", holder)
                 : Effect.void,
             parked: Deferred.succeed(parked, undefined),
@@ -546,7 +779,7 @@ it.effect.prop(
       // An open that never landed is a fresh one again: it waits too, and saves no second try.
       const at = yield* w.site();
       const b = w.bindingOf(at, w.request());
-      const asked = w.propose(commits);
+      const asked = yield* w.propose(commits);
       w.meet({ lose: { at: count, how: "never" } });
       expect(pending(yield* Effect.exit(w.publish(b, asked)))).toBe(true);
       yield* w.hold("pause", at);
@@ -567,7 +800,7 @@ it.effect.prop(
           after: (name, nth) =>
             name === "write" && nth === landed ? Effect.orDie(Effect.asVoid(stop)) : Effect.void,
         });
-        const answer = yield* w.publish(last, w.propose(commits));
+        const answer = yield* w.publish(last, yield* w.propose(commits));
         expect(answer).toEqual(refused("denied", yield* w.headOf(closing.branch)));
         expect(w.sends()).toBe(landed);
         expect(yield* openings(w, last)).toEqual([]);
@@ -576,7 +809,7 @@ it.effect.prop(
       // Nobody can say whether a job is paused once one pause record cannot be read, so its open waits. This comes last: the record stays.
       const unread = yield* w.site();
       const blind = w.bindingOf(unread, w.request());
-      const waits = w.propose(commits);
+      const waits = yield* w.propose(commits);
       w.meet({
         after: (name, nth) =>
           name === "write" && nth === count
@@ -610,7 +843,7 @@ it.effect.prop(
           const parent = yield* w.site();
           const at = yield* w.site(parent);
           const b = w.bindingOf(at, w.request());
-          const asked = w.propose(chain.commits);
+          const asked = yield* w.propose(chain.commits);
           w.meet(
             kind === "landed" || kind === "late"
               ? { lose: { at: count, how: kind } }
@@ -648,7 +881,7 @@ it.effect.prop(
       for (let landed = 0; landed <= count + 1; landed++) {
         const at = yield* w.site();
         const b = w.bindingOf(at, w.request());
-        const asked = w.propose(chain.commits);
+        const asked = yield* w.propose(chain.commits);
         const { fall, rise } = at.process;
         if (landed === 0) yield* fall;
         w.meet({
@@ -673,7 +906,7 @@ it.effect.prop(
       // Down and without access is still down. Access is judged when the process is back.
       const at = yield* w.site();
       const b = w.bindingOf(at, w.request());
-      const asked = w.propose(chain.commits);
+      const asked = yield* w.propose(chain.commits);
       yield* at.process.fall;
       yield* w.grant(w.room, "user", w.them, "Delete");
       w.meet({});
@@ -697,7 +930,7 @@ it.effect.prop(
         for (let landed = 1; landed <= count; landed++) {
           const at = yield* w.site();
           const b = w.bindingOf(at, w.request());
-          const asked = w.propose(chain.commits);
+          const asked = yield* w.propose(chain.commits);
           const { fall, stop, release } = at.process;
           w.meet({
             after: (name, nth) =>
@@ -759,7 +992,7 @@ it.effect.prop(
           const at = yield* w.site(parent);
           const holder = met === "its own pause" ? at : parent;
           const b = w.bindingOf(at, w.request());
-          const asked = w.propose(chain.commits);
+          const asked = yield* w.propose(chain.commits);
           w.meet({});
           const saved = before === "answered" ? yield* w.publish(b, asked) : undefined;
           // All of it comes before this arrival, not during it.

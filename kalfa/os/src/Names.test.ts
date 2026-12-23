@@ -533,11 +533,8 @@ it.live.prop(
       };
       const before = yield* f.settled.pipe(Effect.andThen(f.rows));
       for (const [place, { line }] of Object.entries(places)) {
-        // From a laptop the project answers a finished source with its plain refusal, whoever asks.
         expect(text(yield* line("@scout: told -> @base.note")), place).toMatch(
-          place === "noor's laptop"
-            ? /^The project could not accept this line\.$/u
-            : /^not connected · @scout already finished\./u,
+          /^not connected · @scout already finished\./u,
         );
         const others = [ways["from"]!, ways["to"]!].map((way) => way.line("kite"));
         for (const other of others)

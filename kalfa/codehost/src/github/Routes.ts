@@ -155,6 +155,8 @@ export const ListCheckRuns = GitHub.route("GET /repos/{owner}/{repo}/commits/{re
         status: Schema.Union([UnfinishedRunStatus, Schema.Literal("completed")]),
         // GitHub documents stale, but the pinned OpenAPI leaves it out. ReviewChecks closes the vocabulary.
         conclusion: Schema.Unknown,
+        // Any app writes this. ReviewChecks takes the text out of it, and an odd one never fails the read.
+        output: Schema.optionalKey(Schema.Unknown),
         started_at: Schema.NullOr(CheckTime),
         completed_at: Schema.NullOr(CheckTime),
       }),
@@ -560,17 +562,22 @@ const CheckRun = Schema.Struct({
     ),
   ),
   details_url: Schema.NullOr(Schema.String),
+  output: Schema.optionalKey(Schema.Unknown),
 });
 
+/** The text on a run. An update that leaves it out keeps the text that is there. */
+const output = Schema.optionalKey(Schema.Struct({ title: Schema.String, summary: Schema.String }));
+
 const CheckState = Schema.Union([
-  Schema.Struct({ status: Schema.Literal("queued") }),
+  Schema.Struct({ status: Schema.Literal("queued"), output }),
   Schema.Struct({
     status: Schema.Literal("completed"),
     conclusion: Schema.Literals(["success", "failure", "neutral"]),
+    output,
   }),
 ]);
 
-/** The check IDs and keys on one page of an exact name lookup. */
+/** The check IDs and keys on one page of an exact name lookup, and each run's text, which only says if there is one to clear. */
 export const ListNamedCheckRuns = GitHub.route(
   "GET /repos/{owner}/{repo}/commits/{ref}/check-runs",
   {
@@ -578,7 +585,9 @@ export const ListNamedCheckRuns = GitHub.route(
     query: { check_name: Schema.String, filter: Schema.Literal("all"), per_page: Schema.Int },
     success: Schema.Struct({
       total_count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-      check_runs: Schema.Array(CheckKey),
+      check_runs: Schema.Array(
+        CheckKey.pipe(Schema.fieldsAssign({ output: Schema.optionalKey(Schema.Unknown) })),
+      ),
     }),
   },
 );
@@ -597,7 +606,7 @@ export const CreateCheckRun = GitHub.route("POST /repos/{owner}/{repo}/check-run
   success: CheckRun,
 });
 
-/** Changes an existing check run's state without creating another run. */
+/** Changes an existing check run's state and text without creating another run. */
 export const UpdateCheckRun = GitHub.route(
   "PATCH /repos/{owner}/{repo}/check-runs/{check_run_id}",
   {

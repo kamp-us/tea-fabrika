@@ -1,6 +1,6 @@
 // L2 (ticket 3660) checks every tracked .oxlintrc.json.
 // X1 (ticket 2667), O6 (ticket 3802), I1 (ticket 4082), B1 (ticket 2168), W10 (ticket 1960), P1 (ticket 3551),
-// H9 (ticket 2211) and the Program exit admission (ticket 3981) restrict imports that code-graph cannot see. Each rule
+// H9 (ticket 2211), the Program exit admission (ticket 3981) and M1 (ticket 4573) restrict imports that code-graph cannot see. Each rule
 // lives in the package it guards (decision 2563). The root extends the shared baseline and names no package.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -37,7 +37,8 @@ const O6 = "kalfa/os/.oxlintrc.json";
 const W10 = "kalfa/github/.oxlintrc.json";
 const H9 = "kalfa/agents/.oxlintrc.json";
 const exitAdmission = "kalfa/program/.oxlintrc.json";
-const importGuards = [X1, O6, B1, W10, P1, H9, exitAdmission];
+const M1 = "fabrikalfa/measure/.oxlintrc.json";
+const importGuards = [X1, O6, B1, W10, P1, H9, exitAdmission, M1];
 
 const tracked = (pattern: string) =>
   execFileSync("git", ["ls-files", "--", pattern], { cwd: root, encoding: "utf8" })
@@ -99,6 +100,25 @@ describe("L2: where oxlint's configs sit", () => {
       }
     });
   }
+
+  it("scenario: M1 keeps GitHub's client to the one file that knows its words and the one that joins Layers", () => {
+    expect(decode(read(M1)).overrides).toEqual([
+      {
+        files: ["src/**/*.ts"],
+        excludeFiles: ["src/GitHub.ts", "src/main.ts", "src/*.test.ts", "src/*.test-support.ts"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                { group: ["@kalfa/github", "@kalfa/github/*"], message: expect.any(String) },
+              ],
+            },
+          ],
+        },
+      },
+    ]);
+  });
 
   it("scenario: H9 keeps Ledger, Identity and Program out of the Agents core and harness suite", () => {
     expect(decode(read(H9)).overrides).toEqual([

@@ -455,15 +455,20 @@ it.effect("C3 the check's two lines are read apart, whatever the tool prints aro
     yield* containers.make(s);
     const guest = yield* containers.open(s);
     const read = guest.read(["job"], { bytes: 100, time: Duration.seconds(1) });
-    const command = `exec: printf '${GONE.trim()}'\n`;
+    w.calls.length = 0;
+    yield* read;
+    // The check itself, as the tool was given it. It holds both of our lines.
+    const command = w.calls[0]!.args.find((arg) => arg.includes(GONE.trim()))!;
+    expect(command).toContain(THERE.trim());
     for (const [err, reason] of [
       // The program ran, and then said our line.
       [`half a line ${THERE}${GONE}`, "failed"],
-      [`${command}${THERE}${GONE}`, "failed"],
-      [`${command}half a line ${THERE}${GONE}`, "failed"],
+      [`exec: ${command}\n${THERE}${GONE}`, "failed"],
+      [`exec: ${command}\nhalf a line ${THERE}${GONE}`, "failed"],
       // The check found no rules.
       [`a whole line\n${GONE}`, "rules"],
-      [`${command}${GONE}`, "rules"],
+      // It found none here either, but the tool said our "there" with the command, and that is no proof.
+      [`exec: ${command}\n${GONE}`, "failed"],
     ] as const) {
       w.breakAt((step) => (step === "program" ? { code: 97, by: "tool", err } : undefined));
       expect((yield* Effect.flip(read)).reason, err).toBe(reason);
@@ -598,7 +603,9 @@ it.effect.prop(
         if (!there.volume && (there.container || call === "open")) {
           expect(answer).toMatchObject({ _tag: "Failure" });
           expect((yield* refusal(containers[call](s))).reason).toBe("lost");
-          expect(w.steps().every((step) => step.startsWith("list"))).toBe(true);
+          // Two calls, and each looked once for the image, which tells a lost volume from a wrong data folder.
+          expect(w.steps().filter((step) => !step.startsWith("list"))).toEqual(["image", "image"]);
+          expect(ids()).toEqual(before);
           continue;
         }
         expect(answer).toMatchObject({ _tag: "Success" });
@@ -786,6 +793,55 @@ it.effect(
         yield* containers.remove(s);
         for (const kind of KINDS) expect([...w.things[kind].keys()]).toEqual([other.name]);
       }
+    }),
+);
+
+const OTHER = `sha256:${"cd".repeat(32)}`;
+/** What `image inspect` finds when a removal asks for today's image, and whether that is the image. */
+const IMAGES: ReadonlyArray<
+  readonly [name: string, today: string, reply: (usual: () => Reply) => Reply, there: boolean]
+> = [
+  ["there", DIGEST, (usual) => usual(), true],
+  // The three were made with the old image, and that one is not here any more.
+  ["built anew", OTHER, (usual) => ({ code: 0, out: out(usual()).replace(DIGEST, OTHER) }), true],
+  ["gone", DIGEST, () => ({ code: 1 }), false],
+  ["of another digest", OTHER, (usual) => usual(), false],
+  ["no JSON", DIGEST, () => ({ code: 0, out: "image" }), false],
+  ["never told", DIGEST, () => "hang", false],
+];
+const SETS = [0, 1, 2, 3, 4, 5, 6, 7].map((set) => KINDS.filter((_, at) => set & (1 << at)));
+it.effect.each(
+  SETS.flatMap((left) =>
+    IMAGES.map(([image, today, reply, there]) => ({
+      left,
+      name: left.join(", ") || "nothing",
+      image,
+      today,
+      reply,
+      there,
+    })),
+  ),
+)(
+  "C5 remove is unsure only where it finds none of the three and not the image: $name left, the image $image",
+  ({ left, today, reply, there }) =>
+    Effect.gen(function* () {
+      const w = world();
+      const s = spec();
+      const containers = yield* w.make();
+      yield* containers.make(s);
+      for (const kind of KINDS) if (!left.includes(kind)) w.things[kind].delete(s.name);
+      w.breakAt((step, usual) => (step === "image" ? reply(usual) : undefined));
+      const remove = inTime(containers.remove({ ...s, image: `test/agent:1@${today}` }));
+      w.calls.length = 0;
+      expect(yield* remove).toBe(left.length > 0 || there ? "gone" : "unsure");
+      // What was there says that this is the right folder, so nobody asks for the image.
+      expect(w.steps().slice(3)).toEqual(
+        left.length > 0 ? left.map((kind) => `delete ${kind}`) : ["image"],
+      );
+      for (const kind of KINDS) expect(w.things[kind].size, kind).toBe(0);
+      // Now nothing is left, whatever was there before.
+      expect(yield* remove).toBe(there ? "gone" : "unsure");
+      expect(w.children()).toBe(0);
     }),
 );
 

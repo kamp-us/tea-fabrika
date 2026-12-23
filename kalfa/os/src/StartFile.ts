@@ -167,7 +167,14 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
     versions,
     programs: Array.from(versions.keys()),
     tree,
-    packs: registered,
+    /** Each pack by the name of its room in `/packs`. */
+    packs: new Map(
+      registered.flatMap((pack) =>
+        pack.changes.flatMap(({ parent, entry }) =>
+          parent === "packs" && entry.kind === "room" ? [[entry.name, pack] as const] : [],
+        ),
+      ),
+    ),
   };
 });
 export type Installation = Effect.Success<ReturnType<typeof prepareStartup>>;

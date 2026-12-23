@@ -1,4 +1,3 @@
-import { unserved } from "@kalfa/fabsh";
 import { ProjectId } from "@kalfa/identity";
 import { child, EntryId, EntryName, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
@@ -6,12 +5,13 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Equal, Predicate, Result, Schema, type Scope, Semaphore } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { lend } from "./Bindings.ts";
-import { cannotAnswer, serves } from "./Checked.ts";
+import { cannotFill, lend } from "./Bindings.ts";
 import { unaccepted } from "./Defaults.ts";
 import { reopened } from "./Ending.ts";
 import { guardFor, type Starts } from "./Execution.ts";
 import { type Checked, namedBy } from "./Given.ts";
+import { gives, memberOf, misfit, optionalOf } from "./NeedParts.ts";
+import { type Provider, serving, suppliedIn } from "./Needs.ts";
 import { type Absent, down, lost } from "./ProjectLines.ts";
 import { runsPlain, runsWith } from "./RunsWith.ts";
 import { onlyStarts } from "./ScriptRunner.ts";
@@ -46,21 +46,7 @@ type Book = ReturnType<typeof book>;
 const readOnly = ({ get, head, read }: Transaction) => ({ get, head, read });
 const refused = (name: Name, reason: string) => ({ _tag: "refused", name, reason }) as const;
 type Need = Program.Declaration["needs"][number];
-type Provider = Program.Provider<Program.Operation>;
-/** A declaration keeps its own copy of each contract, so an author's object is the same operation by its fields. */
-const serving = (value: unknown, { contract }: Need): value is Provider =>
-  Predicate.hasProperty(value, "call") &&
-  typeof value.call === "function" &&
-  Predicate.hasProperty(value, "contract") &&
-  Object.entries(contract).every(
-    ([field, wanted]) =>
-      Predicate.hasProperty(value.contract, field) && Equal.equals(value.contract[field], wanted),
-  );
-/** The project's own service for a need. */
-const supplied = ({ services }: Host, need: Need) => {
-  const own = services && Context.getOrUndefined(services, need.service);
-  return serving(own, need) ? own : undefined;
-};
+const supplied = ({ services }: Host, need: Need) => suppliedIn(services, need);
 /** Who answers a need: the process the line chose, or the project. One never stands in for the other. */
 const providerOf = (host: Host, choice: Choice, need: Need) => {
   const { role } = need.contract;
@@ -108,61 +94,6 @@ function granted(tx: Transaction, host: Host, c: Pick<Choice, "program" | "room"
   return entry && entry.source.room === c.room && entry;
 }
 type Members = Readonly<Record<string, Program.Operation>>;
-/** Everything a program could find on a provider beside its contract and its call, on its class too. */
-function membersOf(value: object) {
-  const found = new Set<PropertyKey>();
-  for (let at = value; at && at !== Object.prototype; at = Object.getPrototypeOf(at))
-    for (const key of Reflect.ownKeys(at))
-      if (key !== "contract" && key !== "call" && (key !== "constructor" || at === value))
-        found.add(key);
-  return found;
-}
-const memberOf = (provider: Provider, key: PropertyKey): unknown => Reflect.get(provider, key);
-const gives = (value: unknown, contract: Program.Operation): value is Provider =>
-  Predicate.hasProperty(value, "contract") &&
-  value.contract === contract &&
-  Predicate.hasProperty(value, "call") &&
-  typeof value.call === "function";
-/** The optional members this project has of a need's service: those its host names, or else the listed ones its own service has. */
-function optionalOf(host: Host, need: Need): Readonly<Record<string, Program.Operation>> {
-  const own = supplied(host, need);
-  return (
-    host.optional?.get(need.service.key) ??
-    Object.fromEntries(
-      Object.entries(need.optional ?? {}).filter(
-        ([key, contract]) => own && gives(memberOf(own, key), contract),
-      ),
-    )
-  );
-}
-/**
- * Why a provider's optional members cannot be passed on, or none when they can: they are the ones the host offers, and the ones the program
- * lists. Any other would be lost to the program without a word. An installed program lists the host's own contracts. A replacement is another
- * build with contracts of its own, so its provider's members have those, as its operation does.
- */
-function misfit(host: Host, need: Need, provider: Provider, installed: boolean) {
-  const { contract, optional } = need;
-  const offered = new Map<PropertyKey, Program.Operation>(Object.entries(optionalOf(host, need)));
-  const listed = new Map<PropertyKey, Program.Operation>(Object.entries(optional ?? {}));
-  const told = (key: PropertyKey, how: string) =>
-    `The provider for ${JSON.stringify(contract.role)} ${how}: ${JSON.stringify(String(key))}.`;
-  for (const key of new Set([...offered.keys(), ...membersOf(provider)])) {
-    const member = memberOf(provider, key);
-    const offer = offered.get(key);
-    const wanted = listed.get(key);
-    if (member === undefined && !offer) continue;
-    if (member === undefined) return told(key, "is missing a part this project offers");
-    if (
-      !offer ||
-      !wanted ||
-      (installed && wanted !== offer) ||
-      !gives(member, wanted) ||
-      membersOf(member).size > 0
-    )
-      return told(key, "has a part this project does not know");
-  }
-  return undefined;
-}
 /** Whether the project may start a program and go on with it, its providers' optional members aside. */
 function permits(tx: Transaction, host: Host, c: Choice) {
   const entry = granted(tx, host, c);
@@ -491,7 +422,12 @@ function choose(
       const { role, chosen: named } = need;
       if (!named) {
         const own = declared.filter(({ contract }) => contract.role === role);
-        if (own.length && own.every((item) => supplied(host, item))) continue;
+        // The project answers a step's need. A role that the script itself names is a process, which only a line starts. One that a
+        // caller filled with a step of its own asks nobody.
+        const byName = plan?.uses.some(
+          (use) => !("need" in use) && use.role === role && use.choice._tag === "outstanding",
+        );
+        if (!byName && own.length && own.every((item) => supplied(host, item))) continue;
         const there = definitions.has(need.name) || downOf(tx, host, saved, reviewed, need.name);
         if (!there || visiting.has(need.name))
           return refused(
@@ -507,38 +443,14 @@ function choose(
       }
       // The first dispatch may be a grandchild of this provider.
       const target = "dispatch" in provider ? definitions.get(need.name)! : provider;
-      const actor = plan?.actors.get(need.role);
-      const differs =
-        actor &&
-        (actor.registration !== target.program
-          ? "program"
-          : actor.room !== target.room
-            ? "room"
-            : actor.version !== target.version && "version");
-      // A script's own role means the project's program, unless the line's `with` chose another one.
-      if (differs && !need.chosen)
-        return refused(
-          name,
-          `Role "${need.role}" of this script means one program, and @${need.name} is not it. What differs: ${differs}.`,
-        );
+      const { program: registration, version, room } = target;
+      const declaration = entryOf(host, target)?.declaration;
+      const found = { registration, version, room, declaration };
+      // Every operation a nested step needs of this role, before anything starts.
+      const wrong = plan && cannotFill(plan, need.role, need.name, found, need.chosen);
+      if (wrong) return refused(name, wrong);
       // Saved also when both are the same now: the project may name another one before the script first runs.
       if (need.chosen && plan) chosen.push(need.role);
-      // Every operation a nested step needs of this role, before anything starts.
-      const { program: registration, version } = target;
-      const declaration = entryOf(host, target)?.declaration;
-      for (const use of plan?.uses ?? []) {
-        // The project's own program was checked with the script.
-        if (differs && "defaults" in use && use.role === need.role)
-          for (const asked of use.defaults ?? []) {
-            const why = cannotAnswer(asked, need.name, declaration);
-            if (why) return refused(name, why);
-          }
-        if (!("need" in use) || use.role !== need.role || use.choice._tag !== "outstanding")
-          continue;
-        const served = serves(use, { declaration, registration, version });
-        if (Result.isFailure(served))
-          return refused(name, unserved(use, need.name, served.failure));
-      }
       const none =
         plan &&
         unaccepted(tx, plan.uses, Object(def.args), need.role, need.name, {

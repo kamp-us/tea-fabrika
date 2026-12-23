@@ -1,4 +1,4 @@
-// Room words are no part of an event's contract, so they never hold a live service back from its next version (ticket 4350). The other laws of a
+// A program's own words are no part of its contract, so they never hold a live service back from its next version (ticket 4350). The other laws of a
 // version change run in `@kalfa/os`.
 import { expect, it } from "@effect/vitest";
 import { Effect, Result, Schema } from "effect";
@@ -113,6 +113,24 @@ it.effect("C3 words on an event with a check are left out as well", () =>
     // A later check comes after the words.
     const later = () => said(own()).check(Schema.isMaxProperties(3));
     expect(yield* move(later(), later())).toBe("selected");
+  }),
+);
+
+// A program can put one schema on an output and in an event. Plant: keep what it says it waits for in the comparison.
+it.effect("C5 a version that changes only what it says it waits for is selected", () =>
+  Effect.gen(function* () {
+    const waits = (schema: Schema.Codec<unknown, unknown>, text = "a push") =>
+      Program.sayWait(schema, () => [text]);
+    const nested = (schema: Schema.Codec<unknown, unknown>) => Schema.Struct({ inner: schema });
+    for (const at of [plain, () => said(plain()), () => plain().check(Schema.isMaxProperties(3))])
+      for (const inside of [(one: Schema.Codec<unknown, unknown>) => one, nested]) {
+        expect(yield* move(inside(waits(at())), inside(waits(at())))).toBe("selected");
+        expect(yield* move(inside(waits(at())), inside(waits(at(), "a person")))).toBe("selected");
+        expect(yield* move(inside(at()), inside(waits(at())))).toBe("selected");
+        expect(yield* move(inside(waits(at())), inside(at()))).toBe("selected");
+      }
+    const text = Schema.Struct({ count: Schema.String });
+    expect(yield* move(waits(plain()), waits(text))).toBe("refused");
   }),
 );
 
