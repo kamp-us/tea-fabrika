@@ -171,7 +171,13 @@ export function installation(
           Effect.flatMap(({ is }) => is),
           Effect.catchDefect(() => Effect.succeedNone),
         );
-      if (Option.isNone(saved)) return undefined;
+      if (Option.isNone(saved)) {
+        // Never the cause: it can hold what the job saved.
+        yield* Effect.logWarning("A job's saved record cannot be read").pipe(
+          Effect.annotateLogs({ process: start.process, id: start.id }),
+        );
+        return undefined;
+      }
       begun = saved.value !== undefined;
     }
     const roles = new Set(open.filter((use) => !(begun && "once" in use)).map((use) => use.role));
