@@ -17,7 +17,7 @@ import type { Repository } from "@kalfa/git/Repository";
 import * as GitSettings from "@kalfa/git/Settings";
 import { Path, TreeId } from "@kalfa/git/Tree";
 import type { Sender } from "@kalfa/identity";
-import { EntryId, Ledger, Revision, StorageFailed } from "@kalfa/ledger";
+import { child, EntryId, EntryName, Ledger, Revision, StorageFailed } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { AcceptedEdits, BranchHosts, ChangeHosts, type ControlAuthority, Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
@@ -144,6 +144,26 @@ export const editsOf = (git: Repository["Service"], known: readonly Accepted[] =
     }),
   };
 };
+/**
+ * Saves the newest accepted edit as `edit` and `verify` save one, for a project whose own `find` reads the rows. That real rows look like
+ * these is what N12 in `AcceptedEdits.integration.test.ts` shows. No ticket is asked about here, so the row of the request is left out.
+ */
+export const saveNewest = Effect.fnUntraced(function* (
+  ledger: Ledger["Service"],
+  { all }: ReturnType<typeof editsOf>,
+) {
+  const { job, turn, edit, parent, commits } = all().at(-1)!;
+  const { tree } = commits.at(-1)!;
+  const rows = {
+    accepted: { request: edit, edit: { job, turn, request: edit, parent, commits, tree } },
+    verified: { request: EntryId.make("check-" + edit), edit },
+  };
+  for (const [type, row] of Object.entries(rows))
+    yield* ledger.append("edits/" + project, child(EntryName.make(type), row.request), {
+      type,
+      body: { _tag: type, ...row },
+    });
+});
 const builder = new Commit.Signature({
   name: "builder",
   email: "builder@local.invalid",

@@ -9,8 +9,10 @@ import type * as reader from "@kalfa/fabrika/work/read_change_request";
 import type { AcceptedEdits, BranchHosts, ChangeHosts, QueueHosts } from "@kalfa/os";
 import type { Context, Effect, Layer, Scope } from "effect";
 
+import type { installDelivery } from "./Delivery.ts";
 import type { Place, projectHosts } from "./LocalHosts.ts";
 import type { localPrograms } from "./LocalPrograms.ts";
+import type { buildPacks } from "./Packs.ts";
 
 // Plant: add `PostCheckWriter` to the layer.
 it("T1 type: the project gets five hosts, none of which writes a check, sets a rule, adds a review or merges", () => {
@@ -39,8 +41,16 @@ it("T1 type: a runner gets the ports of the four programs and no host, and needs
   expectTypeOf<Effect.Services<Services>>().toEqualTypeOf<Scope.Scope>();
 });
 
-// Plant: provide `AcceptedEdits` inside `localPrograms`.
-it("T1 type: whoever installs the programs of a project says which accepted edits a sender may name", () => {
-  type Needs = Effect.Services<ReturnType<typeof localPrograms>>;
-  expectTypeOf<Extract<Needs, AcceptedEdits>>().toEqualTypeOf<AcceptedEdits>();
+// Plants: ask the caller for `AcceptedEdits` again; take one as an argument.
+it("T1 type: whoever installs the programs of a project cannot say which accepted edits a sender may name, since the project's own rows do", () => {
+  type Install = typeof localPrograms;
+  type Needs = Effect.Services<ReturnType<Install>>;
+  expectTypeOf<Extract<Needs, AcceptedEdits>>().toEqualTypeOf<never>();
+  expectTypeOf<Parameters<Install>>().toEqualTypeOf<
+    [
+      pack: Effect.Success<ReturnType<typeof buildPacks>>,
+      place: Place,
+      relationships: Parameters<typeof installDelivery>[1]["relationships"],
+    ]
+  >();
 });
