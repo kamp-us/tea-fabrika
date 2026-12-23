@@ -25,21 +25,22 @@ works, and takes the exact contents of that worktree back out.
 
 ## Where each call runs
 
-| Call    | Runs                   | Git  | Answers                                                                            |
-| ------- | ---------------------- | ---- | ---------------------------------------------------------------------------------- |
-| `seed`  | where your store is    | 2.38 | One commit and its files as a pack, `Uint8Array`, with none of the history before. |
-| `open`  | where the worktree is  | 2.41 | Nothing: the folder is then a worktree on that commit.                             |
-| `take`  | where the worktree is  | 2.41 | The bundle, `Uint8Array`.                                                          |
-| `check` | in your own repository | 2.38 | The `Snapshot`.                                                                    |
+| Call     | Runs                   | Git  | Answers                                                                            |
+| -------- | ---------------------- | ---- | ---------------------------------------------------------------------------------- |
+| `seed`   | where your store is    | 2.38 | One commit and its files as a pack, `Uint8Array`, with none of the history before. |
+| `open`   | where the worktree is  | 2.41 | Nothing: the folder is then a worktree on that commit.                             |
+| `take`   | where the worktree is  | 2.41 | The bundle, `Uint8Array`.                                                          |
+| `check`  | in your own repository | 2.38 | The `Snapshot`.                                                                    |
+| `strays` | where the worktree is  | none | Whether the worktree's repository has something beside `work`, `boolean`.          |
 
 `Git` is the oldest version a call works with. The two sides can have different ones: a bundle or a pack of a newer git
 reads on an older one. The image of `@kalfa/container` brings Debian 13's git, 2.47. Where the worktree is, a git older
 than 2.41 makes `open` and `take` fail with the read's own failure: they never go on with the attributes of the files in
 force.
 
-The first three run one fixed `sh` script each, through a `Read` you give. `seed` needs `/usr/bin/env`, `/bin/sh` and git.
+All but `check` run one fixed `sh` script each, through a `Read` you give. `seed` needs `/usr/bin/env`, `/bin/sh` and git.
 The place of the worktree also needs `find`, `sed`, `tr`, `dd`, `sort`, `comm`, `cmp`, and the plain ones such as `cp`,
-`cat`, `ls` and `wc`.
+`cat`, `ls` and `wc`. `strays` alone needs `/usr/bin/env`, `/bin/sh`, `find` and `sed`.
 
 ## `Read<E>`
 
@@ -98,6 +99,27 @@ no text of git.
 
 It moves no ref. Point one at the last commit to keep it. A check that fails after its fetch can leave objects with no ref
 on them, which git removes in time.
+
+## `strays(read, { folder, limit })`
+
+`Effect<boolean, E | Refused>`
+
+`strays` says whether the worktree's repository has a branch, a tag or a stash beside `work`. A snapshot does not show
+them. Ask it before you delete a worktree. It reads the refs as files, runs no git, and never answers with a name.
+
+| In `.git`                                                                                                                            | Answer                      |
+| ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------- |
+| Any ref but `refs/heads/work`, loose or packed: a branch, a tag, a stash, notes, a replace ref, a remote ref                         | `true`                      |
+| A second worktree, also one on no branch                                                                                             | `true`                      |
+| What git leaves by itself: `HEAD`, `ORIG_HEAD`, `FETCH_HEAD`, the logs, a name that ends with `.lock`, an empty folder               | `false`                     |
+| A `commondir` or a `reftable`, a link in the place of `refs`, `refs/heads`, `packed-refs` or `worktrees`, or a folder it cannot read | `Refused` with `"worktree"` |
+
+- A ref counts even when it points at a commit you have. The program wrote it, so nothing is concluded from it, and a
+  forgotten empty branch gives `true` too.
+- A commit that only the log still names does not count: a deleted branch, or a reset.
+- It looks at `refs`, `packed-refs` and `worktrees` alone. It does not see a commit that only the repository of a
+  submodule in `.git/modules` holds, or one that only a ref straight in `.git` names, such as `SAVED_HEAD`.
+- `take` can answer for a worktree with a `commondir`, whose refs are in another repository. `strays` refuses it.
 
 ## `Snapshot`
 

@@ -1,4 +1,4 @@
-// The three fixed scripts that `Worktree` runs where a repository or a worktree is, and the command that runs one, all internal to the package. They need `env`, `sh`, git and the
+// The four fixed scripts that `Worktree` runs where a repository or a worktree is, and the command that runs one, all internal to the package. They need `env`, `sh`, git and the
 // small programs a slim image has, and no word that only bash knows. Every value comes in as an argument, and nothing they say on stderr is kept.
 import type { NonEmptyReadonlyArray } from "effect/Array";
 
@@ -170,8 +170,46 @@ B=$(wc -c <"$T/bundle") || stop worktree
 cat -- "$T/bundle"
 `;
 
+/**
+ * Prints one line of `strayed`, or the first one of `stopped`: whether the repository of a worktree names work beside the branch `work`. Argument: the folder.
+ *
+ * **Details**
+ *
+ * It runs no git and reads the refs as files, loose and packed, so it needs no pin of the attributes. The agent wrote each name and each ref, so none is printed, and nothing is concluded from the commit a ref names. A place that git would follow to other refs, and one that cannot be read whole, stops it. A name that ends with `.lock` is never a ref: a git that was killed leaves one.
+ */
+export const STRAYS = String.raw`${start("")}
+say() {
+  printf 'kalfa: %s\n' "$1"
+  exit 0
+}
+there() { [ -e "$1" ] || [ -L "$1" ]; }
+# Whether find lists anything. Root may read a closed folder and no other account may, so its mode is asked for and not left to a failure.
+some() { list=$(find "$@") || say worktree; [ -n "$list" ]; }
+
+folder "$1" && folder "$1/.git" && cd -- "$1/.git" && folder refs && folder refs/heads || say worktree
+if there commondir || there reftable; then say worktree; fi
+set -- refs
+if there worktrees; then
+  folder worktrees || say worktree
+  set -- refs worktrees
+fi
+if some "$@" -type d ! -perm -500; then say worktree; fi
+
+if there packed-refs; then
+  file packed-refs || say worktree
+  # The number of the first line that is not the header, not the commit a tag leads to and not the ref work.
+  line=$(sed -n -e '1{/^#/d;}' -e '/^\^/d' -e '/^[0-9a-f]\{40\} refs\/heads\/work$/d' -e '=' -e q packed-refs) || say worktree
+  [ -z "$line" ] || say strays
+fi
+if some "$@" \( -path 'worktrees/*' -o ! -type d ! -name '*.lock' ! \( -path refs/heads/work -type f \) \); then say strays; fi
+say none
+`;
+
 /** Why a take stopped, each by the exact line it prints in place of a bundle. No bundle starts like one. */
 export const stopped = { worktree: "kalfa: worktree\n", size: "kalfa: size\n" } as const;
+
+/** What `STRAYS` found, each by the exact line it prints. */
+export const strayed = { none: "kalfa: none\n", some: "kalfa: strays\n" } as const;
 
 // Where the scripts look for programs. A Mac's own git can be old, so the folder of Homebrew comes first.
 const PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin";

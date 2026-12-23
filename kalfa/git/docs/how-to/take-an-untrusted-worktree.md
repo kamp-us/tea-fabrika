@@ -45,6 +45,8 @@ const work = Effect.gen(function* () {
 
 Then point a ref of yours at the last commit with `moveRef`, so git keeps the commits.
 
+Before you delete a worktree, ask `Worktree.strays(there, { folder, limit })` whether it has a branch, a tag or a stash beside `work`: a snapshot does not show them.
+
 `Refused` is about the worktree, so the same take gives it again: tell the program, or give up. One case is not: a full
 disk under `scratch` gives `"worktree"` too, so look there first when it makes no sense. The read's own failure, and
 `GitUnavailable` and `TimedOut` from `check`, are most often about the machines, so you can try again, but only a few
