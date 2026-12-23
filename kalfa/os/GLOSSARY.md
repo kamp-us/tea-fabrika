@@ -309,7 +309,8 @@ _Avoid_: admission (the check behind every write), approval, grant
 
 **Payer**:
 The human whose computer runs a paid turn and whose account pays for it. Only the payer's own computer asks for that
-turn's **paid start** and reports its cost.
+turn's **paid start** and reports its cost. For an agent summoned on the project's computer, the project's computer asks,
+and the payer is still the agent's owner.
 _Avoid_: owner, starter, asker
 
 **Turn cost**:

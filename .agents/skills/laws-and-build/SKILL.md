@@ -48,7 +48,7 @@ Run [local checks](../../../AGENTS.md#checks) and each new law file at full dept
 reads (`KALFA_QUALITY_VITEST_DEPTH=full` for the shared helper). After a speed fix rerun at full depth
 and repeat the plant. Follow the host limits above. The [full workflow](../../../.github/workflows/scheduled.yaml)
 covers integration and dead exports in the root workspace. A green pull request or queue cannot prove those ran, except
-the integration tests [`check.yaml`](../../../.github/workflows/check.yaml) plans for a pull request.
+the integration tests [`check.yaml`](../../../.github/workflows/check.yaml) plans for that run.
 
 After a dependency patch meets a new package on merge, check that `pnpm install` records the patch on new
 entries and leaves the lockfile stable on a second run. Verify the frozen install.
