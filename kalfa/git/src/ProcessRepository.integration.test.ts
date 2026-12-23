@@ -1964,9 +1964,10 @@ it.effect(
   MERGES_TIMEOUT,
 );
 
-// Plant (I19): start the older way in the caller's folder. Red on a real git before 2.41 alone: a newer one takes the attributes from the empty tree wherever it starts.
+// Plant (I19): start the older way in the caller's folder, red on a real git 2.39; start the merge with --merge-base there, red on a real git 2.40, as `PATH` or as
+// `KALFA_REFERENCE_PATH`. Git 2.41 and newer take the attributes from the empty tree wherever they start.
 it.effect(
-  "I19 the start folder does not matter: a clash is a conflict whether or not the repository says it is bare, and whatever .gitattributes the folder holds that the program was started in",
+  "I19 the start folder does not matter, with --merge-base or the older way: a clash is a conflict whether or not the repository says it is bare, and whatever .gitattributes the folder holds that the program was started in",
   () =>
     Effect.gen(function* () {
       const dir = yield* bareRepository;

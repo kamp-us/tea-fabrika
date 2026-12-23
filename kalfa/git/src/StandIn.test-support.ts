@@ -328,7 +328,7 @@ export const gitTable =
       case "rev-parse":
         return {
           code: 0,
-          stdout: call.rest.includes("--is-shallow-repository") ? "false\n" : ".\n",
+          stdout: call.rest.includes("--is-shallow-repository") ? "false\n" : "/work/repo.git\n",
         };
       case "cat-file": {
         if (!call.rest.includes("--batch-check")) {

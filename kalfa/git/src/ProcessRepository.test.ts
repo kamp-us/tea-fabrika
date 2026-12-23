@@ -41,7 +41,8 @@ import {
   MERGE_PINS,
   PINNED,
   startConfigs,
-  START,
+  startOf,
+  GIT_DIR,
   encoder,
   treeIdFrom,
 } from "./ProcessRepository.test-support.ts";
@@ -678,7 +679,7 @@ const upper = Arbitrary.array(
 
 // Plant: `extendEnv: true`; drop `--no-replace-objects`; drop `merge.renames=true` from the start of the commands.
 it.effect.prop(
-  "P5 git's environment: every command has the same arguments' start with the three merge pins, extendEnv false, and only PATH and the pinned set",
+  "P5 git's environment: every command has the same arguments' start with the three merge pins, a merge on the full path git printed and every other command on the path given, extendEnv false, and only PATH and the pinned set",
   {
     a: commitIdArb,
     path: wordArb,
@@ -725,7 +726,7 @@ it.effect.prop(
       for (const call of seen) {
         expect(call.args.slice(0, 2), `${call.verb}: the start`).toEqual([
           "--no-replace-objects",
-          `--git-dir=${PATH}`,
+          `--git-dir=${call.verb === "merge-tree" ? GIT_DIR : PATH}`,
         ]);
         expect(startConfigs(call.args), `${call.verb}: the merge pins`).toEqual(
           expect.arrayContaining(MERGE_PINS),
@@ -888,7 +889,7 @@ it.effect.prop(
         expect(
           (yield* stand.calls).map((seen) => seen.args),
           `${name}: every command, in order`,
-        ).toEqual([...OPEN, ...expected].map((rest) => [...START, ...rest]));
+        ).toEqual([...OPEN, ...expected].map((rest) => [...startOf(rest[0]), ...rest]));
       }
     }),
   { arbitrary: { runs: 100, seed: 119120 } },

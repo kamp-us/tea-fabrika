@@ -33,7 +33,7 @@ export const PATH = "repo.git";
 // The layer needs a file system for the folder a fetch makes. No law here fetches, so one that does nothing stands in.
 export const NO_DISK = FileSystem.layerNoop({});
 
-/** The full path that the stand-in's git prints of its git directory, for a law whose merge needs one. */
+/** The full path that the stand-in's git prints of its git directory. Every merge is on it. */
 export const GIT_DIR = "/work/repo.git";
 
 /**
@@ -85,7 +85,7 @@ export const script =
       case "rev-parse":
         return {
           code: 0,
-          stdout: call.rest.includes("--is-shallow-repository") ? "false\n" : ".\n",
+          stdout: call.rest.includes("--is-shallow-repository") ? "false\n" : `${GIT_DIR}\n`,
         };
       case "cat-file":
         return call.rest.includes("--batch-check")
@@ -195,16 +195,23 @@ const startAt = (path: string): ReadonlyArray<string> => [
 
 export const START = startAt(PATH);
 
+/** What a command starts with, by its verb: a merge is on the full path that git printed, and every other command on the path the layer was given. */
+export const startOf = (verb: string | undefined): ReadonlyArray<string> =>
+  verb === "merge-tree" ? startAt(GIT_DIR) : START;
+
 const MERGE_TREE = ["merge-tree", "--write-tree", "--no-messages", "--name-only", "-z"];
 
-/** The arguments of a merge: with the base by its flag on git 2.40 and newer, and below it on the full path, with no flag that such a git refuses. */
+/** The arguments of a merge, on the full path: with the base by its flag on git 2.40 and newer, and below it with no flag that such a git refuses. */
 export const mergeArgs = (
   flagged: boolean,
   merge: { readonly mergeBase: string; readonly ours: string; readonly theirs: string },
-): ReadonlyArray<string> =>
-  flagged
-    ? [...START, ...MERGE_TREE, `--merge-base=${merge.mergeBase}`, merge.ours, merge.theirs]
-    : [...startAt(GIT_DIR), ...MERGE_TREE, merge.ours, merge.theirs];
+): ReadonlyArray<string> => [
+  ...startAt(GIT_DIR),
+  ...MERGE_TREE,
+  ...(flagged ? [`--merge-base=${merge.mergeBase}`] : []),
+  merge.ours,
+  merge.theirs,
+];
 
 export const ZEROS = "0".repeat(40);
 

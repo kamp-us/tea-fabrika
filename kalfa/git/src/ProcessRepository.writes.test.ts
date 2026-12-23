@@ -622,10 +622,10 @@ const endingReply = (ending: (typeof ENDINGS)[number], tree: string): Reply => {
 };
 
 // Plant: compare the version as text, so 2.100 and 10.0 read as older; take the older way on no git or below 2.41; open on 2.38; keep the graft file
-// after a failure, or after an interrupt; leave out the base's own line, a side's line, or `GIT_SHALLOW_FILE`; start the older way in the caller's folder;
-// give it theirs and then ours.
+// after a failure, or after an interrupt; leave out the base's own line, a side's line, or `GIT_SHALLOW_FILE`; start the older way, or the merge
+// with --merge-base, in the caller's folder; give the second the path the layer was given; ask for no usable path below 2.40 alone; give the older way theirs and then ours.
 it.effect.prop(
-  "P13 the version for merges: every git a layer opens on merges, and 2.38 is the newest it does not open on; 2.39 runs merge-tree without --merge-base, from /, with a graft file that names the base as the only parent of each side, and git 2.40 and newer runs merge-tree --merge-base as before",
+  "P13 the version for merges: every git a layer opens on merges, and 2.38 is the newest it does not open on; every merge starts in /, on the full path of the git directory, and none runs when git printed no usable path; 2.39 runs merge-tree without --merge-base, with a graft file that names the base as the only parent of each side, and git 2.40 and newer runs merge-tree --merge-base",
   { major: int(2, 12), minor: int(0, 150), patch: int(0, 20) },
   ({ major, minor, patch }) =>
     Effect.gen(function* () {
@@ -721,7 +721,7 @@ it.effect.prop(
               const [, merge] = ran;
               const file = merge?.env["GIT_GRAFT_FILE"];
 
-              expect(merge?.cwd, `${place}: the start folder`).toBe(flagged ? undefined : "/");
+              expect(merge?.cwd, `${place}: the start folder`).toBe("/");
               expect(merge?.env, `${place}: the environment`).toEqual({
                 PATH: "/usr/bin:/bin",
                 ...PINNED,
@@ -768,25 +768,28 @@ it.effect.prop(
         }
       }
 
-      // A git directory whose name holds a line break prints no path that can be read back, so no merge starts below 2.40.
-      const { repo, stand } = yield* open((call) =>
-        call.verb === "version"
-          ? { code: 0, stdout: "git version 2.39.3\n" }
-          : call.verb === "rev-parse"
-            ? { code: 0, stdout: "/work/two\nlines.git\n" }
-            : script(commits, 200)(call),
-      );
-      const [mergeBase, ours, theirs] = commits;
-      unavailable(
-        yield* mustFail(repo.mergeTrees({ mergeBase, ours, theirs }), "no usable path"),
-        Repository.Unreadable,
-        {},
-        "no usable path",
-      );
-      expect(
-        (yield* stand.calls).map((call) => call.verb),
-        "no usable path: no merge ran",
-      ).not.toContain("merge-tree");
+      // A git directory whose name holds a line break prints no path that can be read back, so no merge starts, on any git.
+      for (const version of ["2.39.3", "2.40.1", "2.55.0"]) {
+        const place = `${version}, no usable path`;
+        const { repo, stand } = yield* open((call) =>
+          call.verb === "version"
+            ? { code: 0, stdout: `git version ${version}\n` }
+            : call.verb === "rev-parse"
+              ? { code: 0, stdout: "/work/two\nlines.git\n" }
+              : script(commits, 200)(call),
+        );
+        const [mergeBase, ours, theirs] = commits;
+        unavailable(
+          yield* mustFail(repo.mergeTrees({ mergeBase, ours, theirs }), place),
+          Repository.Unreadable,
+          {},
+          place,
+        );
+        expect(
+          (yield* stand.calls).map((call) => call.verb),
+          `${place}: no merge ran`,
+        ).not.toContain("merge-tree");
+      }
     }),
   { arbitrary: { runs: 200, seed: 119120 } },
 );
