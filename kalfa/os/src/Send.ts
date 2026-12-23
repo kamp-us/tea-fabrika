@@ -1155,7 +1155,7 @@ export function commands(
       send: Effect.fnUntraced(function* (issuer, local, request) {
         const installed = bound ?? (yield* controls(computer, senders));
         const { to, question, look = false, message } = request;
-        const name = Process.Name.make(aliasOf(to.name));
+        const name = aliasOf(to.name);
         const about = question ? { question } : {};
         const outcome = yield* execute<Verdict>(
           issuer,
