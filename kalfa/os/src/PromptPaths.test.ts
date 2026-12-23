@@ -24,13 +24,11 @@ const refused = [
   // An arrow needs a process for each of its roles.
   ["named with { a: @one } as bad", "binding"],
   ["named as bad", "binding"],
-  // The runner has no way to deliver an arrow on a lent process, so such a job would end before its first step.
-  ["named with { a: @one, b: @two } as bad", "unsupported"],
 ] as const;
 
 // Plant: drop the check from the prompt, and the first line is accepted.
 it.effect.prop(
-  "F5 property: a start whose roles make a loop, leave an arrow open or lend an arrow is refused at the prompt, saves nothing, and the next start runs",
+  "F5 property: a start whose roles make a loop or leave an arrow open is refused at the prompt, saves nothing, and the next start runs",
   draws,
   (draw) =>
     Effect.gen(function* () {
@@ -96,28 +94,20 @@ ${name(i)} with { a: @a } as p`;
   return { source: calls(0), called };
 };
 const start = "named with { a: @one } as job";
-// Plant: look for the arrow in the started script alone, and the prompt accepts a job that ends before its first step.
+// Plant: refuse an arrow on a lent process, in the started script or in one it calls.
 it.effect.prop(
-  "F5 property: an arrow on a lent process is refused at the prompt and in the room however many scripts down it is",
+  "F5 property: an arrow on a lent process starts at the prompt and in the room however many scripts down it is",
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const levels = 1 + (draw.id % 3);
-      const f = yield* lab(draw, below(levels, true));
+      const f = yield* lab(draw, below(1 + (draw.id % 3), true));
       const actors = { one: yield* f.serve("one") };
-      const p = yield* f.prompt(actors);
-      const before = (yield* facts(f.ledger)).length;
-      expect(yield* p.line(start)).toMatchObject({
-        _tag: "refused",
-        fault: { code: "unsupported" },
-      });
-      expect(yield* f.sends).toEqual([]);
-      expect((yield* facts(f.ledger)).length).toBe(before);
-      status(yield* (yield* f.prompt(actors, f.unchecked)).line(start), "accepted");
-      status(yield* p.line(line(f.role, "one")), "accepted");
+      status(yield* (yield* f.prompt(actors)).line(start), "accepted");
+      const old = yield* f.prompt(actors, f.unchecked);
+      status(yield* old.line(start.replace("job", "old")), "accepted");
       const results = (yield* decisions(f.ledger, 2)) as { result: object }[];
       expect(results.map(({ result }) => result)).toMatchObject([
-        { _tag: "refused", reason: "invalid" },
+        { _tag: "started" },
         { _tag: "started" },
       ]);
     }).pipe(Effect.scoped),

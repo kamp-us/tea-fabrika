@@ -16,7 +16,6 @@ import {
   Context,
   Duration,
   Effect,
-  Equal,
   Layer,
   Option,
   Predicate,
@@ -113,26 +112,16 @@ const launched = (read: Registered, { to, change }: Lone) => {
   return { program, version, moved: changes.at(-1)?.change !== change };
 };
 
+/** The version a script chose for the process behind a role. None when it was started without one. */
+export const versionOf = (read: Registered, entry: Borrowed | undefined) =>
+  entry?._tag === "process" ? launched(read, entry)?.version : entry?.version;
+
 /** A process as the provider of a role, with the version it runs now. Call it in the transaction that saves the choice. */
 export const lend = (tx: Reads, role: string, to: To): Lone => {
   const read = ProcessLedger.registration(tx, to.name, to.id);
   const change = Result.isSuccess(read) ? changesOf(read.success, to.id).at(-1)?.change : undefined;
   return { _tag: "process", role, to, ...(change !== undefined && { change }) };
 };
-
-type Need = Program.Declaration["needs"][number];
-/** A declaration keeps its own copy of each contract, so an author's object is the same operation by its fields. */
-export const isProviderFor = (
-  value: unknown,
-  { contract }: Need,
-): value is Program.Provider<Program.Operation> =>
-  Predicate.hasProperty(value, "call") &&
-  typeof value.call === "function" &&
-  Predicate.hasProperty(value, "contract") &&
-  Object.entries(contract).every(
-    ([field, wanted]) =>
-      Predicate.hasProperty(value.contract, field) && Equal.equals(value.contract[field], wanted),
-  );
 
 /**
  * Why `@by` cannot take this role of a script, or none when it can. Any program may: it has to answer the arguments that ask the role, and

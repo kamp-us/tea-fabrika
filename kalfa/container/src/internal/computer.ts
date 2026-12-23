@@ -1,6 +1,11 @@
-/** What the start test needs of the computer the tool runs on: its addresses, and a listener a guest can try. */
+/**
+ * What this package needs of the computer the tool runs on: for the start test its addresses and a listener a guest can
+ * try, and for the container service the folder its data is in.
+ */
+import { stat } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
-import { networkInterfaces } from "node:os";
+import { networkInterfaces, userInfo } from "node:os";
+import { join } from "node:path";
 
 import { Effect, type Scope } from "effect";
 
@@ -20,6 +25,10 @@ interface Listener {
 }
 
 export interface Computer {
+  /** Where the container service keeps its data if it is told no other folder. */
+  readonly data: string;
+  /** Whether this path is a folder right now. */
+  readonly there: (path: string) => Effect.Effect<boolean>;
   /** Its addresses right now, without loopback and without IPv6 addresses that need an interface's name. */
   readonly addresses: Effect.Effect<ReadonlyArray<Address>>;
   /** Listens on every address, on a free port. It says `word` to each visitor, reads nothing and hangs up. */
@@ -27,6 +36,15 @@ export interface Computer {
 }
 
 export const computer: Computer = {
+  // The tool asks the system for the account's home, and not `HOME`.
+  data: join(userInfo().homedir, "Library/Application Support/com.apple.container"),
+  there: (path) =>
+    Effect.promise(() =>
+      stat(path).then(
+        (found) => found.isDirectory(),
+        () => false,
+      ),
+    ),
   addresses: Effect.sync(() =>
     Object.values(networkInterfaces())
       .flatMap((all) => all ?? [])

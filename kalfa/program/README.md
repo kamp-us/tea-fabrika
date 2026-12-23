@@ -84,6 +84,10 @@ supplied value unchanged. `Program.CommitId` is the check of a full git commit i
 a checked commit only to an input with this very check, or to one that takes any text. An equal check
 written again is refused.
 
+`Program.CommitIds` is the check of a list of such ids that is never empty. Use it in the event and in the
+input when a script hands the list on: there too, an equal check written again is refused, and so is a plain
+list. Its type is any list, so a caller may hand over one it made first.
+
 Use `Program.ActorName` for an argument that takes a name with `@` in fabsh. `--by @scribe` gives
 `{ name: "scribe" }`, and plain `scribe` is refused. A host that looked the name up adds `to`, the process it meant
 then: `{ name, id, computer, room }`. The name can move to another process later, and `to` does not.

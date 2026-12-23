@@ -20,6 +20,12 @@ export const words = {
     `@${name} is not running, so this cannot start. Its line is in /etc/start.fab.`,
   unserved: (name: string, step = "p", aspect = "operation") =>
     `Step ${step} needs operation "watch_reviews" version 1 from role "${name}", and @${name} does not serve it. What differs: ${aspect}.`,
+  /** What the start file says of the project's own service for a role, when it has more than anybody here knows. */
+  parted: (role: string) =>
+    `The provider for "${role}" has a part this project does not know: "more".`,
+  /** A step needs what no program here serves, so there is nothing that a start line could name. */
+  nobody: (script: string, role: string) =>
+    `${script} needs "${role}", and this project does not supply it. Nothing was started.`,
 };
 interface Project {
   readonly project: Lab["project"];
@@ -58,7 +64,7 @@ export const activate = (
  * project's own reading of its start history checks every row. `shortest` is how often it checks at most, in seconds. Each service comes back as `serve` answers it.
  */
 export const summon = Effect.fnUntraced(function* (
-  f: Lab,
+  f: Pick<Lab, "ledger" | "project" | "root" | "computer" | "kindOf" | "serve">,
   request: string,
   services: Readonly<
     Record<string, readonly [kind?: Parameters<Lab["serve"]>[1], room?: string, shortest?: number]>

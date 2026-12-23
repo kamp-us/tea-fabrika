@@ -47,7 +47,8 @@ export interface Homes {
   /**
    * What of this job's work is not published, or nothing when its home may go with all its files. `finish` asks it, with the
    * job's session closed and its container open. No agent program runs then. Answer `unread` when you cannot say. Use the home
-   * it is given: `home(origin).read` of the same job waits for this answer, and so for ever.
+   * it is given: `home(origin).read` of the same job waits for this answer, and so for ever. Nothing else looks at the files:
+   * whatever you leave out, such as those beside the project's folder in the session's volume, goes with the home.
    */
   readonly unpublished: (
     origin: Origin,
@@ -80,7 +81,8 @@ const PAUSE = Duration.minutes(1);
 
 /** `began` is saved before a container first opens: from there a volume that is missing is lost, and none is made. `filled`
  * is saved after `fill`: from there the files are the agent's. `removing` is saved once nothing in the home is needed: from
- * there nothing starts or reads in it, and only its removal goes on. `removed` is saved after the removal. */
+ * there nothing starts or reads in it, and only its removal goes on. `removed` is saved after the removal, or when nothing of
+ * the home is found where the image of today's settings is. A wrong data folder with that image is not noticed. */
 const Began = Schema.Struct({ project: ProjectId });
 const Empty = Schema.Struct({});
 const rows = { began: Began, filled: Empty, removing: Empty, removed: Empty };
@@ -249,7 +251,11 @@ export const makeHomes = Effect.fnUntraced(function* (
   /** The container, then the volume with the files, then the network. After a cut it begins again with what is left. */
   const remove = Effect.fnUntraced(function* (digest: string, project: ProjectId) {
     if (yield* get("removed", digest)) return;
-    yield* containers.remove(specOf(digest, project));
+    if ((yield* containers.remove(specOf(digest, project))) === "unsure")
+      return yield* new Refused({
+        reason: "image",
+        detail: "nothing of this home is here, and neither is the approved image",
+      });
     yield* save("removed", digest, {});
   });
   /** `release` closes the job's session, and answers false while that has something to do. */
@@ -295,7 +301,7 @@ export const makeHomes = Effect.fnUntraced(function* (
           .map(({ id }) => use(tx, id)),
       ),
     );
-  /** The jobs whose home is on this computer, by the book alone. */
+  /** The jobs whose home was saved as begun and not as removed, by the book alone. */
   const kept = left("began", originOf).pipe(
     Effect.flatMap(
       Effect.forEach(

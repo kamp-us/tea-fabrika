@@ -11,6 +11,7 @@ import { Buffer } from "node:buffer";
 import { isDeepStrictEqual } from "node:util";
 
 import { expect, it } from "@effect/vitest";
+import { CommitId } from "@kalfa/git/CommitId";
 import type { Path } from "@kalfa/git/Tree";
 import { Effect, HashMap, Option, Schema } from "effect";
 
@@ -50,6 +51,7 @@ import { CommentWrite, CommitWrite, writerOf } from "./internal/write.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 import { MOVES, tampered } from "./Moves.test-support.ts";
 import type * as RefRule from "./RefRule.ts";
+import { RepositoryPath } from "./RepositoryPath.ts";
 import {
   commentHost,
   labels,
@@ -567,6 +569,39 @@ it.effect.prop(
       ).toEqual([]);
     }),
   RUNS,
+);
+
+// QW2, the ask alone. Plant: freeze only the outside of `WithdrawWrite`'s ask; put the entry's name on the attributes.
+it.effect(
+  "QW2 scenario: a withdrawal hands its adapter a frozen ask of its own, and its record names the change and the commit, never a request",
+  () =>
+    Effect.gen(function* () {
+      const asked = {
+        request: "out-1",
+        change: new ChangeRequest.ChangeRequestId({
+          repository: Schema.decodeUnknownSync(RepositoryPath)("kamp-us/try"),
+          number: ChangeRequest.ChangeNumber.make(14),
+        }),
+        commit: CommitId.make("c".repeat(40)),
+        entry: "ask-1",
+      };
+      const write = Write.Write.withdraw(asked);
+      const answer = yield* writerOf("withdraw", (ask) => {
+        expect(ask, "the ask as made").toEqual(asked);
+        expect(ask.change, "a copy").not.toBe(asked.change);
+        expect([Object.isFrozen(ask), Object.isFrozen(ask.change)]).toEqual([true, true]);
+
+        return Effect.succeed({ _tag: "Pending" } as const);
+      }).write(write);
+      expect(answer).toEqual({ _tag: "Pending" });
+      expect(Object.isFrozen(asked.change), "the caller's own is left alone").toBe(false);
+      expect(write.attributes).toEqual({
+        "kalfa.codehost.repository": "kamp-us/try",
+        "vcs.change.id": "14",
+        "vcs.ref.head.revision": asked.commit,
+      });
+      expect(write.answered(answer)).toEqual({ "kalfa.codehost.withdrawal": "pending" });
+    }),
 );
 
 // ---------------------------------------------------------------------------------------------------------

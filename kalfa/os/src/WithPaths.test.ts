@@ -76,15 +76,15 @@ inner with { a: @one, b: @two } as step
             [],
           ),
         );
-      // Two processes make no loop. What stops this start is the runner, which cannot deliver an arrow on a lent process.
-      expect(code(launch("two"))).toBe("unsupported");
+      // Two processes make no loop.
+      expect(code(launch("two"))).toBe("opens");
       expect(code(launch("one"))).toBe("cycle");
     }).pipe(Effect.scoped),
   depth,
 );
 
 it.effect.prop(
-  "F6 the limit counts the process `with` chose, and is not printed for a job that cannot run",
+  "F6 the limit that the prompt prints counts the process `with` chose",
   draws,
   (draw) =>
     Effect.gen(function* () {
@@ -113,9 +113,10 @@ reader with { a: @c } as r
       });
       const { check, contract } = scriptStart(plan.program)!;
       expect(contract.worstCase).toEqual({ _tag: "known", rounds: 2 + limit });
-      // `with` can only change the limit through an arrow on its role, which the runner cannot deliver yet. The prompt asks this
-      // before it prints the limit.
-      expect(code(check({}, []))).toBe("unsupported");
+      // The prompt asks this before it prints the limit.
+      expect(check({}, [])).toMatchObject({
+        success: { worstCase: { _tag: "known", rounds: 2 + limit } },
+      });
     }).pipe(Effect.scoped),
   depth,
 );
@@ -138,8 +139,7 @@ inner with { changes: @github } as i
       });
       const launch = (borrowed: readonly Lent[]) =>
         code(plan.spec(Process.Name.make("job"), room, {}, borrowed));
-      // The program fits. What stops this start is the arrow, which the runner cannot deliver yet.
-      expect(launch([process("github", 2, "github")])).toBe("unsupported");
+      expect(launch([process("github", 2, "github")])).toBe("opens");
       expect(launch([])).toBe("binding");
     }).pipe(Effect.scoped),
   depth,
