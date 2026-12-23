@@ -291,7 +291,7 @@ it.effect.prop(
   depth,
 );
 
-// Plants: save the other computer's `refused`; take its other reports; refuse its `refused`, which its worker then sends forever.
+// Plants: ask for the turn id before the computer; save the other computer's `refused`; take its other reports; refuse its `refused`, which its worker then sends forever.
 it.effect.prop(
   "O2 another computer's report changes nothing, and only its `refused` is taken from it",
   draws,
@@ -302,11 +302,27 @@ it.effect.prop(
         const next = yield* f.ask();
         expect(yield* f.admit(mine, first)).toEqual(yes);
         const before = yield* f.rows;
-        for (const kind of kinds) {
-          const report = f.record(reportOf(kind, mine), second);
-          if (kind === "refused") expect(yield* report).toBeUndefined();
-          else expect(yield* Effect.flip(report)).toMatchObject(refused("denied"));
-        }
+        // Its worker may know the turn under an id of its own.
+        const elsewhere = { ...mine, turn: "turn:" + uuid() };
+        for (const named of [mine, elsewhere])
+          for (const kind of kinds) {
+            const report = f.record(reportOf(kind, named), second);
+            if (kind === "refused") expect(yield* report).toBeUndefined();
+            else expect(yield* Effect.flip(report)).toMatchObject(refused("denied"));
+          }
+        // The computer of the yes keeps to its one turn id, and nobody reports on a request that does not exist.
+        const unknown = { ...mine, reference: uuid() };
+        for (const kind of kinds)
+          for (const report of [
+            f.record(reportOf(kind, elsewhere), first),
+            f.record(reportOf(kind, unknown), first),
+            f.record(reportOf(kind, unknown), second),
+            // Before its yes a turn is nobody's, and this id is tied to the other one.
+            f.record(reportOf(kind, { ...next, turn: mine.turn }), second),
+          ])
+            expect(yield* Effect.flip(report)).toMatchObject(refused("denied"));
+        for (const by of [first, second])
+          expect(yield* f.admit({ ...unknown, attempt: uuid() }, by)).toEqual(no("changed"));
         expect(yield* f.rows).toEqual(before);
         // The first one's turn may still run, so nothing starts beside it.
         expect(yield* f.shown()).toMatchObject([
@@ -529,7 +545,7 @@ it.effect.prop(
   depth,
 );
 
-// Plants: count in fractions; round the spend and not the amount; keep the first amount of another currency; hide the missing ones.
+// Plants: make up a budget row before the first yes; name the payer for a job of the start file; count in fractions; round the spend and not the amount; keep the first amount of another currency; hide the missing ones.
 it.effect.prop(
   "B5 the spend is exact to the millionth, and whoever shows it hears what is missing",
   { ...draws, cents },
@@ -550,6 +566,25 @@ it.effect.prop(
       const f = yield* lab(draw);
       // A job that asked for no turn has nothing to tell, and is no other answer than a job that does not exist.
       expect(yield* f.told()).toBeUndefined();
+      // One that asked and has no yes yet has no budget row, so there is nothing to raise from.
+      const g = yield* lab(draw);
+      yield* g.ask();
+      const nothing = {
+        budget: null,
+        known: 0,
+        missing: 0,
+        others: [],
+        mixed: { at: 0, waits: false, totals: [] },
+        unpriced: { at: 0, count: 0, waits: false },
+        open: [],
+      };
+      expect(yield* g.facts()).toEqual({ ...nothing, person: g.guest.actsFor });
+      // Nobody raises the budget of a job of the start file, and its payer is not named as if they could.
+      const own = yield* g.begin("file");
+      const deep = yield* g.begin("deep", own);
+      const asked = g.turns.ask(g.binding(deep), g.request(uuid()));
+      yield* Effect.provideService(asked, Ledger, g.filed("file"));
+      expect(yield* g.facts(own.id)).toEqual({ ...nothing, person: null });
       yield* f.run(null);
       const other = yield* f.run(1, "EUR");
       yield* f.cost(other, 1 + draw.cents, 1, "eur");
