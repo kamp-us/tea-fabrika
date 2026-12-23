@@ -11,6 +11,7 @@ import * as Git from "@kalfa/git/process";
 import type { Settings as GitSettings } from "@kalfa/git/Settings";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
 import {
+  config,
   packs,
   type ProjectHosts,
   type ProjectPlace,
@@ -19,6 +20,7 @@ import {
   settingsRefused,
 } from "@kalfa/os/command";
 import { Program } from "@kalfa/program";
+import { answers } from "@kampus/etc/settings";
 import { Effect, Layer, Schema } from "effect";
 
 import { ciServices, whyBytes } from "./CI.ts";
@@ -127,5 +129,16 @@ const ciHost: ProjectHosts<ProjectPlace> = {
 
 export const programs: ProjectPrograms<ProjectPlace> = {
   packs,
+  // Only the kalfa of a build holds the project's config.
+  ...(config && {
+    config: {
+      file: config,
+      answers: (place, version) =>
+        answers({ repo: place.settings, version }).pipe(
+          Effect.mapError(settingsRefused),
+          Effect.provide(NodeServices.layer),
+        ),
+    },
+  }),
   hosts: [ciHost, ticketHosts((path) => Effect.map(inPack(path), ({ version }) => version))],
 };

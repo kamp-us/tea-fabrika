@@ -507,8 +507,8 @@ it.effect.prop(
         yield* f.type("noor", "@a say --commit early");
         yield* f.events(a[0], 1);
       }
-      // What a step says on its own timer names no sender. https://github.com/kamp-us/tea-fabrika/issues/4470 will name one, and this law
-      // then needs another such word.
+      // An older build saved no asker beside a timer's step, so nobody can answer for what that step says.
+      f.timersOf(a[0], "nobody");
       yield* f.type("noor", "@a later");
       expect((yield* f.events(a[0], 1 + early)).at(-1)!.data).toEqual({ commit: "timed" });
       expect(yield* f.watched()).toBe("nothing");
