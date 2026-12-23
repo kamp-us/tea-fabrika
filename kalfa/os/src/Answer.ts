@@ -1,6 +1,6 @@
 /** A script's question to people, as the second kind beside whether a job ends. */
 import type { Reply } from "@kalfa/fabsh";
-import { Sender } from "@kalfa/identity";
+import { type HumanId, Sender } from "@kalfa/identity";
 import type { AnswerRequest } from "@kalfa/kernel";
 import { child, EntryId, EntryName, Revision, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
@@ -9,12 +9,12 @@ import { Equal, Option, Result, Schema, SchemaAST } from "effect";
 import { Hex } from "effect/encoding";
 import { hash } from "fast-sha256";
 
-import { allows, Reader, readersOf } from "./Access.ts";
+import { door, takesFrom, Reader, readersOf } from "./Access.ts";
 import { type Kind, type State } from "./Confirmation.ts";
-import { type End, endOf, endsOf, liveOf, targetsOf } from "./Connections.ts";
+import { type End, endOf, endsOf, isGone, liveOf, targetsOf } from "./Connections.ts";
 import { starterOf } from "./Consequences.ts";
 import { type Cost, type Host, writer } from "./ControlAdmission.ts";
-import { roomName } from "./Pause.ts";
+import { registration, roomName } from "./Pause.ts";
 import { proof } from "./Read.ts";
 import { scriptStart } from "./Script.ts";
 import {
@@ -22,6 +22,7 @@ import {
   heldAt,
   type Inspected,
   local,
+  markOf,
   type Origin,
   type Question,
   Saved,
@@ -158,6 +159,10 @@ function levelOf(on: Machines, job: To, parent?: Level["parent"]): Level | undef
   return script && state && launch ? { job, script, state, launch, parent } : undefined;
 }
 const childOf = (level: Level, slot: number) => level.state.children[slot]!;
+const ended = ({ tx }: Machines, { level, slot }: Omit<Place, "input">) => {
+  const { name, id } = childOf(level, slot);
+  return isGone(registration(tx, { name, id }), id);
+};
 const enter = (level: Level | undefined, name: string): Place | undefined => {
   const to = level?.script.contract.inputs.get(name);
   return level && to && { level, slot: to.slot, input: to.input };
@@ -173,8 +178,7 @@ const inside = (on: Machines, { level, slot, input }: Place) =>
     : undefined;
 const aliasAt = ({ level, slot }: Omit<Place, "input">) => stepAlias(level.script.contract, slot);
 /**
- * The room around a job that stands in it, read as one script: its steps are the processes that the live connections name. A step that is
- * gone takes nothing any more.
+ * The room around a job that stands in it, read as one script: its steps are the processes that the live connections name.
  */
 function roomOf(on: Machines, job: To): Level["parent"] {
   const { tx, host, executable } = on;
@@ -205,7 +209,7 @@ function roomOf(on: Machines, job: To): Level["parent"] {
           targetsOf(edge).map((end, i) => {
             const refill = edge.cap?.refill;
             const route = { ...at(edge.from), line: number, otherwise: i > 0 };
-            if (!("actor" in end) || ends.get(end.id)?.gone) return route;
+            if (!("actor" in end)) return route;
             return {
               ...route,
               limit: edge.cap && { refill: refill && at(refill) },
@@ -232,7 +236,8 @@ const lower = (text: string) => text.slice(0, 1).toLowerCase() + text.slice(1);
 
 /**
  * Every step this answer can start before a person is asked again, by the script's checked lines and by nothing else. An input where another
- * question waits only holds what comes to it, and that question can be answered first. So the walk goes on through it.
+ * question waits only holds what comes to it, and that question can be answered first. So the walk goes on through it. A step that is gone
+ * takes nothing any more, in a script and in a room, so a line to it does nothing.
  */
 function reach(on: Machines, start: Place) {
   const steps: (Place & { readonly script: boolean; readonly typed: boolean })[] = [];
@@ -255,6 +260,7 @@ function reach(on: Machines, start: Place) {
     if (!lines.length && event === "ended" && parent) says(parent.level, parent.slot, event);
     for (const route of lines) {
       if (level === room?.level) wires.add(route.line);
+      if (route.send && ended(on, { level, slot: route.send.slot })) continue;
       if (route.limit && !route.otherwise) caps.push({ level, slot, route });
       if (route.send) takes({ level, ...route.send });
       else if (route.target && "event" in route.target && parent)
@@ -285,6 +291,8 @@ type NoVersion = { readonly _tag: "noVersion"; readonly step: string; readonly l
 type Block =
   | NoVersion
   | { readonly _tag: "hidden" }
+  /** The person may read all of it, and may not use a service that a script on the way borrows. It does not say which. */
+  | { readonly _tag: "noUse" }
   | { readonly _tag: "noPayer"; readonly line: string }
   | { readonly _tag: "undescribed"; readonly step: string; readonly input: string };
 /** Why a line was not taken as an answer. A program reads the tag, and a person reads what `say` makes of it. */
@@ -330,7 +338,9 @@ export const say = (why: Refusal | Block): string => {
     case "noVersion":
       return `The version of ${why.step} this job uses is not installed, so ${why.line} cannot be answered.`;
     case "hidden":
-      return "This answer can do something you may not see, so you cannot give it.";
+      return "You can't answer this. It can do something you may not see.";
+    case "noUse":
+      return "You can't answer this. It needs something you may not use.";
     case "noPayer":
       return `The payer and cost are not available yet, so ${why.line} cannot be answered.`;
     case "undescribed":
@@ -364,6 +374,13 @@ function effects(on: Here, way: readonly Place[], question: Question): Effects {
     return new Set([step, ...same].map(idOf)).size > 1 ? wayTo(on.request, step) : aliasAt(step);
   };
   const rooms = new Set<string>();
+  // A script takes nothing from a person who may not use what it borrows, whichever step that is for.
+  const borrowed = new Set(
+    [...way, ...steps].flatMap(({ level }) =>
+      level.launch.borrowed.flatMap((lent) => (lent._tag === "process" ? [lent.to.room] : [])),
+    ),
+  );
+  for (const room of borrowed) rooms.add(room);
   const texts: string[] = [];
   const costs: { readonly step: Id; readonly name: string; readonly cost: Cost }[] = [];
   const versions: (string | null)[] = [];
@@ -374,9 +391,6 @@ function effects(on: Here, way: readonly Place[], question: Question): Effects {
     rooms.add(level.job.room).add(room ?? level.job.room);
   };
   at(place.level, asker(place.level, question));
-  // A script takes nothing from a person who may not use what it borrows, whichever step that is for.
-  for (const { level } of [...way, ...steps])
-    for (const lent of level.launch.borrowed) if (lent._tag === "process") rooms.add(lent.to.room);
   for (const { level, slot, input, script, typed } of steps) {
     at(level, slot);
     const step = childOf(level, slot);
@@ -409,6 +423,11 @@ function effects(on: Here, way: readonly Place[], question: Question): Effects {
     const hidden: Block = { _tag: "hidden" };
     return { blocked: hidden, details: [say(hidden)], facts: "hidden" };
   }
+  const [what, asked, who] = header(on, place, question, { rooms, borrowed });
+  if (![...borrowed].every((room) => takesFrom(state.gate, room))) {
+    const noUse: Block = { _tag: "noUse" };
+    return { blocked: noUse, details: [what, asked, say(noUse)], facts: "noUse" };
+  }
   if (unpaid) missing = { _tag: "noPayer", line };
   const waiting = heldAt(place.level.state, place);
   const another = waitingAt(place.level.state, place).some(
@@ -417,7 +436,7 @@ function effects(on: Here, way: readonly Place[], question: Question): Effects {
   const messages = waiting.length + " held message" + (waiting.length === 1 ? "" : "s");
   const held = another
     ? `${messages} ${waiting.length === 1 ? "stays" : "stay"}: another question about ${line} is still open.`
-    : `Then ${called(place)} also gets ${messages}: ${waiting.map((h) => h.origin?.words).join(", ")}.` +
+    : `Then ${called(place)} also gets ${messages}: ${waiting.map((h) => markOf(h.metadata)?.origin.words).join(", ")}.` +
       (costs.length ? " It may start another paid turn." : "");
   const rounds = caps.map(({ level, slot, route, unknown }) => {
     const left = level.state.counts.find((c) => c.line === route.line)?.remaining ?? 0;
@@ -433,7 +452,7 @@ function effects(on: Here, way: readonly Place[], question: Question): Effects {
     : [...new Set([...bills, ...texts]), ...rounds, ...(waiting.length ? [held] : [])];
   return {
     blocked: missing,
-    details: [...header(on, place, question), ...details],
+    details: [what, asked, who, ...details],
     facts: [details, versions, wires],
   };
 }
@@ -450,7 +469,12 @@ const asker = ({ state }: Level, { trigger }: Question) =>
   state.children.findIndex((c) => c.id === trigger.source);
 const either = new Intl.ListFormat("en-GB", { type: "disjunction" });
 /** What is asked, about what, and who may answer. The question's own id already stands for all of it but the last. */
-function header(on: Here, { level }: Place, question: Question): [string, ...string[]] {
+function header(
+  on: Here,
+  { level }: Place,
+  question: Question,
+  { rooms, borrowed }: Record<"rooms" | "borrowed", ReadonlySet<string>>,
+): [string, string, string] {
   const { tx, host, state, line } = on;
   const { to } = on.request;
   const starter = starterOf(tx, host, to);
@@ -458,10 +482,19 @@ function header(on: Here, { level }: Place, question: Question): [string, ...str
   const heard = heardAs(level.script.contract, asker(level, question), question.trigger.event);
   const me = host.senders[0].actsFor;
   const { humans, keys } = state.project;
+  const reads = new Set([...rooms].flatMap((room) => state.view.route(room)));
+  /** Whether this person could give the answer, by what this one is asked here. */
+  const may = (id: HumanId) => {
+    const gate = door(state.view, state.grants, [{ _tag: "human", id }], state.project);
+    return (
+      [to.room, ...borrowed].every((room) => takesFrom(gate, room)) &&
+      [...reads].every((room) => Result.isSuccess(gate.check(room, "read")))
+    );
+  };
   const others = humans.flatMap(({ id }) =>
     id !== me &&
     keys.some((key) => key.human === id && key.state._tag === "in" && key.kind !== "recovery") &&
-    allows(state.view, state.grants, `human:${id}`, to.room, "use")
+    may(id)
       ? [id]
       : [],
   );
@@ -522,9 +555,8 @@ export function answerKind<Placed extends Result.Result<unknown, unknown>>(
     if (Result.isFailure(state.gate.check(to.room, "use")))
       return given || look ? refused({ _tag: "denied" }) : undefined;
     const { life } = Result.getOrThrow(ProcessLedger.registration(tx, to.name));
-    const ended = refused({ _tag: "ended", who: "@" + name });
     if (life.holder?.id !== to.id || life.closing || life.stopping)
-      return given || look ? ended : undefined;
+      return given || look ? refused({ _tag: "ended", who: "@" + name }) : undefined;
     const top = levelOf(on, to);
     // From the job that the line names down to the step that takes it.
     const places: Place[] = [];
@@ -536,13 +568,17 @@ export function answerKind<Placed extends Result.Result<unknown, unknown>>(
     const open = at
       ? waitingAt(at.level.state, at).filter((question) => !won(questionId(question)))
       : [];
-    if (!open.length && !given) return look ? refused({ _tag: "notWaiting", line }) : undefined;
+    const notWaiting = refused({ _tag: "notWaiting", line });
+    if (!open.length && !given) return look ? notWaiting : undefined;
     if (!mayAnswer(host.senders)) {
       const agent = host.senders.find(Sender.guards.agent)!;
       return refused(given ? { _tag: "mayNot", who: agent.name, line } : { _tag: "waits", line });
     }
-    if (!on.executable(life.holder)) return refused({ _tag: "noVersion", step: name, line });
-    if (life.fate._tag !== "live" || !top) return refused({ _tag: "restarting", job: name });
+    const program = on.executable(life.holder);
+    if (!program) return refused({ _tag: "noVersion", step: name, line });
+    if (!scriptStart(program)) return notWaiting;
+    const restarting = refused({ _tag: "restarting", job: name });
+    if (!top) return restarting;
     const answer = want && won(want);
     if (answer) {
       const { senders, work } = answer;
@@ -556,10 +592,13 @@ export function answerKind<Placed extends Result.Result<unknown, unknown>>(
       const unread = last && holderOf(on, childOf(stop.level, stop.slot));
       if (unread && !on.executable(unread))
         return refused({ _tag: "noVersion", step: aliasAt(stop), line });
-      // The job goes on, so the step that asked for this answer is what ended.
+      // The job goes on. A question that nobody answered closes when the step that would take its answer ends.
       const own = places.find(({ level }) => want?.startsWith(ownerTag(level.job.id)));
-      return own ? refused({ _tag: "ended", who: aliasAt(own) }) : ended;
+      return own && ended(on, own) ? refused({ _tag: "ended", who: aliasAt(own) }) : notWaiting;
     }
+    if (life.fate._tag !== "live") return restarting;
+    // Its end is saved, and the script has not heard of it yet.
+    if (ended(on, at)) return refused({ _tag: "ended", who: aliasAt(at) });
     const way = places.slice(0, depth + 1);
     const here = { ...on, state, line };
     const shape = (question: Question): Asked => {

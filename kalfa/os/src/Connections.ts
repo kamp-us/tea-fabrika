@@ -147,6 +147,19 @@ export function liveOf(tx: Transaction, room: Pick<Room, "project">, flow: To) {
 }
 export type Live = ReturnType<typeof liveOf>[number];
 
+/**
+ * Whether a step takes nothing any more. One between two lives, or whose first has not begun, is not gone: it takes what waits for it. One that is
+ * being stopped, or that no life follows, is, and nothing starts it again under this id.
+ */
+export const isGone = (
+  { holder, life }: Pick<ReturnType<typeof registration>, "holder" | "life">,
+  id: Id,
+) =>
+  holder?.id !== id ||
+  !!life.closing ||
+  !!life.stopping ||
+  (!!life.started && life.fate._tag === "gone");
+
 /** One step of this room, by the id a line saved, with the program this host has for it. */
 export function endOf(
   tx: Transaction,
@@ -168,12 +181,7 @@ export function endOf(
   return {
     to: { ...flow, name, id },
     start: original,
-    // A step between two lives is not gone. One that is being stopped, or that no life follows, is.
-    gone:
-      holder?.id !== id ||
-      !!life.closing ||
-      !!life.stopping ||
-      (!!life.started && life.fate._tag === "gone"),
+    gone: isGone({ holder, life }, id),
     ...(program && declaration && original.version
       ? { found: { program, declaration, version: original.version } }
       : {}),

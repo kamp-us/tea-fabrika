@@ -27,7 +27,7 @@ import {
 } from "effect";
 import { Digest } from "effect/crypto";
 
-import { Reader, readersOf } from "./Access.ts";
+import { Reader, readersOf, takesFrom } from "./Access.ts";
 import { arrival, plain, say, type Verdict } from "./Answer.ts";
 import { lend } from "./Bindings.ts";
 import { ConnectionFailed } from "./ConnectionFailed.ts";
@@ -43,7 +43,7 @@ import { Input } from "./programs/Flow.ts";
 import { type Read, access, proof, reader } from "./Read.ts";
 import { inspection } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
-import { aliasOf, Origin, type ScriptAction } from "./ScriptDecision.ts";
+import { aliasOf, type Mark, markOf, Origin, type ScriptAction } from "./ScriptDecision.ts";
 import { ScriptHost, wake } from "./ScriptRunner.ts";
 import { type Notice, outcomeOf, sentence, type SendResult } from "./SendResult.ts";
 export { ScriptHost };
@@ -293,7 +293,6 @@ export const standingOf = (
 };
 
 // A `step`, `route` or `private` send is work its sender already saved, so a refusal is saved too: a failure would offer it again.
-type Mark = Pick<typeof ScriptAction.Type, "origin" | "held">;
 /** Decide a typed line by the question that waits at its input. Undefined when none does, and the line is an ordinary send. */
 type Typed<V> = (
   tx: Transaction,
@@ -604,7 +603,7 @@ export function commands(
         senders: readers,
         to,
         ...(checked?.source !== undefined ? { sourceHash: yield* digest(checked.source) } : {}),
-        ...(mark?.held && mark.origin ? { held: { step: mark.held, ...mark.origin } } : {}),
+        ...(mark?.held ? { held: { step: mark.held, ...mark.origin } } : {}),
       };
       const fingerprint = yield* digest({ ...request, message });
       const claim = { ...request, fingerprint };
@@ -913,7 +912,7 @@ export function commands(
   /** Send what a script or a room chose, as the people behind it. */
   const sendAs = Effect.fnUntraced(function* (
     issuer: typeof Process.Id.Type,
-    { to, local, message, metadata, ...mark }: typeof ScriptAction.Type,
+    { to, local, message, metadata }: typeof ScriptAction.Type,
     mode: Mode | Routed,
   ) {
     const chain = chainOf(metadata);
@@ -931,7 +930,7 @@ export function commands(
       true,
       mode,
       undefined,
-      mark,
+      markOf(metadata),
     ).pipe(Effect.orDie);
   });
   const permits: ScriptHost["Service"]["permits"] = (tx, metadata, room) => {
@@ -939,7 +938,7 @@ export function commands(
     return (
       !!chain &&
       Result.match(access(tx, project, chain), {
-        onSuccess: ({ gate }) => Result.isSuccess(gate.check(room, "use")),
+        onSuccess: ({ gate }) => takesFrom(gate, room),
         onFailure: () => false,
       })
     );

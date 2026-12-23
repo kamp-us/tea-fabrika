@@ -2,7 +2,7 @@ import type { inspectScript } from "@kalfa/fabsh";
 import { child, EntryId, EntryName, type Failure, type Refusal } from "@kalfa/ledger";
 import { Process, Program, State } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, type Option, Result, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 
 import { Pinned } from "./Defaults.ts";
 
@@ -16,14 +16,19 @@ export const Origin = Schema.Struct({
   words: Schema.String,
 });
 type Origin = typeof Origin.Type;
+/**
+ * What the metadata of a message says beside its sender. It stays inside the metadata, so a build from before it still reads the job. `held` is
+ * the step that the message goes to after it waited behind a question, or as an answer to one, by its name in the script.
+ */
+const Mark = Schema.Struct({ origin: Origin, held: Schema.optionalKey(Schema.String) });
+export type Mark = typeof Mark.Type;
+export const markOf = (metadata: Program.Metadata): Mark | undefined =>
+  Option.getOrUndefined(Schema.decodeUnknownOption(Mark)(metadata));
 export const ScriptAction = Schema.Struct({
   to: ProcessLedger.Addressed.fields.to,
   local: Program.DeliveryId,
   message: Schema.Json,
   metadata: Program.Metadata,
-  origin: Schema.optionalKey(Origin),
-  /** The step that this message goes to after it waited behind a question, or as an answer to one, by its name in the script. */
-  held: Schema.optionalKey(Schema.String),
   /** The place of the event behind a room's send. Everyone behind the send must have kept use from there on when it goes out. */
   since: Schema.optionalKey(Schema.Natural),
 });
@@ -88,7 +93,7 @@ const Question = Schema.Struct({
 });
 export type Question = typeof Question.Type;
 export const Saved = Schema.Struct({
-  /** What lines sent to an input while a question waited there, in order. The answer goes first. */
+  /** What lines sent to an input while a question waited there, in order. The answer goes first. Saved only while something is held. */
   held: Schema.optionalKey(Schema.Array(ScriptAction)),
   /** The arguments its start left out, each with the default the job took. A job never asks for them again. */
   defaults: Schema.optionalKey(Schema.Array(Pinned)),
@@ -214,19 +219,21 @@ function decide(
     if (waitingAt({ questions }, to).length) return;
     const next = heldAt({ ...state, held }, to);
     held = held.filter((action) => !next.includes(action));
-    for (const action of next) go(to, { ...action, held: stepAlias(contract, to.slot) });
+    for (const action of next)
+      go(to, { ...action, metadata: { ...action.metadata, held: stepAlias(contract, to.slot) } });
   };
   const close = (over: (question: Question) => boolean) => {
     const closed = questions.filter(over);
     questions = questions.filter((q) => !over(q));
     for (const q of closed) release(q);
   };
+  const { held: _, ...rest } = state;
   const finish = (answer?: Event): Saved => ({
-    ...state,
+    ...rest,
     actions,
     reviews: answer ? [] : reviews,
     questions: answer ? [] : questions,
-    held: answer ? [] : held,
+    ...(answer || !held.length ? {} : { held }),
     ...(answer ? { answer } : {}),
     choice: {
       owner,
@@ -270,9 +277,10 @@ export const forward = Effect.fnUntraced(function* (
     ? { id: origin.turn, metadata: origin.metadata }
     : yield* Program.Step;
   const target = contract.inputs.get(input)!;
-  const mark: Origin = Schema.is(Origin)(metadata.origin)
-    ? metadata.origin
-    : { by: "typed", words: "@" + aliasOf(job.name) + " " + input };
+  const mark: Origin = markOf(metadata)?.origin ?? {
+    by: "typed",
+    words: "@" + aliasOf(job.name) + " " + input,
+  };
   const waiting = waitingAt(state, target);
   const answer = waiting.length ? yield* door.answers(job, turn, waiting) : undefined;
   if (waiting.length && !answer && mark.by === "typed") {
@@ -284,11 +292,13 @@ export const forward = Effect.fnUntraced(function* (
     target,
     {
       to: state.children[target.slot]!,
-      metadata,
+      metadata: {
+        ...metadata,
+        origin: answer ? { ...mark, by: "answered" } : mark,
+        ...(mark.by.startsWith("answer") ? { held: stepAlias(contract, target.slot) } : {}),
+      },
       local: local("input-" + target.slot, turn),
       message: { _tag: target.input, data },
-      origin: answer ? { ...mark, by: "answered" } : mark,
-      ...(mark.by.startsWith("answer") ? { held: stepAlias(contract, target.slot) } : {}),
     },
     !!answer,
   );
@@ -395,8 +405,10 @@ export const pick = Effect.fnUntraced(function* (
         to: state.children[target]!,
         local: local("edge-" + source + "-" + index + "-" + part(route, i), turn),
         message: { _tag: input, data },
-        metadata: metadataFor(route),
-        origin: { by: "line", words: heardAs(contract, slot, event) },
+        metadata: {
+          ...metadataFor(route),
+          origin: { by: "line", words: heardAs(contract, slot, event) },
+        },
       });
     } else if ("event" in route.target && contract.declaration && contract.events) {
       const emitted = route.target.event.text;
