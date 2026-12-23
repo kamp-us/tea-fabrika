@@ -92,6 +92,7 @@ journal; an older open's next save is refused.
 | `Settings`                                        | Schema                                                                | `{ recheck, answer }`, each duration text: how long the inbox reader goes with no wake before it reads again, and how long a send to a down name waits.                              |
 | `defaults`                                        | `Settings` encoded                                                    | `{ recheck: "10 seconds", answer: "10 seconds" }`.                                                                                                                                   |
 | `Registered`                                      | Schema and type                                                       | `{ process, id?, pid, place, program }`                                                                                                                                              |
+| `savedArgs(start, program)`                       | `(Starting, program) => Effect<args>`                                 | The arguments a start saved, as this program reads them. Dies when they do not read. Runs no `prepare`, so the program's needs may be missing.                                       |
 
 - **Registration before init.** A local start reads `processes/<name>` and appends `starting` at the
   revision it read. The entry holds the new id, request, program, encoded args if supplied, place,

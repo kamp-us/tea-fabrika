@@ -149,6 +149,14 @@ export const roomName = (room: string) =>
   );
 export const stepName = (owner: Id, alias: string) =>
   Process.Name.make("steps/" + owner + "/" + hex(alias));
+const typed = Schema.decodeUnknownOption(Schema.StringFromHex);
+/** The name a person knows this job by: the one typed in the prompt, or the program's for a job with none. A saved name that holds neither stays as it is. */
+export const knownName = (name: string, program?: string) =>
+  name.startsWith("steps/")
+    ? Option.getOrUndefined(typed(name.split("/").at(-1))) || name
+    : name.startsWith("unnamed/")
+      ? (program ?? name)
+      : name;
 export const publicName = (name: string, owner: Id | undefined, root: Id) => {
   if (/^(?:steps|unnamed|rooms)\//u.test(name)) return false;
   const slot = Number(name.split("/").at(-1));

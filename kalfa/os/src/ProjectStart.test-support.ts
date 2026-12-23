@@ -51,6 +51,13 @@ export const placesOf = (shift: number, more: readonly (typeof Kind.Type)[]) => 
   };
 };
 export const nameOf = Process.Name.make;
+/** What `os/sends` keeps of a line, as far as a test looks for it. */
+const Sent = Schema.decodeUnknownSync(
+  Schema.Struct({
+    send: ProcessLedger.Addressed.fields.send,
+    decision: Schema.Struct({ entry: Schema.optionalKey(Schema.String) }),
+  }),
+);
 const packed = "/packs/sample/";
 const Work = Schema.Struct({ n: Schema.Int });
 
@@ -288,8 +295,8 @@ export const lab = Effect.fnUntraced(function* (
     });
   const made = filesOf();
   /** One build of this kalfa: its pack, and what it installs. */
-  const built = Effect.fnUntraced(function* (made: ReturnType<typeof native>[]) {
-    const text = "from . use " + options.names[0] + "\n" + options.names[0] + " as step";
+  const built = Effect.fnUntraced(function* (made: ReturnType<typeof native>[], more = "") {
+    const text = "from . use " + options.names[0] + "\n" + options.names[0] + " as step" + more;
     const pack = yield* build([...made, ...(options.script ? [script(options.script, text)] : [])]);
     const plan = Effect.gen(function* () {
       const f = yield* fixture(draw);
@@ -339,11 +346,12 @@ export const lab = Effect.fnUntraced(function* (
     source: Ledger["Service"],
     last?: number,
     by: ReturnType<typeof rules> = admitted,
+    bodyOf?: Parameters<typeof copy>[3],
   ) {
     const base = yield* Layer.build(Memory.layer(defaults, by.list).pipe(Layer.provide(by.layer)));
     const ledger = Context.get(base, Ledger);
     by.install(ledger);
-    yield* copy(source, ledger, last);
+    yield* copy(source, ledger, last, bodyOf);
     return ledger;
   });
   const ledger = yield* cut(f.ledger);
@@ -366,12 +374,13 @@ export const lab = Effect.fnUntraced(function* (
         Context.add(context, service, { ...provider("project", contract.role), contract }),
       Context.empty() as Context.Context<never>,
     );
-  /** Another build of this kalfa, with these programs, some in another version. */
+  /** Another build of this kalfa, with these programs, some in another version. With `more` lines the script is another version too. */
   const another = Effect.fnUntraced(function* (
     names: readonly string[],
     changed: readonly string[],
+    more?: string,
   ) {
-    const { installation } = yield* built(filesOf({ changed }, names).files);
+    const { installation } = yield* built(filesOf({ changed }, names).files, more);
     return { installation, admitted: rules([...installation.programs, shared.program]) };
   });
   const open = Effect.fnUntraced(function* (
@@ -409,10 +418,14 @@ export const lab = Effect.fnUntraced(function* (
       );
       const { sendDoor } = yield* f.bind(senders, source);
       const allow = Effect.provideService(SendDoor, sendDoor);
-      const line = Effect.fnUntraced(function* (text: string, key: string) {
+      const line = Effect.fnUntraced(function* (text: string, key: string, path = "/public") {
         const packs = new Map([["sample", installed.packs[0]!]]);
-        const prompt = yield* p.fabsh({ packs }).prompt("/public").pipe(allow);
-        for (const name of options.names)
+        const script = ({ name }: { readonly name: string }) =>
+          Effect.succeed(installed.entries.get(packed + name)!.declaration);
+        const prompt = yield* p.fabsh({ packs, script }).prompt(path).pipe(allow);
+        // Each import reads who may do what again, so only the programs this line names are imported.
+        const names = [...options.names, ...(options.script ? [options.script] : [])];
+        for (const name of names.filter((name) => text.split(" ").includes(name)))
           yield* prompt.line("from /packs/sample use " + name).pipe(allow);
         return yield* prompt.line(text, delivery(key)).pipe(allow);
       });
@@ -436,6 +449,7 @@ export const lab = Effect.fnUntraced(function* (
       Context.add(Scope.Scope, yield* Effect.scope),
       Context.add(ScriptHost, caller.p.scripts),
       Context.add(Program.Follow, caller.p.observer),
+      Context.add(Tree, (yield* f.bind(opener, source)).tree),
     );
     /** The services every process of this project is given. */
     let given = Context.empty() as Context.Context<never>;
@@ -494,16 +508,13 @@ export const lab = Effect.fnUntraced(function* (
         caller: { name: "root", pid: Process.Pid.make("caller") },
       });
     /** One started room job of the program, by the name the line gave it. */
-    const job = Effect.fnUntraced(function* (program: string, alias: string) {
-      const reply = yield* caller.line(program + " as " + alias, alias);
+    const job = Effect.fnUntraced(function* (program: string, alias: string, path?: string) {
+      const reply = yield* caller.line(program + " as " + alias, alias, path);
       if (reply._tag !== "accepted") return yield* Effect.die(reply);
-      const sent = (yield* f
-        .bind(opener, source)
-        .pipe(
-          Effect.flatMap(({ sendDoor }) =>
-            Effect.provideService(caller.p.find(), SendDoor, sendDoor),
-          ),
-        )).find((row) => row.decision._tag === "accepted" && row.decision.entry === reply.entry)!;
+      // Found on the Ledger: the caller's own look goes through every line of the project each time.
+      const sent = (yield* read(source))
+        .map((row) => Sent(row.body))
+        .find((row) => row.decision.entry === reply.entry)!;
       const { sendDoor } = yield* f.bind(opener, source);
       const step = yield* Effect.repeat(
         caller.p.step(sent.send).pipe(Effect.provideService(SendDoor, sendDoor)),

@@ -1,7 +1,7 @@
 // Tickets 4204 and 4190: a built kalfa, copied away from its checkout, starts a project's programs from its start file and
 // makes its rooms from its approved file. L9, L12, M1 and the installed run, over real processes and a real `git`. Each case is fixed: it is one path through one installation.
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, readFileSync } from "node:fs";
 import { copyFile, cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
@@ -9,6 +9,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { DatabaseSync } from "node:sqlite";
 
 import { afterAll, beforeAll, expect, it } from "@effect/vitest";
 import { Revision } from "@kalfa/ledger";
@@ -17,7 +18,7 @@ import { Effect, Option, Schema, Stream } from "effect";
 import { restart } from "./ApprovalWords.ts";
 import { Tree } from "./index.ts";
 import { disk } from "./node.test-support.ts";
-import { computer, lines, usage } from "./ProjectLines.ts";
+import { computer, lines, unreadable, usage } from "./ProjectLines.ts";
 
 const os = resolve(import.meta.dirname, "..");
 const Line = Schema.fromJsonString(
@@ -261,6 +262,113 @@ it("the installed project starts its program once, and a second project runs fro
     ["ready", undefined, undefined],
   ]);
   await third.stop();
+  // Two jobs outside the start file and a room, whose records do not read. All are told before `ready`, and everything else runs.
+  const history = new DatabaseSync(join(home, ".kalfa-mini", "history.db"));
+  const two = String(reports[0]!["id"]);
+  // Started in a prompt as "loose": its saved name holds that one as hex.
+  const loose = "steps/" + randomUUID() + "/6c6f6f7365";
+  // And one started there without a name, which has its program's.
+  const unnamed = "unnamed/" + randomUUID() + "/00";
+  const broken = {
+    [loose]: randomUUID(),
+    [unnamed]: randomUUID(),
+    "rooms/7075626c6963": randomUUID(),
+  };
+  for (const [name, id] of Object.entries(broken)) {
+    history.function("renamed", (text) =>
+      String(text)
+        .replaceAll(two, id)
+        .replaceAll("processes/two", "processes/" + name)
+        .replaceAll("journal/two", "journal/" + name)
+        .replaceAll('"two', '"' + name)
+        .replaceAll('\\"two', '\\"' + name),
+    );
+    history.exec(`INSERT INTO ledger_entries
+      SELECT position + (SELECT max(position) FROM ledger_entries), renamed(stream), revision, renamed(id), arrived_at, type,
+        CASE type WHEN 'starting' THEN json_set(renamed(body), '$.args', 1, '$.room', 'public') ELSE renamed(body) END, metadata
+      FROM ledger_entries WHERE stream = 'processes/two' OR stream LIKE 'journal/two#%'`);
+  }
+  history.close();
+  const fourth = run(home, ...serve);
+  const held = await fourth.upTo("ready");
+  expect(held.map((line) => [line.state, line["name"], line["status"]])).toEqual([
+    ["program", "two", "running"],
+    ["program", undefined, "refused"],
+    ["program", "one", "removed"],
+    ["program", "loose", "waiting"],
+    ["program", "worker", "waiting"],
+    ["room", undefined, "waiting"],
+    ["ready", undefined, undefined],
+  ]);
+  expect(held[3]).toMatchObject({ id: broken[loose], reason: unreadable.job });
+  expect(held[4]).toMatchObject({ id: broken[unnamed], reason: unreadable.job });
+  expect(held[5]).toEqual({
+    state: "room",
+    path: "/public",
+    status: "waiting",
+    reason: unreadable.room,
+  });
+  await fourth.stop();
+  // The same room, whose record reads now, has a message for a version that is not here, and one row of what was here does not read.
+  const message = {
+    to: {
+      name: "rooms/7075626c6963",
+      id: broken["rooms/7075626c6963"],
+      computer: "earlier",
+      room: "public",
+    },
+    send: { issuer: randomUUID(), local: "earlier" },
+    senders: [{}],
+    message: {
+      _tag: "start",
+      start: {
+        program: {
+          name: "earlier",
+          version: "0".repeat(64),
+          source: { room: "sample", registration: "/packs/sample/earlier" },
+        },
+        args: {},
+        bindings: [],
+      },
+      selections: [],
+    },
+  };
+  const later = new DatabaseSync(join(home, ".kalfa-mini", "history.db"));
+  later.exec(`UPDATE ledger_entries SET body = json_set(json_remove(body, '$.args', '$.waits'), '$.role', 'flow')
+    WHERE stream = 'processes/rooms/7075626c6963' AND type = 'starting'`);
+  later.exec("UPDATE ledger_entries SET body = 'null' WHERE stream = 'os/code' AND revision = 1");
+  later
+    .prepare(`INSERT INTO ledger_entries
+      SELECT position + 1, 'inbox/rooms/7075626c6963', 1, 'earlier', arrived_at, 'addressed', ?, metadata
+      FROM ledger_entries ORDER BY position DESC LIMIT 1`)
+    .run(JSON.stringify(message));
+  later.close();
+  expect(unreadable.history).toContain(
+    "New messages here are not taken while it waits, and the jobs started from here wait too.",
+  );
+  const fifth = run(home, ...serve);
+  const told = await fifth.upTo("ready");
+  expect(told.slice(3)).toEqual([
+    expect.objectContaining({ name: "loose", reason: unreadable.job }),
+    expect.objectContaining({ name: "worker", reason: unreadable.job }),
+    { state: "room", path: "/public", status: "waiting", reason: unreadable.history },
+    { state: "ready", role: computer },
+  ]);
+  await fifth.stop();
+  // The same message, when the file holds text that is not JSON.
+  const torn = new DatabaseSync(join(home, ".kalfa-mini", "history.db"));
+  torn.exec("UPDATE ledger_entries SET body = '{' WHERE stream = 'inbox/rooms/7075626c6963'");
+  torn.close();
+  const sixth = run(home, ...serve);
+  const heard = await sixth.upTo("ready");
+  expect(heard[0]).toMatchObject({ name: "two", status: "running" });
+  expect(heard.slice(3)).toEqual([
+    expect.objectContaining({ name: "loose", reason: unreadable.job }),
+    expect.objectContaining({ name: "worker", reason: unreadable.job }),
+    { state: "room", path: "/public", status: "waiting", reason: unreadable.message },
+    { state: "ready", role: computer },
+  ]);
+  await sixth.stop();
 
   const other = await paired("two");
   await give(other, { "start.fab": start("own"), "kalfa.toml": settings("sample/two") });
