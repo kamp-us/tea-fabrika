@@ -1,4 +1,14 @@
 #!/bin/sh
 # Claude Code as it is, started without its own `/` commands, and without the settings files of the person and the
 # project. The last one of a flag counts, so these come after the adapter's. `env` in the managed settings names this file.
-exec /opt/kalfa-chat/unchanged "$@" --disable-slash-commands --setting-sources=
+# The README says why each folder is where it is.
+export HOME=/opt/kalfa-chat/home CLAUDE_CONFIG_DIR=/opt/kalfa-chat/home/.claude \
+  CLAUDE_SECURESTORAGE_CONFIG_DIR=/session/claude/login ANTHROPIC_CONFIG_DIR=/opt/kalfa-chat/no-profiles
+mkdir -p -m 700 /session/claude /session/claude/login /session/claude/projects || exit
+case "$1 $2" in
+"auth login" | "auth logout")
+  # These two also write who the person is, and fail where they cannot. Nothing reads that later.
+  CLAUDE_CONFIG_DIR=$(mktemp -d) && cd /opt/kalfa-chat/work && exec /opt/kalfa-chat/unchanged "$@" ;;
+"auth "*) cd /opt/kalfa-chat/work && exec /opt/kalfa-chat/unchanged "$@" ;;
+*) exec /opt/kalfa-chat/unchanged "$@" --disable-slash-commands --setting-sources= ;;
+esac

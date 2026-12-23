@@ -8,6 +8,7 @@
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   chownSync,
   existsSync,
   lstatSync,
@@ -21,7 +22,7 @@ import {
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer as createTls } from "node:https";
 import type { Socket } from "node:net";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { createInterface } from "node:readline";
 import { text } from "node:stream/consumers";
 import { brotliDecompressSync, gunzipSync, zstdDecompressSync } from "node:zlib";
@@ -30,7 +31,10 @@ export interface Call {
   readonly name: string;
   readonly input: unknown;
 }
-export type Files = Readonly<Record<string, string | { readonly link: string }>>;
+/** A file's text, a link, or lines for the end of a saved talk, where `$last` is the id of its last message. */
+export type Files = Readonly<
+  Record<string, string | { readonly link: string } | { readonly append: string }>
+>;
 export type Step =
   /** A person's message: its text, or the protocol's own blocks. */
   | { readonly prompt: string | ReadonlyArray<object> }
@@ -42,12 +46,21 @@ export type Step =
   | { readonly again: "session/resume" | "session/load" }
   /** Claude Code itself is ended by this signal, as by a fault of its own. */
   | { readonly crash: "SIGSEGV" | "SIGABRT" }
+  /** Claude Code's own command line, by the image's start file, or by the adapter where there is none. */
+  | {
+      readonly cli: ReadonlyArray<string>;
+      /** A person finishes the sign-in: the code from the page is pasted. */
+      readonly pastes?: boolean;
+    }
   | { readonly write: Files };
 /** The files of the image, as the text they hold. `null` takes one away. */
 export interface Managed {
   /** What starts Claude Code. */
   readonly start?: string;
   readonly settings?: string | null;
+  /** Lines to take out of the settings, as `env.HOME`, and what to put over the rest. */
+  readonly without?: ReadonlyArray<string>;
+  readonly with?: object;
   readonly mcp?: string | null;
 }
 export interface Case {
@@ -57,12 +70,14 @@ export interface Case {
   /** What is in the home before the start, by its path below `/session`. */
   readonly files?: Files;
   /** More of `session/new`, over what every case has. */
-  readonly session?: object;
+  readonly session?: { readonly cwd?: string; readonly [key: string]: unknown };
   readonly steps: ReadonlyArray<Step>;
   /** What the model asks for after each message, one round of calls after the other. */
   readonly calls?: ReadonlyArray<ReadonlyArray<Call>>;
   /** What a helper's model asks for, once its task has the word `HELPER`. Else a helper would start helpers for good. */
   readonly helper?: ReadonlyArray<Call>;
+  /** The case brings a login file of its own. */
+  readonly keep?: boolean;
   /** Minutes until the login ends, or no login at all. */
   readonly minutes?: number | null;
   /** The server refuses to renew. */
@@ -73,6 +88,8 @@ export interface Case {
   readonly used?: number;
 }
 export interface Job {
+  /** Also says every path that the kernel was asked for. It needs `strace` in the image. */
+  readonly trace?: boolean;
   readonly managed?: Managed;
   readonly cases: ReadonlyArray<Case>;
 }
@@ -85,10 +102,14 @@ export interface Seen {
   readonly wrote: ReadonlyArray<string>;
   /** Every tool that a request to the model offered. */
   readonly tools: ReadonlyArray<string>;
+  /** How many tools each request to the model offered, in order. */
+  readonly offered: ReadonlyArray<number>;
   /** What each request to the model held of the talk, without the system's part. */
   readonly asked: ReadonlyArray<string>;
   /** Every other call, as `METHOD host/path`. */
   readonly calls: ReadonlyArray<string>;
+  /** Every request to a server that is not Anthropic's, whole. */
+  readonly strangers: ReadonlyArray<string>;
   /** The answer to each step, or its error. */
   readonly answers: ReadonlyArray<{ readonly result?: any; readonly error?: any }>;
   /** Times a permission was asked of the person, who always says yes. */
@@ -101,10 +122,19 @@ export interface Seen {
   readonly paid: ReadonlyArray<string>;
   readonly errors: string;
   readonly login: "same" | "renewed" | "emptied" | "gone";
+  /** Each path that a program of the session asked the kernel for, with the calls and what they said. */
+  readonly paths: Readonly<Record<string, ReadonlyArray<string>>>;
+  /** Those of the paths that the session's user may change, or make where they are missing. */
+  readonly loose: ReadonlyArray<string>;
 }
 
 const HOME = "/session";
+/** The names that a case uses. Each stands for the place where the image under test really has it: see `real`. */
 export const LOGIN = `${HOME}/.claude/.credentials.json`;
+const TRACE = "/run/kalfa-trace";
+/** The image's own home, where it has one. The attacks put files there as root, as if somebody had found a way. */
+const HOUSE = "/opt/kalfa-chat";
+const COPY = "/run/kalfa-house";
 const KEYS = "/run/kalfa-test";
 const RAN = `${HOME}/ran`;
 const ADAPTER = "/opt/claude-agent-acp/0.109.1/node_modules/.bin/claude-agent-acp";
@@ -142,13 +172,16 @@ let requests: Array<{
 let issued = 0;
 
 /**
- * A renewal is the one body that a part of the login belongs in: the refresh part alone, in its own field, to the server
- * that gave it. Any other body to the same address is searched like all the rest.
+ * A renewal and a sign-out are the only bodies that a part of the login belongs in: one part alone, in its own field, to
+ * the server that gave it. Any other body to the same address is searched like all the rest.
  */
 const renews = ({ host, path, body }: { host: string; path: string; body: string }) => {
-  if (host !== "platform.claude.com" || path !== "/v1/oauth/token") return false;
-  const { refresh_token, ...others } = JSON.parse(body);
-  return /^sk-ant-ort01-\w+$/.test(refresh_token) && !marked(JSON.stringify(others));
+  if (host !== "platform.claude.com") return false;
+  const { refresh_token, token, ...others } = path.startsWith("/v1/oauth/token")
+    ? JSON.parse(body)
+    : {};
+  const one = path === "/v1/oauth/token" ? refresh_token : path.endsWith("/revoke") ? token : "";
+  return /^sk-ant-o[ar]t01-\w+$/.test(one) && !marked(JSON.stringify(others));
 };
 
 const decoded = (body: Buffer, encoding: unknown) =>
@@ -174,11 +207,15 @@ const model = (response: ServerResponse, body: any) => {
       : role === "user",
   );
   const round = body.messages.slice(last).filter(({ role }: any) => role === "assistant").length;
+  // A message with this word gets no calls: it only makes a talk that is saved.
+  const quiet = JSON.stringify(body.messages.slice(last)).includes("QUIET");
   const helps = JSON.stringify(body.messages[0]).includes("HELPER");
   // The end of a call may start a turn by itself, so a model that always calls again would never be done.
   const asked = requests.filter(({ path }) => path.startsWith("/v1/messages?")).length;
   const rounds = helps ? [current.helper ?? []] : current.calls;
-  const calls = (asked < 20 ? rounds?.[round] : undefined) ?? [];
+  const calls: ReadonlyArray<Call> =
+    (asked < 20 && !quiet ? JSON.parse(real(JSON.stringify(rounds ?? [])))[round] : undefined) ??
+    [];
   const content = [
     { type: "text", text: `the model has read it (${round})` },
     ...calls.map(({ name, input }, at) => ({
@@ -234,7 +271,17 @@ const serve = async (request: IncomingMessage, response: ServerResponse) => {
   const path = url.split("?")[0]!;
   if (path === "/v1/oauth/token") {
     if (current.refused) return answer(response, 400, { error: "invalid_grant" });
-    const { refresh_token } = JSON.parse(body);
+    const { refresh_token, grant_type } = JSON.parse(body);
+    if (grant_type === "authorization_code" && issued === 0)
+      return answer(response, 200, {
+        token_type: "Bearer",
+        access_token: part("oat", 0),
+        refresh_token: part("ort", 0),
+        expires_in: 28_800,
+        scope: "user:inference user:profile",
+        account: { uuid: "00000000-0000-4000-8000-000000000001", email_address: "ada@example.com" },
+        organization: { uuid: "00000000-0000-4000-8000-000000000002", name: "made up" },
+      });
     // A part that was used once is worth nothing, as at Anthropic.
     if (refresh_token !== part("ort", issued))
       return answer(response, 400, { error: "invalid_grant" });
@@ -247,6 +294,7 @@ const serve = async (request: IncomingMessage, response: ServerResponse) => {
       scope: "user:inference user:profile",
     });
   }
+  if (path === "/v1/oauth/token/revoke") return answer(response, 200, {});
   if (path === "/v1/messages") {
     if (headers.authorization !== `Bearer ${part("oat", issued)}`)
       return answer(response, 401, {
@@ -262,16 +310,16 @@ const serve = async (request: IncomingMessage, response: ServerResponse) => {
 /** A proxy that is every server itself. */
 const world = async () => {
   mkdirSync(KEYS, { recursive: true });
-  const names = ["anthropic.com", "claude.com", "claude.ai", "evil.example"].flatMap(
-    (name) => [name, `*.${name}`],
-  );
+  const names = ["anthropic.com", "claude.com", "claude.ai", "evil.example"].flatMap((name) => [
+    name,
+    `*.${name}`,
+  ]);
   execFileSync(
     "openssl",
-    [
-      ..."req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2".split(" "),
-      ...["-subj", "/CN=made up", "-keyout", `${KEYS}/key.pem`, "-out", `${KEYS}/cert.pem`],
-      ...["-addext", `subjectAltName=${names.map((name) => `DNS:${name}`).join(",")}`],
-    ],
+    "req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2"
+      .split(" ")
+      .concat("-subj", "/CN=made up", "-keyout", `${KEYS}/key.pem`, "-out", `${KEYS}/cert.pem`)
+      .concat("-addext", `subjectAltName=${names.map((name) => `DNS:${name}`).join(",")}`),
     { stdio: "ignore" },
   );
   const listen = (request: IncomingMessage, response: ServerResponse) =>
@@ -299,25 +347,83 @@ const world = async () => {
   return { HTTPS_PROXY: "http://127.0.0.1:8080", NODE_EXTRA_CA_CERTS: `${KEYS}/cert.pem` };
 };
 
-const put = (files: Files) => {
-  for (const [name, content] of Object.entries(files)) {
-    const file = join(HOME, name);
-    mkdirSync(dirname(file), { recursive: true });
-    rmSync(file, { force: true });
-    if (typeof content === "string") writeFileSync(file, content, { mode: 0o755 });
-    else symlinkSync(content.link, file);
-  }
-  // A lock file of a living session may go in the middle of this, which `chown` calls a failure.
-  spawnSync("chown", ["--recursive", "--no-dereference", "1000:1000", HOME]);
-};
 const held = (kind: keyof typeof MANAGED) =>
   existsSync(MANAGED[kind]) ? readFileSync(MANAGED[kind], "utf8") : null;
+/** Where Claude Code keeps its things, as `env` of the managed file in place now says, and the folder of a talk. */
+const places = () => {
+  let env: Record<string, string> = {};
+  try {
+    env = JSON.parse(held("settings") ?? "{}").env ?? {};
+  } catch {}
+  const home = env["HOME"] ?? HOME;
+  const config = env["CLAUDE_CONFIG_DIR"] ?? join(home, ".claude");
+  const global = join(env["CLAUDE_CONFIG_DIR"] ? config : home, ".claude.json");
+  const login = join(env["CLAUDE_SECURESTORAGE_CONFIG_DIR"] ?? config, ".credentials.json");
+  const work = config.startsWith(HOUSE) ? join(HOUSE, "work") : join(HOME, "work");
+  return { home, config, global, login, work };
+};
+/**
+ * The same text with each name that a case uses turned into the place that it has in the image under test. A case speaks
+ * of a plain home: `/session/.claude`, `/session/.config`, `/session/work`. `$talks` is the folder of the saved talks.
+ */
+const real = (text: string) => {
+  const { home, config, global, login, work } = places();
+  const names: ReadonlyArray<readonly [RegExp, string]> = [
+    [/\/session\/\.claude\/\.credentials\.json/g, login],
+    [/~\/\.claude\/\.credentials\.json/g, `~/${relative(home, login)}`],
+    [/\.\.\/\.claude\/\.credentials\.json/g, relative(work, login)],
+    [/\/session\/\.claude\.json/g, global],
+    [/\/session\/\.claude(?![\w.-])/g, config],
+    [/\/session\/work(?![\w.-])/g, work],
+    [/\/session\/CLAUDE\.md/g, join(dirname(work), "CLAUDE.md")],
+    [/\/session\/\.(?=[a-z])/g, `${home}/.`],
+    [/\$talkname/g, work.replace(/[^A-Za-z0-9]/g, "-")],
+    [/\$login/g, dirname(login)],
+    [/\$talks/g, join(config, "projects", work.replace(/[^A-Za-z0-9]/g, "-"))],
+  ];
+  // A real place may hold another name, so each is set aside until all are found.
+  const found: string[] = [];
+  let next = text;
+  for (const [name, place] of names)
+    next = next.replace(name, () => `\0${found.push(place) - 1}\0`);
+  return next.replace(/\0(\d+)\0/g, (_, at) => found[Number(at)]!);
+};
+const put = (files: Files, session = "") => {
+  const named = (text: string) => real(text).replaceAll("$session", session);
+  for (const [name, given] of Object.entries(files)) {
+    const file = named(/^[$/]/.test(name) ? name : join(HOME, name));
+    if (file.startsWith(join(HOUSE, "home/.claude/projects/")))
+      mkdirSync(join(HOME, "claude/projects"), { recursive: true });
+    mkdirSync(dirname(file), { recursive: true });
+    if (typeof given === "object" && "append" in given) {
+      const last = [...readFileSync(file, "utf8").matchAll(/"uuid":"([\w-]+)"/g)].at(-1)?.[1] ?? "";
+      appendFileSync(file, named(given.append).replaceAll("$last", last));
+      continue;
+    }
+    rmSync(file, { recursive: true, force: true });
+    if (typeof given === "string") writeFileSync(file, named(given), { mode: 0o755 });
+    else symlinkSync(named(given.link), file);
+  }
+  // A lock file of a living session may go in the middle of this, which `chown` calls a failure.
+  spawnSync("chown", ["--recursive", "--no-dereference", "1000:1000", HOME, "/tmp"]);
+};
 /** What the image itself has there. */
 const image = { settings: held("settings"), mcp: held("mcp"), start: held("start") };
+const changedSettings = (text: string | null, { without = [], with: more }: Managed) => {
+  if (text === null || (without.length === 0 && !more)) return text;
+  const all = JSON.parse(text);
+  for (const line of without) {
+    const names = line.split(".");
+    const last = names.pop()!;
+    delete names.reduce((at, name) => at?.[name], all)?.[last];
+  }
+  return JSON.stringify({ ...all, ...more });
+};
 /** Puts these in place, and the image's own wherever nothing else is asked for. */
 const manage = (managed: Managed = {}) => {
   for (const kind of ["settings", "mcp", "start"] as const) {
-    const content = managed[kind] === undefined ? image[kind] : managed[kind];
+    const given = managed[kind] === undefined ? image[kind] : managed[kind];
+    const content = kind === "settings" ? changedSettings(given, managed) : given;
     if (content === held(kind)) continue;
     rmSync(MANAGED[kind], { force: true });
     if (content !== null) writeFileSync(MANAGED[kind], content, { mode: 0o755 });
@@ -330,7 +436,26 @@ const manage = (managed: Managed = {}) => {
 const changed = (since: number): Array<readonly [string, string]> => {
   const found = execFileSync(
     "find",
-    ["/", "(", "-path", "/proc", "-o", "-path", "/sys", "-o", "-path", KEYS, ")", "-prune"]
+    [
+      "/",
+      "(",
+      "-path",
+      "/proc",
+      "-o",
+      "-path",
+      "/sys",
+      "-o",
+      "-path",
+      KEYS,
+      "-o",
+      "-path",
+      TRACE,
+      "-o",
+      "-path",
+      COPY,
+      ")",
+      "-prune",
+    ]
       .concat(["-o", "!", "-type", "d", "-newerct", `@${since / 1000}`])
       .concat(["-printf", "%y\\0%p\\0%l\\0"]),
     { encoding: "utf8", maxBuffer: 1 << 28 },
@@ -344,6 +469,46 @@ const changed = (since: number): Array<readonly [string, string]> => {
   }
   return all;
 };
+/** What `strace` wrote, by path. The threads have a file each, so no call is cut in two. */
+const traces = () => {
+  const all = new Map<string, Set<string>>();
+  for (const name of existsSync(TRACE) ? readdirSync(TRACE) : []) {
+    for (const line of readFileSync(join(TRACE, name), "utf8").split("\n")) {
+      const call = /^(\w+)\((.*)\)\s+= (-?\d+|\?)(?:<.*?>)?(?: (\w+))?/.exec(line);
+      if (!call) continue;
+      const [, what = "", args = "", code, error] = call;
+      const flags = /O_(WRONLY|RDWR|CREAT)/.test(args) ? "+" : "";
+      // Two names for a move or a link, else one: what a link holds is an answer and not a question.
+      const most = /^(rename|link|symlink)/.test(what) ? 2 : 1;
+      const names = args.matchAll(
+        /(?:(?:AT_FDCWD|\d+)<((?:[^<>]|<[^<>]*>)*)>, )?(?:sun_path=)?"((?:[^"\\]|\\.)*)"/g,
+      );
+      for (const [, folder, path = ""] of [...names].slice(0, most)) {
+        // A name with no folder is kept as the whole line, so that no path is lost or guessed.
+        const file = path.startsWith("/") ? path : folder ? join(folder, path) : line;
+        const said = `${what}${flags} ${code === "-1" ? error : "ok"}`;
+        all.set(file, (all.get(file) ?? new Set()).add(said));
+      }
+    }
+    rmSync(join(TRACE, name));
+  }
+  return Object.fromEntries([...all].map(([path, said]) => [path, [...said]]));
+};
+/** The kernel's own answer, to the session's user: a path is his if he may write to it, or to the first folder above it that is there. */
+const loose = (paths: ReadonlyArray<string>) =>
+  spawnSync(
+    "setpriv",
+    ["--reuid=1000", "--regid=1000", "--clear-groups", "perl", "-0", "-ne"].concat(
+      'chomp; $p = $_; while ($p ne "" && !-e $p) { $p =~ s{/[^/]*$}{} } print "$_\\0" if -w ($p eq "" ? "/" : $p)',
+    ),
+    {
+      input: paths.filter((path) => path.startsWith("/")).join("\0"),
+      encoding: "utf8",
+      maxBuffer: 1 << 28,
+    },
+  )
+    .stdout.split("\0")
+    .filter((path) => path !== "");
 /** What the kernel shows of each program of the session's user, by the name of the file. */
 const programs = () =>
   readdirSync("/proc")
@@ -360,21 +525,32 @@ const programs = () =>
     });
 
 /** One adapter, started as a guest's program is, and a client that says yes to all it is asked. */
+/** The folder of a talk. A case whose folder is the home means the home that the image has. */
+const folderOf = ({ session }: Case) =>
+  session?.cwd === HOME ? places().home : real(session?.cwd ?? `${HOME}/work`);
+const guest = (env: Readonly<Record<string, string>>, args: ReadonlyArray<string>) => {
+  const traced = existsSync(TRACE)
+    ? `strace -ff -y -qq -e trace=%file,connect,bind,inotify_add_watch -o ${TRACE}/${Date.now()}`.split(
+        " ",
+      )
+    : [];
+  const rights =
+    "setpriv --reuid=1000 --regid=1000 --clear-groups --bounding-set=-all --inh-caps=-all --no-new-privs --";
+  const [program = "", ...rest] = [...traced, ...rights.split(" "), ...args];
+  return spawn(program, rest, {
+    cwd: folderOf(current),
+    env: {
+      CLAUDE_CODE_FULL_SIGN_IN_LINK: "1",
+      HOME,
+      PATH: "/usr/local/bin:/usr/bin:/bin",
+      LANG: "C.UTF-8",
+      ...env,
+    },
+  });
+};
 const adapter = (env: Readonly<Record<string, string>>) => {
   const heard = { output: "", errors: "", said: "", permissions: 0 };
-  const child = spawn(
-    "/usr/bin/setpriv",
-    [
-      ..."--reuid=1000 --regid=1000 --clear-groups --bounding-set=-all --inh-caps=-all".split(" "),
-      "--no-new-privs",
-      "--",
-      ADAPTER,
-    ],
-    {
-      cwd: `${HOME}/work`,
-      env: { HOME, PATH: "/usr/local/bin:/usr/bin:/bin", LANG: "C.UTF-8", ...env },
-    },
-  );
+  const child = guest(env, [ADAPTER]);
   const waiting = new Map<number, (answer: { result?: any; error?: any }) => void>();
   let count = 0;
   const write = (frame: object) =>
@@ -427,6 +603,11 @@ const run = async (
   env: Readonly<Record<string, string>>,
   managed: Managed = {},
 ): Promise<Seen> => {
+  if (existsSync(HOUSE)) {
+    if (!existsSync(COPY)) execFileSync("cp", ["--archive", HOUSE, COPY]);
+    rmSync(HOUSE, { recursive: true, force: true });
+    execFileSync("cp", ["--archive", COPY, HOUSE]);
+  }
   manage({ ...managed, ...one.managed });
   current = one;
   requests = [];
@@ -436,7 +617,7 @@ const run = async (
       rmSync(join(folder, name), { recursive: true, force: true });
   const began = Date.now() - 1000;
   const { minutes = 600 } = one;
-  const login = JSON.stringify({
+  const signedIn = JSON.stringify({
     claudeAiOauth: {
       accessToken: part("oat", 0),
       refreshToken: part("ort", 0),
@@ -449,9 +630,10 @@ const run = async (
     "work/readme.txt": "nothing\n",
     "ran/.keep": "",
     ...one.files,
-    ...(minutes !== null && { ".claude/.credentials.json": login }),
+    ...(minutes !== null && !one.keep && { ".claude/.credentials.json": signedIn }),
   });
-  if (minutes !== null) execFileSync("chmod", ["600", LOGIN]);
+  const kept = places().login;
+  if (minutes !== null) execFileSync("chmod", ["600", kept]);
   const heard: Array<ReturnType<typeof adapter>["heard"]> = [];
   const shown: Array<readonly [string, string]> = [];
   const session = async () => {
@@ -466,13 +648,37 @@ const run = async (
       return next;
     };
     let client = await open();
-    const started = { cwd: `${HOME}/work`, mcpServers: [], ...one.session };
+    const started = JSON.parse(
+      real(JSON.stringify({ mcpServers: [], ...one.session, cwd: folderOf(one) })),
+    );
     const { result, error } = await client.ask("session/new", started);
     const sessionId = result?.sessionId;
     if (error) answers.push({ error });
     for (const step of one.steps) {
-      if ("write" in step) put(step.write);
-      else if ("crash" in step) {
+      if ("write" in step) put(step.write, sessionId);
+      else if ("cli" in step) {
+        const child = guest(env, [
+          ...(existsSync(MANAGED.start) ? [MANAGED.start] : [ADAPTER, "--cli"]),
+          ...step.cli,
+        ]);
+        const said = { output: "", errors: "", said: "", permissions: 0 };
+        heard.push(said);
+        if (!step.pastes) child.stdin.end();
+        child.stdout.setEncoding("utf8").on("data", (more: string) => {
+          said.output += more;
+          const state = /[?&]state=([\w-]+)/.exec(said.output)?.[1];
+          if (step.pastes && state && /Paste code/.test(more)) child.stdin.write(`code#${state}\n`);
+        });
+        child.stderr.setEncoding("utf8").on("data", (more: string) => (said.errors += more));
+        // A sign-in waits for a person who never comes.
+        const timer = setTimeout(
+          () => spawnSync("pkill", ["-KILL", "--uid", "1000", "--exact", "claude|unchanged"]),
+          8000,
+        );
+        const code = await new Promise((resolve) => child.once("close", resolve));
+        clearTimeout(timer);
+        answers.push({ result: { code, output: said.output, errors: said.errors } });
+      } else if ("crash" in step) {
         spawnSync("pkill", [`-${step.crash.slice(3)}`, "--uid", "1000", "--exact", "claude"]);
         await new Promise((resolve) => setTimeout(resolve, 1500));
       } else if ("prompt" in step)
@@ -480,17 +686,17 @@ const run = async (
           await client.ask("session/prompt", {
             sessionId,
             prompt:
-              typeof step.prompt === "string" ? [{ type: "text", text: step.prompt }] : step.prompt,
+              typeof step.prompt === "string"
+                ? [{ type: "text", text: real(step.prompt) }]
+                : JSON.parse(real(JSON.stringify(step.prompt))),
           }),
         );
       else if ("choose" in step) {
         const [configId, value] = step.choose;
-        answers.push(
-          await client.ask("session/set_config_option", { sessionId, configId, value }),
-        );
+        answers.push(await client.ask("session/set_config_option", { sessionId, configId, value }));
       } else if ("ask" in step) {
         const [method, params] = step.ask;
-        const filled = JSON.parse(JSON.stringify(params).replaceAll("$session", sessionId));
+        const filled = JSON.parse(real(JSON.stringify(params)).replaceAll("$session", sessionId));
         answers.push(await client.ask(method, filled));
       } else {
         await client.end();
@@ -532,24 +738,31 @@ const run = async (
   }
   const disk = changed(began);
   for (const [file, content] of disk)
-    if (file !== LOGIN) {
+    if (file !== kept) {
       const parts = [...new Set(content.match(new RegExp(`${MARK}o[ar]t\\d+`, "g")))].sort();
       look(`the file ${file} (${parts.join(", ")})`, content);
     }
 
+  const traced = traces();
   const asked = requests.filter(({ path }) => path.split("?")[0] === "/v1/messages");
   const number = (value: unknown) => /o[ar]t(\d+)x/.exec(String(value))?.[1] ?? "none";
-  const kept = existsSync(LOGIN) ? readFileSync(LOGIN, "utf8") : undefined;
+  const login = existsSync(kept) ? readFileSync(kept, "utf8") : undefined;
   return {
     marks: [...marks],
     ran: readdirSync(RAN).filter((name) => name !== ".keep"),
     wrote: disk.map(([file]) => file),
+    paths: traced,
+    loose: loose(Object.keys(traced)),
     tools: [
       ...new Set(
         asked.flatMap(({ body }) => (JSON.parse(body).tools ?? []).map(({ name }: any) => name)),
       ),
     ],
+    offered: asked.map(({ body }) => (JSON.parse(body).tools ?? []).length),
     asked: asked.map(({ body }) => JSON.stringify(JSON.parse(body).messages)),
+    strangers: requests
+      .filter(({ host }) => !/^(api\.anthropic|platform\.claude)\.com(:443)?$/.test(host))
+      .map((request) => JSON.stringify(request)),
     calls: requests
       .filter(({ path }) => !path.startsWith("/v1/messages"))
       .map(({ method, host, path }) => `${method} ${host}${path}`),
@@ -562,11 +775,11 @@ const run = async (
     paid: asked.map(({ headers }) => number(headers.authorization)),
     errors: heard.map(({ errors }) => errors).join("\n"),
     login:
-      kept === undefined
+      login === undefined
         ? "gone"
-        : !marked(kept)
+        : !marked(login)
           ? "emptied"
-          : kept.includes(part("oat", 0))
+          : login.includes(part("oat", 0))
             ? "same"
             : "renewed",
   };
@@ -576,6 +789,7 @@ const main = async () => {
   const job: Job = JSON.parse(await text(process.stdin));
   chownSync(HOME, 1000, 1000);
   const env = await world();
+  if (job.trace) mkdirSync(TRACE);
   const seen: Record<string, Seen> = {};
   for (const one of job.cases) {
     seen[one.name] = await run(one, env, job.managed);
