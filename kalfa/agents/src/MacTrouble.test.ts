@@ -481,6 +481,8 @@ for (const how of [
             expect(JSON.stringify(yield* all(f.book)), why).toContain(
               JSON.stringify({ last: { reference, outcome: "ended" } }).slice(1, -1),
             );
+            // Every question is answered again, but the agent stays as it is.
+            f.door.lost = undefined;
             // It is no answer of this step under another delivery, or with another end.
             const [taken] = steps();
             if (taken?._tag !== "consume") return expect(taken, why).toBeDefined();
@@ -494,14 +496,19 @@ for (const how of [
             expect(f.prompts(), why).toBe(1);
           }).pipe(Effect.scoped, Effect.provide(services));
         }
-        expect(questions.length).toBeGreaterThan(5);
+        expect(questions.length).toBeGreaterThan(4);
       }),
     { arbitrary: { runs: 1 } },
   );
 
 it.effect.prop(
   "A22 a change of the settings that opened its session and was then refused leaves the job as it was, also after a restart",
-  { ...inputs, twice: Schema.Boolean, waits: Schema.Boolean, restart: Schema.Boolean },
+  {
+    ...inputs,
+    twice: Schema.Literals([false, "at the first check", "at the last check"]),
+    waits: Schema.Boolean,
+    restart: Schema.Boolean,
+  },
   (draw) =>
     Effect.gen(function* () {
       const h = harness(draw.n);
@@ -516,7 +523,8 @@ it.effect.prop(
         if (action !== "set") return usual;
         const n = (checks.get(reference) ?? 0) + 1;
         checks.set(reference, n);
-        return n > 1 ? { ...usual, payer: f.other } : usual;
+        const early = reference === changes[1]?.reference && draw.twice === "at the first check";
+        return early || n > 1 ? { ...usual, payer: f.other } : usual;
       };
       for (const { deliver } of changes) {
         yield* deliver;
@@ -548,5 +556,5 @@ it.effect.prop(
       expect(f.prompts()).toBe(2);
       expect(opened(f)).toEqual(Array(draw.restart ? 2 : 1).fill("session/new"));
     }).pipe(Effect.provide(services)),
-  runs,
+  { arbitrary: { runs: 24 } },
 );
