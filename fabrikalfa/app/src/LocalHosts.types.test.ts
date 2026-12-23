@@ -9,7 +9,7 @@ import type * as reader from "@kalfa/fabrika/work/read_change_request";
 import type { AcceptedEdits, BranchHosts, ChangeHosts, QueueHosts } from "@kalfa/os";
 import type { Context, Effect, Layer, Scope } from "effect";
 
-import type { projectHosts } from "./LocalHosts.ts";
+import type { Place, projectHosts } from "./LocalHosts.ts";
 import type { localPrograms } from "./LocalPrograms.ts";
 
 // Plant: add `PostCheckWriter` to the layer.
@@ -17,6 +17,11 @@ it("T1 type: the project gets five hosts, none of which writes a check, sets a r
   expectTypeOf<Layer.Success<ReturnType<typeof projectHosts>>>().toEqualTypeOf<
     BuildHost.BuildHost | Builds | BranchHosts | ChangeHosts | QueueHosts
   >();
+});
+
+// Plant: put `account` back in `Place`.
+it("R1 type: no process can be started with an account, since the project's file alone says it", () => {
+  expectTypeOf<Place>().not.toHaveProperty("account");
 });
 
 type Services = ReturnType<Effect.Success<ReturnType<typeof localPrograms>>["services"]>;

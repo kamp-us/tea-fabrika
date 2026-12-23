@@ -19,7 +19,7 @@ import * as Review from "../Review.ts";
 import { Write } from "../Write.ts";
 import { changeScene, changeWorld, type ChangeWorld } from "./Change.test-support.ts";
 import * as Local from "./index.ts";
-import { branchAt, type Host, pointBranch, World } from "./LocalHost.test-support.ts";
+import { branchAt, type Host, newRequest, pointBranch, World } from "./LocalHost.test-support.ts";
 
 export const CI = [".github/**"] as const;
 
@@ -116,14 +116,16 @@ export const post = (
   state: Check.CheckState,
 ) => Check.postCheck(world.repository, commit, { name, state }).pipe(Effect.orDie, Effect.asVoid);
 
-export const approve = (
-  id: ChangeRequest.ChangeRequestId,
-  reviewer: HostAccount,
-  commit: CommitId,
-) =>
-  Local.Reviews.use((reviews) => reviews.add(id, new Review.Approve({ reviewer, commit }))).pipe(
-    Effect.orDie,
-  );
+const answers =
+  (make: typeof Review.Approve | typeof Review.AskForChanges) =>
+  (id: ChangeRequest.ChangeRequestId, reviewer: HostAccount, commit: CommitId) =>
+    Local.Reviews.use((reviews) =>
+      reviews.add(id, new make({ reviewer, commit }), newRequest()),
+    ).pipe(Effect.orDie);
+
+/** One more yes, or one more ask for changes, each under a request of its own. */
+export const approve = answers(Review.Approve);
+export const askForChanges = answers(Review.AskForChanges);
 
 export const dismiss = (id: ChangeRequest.ChangeRequestId, reviewer: HostAccount) =>
   Local.Reviews.use((reviews) => reviews.dismiss(id, reviewer.id)).pipe(Effect.orDie);

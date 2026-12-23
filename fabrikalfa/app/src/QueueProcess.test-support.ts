@@ -112,6 +112,7 @@ export const rows: ProjectRows = {
   required,
   commands,
   rules: new Map([[main, rule]]),
+  accounts: { project: account, people: new Map() },
   budget: 0,
 };
 
