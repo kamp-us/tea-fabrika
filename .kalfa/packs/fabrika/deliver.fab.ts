@@ -76,7 +76,7 @@ const Look = Schema.TaggedUnion({
   },
   queued: { commit: Commit, missing: Schema.Array(Missing) },
   landed: events.landed.fields,
-  /** Somebody outside this delivery's job put another commit in its place. Its entry is out of the queue. */
+  /** Somebody outside this delivery's job put another commit in its place. No merge of the asked commit that has begun can still land. */
   replaced: events.replaced.fields,
   /** Its own job did. That push has told what comes next, so nothing is told here. */
   own: CommitBody.fields,
@@ -210,8 +210,11 @@ export class Follow extends Program.Service<Follow, Program.Provider<typeof foll
 export const declaration = Program.make("deliver", {
   args: {},
   inputs: {
-    ready: CommitBody.annotate({ actions: ["ready"] }),
-    observe: CommitBody.annotate({ actions: ["observe"] }),
+    ready: CommitBody.annotate({ actions: ["ready"], description: "Queue this commit for merge." }),
+    observe: CommitBody.annotate({
+      actions: ["observe"],
+      description: "Watch this commit's merge.",
+    }),
     "@followed": followed.answer.annotate({ actions: [] }),
   },
   events,

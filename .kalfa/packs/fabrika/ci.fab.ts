@@ -104,8 +104,11 @@ export class Check extends Program.Service<Check, Program.Provider<typeof check>
 export const declaration = Program.make("ci", {
   args: {},
   inputs: {
-    observe: CommitBody.annotate({ actions: ["observe"] }),
-    check: CommitBody.annotate({ actions: ["check"] }),
+    observe: CommitBody.annotate({
+      actions: ["observe"],
+      description: "Watch this commit's checks.",
+    }),
+    check: CommitBody.annotate({ actions: ["check"], description: "Read this commit's checks." }),
     "@observed": observed.answer.annotate({ actions: [] }),
     "@checked": checked.answer.annotate({ actions: [] }),
   },

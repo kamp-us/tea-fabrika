@@ -164,6 +164,8 @@ const JobRow = Schema.Struct({
     id: Process.Id,
     name: Schema.NonEmptyString,
     starter: Schema.NonEmptyString,
+    /** The start that this job answers. Only its own asker gets it, and only with `open`. */
+    send: Schema.optionalKey(EntryId),
   }),
   // Empty when a program says a result with no words, as the export allows.
   text: Schema.String,
@@ -186,12 +188,21 @@ export const JobQuery = Schema.Struct({
   follow: Program.DeliveryId,
   after: Schema.optionalKey(Place),
   history: Schema.optionalKey(Schema.Literal(true)),
+  /** The asker's starts that have no answer yet. A computer that knows the answers sends this, also when it is empty. */
+  open: Schema.optionalKey(Schema.Array(EntryId)),
 });
 export type JobQuery = typeof JobQuery.Type;
 export const JobReply = Schema.Struct({
   rows: Schema.Array(JobRow),
   after: Place,
   more: Schema.Boolean,
+  /** Which of `open` the room refused, and which started a job that has nothing to tell yet. Only a reply to `open` has them. */
+  refused: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({ send: EntryId, reason: Schema.Literals(["occupied", "invalid"]) }),
+    ),
+  ),
+  started: Schema.optionalKey(Schema.Array(EntryId)),
 });
 export type JobReply = typeof JobReply.Type;
 
@@ -273,7 +284,7 @@ export const Operation = Schema.TaggedUnion({
     reasons: Schema.optionalKey(Schema.Literal(true)),
     /** The computer knows a `launchRefused` that names an unknown actor. */
     names: Schema.optionalKey(Schema.Literal(true)),
-    /** The computer knows a `launchRefused` that names a service this project does not have. */
+    /** The computer knows a `launchRefused` that names a service this project does not have, or a role that no process can be named after. */
     hosts: Schema.optionalKey(Schema.Literal(true)),
     /** The computer keeps a launch that has to wait. It knows `selections`, and a `launchRefused` with a reason. */
     waits: Schema.optionalKey(Schema.Literal(true)),

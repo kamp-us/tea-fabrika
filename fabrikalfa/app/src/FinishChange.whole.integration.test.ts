@@ -103,6 +103,7 @@ const whole = Effect.fnUntraced(function* (file = FILE) {
           stop: "never",
           by: "scout",
           may: true,
+          two: false,
           finishes: true,
           ...how,
         }),

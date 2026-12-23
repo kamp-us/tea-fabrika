@@ -29,7 +29,7 @@ const LINES: Readonly<Record<Refused["reason"], string>> = {
   service:
     "The agent did not start: the container service on this computer does not run. It tries again by itself.",
   image:
-    "The agent did not start: the approved agent image is not on this computer. It tries again by itself.",
+    "The agent did not start: the approved agent image is not in the container service, which may run over another data folder. It tries again by itself.",
   foreign:
     "The agent did not start: something else on this computer has its container's name. It tries again by itself.",
   lost: "The agent did not start: its files are gone from this computer. No empty ones were made. Stop the job to end it.",

@@ -314,8 +314,14 @@ watch_request --request 42 as normal
   refused before anything starts and says why. If the process is not running, that is:
   `@config is not running, so this cannot start. Its line is in /etc/start.fab.` One that is down and will restart counts
   as running. It keeps running when the job ends.
-- A role that only a step's operation names is filled the same way, unless the project itself answers that step or the
-  start file has no such line.
+- A role that only a step's operation names is filled the same way, unless the project itself answers that step. If the
+  project's own service has a part nobody knows, the line is refused in the start file's words, also when the start file
+  has a line for the role. With neither, the line is refused and names the start line to add. When no installed program
+  that the sender may read can serve the role's steps, no start line helps, so the refusal says what is missing instead:
+  `plan needs "reserve", and this project does not supply it. Nothing was started.`
+- No process can have a name such as `Own`, so a role called that needs a `with`. Without one the line is refused:
+  `No @Own here. Choose a process for it: with { Own: @name }.` When no such program can serve it, or
+  nobody can type the name in a `with` (`own watch`, with a space), the line says what is missing, as above.
 - This caller inherits the need. It can name a local step `changes` without redirecting either call.
   The checker refuses `use @changes` and `as changes` in the same scope because both claim the name directly.
 - With no enclosing binding, `normal` needs `@changes` in the project's
@@ -462,7 +468,11 @@ depends on what each computer has saved. Closing the prompt leaves the request o
 | The room's inbox kept the request.       | A receipt. The room still has to decide whether to start the run. The receipt reserves no name.               |
 | The room recorded the start of `t7`.     | Everyone in the room can follow the same `t7`. It keeps its name and id even while it waits for `@alternate`. |
 
-- If Noor starts `t7` first, only Ada sees her launch refused. On reconnect, unchanged work continues as Ada
+- From Enter to the project's answer, one row above Ada's prompt says where the line stands, once that takes a second.
+  It is `sending`, then `sent, waiting for an answer`, or `sent, waiting for connection · no need to type it again` when
+  her computer has no connection. The typed line follows the words. The row offers no stop, since the job may already
+  run, and it leaves with the job's own first row. A job with nothing to tell yet prints `t7 started` for her alone.
+- If Noor starts `t7` first, only Ada sees her launch refused, as `t7 not started · the name is taken.` On reconnect, unchanged work continues as Ada
   under current permissions. If the work changed or was uncertain while offline, fabsh asks again.
 - A live receiver or one owed a restart can accept a send. While its restart policy decides, the sender waits
   and tries [the same send](https://github.com/kamp-us/tea-fabrika/issues/3644#issuecomment-7833339450) again.

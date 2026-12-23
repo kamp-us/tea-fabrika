@@ -5,8 +5,17 @@
  */
 import { Duration, Effect } from "effect";
 
-import { type Found, HOME, JobState, type Kept, MOST, Refused, Start } from "../values.ts";
-import { asAgent, asRoot, gone, TOLD } from "./guest.ts";
+import {
+  type Found,
+  HOME,
+  JobState,
+  type Kept,
+  MOST,
+  Refused,
+  type Spec,
+  Start,
+} from "../values.ts";
+import { asAgent, asRoot, gone, limited, TOLD } from "./guest.ts";
 import type { Run } from "./tool.ts";
 
 /** Where a job's programs put what they need for a while. `/tmp` is in memory and small. */
@@ -131,6 +140,12 @@ const STOP = `${FIND}
   if (!ends($wait)) { for (1 .. 50) { signal "KILL"; last if ends(0.1) } }
   told ended() ? "ended" : "running"`;
 
+/**
+ * Tries the limit on processes on a program that does nothing, and only then starts the keeper. Once there is a keeper,
+ * a limit that the machine does not allow would look like the job's own end.
+ */
+const TRIED = '"$0" "$1" /usr/bin/true || exit; shift; exec "$@"';
+
 const perl = (script: string, start: Start, ...args: ReadonlyArray<string>) => [
   "/usr/bin/perl",
   "-e",
@@ -161,13 +176,13 @@ const read = (out: Uint8Array): JobState | undefined => {
 /** The job of one start of the container with this name. `found` refuses a container that is not ours. */
 export const kept = (
   {
-    name,
+    spec,
     start,
     run,
     time,
     stopWait,
   }: {
-    readonly name: string;
+    readonly spec: Spec;
     readonly start: Start;
     readonly run: Run;
     readonly time: Duration.Duration;
@@ -176,6 +191,7 @@ export const kept = (
   found: Effect.Effect<Found | undefined, Refused>,
   state: Effect.Effect<string, Refused>,
 ): Kept => {
+  const { name } = spec;
   /** What a program that looks for the job printed, or nothing where the container does not run. */
   const ask = Effect.fnUntraced(function* (
     limit: { readonly bytes: number; readonly time: Duration.Duration },
@@ -193,9 +209,12 @@ export const kept = (
   return {
     run: Effect.fn("container.kept.run")(function* ({ command, cwd, bytes, wait }) {
       if (!(yield* found)) return yield* no("no container has this name");
-      const job = asAgent(cwd, [`TMPDIR=${TEMPORARY}`, ...command]);
+      const job = asAgent(spec, cwd, [`TMPDIR=${TEMPORARY}`, ...command]);
       const keeper = perl(KEEPER, start, String(bytes), String(Duration.toSeconds(wait)), ...job);
-      const ended = yield* run(asRoot(name, ["/usr/bin/bash", "-c", TOLD, start, ...keeper]));
+      const tried = ["/usr/bin/bash", "-c", TRIED, ...limited(spec)];
+      const ended = yield* run(
+        asRoot(name, ["/usr/bin/bash", "-c", TOLD, start, ...tried, ...keeper]),
+      );
       if (gone(ended))
         return yield* new Refused({ reason: "rules", detail: "gone when the job was to start" });
       const said = new TextDecoder().decode(ended.stdout);

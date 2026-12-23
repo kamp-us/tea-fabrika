@@ -67,7 +67,9 @@ import {
   strict,
 } from "./ProjectFile.ts";
 import * as words from "./ProjectLines.ts";
+import type { ProjectCancel, ProjectProcess } from "./ProjectProcess.ts";
 import {
+  approved,
   configure,
   configured,
   missingBranches,
@@ -96,9 +98,9 @@ const receipt = (answer?: typeof Decision.Type) =>
       : say("refused")
     : say("waiting");
 const local = Schema.decodeUnknownEffect(Program.DeliveryId);
-const operator = Effect.fnUntraced(function* <E>(
+/** Answers each line a person types, until they type `stop` or their end closes. */
+const typed = Effect.fnUntraced(function* <E>(
   action: (line: string) => Effect.Effect<void, E, Scope.Scope>,
-  leave: Effect.Effect<void> = Effect.void,
 ) {
   const lines = yield* Effect.acquireRelease(
     Effect.sync(() => createInterface({ input: process.stdin, terminal: false })),
@@ -112,6 +114,12 @@ const operator = Effect.fnUntraced(function* <E>(
     Stream.takeWhile((line) => line !== "stop"),
     Stream.runForEach((line) => action(line).pipe(Effect.catch(() => say("refused")))),
   );
+});
+const operator = Effect.fnUntraced(function* <E>(
+  action: (line: string) => Effect.Effect<void, E, Scope.Scope>,
+  leave: Effect.Effect<void> = Effect.void,
+) {
+  yield* typed(action);
   yield* leave;
   yield* say("stopped");
 });
@@ -499,8 +507,54 @@ const configureProject = Effect.fnUntraced(function* (approval: Approval) {
     Effect.provide(NodeServices.layer),
   );
 });
+/** Runs a process of the app's own beside the project, on the approved files alone. */
+const serveBeside = Effect.fnUntraced(function* (process: ProjectProcess) {
+  const { run, stopped } = yield* process.open(yield* approved(folder));
+  yield* approved(folder);
+  // Only once `run` has ended, so it tells what is left.
+  const left = Effect.flatMap(stopped, (words) =>
+    say("stopped", words === undefined ? {} : { say: words }),
+  );
+  yield* Effect.raceFirst(
+    run({ ready: say("ready", { role: process.role }), line: say }),
+    typed(invalid),
+  ).pipe(Effect.onInterrupt(() => left));
+  yield* left;
+});
+/** The processes an app runs beside the project, and what a person can end of theirs, by the words a person types for them. */
+interface Beside {
+  readonly serves: Readonly<Record<string, ProjectProcess>>;
+  readonly cancels: Readonly<Record<string, ProjectCancel>>;
+}
+const ofKey = <A>(all: Readonly<Record<string, A>>, key: string | undefined) =>
+  key !== undefined && Object.hasOwn(all, key) ? all[key] : undefined;
+/** What the app's own words ask for, or none when the line is not about them. */
+const beside = ({ serves, cancels }: Beside, [first, verb, key, ...rest]: readonly string[]) => {
+  const asks = verb === "cancel" || (verb === "serve" && key && !key.endsWith(".json"));
+  const all = [Object.keys(serves), Object.keys(cancels)] as const;
+  if (first !== words.computer || !asks || !all.flat().length) return undefined;
+  const process = verb === "serve" && !rest.length ? ofKey(serves, key) : undefined;
+  if (process) return serveBeside(process);
+  const [id, ...more] = rest;
+  const cancel = verb === "cancel" && !more.length ? ofKey(cancels, key) : undefined;
+  if (cancel && id)
+    return Effect.gen(function* () {
+      const { state, ...line } = yield* cancel(yield* approved(folder), id);
+      yield* say(state, line);
+    });
+  return new ProjectRefused({ reason: words.besideUsage(...all) });
+};
 const readApproval = Schema.decodeUnknownOption(Approval);
-export const runMini = (args: readonly string[], programs?: ProjectPrograms<ProjectPlace>) => {
+/**
+ * Runs one command. `serves` are the app's own processes beside the project, by the word after `project serve`, and `cancels` what a person ends by
+ * an id, by the word after `project cancel`.
+ */
+export const runMini = (
+  args: readonly string[],
+  programs?: ProjectPrograms<ProjectPlace>,
+  serves: Beside["serves"] = {},
+  cancels: Beside["cancels"] = {},
+) => {
   const personal = !existsSync(folder) && existsSync(localHome());
   if (args[0] === "up" && personal) return connect(args.slice(1));
   const page = args[0] === "trust" ? trust : terminal;
@@ -537,6 +591,8 @@ export const runMini = (args: readonly string[], programs?: ProjectPrograms<Proj
       line === "project serve invitation.json answer.json members.json"
     )
       return yield* serve(!!host, programs);
+    const own = beside({ serves, cancels }, args);
+    if (own) return yield* own.pipe(Effect.provide(NodeServices.layer));
     const service = restartLine(line);
     if (service) return yield* restartCommand(service);
     if (line === "passkey" || line === "passkey check") return yield* passkeyCommand(!!action);

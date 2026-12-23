@@ -70,6 +70,8 @@ export class QueueHosts extends Context.Service<
     readonly place: (change: Id) => Effect.Effect<Option.Option<Place>, Errors.ReadError>;
     /** Every entry of the change that was taken out. Read `place` first: an entry that leaves between the two reads still shows. */
     readonly withdrawn: (change: Id) => Effect.Effect<readonly Withdrawn[], Errors.ReadError>;
+    /** Whether a merge of this very commit has begun that landed or can still land. An entry that only waits has not begun. */
+    readonly begun: (change: Id, commit: CommitId) => Effect.Effect<boolean, Errors.ReadError>;
     readonly landing: (
       repository: Path,
       target: Ref.BranchName,
@@ -102,7 +104,7 @@ export class QueueHosts extends Context.Service<
     given: {
       readonly host: CodeHost.CodeHost["Service"];
       readonly patchSets: PatchSets["Service"];
-      readonly queue: Pick<Queue["Service"], "read" | "merged" | "withdrawn">;
+      readonly queue: Pick<Queue["Service"], "read" | "merged" | "withdrawn" | "begun">;
       readonly rules: Pick<RefRules["Service"], "read">;
       readonly writer: Effect.Effect<
         CodeHost.QueueWriter["Service"],
@@ -199,6 +201,7 @@ export class QueueHosts extends Context.Service<
         });
       }),
       withdrawn: queue.withdrawn,
+      begun: queue.begun,
       landing: Effect.fnUntraced(function* (path, target, commit) {
         const onto = yield* head(path, target);
         return Option.isSome(onto)

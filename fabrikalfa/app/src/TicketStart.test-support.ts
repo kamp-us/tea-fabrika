@@ -7,7 +7,6 @@ import { Ledger, Revision } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Script, SendDoor, Tree } from "@kalfa/os";
 import * as Node from "@kalfa/os/node";
-import { ProgramVersion } from "@kalfa/os/version";
 import { Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Duration, Effect, Schema, type Scope, Stream } from "effect";
@@ -22,6 +21,7 @@ import {
   Target,
 } from "./CI.test-support.ts";
 import type { buildPacks } from "./Packs.ts";
+import { repository, versionsFrom } from "./Tickets.test-support.ts";
 import { ticketHosts } from "./Tickets.ts";
 import { tracker } from "./Tracker.ts";
 
@@ -72,15 +72,14 @@ export const scene = Effect.fnUntraced(function* (
   ]);
   const installed = (name: string) =>
     [...versions].find(([program]) => Program.binding(program).name === name)!;
+  const versionOf = versionsFrom(versions);
 
   const tickets = tracker();
-  const hosts = ticketHosts(
-    (path) => Effect.succeed(ProgramVersion.make(installed("/packs/fabrika/" + path)[1])),
-    tickets,
-  );
+  const hosts = ticketHosts((path) => Effect.succeed(versionOf("/packs/fabrika/" + path)), tickets);
+  const at = { project, computer: place, repository };
   const services = Effect.fnUntraced(function* (opened: Node.PayingHost) {
-    const given = yield* hosts.install({ project, computer: place }, opened);
-    // SAFETY: these are the two services the host is for.
+    const given = yield* hosts.install(at, opened);
+    // SAFETY: these are two of the services the host is for.
     const own = given as Context.Context<FileTicket | ReadTicket>;
     const reading = Context.get(own, ReadTicket);
     const call = yield* reserving(opened, tickets);

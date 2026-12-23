@@ -212,6 +212,10 @@ export function allows(
   return check.checkIn(grants, agent ?? human, `room:${room}`, { contextual })._tag === "Success";
 }
 
+/** What a script asks before it takes a person's message, for its own room and for each service that it borrows. */
+export const takesFrom = (gate: Pick<ReturnType<typeof door>, "check">, room: string) =>
+  Result.isSuccess(gate.check(room, "use"));
+
 export const present = (project: Project, readers: readonly Reader[]) =>
   readers.every((reader) =>
     Reader.match(reader, {

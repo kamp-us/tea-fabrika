@@ -19,7 +19,7 @@ import * as Git from "@kalfa/git/process";
 import { Repository } from "@kalfa/git/Repository";
 import { EntryId, Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { AcceptedEdits, Script, SendDoor, Tree } from "@kalfa/os";
+import { Script, SendDoor, SendFailed, Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
@@ -29,7 +29,7 @@ import { Digest } from "effect/crypto";
 
 import { editRows } from "./Authors.test-support.ts";
 import { eventually, filing, holds } from "./ChangeReads.process.test-support.ts";
-import { editsOf, gitSettings, write } from "./Changes.test-support.ts";
+import { editsOf, gitSettings, saveNewest, write } from "./Changes.test-support.ts";
 import {
   computer,
   database,
@@ -58,6 +58,11 @@ const Living = Schema.Struct({
   by: Schema.String,
   /** Whether the project's file lets `review` publish. */
   may: Schema.Boolean,
+  /**
+   * Whether the job has two `review` processes, both asked about the same commit. Then the money's yes cannot be had until one of them joined
+   * the other's turn, and for one look more, so that it has looked at who asked first.
+   */
+  two: Schema.Boolean,
   /** The job hands each push to the real `finish_change`, and says how that ends. Otherwise it asks `ci` and `review` itself. */
   finishes: Schema.optionalKey(Schema.Boolean),
 });
@@ -66,7 +71,7 @@ const BRANCH = "fabrikalfa/tea";
 const version = ProgramVersion.make("c".repeat(64));
 const agents = { forge: agentOf("a-forge", "forge"), scout: agentOf("a-scout", "scout") };
 
-const job = (repository: string, by: string) => `from . use changerequest, ci, review
+const job = (repository: string, by: string, two: boolean) => `from . use changerequest, ci, review
 from ./work use reserve
 
 inputs  take slot.take
@@ -74,14 +79,14 @@ inputs  take slot.take
         push writer.push
         build builds.check
         check reviewer.check
-outputs busy { why }
+${two ? "        again second.check\n" : ""}outputs busy { why }
         failed { why }
 
 reserve --work land as slot
 changerequest --repository ${repository} --branch ${BRANCH} --target main as writer
 ci as builds
 review --by @${by} --reviewMaxAge 60sec as reviewer
-
+${two ? `review --by @${by} --reviewMaxAge 60sec as second\n` : ""}
 @slot: held         -> held
 @slot: busy         -> busy!
 @slot: failed       -> failed!
@@ -96,7 +101,11 @@ review --by @${by} --reviewMaxAge 60sec as reviewer
 @reviewer: changes  -> changes
 @reviewer: outdated -> outdated
 @reviewer: stuck    -> stuck
-`;
+${two ? ["approved", "changes", "outdated", "stuck"].map((name) => `@second: ${name} -> ${name}\n`).join("") : ""}`;
+interface Kind {
+  readonly two: boolean;
+  readonly finishes: boolean;
+}
 /** What `land` will do around `finish_change`: hold the ticket, push, and hand each push on. */
 const finishing = (repository: string, by: string) => `from . use changerequest
 from ./work use reserve, finish_change
@@ -125,7 +134,7 @@ finish_change --by @${by} --reviewMaxAge 60sec as checks
 @checks: landed       -> landed!
 @checks: stopped      -> stopped!
 `;
-const packed = (repository: string, by: string, finishes = false) =>
+const packed = (repository: string, by: string, { two, finishes }: Kind) =>
   assemble("fabrika", [
     ...Object.entries({
       changerequest,
@@ -149,7 +158,7 @@ const packed = (repository: string, by: string, finishes = false) =>
       : []),
     {
       path: "job.fab",
-      bytes: new TextEncoder().encode((finishes ? finishing : job)(repository, by)),
+      bytes: new TextEncoder().encode(finishes ? finishing(repository, by) : job(repository, by, two)),
     },
   ]);
 /** For a process whose laws are about other programs. Nobody may ask it for a review. */
@@ -168,7 +177,7 @@ const run = Effect.fnUntraced(function* (
   root: string,
   hosts: Place,
   base: string,
-  { first, stop, by, may, finishes = false }: typeof Living.Type,
+  { first, stop, by, may, two, finishes = false }: typeof Living.Type,
 ) {
   const inside = (name: string) => `${root}/${name}`;
   const tell = (name: string, value: unknown) => {
@@ -178,7 +187,7 @@ const run = Effect.fnUntraced(function* (
   const has = (name: string) => existsSync(inside(name));
   const crash = Effect.sync(() => process.exit(0));
   const { repository } = hosts;
-  const pack = yield* packed(repository, by, finishes);
+  const pack = yield* packed(repository, by, { two, finishes });
   const file = inside("project.db");
   const { caller } = yield* mounted(file, pack, first);
   const senders = [caller] as const;
@@ -200,6 +209,8 @@ const run = Effect.fnUntraced(function* (
   });
 
   // ---- the reviewer
+  /** The tries for the money's yes that came after one request joined the other's turn. */
+  let tries = 0;
   const reviewers: Reviewers = {
     find: ({ name }) =>
       Object.hasOwn(agents, name)
@@ -216,7 +227,15 @@ const run = Effect.fnUntraced(function* (
           reference: `turn-${readFileSync(inside("issued"), "utf8").split("\n").length - 1}`,
         };
       }),
-    take: () => (stop === "take" ? crash : Effect.void),
+    take: () =>
+      Effect.gen(function* () {
+        if (two) {
+          const rows = yield* Effect.orDie(read(ledger!, "reviews/" + project));
+          if (rows.some(({ type }) => type === "joined")) tries++;
+          if (tries < 2) return yield* new SendFailed({ reason: "unavailable" });
+        }
+        return stop === "take" ? yield* crash : undefined;
+      }),
     send: ({ reference, basis }) =>
       Effect.gen(function* () {
         if (stop === "send") return yield* crash;
@@ -249,7 +268,7 @@ const run = Effect.fnUntraced(function* (
     yield* Layer.build(Git.layer({ path: hosts.git, settings: gitSettings })),
     Repository,
   );
-  // A later life starts with none: only the start of a publish looks one up.
+  // The project finds an edit by its rows. These only make the commits and the rows.
   const edits = editsOf(git);
   const own = tracker();
   const { installed, script } = yield* Effect.gen(function* () {
@@ -286,7 +305,7 @@ const run = Effect.fnUntraced(function* (
       ),
       script: yield* Script.prepare(pack, "/packs/fabrika", "job"),
     };
-  }).pipe(Effect.provideService(Tree, tree), Effect.provideService(AcceptedEdits, edits.service));
+  }).pipe(Effect.provideService(Tree, tree));
   const known = new Map<string, readonly [Program.Any, string]>();
   for (const [program, at] of [...installed.versions, ...script.versions])
     if (!known.has(Program.binding(program).name))
@@ -387,6 +406,15 @@ const run = Effect.fnUntraced(function* (
             ),
           ),
         ),
+        Effect.andThen(read(held, "reviews/" + project)),
+        Effect.tap((rows) =>
+          Effect.sync(() =>
+            tell(
+              "rows",
+              rows.map(({ type }) => type),
+            ),
+          ),
+        ),
         Effect.andThen(Effect.sleep("20 millis")),
         Effect.forever,
         Effect.forkScoped,
@@ -464,13 +492,8 @@ const run = Effect.fnUntraced(function* (
       const asker = { job: to.id, turn: String(n) };
       const drawn = [{ message, edit: write("tea", asker.turn) }];
       const commits = yield* edits.accept(asker, parent, drawn);
-      yield* edit(
-        agents.forge,
-        1,
-        parent,
-        edits.all()[n - 1]!.commits.map(({ tree }) => tree),
-        to.id,
-      );
+      yield* edit(agents.forge, 1, parent, "open", to.id, edits.all().at(-1));
+      yield* saveNewest(held, edits);
       yield* send(
         "publish" + n,
         n === 1
@@ -488,6 +511,7 @@ const run = Effect.fnUntraced(function* (
       if (finishes) return commit;
       yield* send("build" + n, { _tag: "build", data: { commit } });
       yield* send("check" + n, { _tag: "check", data: { commit } });
+      if (two) yield* send("again" + n, { _tag: "again", data: { commit } });
       return commit;
     });
     const parent = yield* publish(1, CommitId.make(base), "Add tea");

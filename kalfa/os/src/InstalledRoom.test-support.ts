@@ -18,7 +18,15 @@ dns.lookup=(host,...args)=>{
   if(!["mini.local","127.0.0.1"].includes(host)) throw Error("unexpected network");
   return lookup("127.0.0.1",...args);
 };
+if(process.env.WINDOW){
+  const [columns,rows]=process.env.WINDOW.split("x").map(Number);
+  for(const [stream,rest] of [[process.stdin,{setRawMode(){}}],[process.stdout,{columns,rows}]])
+    Object.assign(stream,{isTTY:true,...rest});
+}
 `;
+/** A window for a prompt's look-back screens, over the same pipes. Hand it to `prompt` as its last argument. */
+export const sized = (columns: number, rows: number) => ({ WINDOW: columns + "x" + rows });
+const clear = "\x1b[H\x1b[J";
 const wait = async (what: string, ready: () => boolean | Promise<boolean>) => {
   const end = Date.now() + 25_000;
   while (!(await ready())) {
@@ -98,6 +106,8 @@ export const installed = ({ temp, install, preload = "", env = {} }: Options) =>
     const count = (part: string) => text.split(part).length - 1;
     return {
       count,
+      /** The look-back screen as it was last drawn, line by line. */
+      screen: () => text.slice(text.lastIndexOf(clear) + clear.length).split("\r\n"),
       /** When the first of these words was on the screen. */
       at: (part: string) => {
         const end = text.indexOf(part) + part.length;

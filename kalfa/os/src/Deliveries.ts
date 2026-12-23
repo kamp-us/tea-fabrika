@@ -495,6 +495,8 @@ const finish = Effect.fnUntraced(function* (run: Run) {
     const gone = out.length > 0 ? yield* hosts.withdrawn(change) : [];
     const rest = out.filter((request) => !gone.some(({ entry }) => entry.request === request));
     if (rest.length > 0) return rest;
+    // Whoever queued it. `now` saw the end before this read, so after a no no merge of the asked commit can begin and land.
+    if (yield* hosts.begun(change, ask.commit)) return uncertain;
     return (yield* settle(run, { _tag: "left", ...rowOf(run) })) ?? uncertain;
   });
   const rest = yield* settled;

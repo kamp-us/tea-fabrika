@@ -220,7 +220,7 @@ This app's `kalfa` also holds the project's own config. The lines `from . use co
 3. `serve` applies the approved file before anything starts, and prints one line with state `room` for each room that it made or changed, as it was saved. Then it prints one line with state `program` for each line of the start file, then `ready`. A started program shows `started` and its process id.
 4. Kill the `kalfa` process, then run `kalfa project serve` again. Expect the same id, now `running`, and no `room` line.
 
-A prompt of the project knows these names. A typed `@ci` means the room's own step `ci`, else the process this file started. A script gets each role that its line's `with` leaves empty from the process of that name, while the person may use its room. A line whose process is not running, or is not the program the script needs, is refused with the reason, and nothing starts. `kalfa project serve` gives its prompts no scripts yet ([4156](https://github.com/kamp-us/tea-fabrika/issues/4156)).
+A prompt of the project knows these names. A typed `@ci` means the room's own step `ci`, then your own agent `ci`, then the process this file started. A script gets each role that its line's `with` leaves empty from the process of that name, while the person may use its room. A line whose process is not running, or is not the program the script needs, is refused with the reason, and nothing starts. `kalfa project serve` gives its prompts no scripts yet ([4561](https://github.com/kamp-us/tea-fabrika/issues/4561)).
 
 A project keeps its repository for good. The start file and the rows of `kalfa.toml` may change: stop `kalfa`, run step 1 again with the new commit and SHA-256, and the next `serve` applies the difference and starts each new name once. A refused line of the start file shows its reason and does not stop `serve`. A missing setting, such as `ci.jobs`, stops it before anything starts. So does a copy that is not the approved one.
 
@@ -240,7 +240,88 @@ The job runs on the project computer and says what it did in the room, so everyo
 | `deliver needs "codehost", and this project does not supply it. Nothing was started.` | The pack has the program, and this `kalfa` has no host for what it needs. Build a `kalfa` that has the host.                                                 |
 | `The project could not accept this line.`                                             | One of four things, and it does not say which: there is no such name, you may not start jobs in this room, an argument is mistyped, or the name is a script. |
 
-A laptop on an older `kalfa` reads the second line for a missing host too. Update the project computer first, then the laptops.
+When the answer takes more than a second, a row above the prompt says where the line stands. The setting `fabsh.sent-after` is that second.
+
+| What you read                                             | What it means                                                                                                         |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `sending`                                                 | The line may not have left this laptop yet.                                                                           |
+| `sent, waiting for an answer`                             | It left. The project has not said yet if the job started.                                                             |
+| `sent, waiting for connection · no need to type it again` | It left, and this laptop has no connection now. The laptop asks again by itself. The same line again is a second job. |
+| `filing started`                                          | The job runs and has nothing to tell yet.                                                                             |
+| `filing not started · the name is taken.`                 | The line arrived and nothing was started. The reason follows the name.                                                |
+
+A laptop on an older `kalfa` reads the second line for a missing host too. Update the project computer first, then the laptops: a project on an older `kalfa` does not know what a newer laptop asks when it opens a room, and closes the connection. Rooms do not open from an updated laptop until the project is updated too.
+
+## Run the builds
+
+The jobs of `ci` run in a process of their own, the build host. It starts and stops apart from the project: a kill of either leaves the other as it is. Each job runs in an Apple container, so the project computer needs Apple's `container` tool, and an image.
+
+1. On a Mac where the container service never ran, run `container system start` once and answer its question. For a data folder of your own, add `--app-root '<your folder>'` and name that folder as "The data folder" below says. Then build the image from [`Containerfile`](../container/Containerfile), and take the digest that `image inspect` shows, as [the container package says](../container/README.md). Keep that image: a second build of the same file gives another digest, and then `kalfa.toml` needs the new one. For the same reason each project computer has a digest of its own.
+2. Add these rows to `kalfa.toml`. Each job of `[ci.jobs]` needs a command here. A command starts in the commit's files. It gets `HOME`, `PATH=/usr/local/bin:/usr/bin:/bin`, `LANG` and `TMPDIR`, and nothing of this computer's environment. The last two tables are for the merge rules, which every process of the project checks at its start. If your file has one of these tables already, add only the rows it lacks: a table may stand there once. `qualified` holds the account ids of who reviews a change to CI. The accounts are the project's own: you pick each `id`, a whole number used once. The project writes as `project`, and `people` are the members who may review, each `member` written as in `[access]`.
+
+   ```toml
+   [ci.local]
+   image = "example/agent@sha256:DIGEST"
+
+   [ci.local.commands]
+   lint = ["/usr/bin/env", "make", "lint"]
+
+   [codehost.rules.main]
+   qualified = [1]
+   needs = []
+
+   [codehost.accounts]
+   project = { id = 2, name = "kalfa" }
+   people = [{ id = 1, name = "b", member = "human:b" }]
+   ```
+
+3. Run `kalfa project configure` again with the new file, as above. A setup from before this version has no record of its approval that the build host can read, so it needs this once too, also when nothing changed.
+4. Bring the code with the `git push` that `serve` prints.
+5. In a terminal of its own, run `kalfa project serve builds`, and expect state `ready` with the role `build host`. In the first terminal run `kalfa project serve`. Either may start first. A check that is asked for with no build host waits, and runs once when the host is there.
+
+6. Ask for a check at a prompt in a room where you may start jobs, with the full id of a commit that the project's Git repository has. The room shows the result once.
+
+   ```text
+   from /packs/fabrika use ci
+   ci as mine
+   @mine check --commit COMMIT
+   ```
+
+The build host says why a job waits, in a line with state `waiting`, and tries again by itself. State `unknown` is a job whose container stopped before its result was read, or that a signal ended. It is never run again and never counts as passed: cancel its build and ask for the check again, which makes a new build. The project prints the same words after `CI answer waits`.
+
+Type `stop` to stop it. Its jobs go on in their containers, and the line says how many. The next start reads their results.
+
+`kalfa project cancel build BUILD` ends one build, by the id in its line. It works with the project and the build host down. A build whose job runs ends once the build host has stopped that job. An id that is unknown or already over is refused, and nothing changes.
+
+**The data folder.** After a restart of the Mac the container service does not run, and the build host starts it. The service does not remember which folder its data is in. If that is not the container tool's own default, name it in `~/.kalfa/kalfa.toml` on the project computer:
+
+```toml
+[containers]
+data = "/Volumes/One Disk/containers"
+```
+
+- **To see the folder,** run `container system status` while the right service runs. It is at `paths.appRoot`.
+- **Without the setting** the build host starts the default folder, if there is one. Then the image and the containers seem to be gone. They are still in the other folder.
+- **It is about a computer and no project,** so the project's `kalfa.toml` may not hold it, and `serve builds` refuses one that does. The variable `KALFA_CONTAINERS_DATA` sets it too. The path starts at `/`.
+- **It is used only to start a service that is down.** One that runs stays over its folder. The build host reads the setting at its start, so start it again after a change.
+
+**`The image in ci.local.image is not in the container service`.** If you built it before, do not build it again yet: the service may run from another data folder. Look at `paths.appRoot` first, and go back to [the right folder](../container/README.md#the-container-service) if it is another one. If `containers.data` names the wrong folder or none, correct it too, or the next restart of the Mac brings the wrong folder back. Build the image only if the folder is right. A new build has a new digest, so this line comes back until you have done all of this:
+
+1. Put the digest that `container image inspect` shows into `kalfa.toml`. If somebody already built the image again, start here.
+2. Run `kalfa project configure` again with that file.
+3. Start the build host again, then the project.
+
+**`A start was asked for and has not answered yet`.** The build host looks again by itself, and jobs go on once the service is there. If it still is not after a few minutes, run the command at the end of the line in a terminal. It names your data folder if you set one, and shows what the tool says. The line is JSON: if the folder holds a `"`, a `\` or a `'`, the line has extra backslashes, so type the folder yourself.
+
+**`Do not build the image yet`.** The host started a job, and now finds neither its container nor its image. Most likely the container service runs from another data folder, and the job still goes on in the old one.
+
+1. Run `container system status`. The folder the service runs from is at `paths.appRoot`.
+2. If that is not the folder you built the image in, go back to that one, as [the wrong data folder](../container/README.md#the-container-service) says. Then the host finds the job again and reads its result.
+3. If it is the right folder, somebody deleted the container and the image, and the result is lost. Run `kalfa project cancel build BUILD`, build the image again, bring its new digest to the build host with the three steps above, and ask for the check again.
+
+Both commands take only the files that `configure` saved: a copy that somebody changed is refused.
+
+An app adds such a process in the third argument of `runCommand`, and such a cancel in the fourth, each under the word a person types. This package compares the approved files before the process opens and again before it runs, and says its lines.
 
 ## Name the rooms and who may use them
 

@@ -20,7 +20,7 @@ import { SecureRandom } from "effect/crypto";
 
 import type { Opened } from "../Journal.ts";
 import { deliver as wrapped, type Metadata } from "../Step.ts";
-import { classifyExit, isOwnFault } from "./exit.ts";
+import { classifyExit, isOwnFault, isTakenOver } from "./exit.ts";
 import {
   type Answered,
   type Facts,
@@ -65,6 +65,7 @@ import { EndOwner, type Hooks, Recipient, Writer } from "./self.ts";
 import { type Change, turn } from "./serviceChange.ts";
 import { type Arrival, land, traps } from "./signal.ts";
 import { runSupervised, waitsOf } from "./supervise.ts";
+import { reportable } from "./unread.ts";
 
 /** Who calls: a process, by its name and its pid at the call, or the app when left out. */
 interface Caller {
@@ -183,6 +184,8 @@ interface Entry {
   sent: Pid | undefined;
   /** A link made during replay exposes the boot pid even before its first ready fact. */
   linked?: Pid;
+  /** Of a restored process: done once it is ready or ended. An open goes on before, while its cut step still runs. */
+  readonly restored?: Effect.Effect<unknown>;
 }
 
 /** One pid from its start until it ends: whose life it is, and the pids it is linked to. */
@@ -615,8 +618,11 @@ export const makeRegistry = (
           asked: false,
           stopping: undefined,
           sent: undefined,
+          ...(saved ? { restored: Effect.exit(Deferred.await(answer)) } : {}),
         };
         let ready = false;
+        // The open that restores this process goes on from here.
+        const parked = saved && Effect.asVoid(Deferred.succeed(saved.parked, undefined));
         const { journal, id } = registration;
         // The log position of this start's first `started` fact: the input of this start reads only what came after it.
         const since = yield* Deferred.make<Option.Option<number>>();
@@ -774,6 +780,8 @@ export const makeRegistry = (
           !ready &&
           (registration.role === "flow" || first !== undefined);
         let broke: Cause.Cause<unknown> | undefined;
+        // A restored process whose cut step, or cut init, has not ended well yet.
+        let unsettled = saved !== undefined;
         // Its restarts ran out, and that is saved as its end.
         let ownEnd = false;
         let opened: Opened | undefined;
@@ -819,6 +827,7 @@ export const makeRegistry = (
           ...(local ? { local } : {}),
           ...(next ? { next: next.pid } : {}),
           ...(spent ? { spent } : {}),
+          entered: parked,
           name: child.name,
           feed: (feed) => {
             entry.feed = feed;
@@ -901,6 +910,8 @@ export const makeRegistry = (
                   Effect.suspend(() => {
                     ready = true;
                     live = pid;
+                    // A step that died as it ran again ends its life only now.
+                    unsettled &&= broke !== undefined;
                     repeats = 0;
 
                     return Effect.andThen(
@@ -1003,6 +1014,19 @@ export const makeRegistry = (
             for (const member of entry.children.toReversed()) yield* join(member);
           });
 
+        /** Nobody waits for a restored process once its open went on. So what ends it before its cut step is over is said here. */
+        const tellFault = (exit: Exit.Exit<unknown, unknown>) =>
+          Effect.suspend(() =>
+            unsettled &&
+            saved &&
+            Deferred.isDoneUnsafe(saved.parked) &&
+            Exit.isFailure(exit) &&
+            // It goes on where its journal was opened again. A close or a kill only interrupts, and no reporter hears that.
+            !isTakenOver(exit.cause)
+              ? ErrorReporter.report(reportable(child.name, exit.cause))
+              : Effect.void,
+          );
+
         /** Why the run ended: the reason someone outside gave, or else the one its end says. */
         const reasonOf = (exit: Exit.Exit<unknown, unknown>) =>
           entry.stopping ?? classifyExit(exit, entry.asked);
@@ -1036,21 +1060,25 @@ export const makeRegistry = (
               entry.closed = true;
               yield* stopReceiver;
               if (entry.current !== undefined) pids.delete(entry.current);
-              const failure = Exit.isFailure(exit) ? Cause.die(exit.cause) : Cause.interrupt();
-              // The open goes on beside what is kept and is at fault itself, and its fault is reported.
-              if (kept() && Exit.isFailure(exit) && isOwnFault(saves, broke, exit.cause)) {
-                yield* ErrorReporter.report(exit.cause);
-                yield* Deferred.succeed(saved!.parked, undefined);
-              }
+              const failure = Exit.isFailure(exit)
+                ? Cause.die(reportable(child.name, exit.cause))
+                : Cause.interrupt();
+              // The open goes on beside what is kept and is at fault itself.
+              if (parked && kept() && Exit.isFailure(exit) && isOwnFault(saves, broke, exit.cause))
+                yield* parked;
+              yield* tellFault(exit);
               yield* Deferred.failCause(answer, failure);
               yield* Deferred.failCause(entry.ended, failure);
               if (!detaching)
                 entry.lost = Effect.andThen(
-                  Exit.isFailure(exit) ? ErrorReporter.report(exit.cause) : Effect.void,
+                  Exit.isFailure(exit)
+                    ? ErrorReporter.report(reportable(child.name, exit.cause))
+                    : Effect.void,
                   settle(exit),
                 );
               return;
             }
+            yield* tellFault(exit);
             const reason = yield* locked(
               Effect.sync(() => {
                 entry.closed = true;
@@ -1218,11 +1246,7 @@ export const makeRegistry = (
           ),
           Effect.provideService(
             Guard,
-            guardFor?.(
-              { name: registration.process, id },
-              saved ? Deferred.succeed(saved.parked, undefined).pipe(Effect.asVoid) : Effect.void,
-              child.program,
-            ),
+            guardFor?.({ name: registration.process, id }, parked ?? Effect.void, child.program),
           ),
           Effect.onExit((exit) => settle(exit).pipe(Effect.provideService(Writer, entry.build))),
           Effect.provideService(Writer, entry.build),
@@ -1756,7 +1780,8 @@ export const makeRegistry = (
         if (!item.held && !item.remaining?.pending && !item.next) {
           const wait = Deferred.await(answer);
           if (item.first === undefined) starts.set(start.request, wait);
-          waits.push(guardFor ? Effect.raceFirst(wait, Deferred.await(parked)) : wait);
+          // Until all of its own is read and checked, never for what its code asks of others.
+          waits.push(Effect.raceFirst(wait, Deferred.await(parked)));
         }
       }
       yield* Deferred.succeed(gate, undefined);
@@ -1832,6 +1857,10 @@ export const makeRegistry = (
       return entry && !entry.closed && entry.current === caller.pid ? entry.start.id : undefined;
     };
     const change = Effect.fnUntraced(function* (request: Change) {
+      const held = table.get(request.name);
+      // Its cut step ends first, as the step of a running service does. A close or an end lets this go on too.
+      if (held?.life._tag === "starting" && held.start.id === request.id && held.restored)
+        yield* held.restored;
       const found = yield* locked(
         Effect.sync(() => {
           const entry = table.get(request.name);

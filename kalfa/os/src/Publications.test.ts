@@ -943,3 +943,62 @@ it.effect.prop(
     }),
   depth,
 );
+
+// Plants: count what was asked for as landed; give the bot's id where the accepted one belongs; leave the edit out; keep only the last push of a writer.
+it.effect.prop(
+  "P22 each accepted push says who asked for it, its edit, how it ended, and by accepted id which of its commits landed",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const { project, repository } = w;
+      const steps = w.chain().commits;
+      // How many of its commits the host takes before it says no. The last count is a push that ends well.
+      for (let taken = 0; taken <= steps.length; taken++) {
+        const what = `${taken} of ${steps.length}`;
+        const at = yield* w.site();
+        const from = { job: "job" + taken, turn: "turn" + taken };
+        const ids = yield* w.make(steps, w.root);
+        const [first, ...rest] = ids;
+        const { edit } = yield* w.accept([first!, ...rest], w.root, from);
+        const b = w.bindingOf(at, w.request());
+        const here = { ...from, target: "main", description: "", title: "title" };
+        w.meet(taken < steps.length ? { refuse: { at: taken } } : {});
+        const answer = yield* w.publish(b, {
+          _tag: "propose",
+          base: w.root,
+          commits: ids,
+          ...here,
+        });
+        const landed = (yield* w.treesOf(at.branch, w.root)).map(({ id }) => id);
+        expect(landed, what).toHaveLength(taken);
+        const commits = ids.map((accepted, n) => ({ accepted, commit: landed[n] }));
+        const { name, id, branch } = at;
+        const wanted: object[] = [
+          { name, id, branch, request: b.request, ...from, edit, answer, commits },
+        ];
+        if (taken > 0 && taken < steps.length) {
+          // The rest goes on where that one stopped, and names the same edit.
+          const next = w.bindingOf(at, w.request());
+          w.meet({});
+          const ended = yield* w.publish(next, {
+            _tag: "propose",
+            base: landed.at(-1),
+            commits: ids.slice(taken),
+            ...here,
+          });
+          const all = (yield* w.treesOf(at.branch, w.root)).map((made) => made.id);
+          expect(all, what).toHaveLength(steps.length);
+          const more = commits.slice(taken).map((one, n) => ({ ...one, commit: all[taken + n] }));
+          wanted.push({ request: next.request, ...from, edit, answer: ended, commits: more });
+        }
+        const read = yield* w.runner.transaction((tx) => ({
+          all: Publications.publishes(tx, { project, repository }),
+        }));
+        const mine = Result.getOrThrow(read.all).filter((one) => one.branch === branch);
+        expect(mine, what).toHaveLength(wanted.length);
+        expect(mine, what).toMatchObject(wanted);
+      }
+    }),
+  depth,
+);

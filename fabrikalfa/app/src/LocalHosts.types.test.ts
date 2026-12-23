@@ -12,9 +12,12 @@ import type { Repository } from "@kalfa/git/Repository";
 import type { AcceptedEdits, BranchHosts, ChangeHosts, MayCheck, QueueHosts } from "@kalfa/os";
 import type { Context, Effect, Layer, Scope } from "effect";
 
+import type { installDelivery } from "./Delivery.ts";
 import type { Place, projectHosts, ReviewHost, reviewHosts } from "./LocalHosts.ts";
 import type { localPrograms } from "./LocalPrograms.ts";
+import type { buildPacks } from "./Packs.ts";
 import type { SavedVerdict } from "./ReviewRows.ts";
+import type { installReviews } from "./Reviews.ts";
 
 // Plant: add `PostCheckWriter` to the layer.
 it("T1 type: the project gets five hosts, none of which writes a check, sets a rule, adds a review or merges", () => {
@@ -55,6 +58,7 @@ type Four =
   | ci.Check
   | changerequest.Publish
   | changerequest.Outcome
+  | changerequest.Outside
   | deliver.Follow
   | reader.Follow;
 // Plant: add the hosts to what the runner is given.
@@ -73,8 +77,17 @@ it("T1 type: a project without a reviewer says so, and gets the four other progr
   expectTypeOf<Installed<Reviewed>["programs"]["length"]>().toEqualTypeOf<5>();
 });
 
-// Plant: provide `AcceptedEdits` inside `localPrograms`.
-it("T1 type: whoever installs the programs of a project says which accepted edits a sender may name", () => {
-  type Needs = Effect.Services<ReturnType<typeof localPrograms>>;
-  expectTypeOf<Extract<Needs, AcceptedEdits>>().toEqualTypeOf<AcceptedEdits>();
+// Plants: ask the caller for `AcceptedEdits` again; take one as an argument.
+it("T1 type: whoever installs the programs of a project cannot say which accepted edits a sender may name, since the project's own rows do", () => {
+  type Needs<R extends Reviewing> = Effect.Services<ReturnType<typeof localPrograms<R>>>;
+  expectTypeOf<Extract<Needs<Reviewed>, AcceptedEdits>>().toEqualTypeOf<never>();
+  expectTypeOf<Extract<Needs<undefined>, AcceptedEdits>>().toEqualTypeOf<never>();
+  expectTypeOf<Parameters<Local>>().toEqualTypeOf<
+    [
+      pack: Effect.Success<ReturnType<typeof buildPacks>>,
+      place: Place,
+      relationships: Parameters<typeof installDelivery>[1]["relationships"],
+      reviewing: Pick<Parameters<typeof installReviews>[1], "tracker" | "reviewers"> | undefined,
+    ]
+  >();
 });

@@ -90,9 +90,10 @@ export const last = State.make("last", {
   defaultValue: () => null,
 });
 
-const input = (description: string) => Reference.annotate({ description, actions: [] });
+const input = (description: string, ...actions: string[]) =>
+  Reference.annotate({ description, actions });
 export const inputs = {
-  prompt: input("Start a private turn."),
+  prompt: input("Start a paid turn.", "turn"),
   config: input("Change the model or effort."),
   answer: input("Answer a permission request."),
   cancel: input("Cancel one turn."),

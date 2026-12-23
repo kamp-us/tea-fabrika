@@ -32,15 +32,21 @@ export const editRows = (append: Append, of = project) => {
     agent: Agent,
     ticket: number,
     parent: string,
-    /** The trees of an accepted edit. A stuck one has an end without any, and an open one has no end. */
-    holds: readonly TreeId[] | "stuck" | "open",
+    /** The trees of an accepted edit. A stuck one has an end without any, an open one has no end, and a refused one has only its end: nobody was asked. */
+    holds: readonly TreeId[] | "stuck" | "open" | "refused",
     job: string = uuid("8000", 700 + ++serial),
+    /** The edit that a law saves by itself, whose rows before its end are written here. */
+    named?: { readonly edit: string; readonly turn: string },
   ) {
     const n = ++serial;
-    const request = "edit" + n;
-    const turn = "turn-of-edit-" + n;
+    const request = named?.edit ?? "edit" + n;
+    const turn = named?.turn ?? "turn-of-edit-" + n;
     const row = (tag: string, more: Schema.JsonObject) =>
       append("edits/" + of, tag + n, tag, { _tag: tag, request, ...more });
+    if (holds === "refused") {
+      yield* row("stuck", { why: "refused" });
+      return { job, turn };
+    }
     yield* row("asked", {
       job,
       step: uuid("8000", 800 + n),
@@ -50,6 +56,7 @@ export const editRows = (append: Append, of = project) => {
       version: 1,
       reference: turn,
       parent,
+      roleBrief: "d".repeat(64),
     });
     yield* row("taken", {});
     if (holds === "stuck") yield* row("stuck", { why: "stopped" });

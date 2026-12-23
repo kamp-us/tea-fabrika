@@ -2,13 +2,28 @@
 // which can kill itself with no time to do anything after, just before the target branch moves or once it has. Started as root, it can go
 // on as another account.
 import { dirname } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { NodeServices } from "@effect/platform-node";
+import { serve } from "@kalfa/ci/local";
 import { processRunner } from "@kalfa/ci/test/local";
+import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
 import { Effect, Layer, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner as Process } from "effect/process";
 
-import { buildHost, Place, queueProcess } from "./LocalHosts.ts";
+import { buildOptions, holdBuilds, Place, queueProcess } from "./LocalHosts.ts";
+
+/** The build host without containers: the runner it is given says where a job runs. */
+const buildHost = Effect.fnUntraced(function* (place: Place) {
+  // First, so a host that waited here works by the file as it is now, and the lock goes last, after the jobs have ended.
+  yield* holdBuilds(place);
+  const options = yield* buildOptions(place);
+  const database = yield* Effect.acquireRelease(
+    Effect.sync(() => new DatabaseSync(place.builds, { timeout: 5_000 })),
+    (db) => Effect.sync(() => db.close()),
+  );
+  return yield* serve({ ...options, database: fromNodeSqlite(database) });
+}, Effect.scoped);
 
 const killing = (when: string) =>
   Layer.effect(

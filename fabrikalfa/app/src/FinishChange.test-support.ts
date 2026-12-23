@@ -2,17 +2,16 @@ import { fileURLToPath } from "node:url";
 
 import { source } from "@kalfa/fabrika";
 // The decided `finish_change` script on a real project file. A stand-in for each of its three programs writes down every request it gets, and
-// says an event when the law tells it to. It has the arguments, inputs and events of the real declaration, so the script cannot tell them apart.
+// says an event when the law tells it to.
 import * as ci from "@kalfa/fabrika/ci";
 import * as deliver from "@kalfa/fabrika/deliver";
 import * as review from "@kalfa/fabrika/review";
 import { assemble } from "@kalfa/os/build";
 import { ProgramVersion } from "@kalfa/os/version";
-import { Program } from "@kalfa/program";
 import { Context, Effect, FileSystem, Schema } from "effect";
 
 import type { Target } from "./CI.test-support.ts";
-import { type Life, stage } from "./ScriptStage.test-support.ts";
+import { type Life, stage, standIn } from "./ScriptStage.test-support.ts";
 
 const SCRIPT = "/packs/fabrika/work/finish_change";
 const real = {
@@ -42,51 +41,8 @@ const nameOf = (body: unknown) => {
   return Object.entries(commits).find(([, id]) => id === commit)![0];
 };
 
-/** `calls` has one entry for each request, by its id. A request that comes again after a restart is the same one, as it is for a real host. */
-const standIn = (step: Step, calls: Map<string, string>) => {
-  const { args, inputs, events }: Program.Declaration = real[step];
-  const asks = Object.entries(inputs).filter(([name]) => !name.startsWith("@"));
-  const says = Object.entries(events).map(([name, data]) => ({
-    name,
-    input: "say_" + name,
-    data: data.annotate({ actions: [] }),
-  }));
-  const declaration: Program.Declaration = Program.make(step, {
-    args,
-    inputs: {
-      ...Object.fromEntries(asks),
-      ...Object.fromEntries(says.map(({ input, data }) => [input, data])),
-    },
-    events,
-    outputs: {},
-    startup: { actions: [] },
-    needs: [],
-  });
-  const implementation = Program.implement(declaration, {
-    inputs: {
-      ...Object.fromEntries(
-        asks.map(([name]) => [
-          name,
-          (body: unknown) =>
-            Effect.map(
-              Program.Step,
-              ({ id }) => void calls.set(id, `${step}.${name} ${nameOf(body)}`),
-            ),
-        ]),
-      ),
-      ...Object.fromEntries(
-        says.map(({ name, input }) => [
-          input,
-          (data: unknown) => Program.emit(declaration, name, data),
-        ]),
-      ),
-    },
-    outputs: () => Effect.succeed({}),
-  });
-  return { declaration, implementation };
-};
-
 export const desk = Effect.fnUntraced(function* (file: string) {
+  /** One entry for each request, by its id. A request that comes again after a restart is the same one, as it is for a real host. */
   const calls = new Map<string, string>();
   const script = yield* (yield* FileSystem.FileSystem).readFile(
     fileURLToPath(new URL("work/finish_change.fab", source)),
@@ -94,7 +50,10 @@ export const desk = Effect.fnUntraced(function* (file: string) {
   const pack = yield* assemble("fabrika", [
     ...steps.map((step, n) => {
       const version = ProgramVersion.make(String(n + 1).repeat(64));
-      const load = Effect.succeed({ ...standIn(step, calls), version });
+      const program = standIn(real[step], (id, input, body) =>
+        calls.set(id, `${step}.${input} ${nameOf(body)}`),
+      );
+      const load = Effect.succeed({ ...program, version });
       return { path: step + ".fab.ts", version, load };
     }),
     { path: "work/finish_change.fab", bytes: script },
