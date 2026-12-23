@@ -48,13 +48,18 @@ export const delivery = Program.DeliveryId.make;
 export const started = Schema.decodeUnknownSync(
   Schema.TaggedStruct("started", { id: Process.Id, pid: Process.Pid }),
 );
+/**
+ * Look until a delivery is there. A delivery may go through a real disk, which takes real time and any number of turns, so this waits in real
+ * time, also under the test clock. After a failure a property law runs smaller cases and waits again in each. When every case fails they fit
+ * inside Vitest's 60 seconds, and the law says what was missing. When only some do, there can be more cases than fit, and it ends as a timeout.
+ */
 export const waitFor = (done: () => boolean) =>
   Effect.gen(function* () {
-    for (let i = 0; i < 2000; i++) {
-      if (done()) return;
-      yield* Effect.yieldNow;
+    const limit = performance.now() + 5000;
+    while (!done()) {
+      if (performance.now() > limit) return yield* Effect.die(new Error("missing delivery"));
+      yield* Effect.promise(() => new Promise<void>((next) => setImmediate(next)));
     }
-    return yield* Effect.die(new Error("missing delivery"));
   });
 
 const sender = Sender.cases.agent.make({

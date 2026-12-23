@@ -38,6 +38,7 @@ import {
   BorrowedList,
   childName,
   chosen,
+  DEADLINES,
   type Declarations,
   freshEnough,
   KnownPrograms,
@@ -160,19 +161,27 @@ const Wait = State.make("binding-wait", {
 /** How long before its deadline a wait looks for its provider once more, beside its regular checks. */
 const LAST_LOOK = Duration.toMillis("100 millis");
 /**
- * Set the wait's next check, if one is left before the deadline: the regular one, a recheck from now, or the last look if that comes
- * first. The last look takes no regular check away: `regular` keeps when that one is due, and after the look its timer is set.
+ * A wait's next check, if one is left before the deadline: the regular one, a recheck from now, or the last look if that comes
+ * first. The last look takes no regular check away: `regular` keeps when that one is due, for the check after the look.
  */
-const nextRecheck = Effect.fnUntraced(function* (now: number, deadline: number, kept?: number) {
+export const nextCheck = Effect.fnUntraced(function* (
+  now: number,
+  deadline: number,
+  kept?: number,
+) {
   const regular = kept ?? now + Duration.toMillis(yield* BindingRecheck);
   const last = deadline - LAST_LOOK;
   const look = kept === undefined && now < last && last < regular;
   const at = look ? last : regular;
-  if (at >= deadline) return {};
-  return {
-    recheck: yield* Process.startTimer(DateTime.makeUnsafe(at)),
-    ...(look && regular < deadline && { regular }),
-  };
+  if (at >= deadline) return undefined;
+  return { at, ...(look && regular < deadline && { regular }) };
+});
+/** Set the timer of a runner's next check, if one is left. */
+const nextRecheck = Effect.fnUntraced(function* (now: number, deadline: number, kept?: number) {
+  const next = yield* nextCheck(now, deadline, kept);
+  if (!next) return {};
+  const { at, ...regular } = next;
+  return { recheck: yield* Process.startTimer(DateTime.makeUnsafe(at)), ...regular };
 });
 const saved = Schema.decodeUnknownOption(Waiting);
 /** Whether the wait a runner has saved now is over at `now`, and this is its own deadline timer: not an earlier wait's, not a recheck. */
@@ -322,7 +331,7 @@ const check = Effect.fnUntraced(function* (
   const resolved = yield* host.ledger.transaction((tx) =>
     open.flatMap((use): (Resolved & { readonly role: string; readonly use?: OperationUse })[] => {
       const entry = launch.borrowed.find((b) => b.role === use.role);
-      // A role with no entry is only a step's operation, which its own calls refuse.
+      // A role with no entry is only a step's operation. Nobody chose it, so its calls go to the host's own service.
       if (!entry && "need" in use) return [];
       const asked = nested || launch.chosen?.includes(use.role) ? chosen(tx, entry, use) : use;
       const { program, version } = "need" in asked ? {} : asked.requirement;
@@ -423,6 +432,8 @@ const activate = Effect.fnUntraced(function* (
     const parameters: object = values === undefined ? {} : { args: values };
     specs.push({ ...base, ...parameters, ...(nested ? { role: "flow" as const } : {}) });
   }
+  // A child's init may wait for its provider, and a host that opens must not wait for that.
+  yield* ProcessLedger.parked;
   const started = yield* Process.startChildren(specs);
   if (Option.isNone(started)) {
     if (!(yield* host.verify(metadata, launch.room))) return yield* new InputRefused();
@@ -590,7 +601,7 @@ const hear = Effect.fnUntraced(function* (
   }
 });
 
-const launchOf = Schema.decodeUnknownOption(Launch);
+export const launchOf = Schema.decodeUnknownOption(Launch);
 /** The launch with every default its job took in place. */
 const filled = (launch: typeof Launch.Type, defaults: readonly Pinned[]) =>
   defaults.length === 0
@@ -607,7 +618,7 @@ type Starting = NonNullable<
 >;
 
 /** The job's outermost runner, by start records: a parent is a runner while its args are a launch. None means this one. */
-function rootOf(tx: Parameters<typeof ProcessLedger.registration>[0], start: Starting) {
+export function rootOf(tx: Parameters<typeof ProcessLedger.registration>[0], start: Starting) {
   let root: To | undefined;
   for (let current = start; current.parent?.id !== undefined;) {
     const { process, id } = current.parent;
@@ -620,20 +631,16 @@ function rootOf(tx: Parameters<typeof ProcessLedger.registration>[0], start: Sta
   return root;
 }
 
-const DEADLINES = "os/binding-deadlines";
 const readDeadline = Schema.decodeUnknownOption(Schema.Struct({ deadline: Schema.Int }));
 
 /** The job's one recovery deadline, kept by its outermost runner's id. The first block writes it; a step run again reads the same. */
-const jobDeadline = (ledger: Ledger["Service"], job: Id, proposed: number) =>
-  ledger.transaction((tx) => {
-    const key = EntryId.make(job);
-    const saved = Option.flatMap(tx.get(DEADLINES, key), (entry) => readDeadline(entry.body));
-    if (Option.isSome(saved)) return saved.value.deadline;
-    Result.getOrThrow(
-      tx.append(DEADLINES, key, { type: "deadline", body: { deadline: proposed } }),
-    );
-    return proposed;
-  });
+export const jobDeadline = (tx: Transaction, job: Id, proposed: number) => {
+  const key = EntryId.make(job);
+  const saved = Option.flatMap(tx.get(DEADLINES, key), (entry) => readDeadline(entry.body));
+  if (Option.isSome(saved)) return saved.value.deadline;
+  Result.getOrThrow(tx.append(DEADLINES, key, { type: "deadline", body: { deadline: proposed } }));
+  return proposed;
+};
 
 /** Storage or the tree did not answer now. The same read can work later. */
 const passing = (cause: unknown) =>
@@ -802,7 +809,10 @@ export function runner(
          */
         const drop = Effect.fnUntraced(function* (turn: Program.DeliveryId | undefined) {
           if (turn !== undefined) yield* host.setAside({ name: args.name, id }, turn);
-          if (!prior) yield* ProcessLedger.endChildren(steps.map((_, slot) => childName(id, slot)));
+          if (prior) return;
+          // A step may take its shutdown time to end, and a host that opens must not wait for that.
+          yield* ProcessLedger.parked;
+          yield* ProcessLedger.endChildren(steps.map((_, slot) => childName(id, slot)));
         });
         /** This step's sender may not go on. A wait goes on, a job loses this one input, started or not, or waits for the access, and nothing else. */
         const without = Effect.fnUntraced(function* () {
@@ -911,7 +921,9 @@ export function runner(
               ? proposed
               : blocked && !blocked.opening
                 ? blocked.deadline
-                : yield* jobDeadline(host.ledger, holder.root?.id ?? id, proposed);
+                : yield* host.ledger.transaction((tx) =>
+                    jobDeadline(tx, holder.root?.id ?? id, proposed),
+                  );
             if (now >= deadline) return yield* ProcessLedger.propagate(BindingExpired);
             // The last turn's actions are sent. Kept here, each step of the wait would send them again, for a sender who may have lost access.
             if (prior) yield* Current.set(continuing(prior));

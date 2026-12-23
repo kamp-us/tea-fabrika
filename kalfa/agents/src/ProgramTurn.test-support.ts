@@ -1,9 +1,10 @@
+import { getActiveResourcesInfo } from "node:process";
+
 import { expect } from "@effect/vitest";
 import { Ledger, StorageFailed } from "@kalfa/ledger";
 import { type Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Cause, Deferred, Effect, Layer, Option, Redacted, Schema, Scope, Stream } from "effect";
-import { McpProtocol, McpTest } from "effect/ai";
 import { TestClock } from "effect/testing";
 
 import { Agents, NoSession, SessionId, type Open, type Permissions } from "./index.ts";
@@ -20,6 +21,7 @@ import {
   type TurnOperation,
 } from "./program.ts";
 import type { Prompt } from "./program/turn.ts";
+import { client } from "./Share.test-support.ts";
 
 type Draw = { [K in keyof typeof inputs]: (typeof inputs)[K]["Type"] };
 type Key = typeof Work.Type;
@@ -38,34 +40,45 @@ const target = (valid: boolean) =>
     needs: [],
   });
 
-/** Row ids are hashed off the event loop, so a law that waits for a row gives it real time too. */
-export const pause = Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 4)));
+let waiting = 0;
+/** Resolves once the event loop has nothing left that was put off, so whatever can happen without
+ * the clock has happened, however busy the machine is. It cannot see a hash Node computes on
+ * another thread, so a law that waits on it runs on `services`, which hash in the call. */
+export const idle = Effect.promise(
+  () =>
+    new Promise<void>((done) => {
+      waiting++;
+      const look = () => {
+        // Each other wait like this one has one call put off, and that is no work. The agent SDK puts
+        // work off with a message to itself, and keeps its port active only until that message lands.
+        const others = waiting - 1;
+        const put = getActiveResourcesInfo().filter(
+          (r) => r === "Immediate" || r === "MessagePort",
+        );
+        if (put.length > others) {
+          setImmediate(look);
+          return;
+        }
+        waiting--;
+        done();
+      };
+      setImmediate(look);
+    }),
+);
 
 /** Fail with a name instead of running until the test's own limit. */
 export const reach = Effect.fnUntraced(function* (what: string, ready: () => boolean) {
   for (let i = 0; !ready(); i++) {
     if (i > 400) return expect.fail("never reached: " + what);
-    yield* settle;
-    if (i > 5) {
-      yield* TestClock.adjust("1 second");
-      yield* pause;
-    }
+    if (i > 0) yield* TestClock.adjust("1 second");
+    yield* idle;
   }
 });
-
-export const client = (server: Parameters<Parameters<typeof makeTurns>[1]["transport"]>[0]) =>
-  McpTest.makeClient(server.registrations, {
-    name: server.name,
-    protocols: [McpProtocol.v2025_11_25],
-  }).pipe(Effect.orDie);
 
 export const until = (ready: () => boolean) =>
   Effect.gen(function* () {
     while (!ready()) yield* Effect.yieldNow;
   });
-export const settle = Effect.forEach(Array.from({ length: 60 }), () => Effect.yieldNow, {
-  discard: true,
-});
 export const all = (book: Ledger["Service"]) =>
   Stream.runCollect(book.streams("")).pipe(
     Effect.flatMap((names) =>
@@ -105,7 +118,7 @@ export const fixture = Effect.fnUntraced(function* (
     answers: true,
   };
   const messages: unknown[] = [];
-  const clients: Effect.Success<ReturnType<typeof McpTest.makeClient>>[] = [];
+  const clients: Effect.Success<ReturnType<typeof client>>[] = [];
   const released: number[] = [];
   const calls: TurnOperation[] = [];
   const heard: (typeof Prompt.answer.Type)["result"][] = [];

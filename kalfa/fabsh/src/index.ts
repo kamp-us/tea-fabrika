@@ -1,6 +1,6 @@
 export { check, checkStart, type Checked, type Choices, type Selected } from "./Check.ts";
 export type { Entry, Fault, Hint, Line, Range, Reading, SourceHandle } from "./Syntax.ts";
-export { ActorName, ProgramSelection, Step, typeText, valueText } from "./internal/fields.ts";
+export { ProgramSelection, Step, typeText, valueText } from "./internal/fields.ts";
 export { hint, read } from "./internal/read.ts";
 export { afterResult } from "./internal/result.ts";
 export { isName, mentions } from "./internal/cursor.ts";

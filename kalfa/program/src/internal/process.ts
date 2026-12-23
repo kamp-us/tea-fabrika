@@ -21,7 +21,7 @@ import { answersOnce } from "./declaration.ts";
 import { prepare, definitionsOf, failureOf, replyOf } from "./deferred.ts";
 import { type Encoded, isDelivery, isEncoded, mint } from "./delivery.ts";
 import { type Feed, feedOf } from "./feed.ts";
-import { Guard } from "./guard.ts";
+import { Guard, isDenied, refusable } from "./guard.ts";
 import { lifeOn, storeFor, timerOrigin } from "./journal.ts";
 import {
   type Part,
@@ -774,13 +774,15 @@ export const bootLife = (
             const { id, source } = request;
             if (guard && !(yield* guard.handoff(request, source))) continue;
             // The step that handed this off is over, so its delivery and its sender come from the request.
-            const failure = yield* retry.run.pipe(
+            const failure = yield* refusable(retry.run).pipe(
               Effect.provideService(Step, { id, metadata: source ?? {} }),
               Effect.provideService(SelfKey, {
                 ...lived.self,
                 ...(source && { source }),
                 delivery: id,
               }),
+              // The step is over, so only this one request is refused.
+              Effect.catchIf(isDenied, () => Effect.undefined),
             );
             if (failure !== undefined) local.push({ cmd: retry.cmd, failure });
             continue;

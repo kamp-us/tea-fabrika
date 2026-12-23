@@ -6,7 +6,7 @@ import { Agents } from "./index.ts";
 import { normal } from "./Ledger.test-support.ts";
 import { layer, peer, type Wire } from "./Peer.test-support.ts";
 import type { inputs } from "./Program.test-support.ts";
-import { all, fixture, pause, reach, settle } from "./ProgramTurn.test-support.ts";
+import { all, fixture, idle, reach } from "./ProgramTurn.test-support.ts";
 
 type Draw = { [K in keyof typeof inputs]: (typeof inputs)[K]["Type"] };
 type Fixture = Effect.Success<ReturnType<typeof fixture>>;
@@ -278,8 +278,7 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
   const landed = Effect.fnUntraced(function* (type: string, count = 1) {
     for (let i = 0; i < 100; i++) {
       if ((yield* all(f.local)).filter((row) => row.type === type).length >= count) return;
-      yield* settle;
-      yield* pause;
+      yield* idle;
     }
   });
   return {
@@ -338,20 +337,13 @@ export const away = (book: Ledger["Service"], reason: StorageFailed) => {
   };
 };
 
-/** Give everything that is ready real time to finish, and leave the clock alone. */
-export const rest = Effect.gen(function* () {
-  for (let i = 0; i < 12; i++) {
-    yield* settle;
-    yield* pause;
-  }
-});
+/** Let everything that can happen without the clock happen. */
+export const rest = idle;
 
 /** Long enough for every wait a worker has, with nothing else to wake it. */
 export const quiet = Effect.gen(function* () {
   for (let i = 0; i < 6; i++) {
     yield* TestClock.adjust("40 seconds");
-    yield* settle;
-    yield* pause;
-    yield* settle;
+    yield* idle;
   }
 });

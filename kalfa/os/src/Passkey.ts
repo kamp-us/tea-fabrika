@@ -31,7 +31,9 @@ import { check, endings, typeCode, unusable, visible } from "./ApprovalWords.ts"
 import type { ProjectHost } from "./Gateway.ts";
 import { ConnectionFailed, storage } from "./ProjectFile.ts";
 import { access } from "./Read.ts";
-import type { Binding } from "./RoutingLedger.ts";
+import { noWayBack } from "./Requests.ts";
+import { restarting } from "./RestartOffer.ts";
+import type { Binding, Outcome } from "./RoutingLedger.ts";
 import { keyOf } from "./Send.ts";
 import { submitSigned } from "./SignedChange.ts";
 import { members } from "./TreeLedger.ts";
@@ -76,6 +78,7 @@ export const withPage = Effect.fnUntraced(function* (
   const scope = yield* Effect.scope;
   const random = yield* SecureRandom.SecureRandom.pipe(Effect.provide(SecureRandom.layerWebCrypto));
   const { service, pages, open, look } = yield* approvals({ ...options, project });
+  const restarts = restarting(host, name, { service, ledger });
   const adding = endings(false, Duration.toMillis(options.wait));
   /** What each open request to add a passkey led to. The id holds the computer that asked, so only it can finish. */
   const proposals = new Map<EntryId, Proposal>();
@@ -294,8 +297,25 @@ export const withPage = Effect.fnUntraced(function* (
         return yield* ask(binding, id(op.request));
       case "lookPasskey":
         return yield* see(binding, id(op.request));
+      case "restarts":
+        return yield* restarts.list;
+      case "restart":
+        return yield* restarts.ask(binding, op, id(op.request));
     }
   });
+  /** Here a member can approve a restart, so `ps` says that instead. */
+  const offered = (outcome: Outcome): Outcome =>
+    outcome._tag === "requests"
+      ? {
+          ...outcome,
+          snapshot: {
+            ...outcome.snapshot,
+            jobs: outcome.snapshot.jobs.map((job) =>
+              job.next === noWayBack ? { ...job, next: "restart" } : job,
+            ),
+          },
+        }
+      : outcome;
   return {
     pages,
     host: {
@@ -311,7 +331,7 @@ export const withPage = Effect.fnUntraced(function* (
                 ),
               ),
             )
-          : host.exchange(binding, op),
+          : Effect.map(host.exchange(binding, op), offered),
     },
   };
 });
