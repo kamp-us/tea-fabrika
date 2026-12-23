@@ -13,6 +13,7 @@ import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
 import {
   config,
   packs,
+  type ProjectHosts,
   type ProjectPlace,
   type ProjectPrograms,
   ProjectRefused,
@@ -23,6 +24,7 @@ import { answers } from "@kampus/etc/settings";
 import { Effect, Layer, Schema } from "effect";
 
 import { ciServices, whyBytes } from "./CI.ts";
+import { ticketHosts } from "./Tickets.ts";
 
 const group = SettingGroup.make(
   "kalfa",
@@ -54,27 +56,25 @@ const git: GitSettings = {
 };
 const refuse = (reason: string) => () => new ProjectRefused({ reason });
 
-export const programs: ProjectPrograms<ProjectPlace> = {
-  packs,
-  // Only the kalfa of a build holds the project's config.
-  ...(config && {
-    config: {
-      file: config,
-      answers: (place, version) =>
-        answers({ repo: place.settings, version }).pipe(
-          Effect.mapError(settingsRefused),
-          Effect.provide(NodeServices.layer),
-        ),
-    },
-  }),
+/** One program of the Fabrika pack in this kalfa, by its path there. */
+const inPack = (path: string) => {
+  const file = packs
+    .find(({ name }) => name === "fabrika")
+    ?.files.find((one) => one.path === path + ".fab.ts");
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  return file && "version" in file
+    ? Effect.succeed(file)
+    : Effect.fail(
+        new ProjectRefused({
+          reason: `The Fabrika pack in this kalfa has no ${name} program. Install a kalfa that has one.`,
+        }),
+      );
+};
+
+const ciHost: ProjectHosts<ProjectPlace> = {
+  admissions: [],
   install: Effect.fnUntraced(function* (place, host) {
-    const file = packs
-      .find(({ name }) => name === "fabrika")
-      ?.files.find(({ path }) => path === "ci.fab.ts");
-    if (!file || !("version" in file))
-      return yield* refuse(
-        "The Fabrika pack in this kalfa has no ci program. Install a kalfa that has one.",
-      )();
+    const file = yield* inPack("ci");
     const {
       lookEvery,
       whyBytes: why,
@@ -125,4 +125,20 @@ export const programs: ProjectPrograms<ProjectPlace> = {
     }).pipe(Effect.provideContext(builds));
     return yield* services(host);
   }, Effect.provide(NodeServices.layer)),
+};
+
+export const programs: ProjectPrograms<ProjectPlace> = {
+  packs,
+  // Only the kalfa of a build holds the project's config.
+  ...(config && {
+    config: {
+      file: config,
+      answers: (place, version) =>
+        answers({ repo: place.settings, version }).pipe(
+          Effect.mapError(settingsRefused),
+          Effect.provide(NodeServices.layer),
+        ),
+    },
+  }),
+  hosts: [ciHost, ticketHosts((path) => Effect.map(inPack(path), ({ version }) => version))],
 };

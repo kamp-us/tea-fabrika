@@ -99,10 +99,11 @@ export interface History {
   readonly receipts: ReadonlyMap<EntryId, Saved>;
 }
 
-function initial(ticket: number, value: typeof contents.Type): Brief {
+function initial(ticket: number, author: Brief["author"], value: typeof contents.Type): Brief {
   return {
     ticket,
     revision: 1,
+    author,
     title: value.title,
     titleVersion: 1,
     body: value.body,
@@ -173,7 +174,10 @@ export function decide(
   const { project, request } = checked;
   let next: { brief: Brief; result: Saved["result"] };
   if (Mutation.guards.file(mutation)) {
-    next = { brief: initial(ticket, mutation.contents), result: { _tag: "filed", ...numbers } };
+    next = {
+      brief: initial(ticket, checked.senders[0], mutation.contents),
+      result: { _tag: "filed", ...numbers },
+    };
   } else {
     if (!current) return;
     if (Mutation.guards.recordPlan(mutation)) {

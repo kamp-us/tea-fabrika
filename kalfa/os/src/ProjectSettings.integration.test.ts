@@ -146,7 +146,7 @@ const programsOf = (heard: Heard[], own = true): ProjectPrograms<ProjectPlace> =
   ];
   return {
     packs: [{ name: "sample", files }],
-    install: () => Effect.succeed(Context.empty()),
+    hosts: [],
     ...(own && {
       config: configOf({
         version: configVersion,

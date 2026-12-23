@@ -5,6 +5,7 @@ import type { Plugin } from "esbuild";
 
 import { binding } from "./build-binding.ts";
 import { compile, failure } from "./build-compiler.ts";
+import type { Resolutions } from "./build-inputs.ts";
 import { copyPackage, writeOutput } from "./build-output.ts";
 import { readFiles } from "./build-pack.ts";
 import { input, services } from "./build-proof.ts";
@@ -30,8 +31,10 @@ const packed = Effect.fnUntraced(function* (folder: string) {
   const path = yield* Path.Path;
   const url = yield* path.toFileUrl(path.resolve(folder) + path.sep).pipe(Effect.mapError(input));
   const sources: string[] = [];
+  // As in `buildPack`: the programs share most of their imports. The second look at the pack starts a map of its own.
+  const resolutions: Resolutions = new Map();
   const { name, files } = yield* readFiles(url, (entry) =>
-    versioned({ entry, target: "node26" }).pipe(
+    versioned({ entry, target: "node26" }, resolutions).pipe(
       Effect.map(({ program: { version }, inputs }) => {
         sources.push(entry);
         return { version, inputs, load: Effect.void };

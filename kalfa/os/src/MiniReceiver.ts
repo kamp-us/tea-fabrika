@@ -136,7 +136,11 @@ export const host = Effect.fnUntraced(function* (
       senders: [sender],
       programs: [],
       ...(start && installation
-        ? { access: start.access, startup: { installation, grants: withoutActions } }
+        ? {
+            access: start.access,
+            admissions: start.prepared.admissions,
+            startup: { installation, grants: withoutActions },
+          }
         : {}),
     },
     (opened) => {
