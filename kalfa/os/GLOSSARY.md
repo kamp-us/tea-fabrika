@@ -240,6 +240,7 @@ _Avoid_: edit, post, manage
 
 **Use**:
 The **access** to send an input to a process that carries the **room**, or to the agent whose settings room it is.
+Every member has it in `/etc` and `/packs`, where it brings no start of a job and no control of one.
 _Avoid_: execute, run, invoke
 
 **Owner**:
