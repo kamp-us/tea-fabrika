@@ -14,13 +14,12 @@ import { SendDoor, type TurnRefused } from "@kalfa/os";
 import type { ListedHost } from "@kalfa/os/command";
 import type { PayingHost } from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
-import { Process, Program } from "@kalfa/program";
+import { Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import {
   Arbitrary,
   Context,
-  Deferred,
   Effect,
   Exit,
   Fiber,

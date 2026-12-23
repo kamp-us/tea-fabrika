@@ -5,12 +5,13 @@
  */
 import { EntryId, type LedgerAdmission } from "@kalfa/ledger";
 import type { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Layer, Schema, type Scope } from "effect";
+import { Context, Effect, Layer, Result, Schema, type Scope } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 
 import { assemble } from "./build-pack.ts";
 import type { PayingHost } from "./node.ts";
 import type { OpenFailed } from "./OpenFailed.ts";
+import type { TurnHosts } from "./PaidTurns.ts";
 import { lines } from "./ProjectLines.ts";
 import { openStartup } from "./ProjectStart.ts";
 import { StartupHost } from "./Start.ts";
@@ -34,6 +35,12 @@ export interface HostAdmission {
   readonly tag: LedgerAdmission.AnyAdmission;
   readonly admission: LedgerAdmission.LedgerAdmission;
 }
+type Turns = ReturnType<PayingHost["turns"]>;
+/** The host that each one in the list gets. Its paid turns are ready made with the project's one budget, so none can name another. */
+export interface ListedHost extends Omit<PayingHost, "turns"> {
+  /** The same value for every host. `own` is always there: a project with a list is opened with one command key. */
+  readonly turns: Turns & { readonly own: NonNullable<Turns["own"]> };
+}
 /** The hosts that answer some of the programs, with the rules on what those hosts save. */
 export interface ProjectHosts<in Place> {
   /** The project's Ledger takes these when it opens, before `install` runs. */
@@ -41,13 +48,15 @@ export interface ProjectHosts<in Place> {
   /** Opens these hosts for one project. */
   readonly install: (
     place: Place,
-    host: PayingHost,
+    host: ListedHost,
   ) => Effect.Effect<Context.Context<never>, OpenFailed | ProjectRefused, Scope.Scope>;
 }
 /** The packs a project has and the hosts they need, as one value: nothing can name a program and forget its host. */
 export interface ProjectPrograms<in Place> {
   readonly packs: readonly Pack[];
   readonly hosts: readonly ProjectHosts<Place>[];
+  /** What only this project can say of a paid turn: its tickets, and what a job may spend. Without it no paid turn starts. */
+  readonly turns?: (place: Place) => Effect.Effect<TurnHosts, ProjectRefused>;
 }
 
 interface Admissions {
@@ -65,10 +74,18 @@ export const admitting = (admissions: readonly HostAdmission[]) => ({
   ),
 });
 const isRepeated = (names: readonly string[]) => new Set(names).size < names.length;
+const noTurns: TurnHosts = {
+  budget: () => Result.succeed(undefined),
+  current: () => Result.fail("This project says nothing of paid turns."),
+};
 /** The services of all hosts. Two that give the same service would leave open which one answers. */
-const installAll = <Place>(hosts: readonly ProjectHosts<Place>[]) =>
-  Effect.fnUntraced(function* (...given: Parameters<ProjectHosts<Place>["install"]>) {
-    const services = yield* Effect.forEach(hosts, ({ install }) => install(...given));
+const installAll = <Place>({ hosts, turns }: ProjectPrograms<Place>) =>
+  Effect.fnUntraced(function* (place: Place, host: PayingHost) {
+    const made = host.turns(turns ? yield* turns(place) : noTurns);
+    const { own } = made;
+    if (!own) return yield* new ProjectRefused({ reason: lines.noKey });
+    const given: ListedHost = { ...host, turns: { ...made, own } };
+    const services = yield* Effect.forEach(hosts, ({ install }) => install(place, given));
     if (isRepeated(services.flatMap(({ mapUnsafe }) => [...mapUnsafe.keys()])))
       return yield* new ProjectRefused({ reason: lines.notLoaded });
     return Context.mergeAll(...services);
@@ -88,7 +105,7 @@ export const prepare = Effect.fn("os.project.prepare")(
     const installation = yield* prepareStartup({ packs, changes: [], direct: [], ...limits });
     // The project tree lists what the packs bring, so that a member can start it by name.
     const changes = packs.flatMap((pack) => pack.changes);
-    return { installation, changes, admissions, install: installAll(programs.hosts) };
+    return { installation, changes, admissions, install: installAll(programs) };
   },
   Effect.provide(Digest.layerWebCrypto),
   Effect.mapError(() => new ProjectRefused({ reason: lines.notLoaded })),
