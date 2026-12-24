@@ -585,7 +585,7 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
         const isHere = (other: Origin) => Agent.key(other) === Agent.key(origin);
         if (!isHere(before)) return undefined;
         const session = Option.getOrUndefined(yield* files.of(origin));
-        if (!session) return undefined;
+        if (session?._tag !== "session") return undefined;
         const edit = edits.at(-1);
         const hasIt =
           session.commit === parent ||

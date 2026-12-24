@@ -161,14 +161,16 @@ export const bodyOf = ({ project, owner, room, send, senders, content, sentAt }:
 export const removalId = (request: Pick<PostAttempt, "send">) =>
   EntryId.make("removed-" + fingerprint(request.send));
 
-/** The room of each posted entry of `os/post-decisions`, once. */
-export const postedIn = (entries: readonly Entry[]) =>
-  new Set(
-    entries.flatMap(({ body }) => {
-      const { request, decision } = decode(body);
-      return decision?._tag === "posted" ? [request.room] : [];
-    }),
-  );
+/** The rooms that these entries of `os/post-decisions` put a post in, each once with its posts. */
+export const postedIn = (entries: readonly Entry[]) => {
+  const rooms = new Map<string, EntryId[]>();
+  for (const { id, body } of entries) {
+    const { request, decision } = decode(body);
+    if (decision?._tag !== "posted") continue;
+    rooms.set(request.room, [...(rooms.get(request.room) ?? []), id]);
+  }
+  return rooms;
+};
 
 type Posted = Extract<PostRow, { _tag: "posted" }>;
 const rooms = kept(() => ({

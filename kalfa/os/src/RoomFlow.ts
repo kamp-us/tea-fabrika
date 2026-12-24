@@ -630,7 +630,7 @@ export function roomHost<P extends readonly Program.Any[]>(
           // A line that does not fit names what its process says and takes. Whoever may not use that process does not hear it: their job
           // asks for the right first, and reads its lines after that.
           const wrong = yield* ledger.transaction((tx) =>
-            lent.every((b) => "name" in b || scripts.permits(tx, step.metadata, b.to.room))
+            lent.every((b) => "name" in b || scripts.permits(tx, step.metadata, b.to.room, to))
               ? wrongLines(tx, { executable: installed.executable, contractOf }, contract, lent)
               : undefined,
           );
@@ -660,6 +660,8 @@ export function roomHost<P extends readonly Program.Any[]>(
         Effect.catchDefect(unavailable),
       );
   let launch: StartRoom["Service"] | undefined;
+  /** The project's own writer, and what its start file and rows let a program do. Only a host that reads the start file has them. */
+  let project: { readonly runner: Ledger["Service"]; readonly starts: Starts } | undefined;
   /** How the project's own services answer these needs of a step's role, if they do. */
   const answersItself = (needs: Program.Declaration["needs"]) => ownAnswer({ services }, needs);
   /** The installed programs of which a process could serve all these uses. */
@@ -681,6 +683,7 @@ export function roomHost<P extends readonly Program.Any[]>(
       readonly checked: Checked;
     },
   ) {
+    project = startup;
     services = known(supplies);
     const saved = yield* reopened(ledger).pipe(Effect.orDie);
     if (!startup) yield* installed.load(ledger);
@@ -706,7 +709,7 @@ export function roomHost<P extends readonly Program.Any[]>(
     );
     const given = contextOf(supplies, runner, startup?.checked);
     const room = Context.make(FlowSteps, steps(scripts));
-    // Nobody stands behind a start file's line, so its claim, and no other row, is the project's.
+    // Nobody stands behind a start file's line, so its claim is the project's own row. So is what a program sends as itself.
     const file = startup && guarded(startup.runner);
     const registry = yield* ProcessLedger.recoverOn(
       file
@@ -841,6 +844,7 @@ export function roomHost<P extends readonly Program.Any[]>(
     hostless,
     resolve,
     recover,
+    project: () => project,
     availability,
     executable: installed.executable,
     installed,
@@ -854,6 +858,7 @@ export type Rooms = Pick<
   | "programs"
   | "bindDoor"
   | "resolveChild"
+  | "project"
   | "executable"
   | "canStart"
   | "current"
