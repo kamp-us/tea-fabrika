@@ -93,22 +93,40 @@ Program.make("notes", {
 ## What Kalfa would own
 
 ```ts
-Program.make(name, inputs)                 // a name and a record of inputs
-Program.input(schema, handler)             // handler: (input) => Effect<void, E, R | AtomRegistry | Said>
-say(event)                                 // record an event in the current step
-Process.open(program, id)                  // load a process: Effect<Process, StoreError, KeyValueStore | Scope>
-process.send(tag, input, { id })           // one step: draft registry, one store record, then the live registry
-process.registry                           // the live registry: views, subscriptions, pages (read side)
-process.events(after)                      // the step records' events, in order, from a position
-Process.connect(from, "found", to, "heard") // a durable cursor kept as an atom in the receiver
+Program.make(name, { events, inputs })      // a name, the event schemas, a record of inputs
+Program.input(schema, handler)              // handler: (input) => Effect<void, E, R | AtomRegistry>
+say(event)                                  // an atom write too: appends to the step's outbox atom
+Process.open(program, id)                   // load a process: Effect<Process, StoreError, KeyValueStore | Scope>
+process.send(tag, input, { id })            // one step: draft registry, one store record, then the live registry
+process.step(effect, { id })                // the same for any Effect (a library's background fiber, a connection)
+process.get(atom) / process.changes(atom)   // read side: a value now, or a Stream of a view for a page
+process.events(after)                       // the step records' events, in order, from a position
+connect(from, "found", to, "heard")         // a fiber with a durable cursor, kept as an atom in the receiver
 ```
 
-Five names a program author learns: `Program.make`, `Program.input`, `say`, `Process.open`, `Process.connect`.
-States, views, families, reads and writes are all upstream `Atom`.
+Names a program author learns: `Program.make`, `Program.input`, `say`, `Process.open`, `connect`, and the process's
+five methods. States, views, families, reads and writes are all upstream `Atom`. The step needs only `AtomRegistry`.
 
-## Open at minute 15
+## Decisions made at minute 15 (2nd worker)
 
-- A write to a keyed atom outside a step (a library's background fiber) changes memory and is never saved. Can the
-  kernel refuse it, or must it go through a step?
+- **A step is a draft registry.** The handler gets a fresh `AtomRegistry` that is preloaded with the process's saved
+  values (`registry.setSerializable`, lazy: nothing is decoded until read). On success the kernel reads what changed
+  (`Hydration.dehydrate(draft)`), writes **one record** `{ seq, input id, changes, events }` under one store key, then
+  puts the changes into the live registry. A failure or an interrupt drops the draft. Nothing else is needed for T1.
+- **The store is a log of step records.** One step is one `KeyValueStore.set`, so a crash is before it or after it.
+  The process's state is the fold of its records. Events are in the same record, so they are said exactly when the
+  state is saved.
+- **The live registry is never handed out for writing.** `process.get` and `process.changes` read it. Every write goes
+  through `process.step`, also a library's background fiber. Steps of one process run one at a time.
+- **A persisted atom is identified by its key string**, never by the object and never by position. `Atom.family` gives
+  one state per watched path: `Atom.family((path: string) => Atom.make(...).pipe(Atom.serializable({ key: "watch/told/" + path, ... })))`.
+- **Undo reads the draft.** Before the wrapped handler it copies the draft's saved values, after it calls
+  `Hydration.dehydrate`. It restores with `Hydration.hydrate`. It needs nothing from the kernel.
+- **Time** is a durable atom `nextAt` and a plain fiber that sleeps until then and sends `tick` with id `tick/<nextAt>`.
+
+## Still open
+
 - Two libraries that pick the same key share one state, silently. Upstream has no check.
-- The draft registry costs one map copy per step. Is that honest for a large process?
+- Upstream drops a saved value it cannot decode and uses the atom's default. That is silent data loss on a server.
+  The kernel will have to own that check.
+- The draft registry costs one map copy per step, and each view is computed again in each draft.
