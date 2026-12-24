@@ -387,7 +387,7 @@ for (const [way, make] of Ways)
 
 // Plants: refuse as if the stop had worked; go on to the start after a failed stop.
 it.effect.prop(
-  "P3 a stop that fails before a refusal is a refusal too: nothing starts, and it is tried again until it works",
+  "P3 a stop that fails before a refusal is a refusal too: nothing starts, and it is tried again after a minute",
   inputs,
   (draw) =>
     Effect.gen(function* () {
@@ -403,16 +403,17 @@ it.effect.prop(
           : Effect.void;
       const now = yield* f.life();
       yield* now.moved;
-      yield* f.send(f.work, "next");
-      yield* minute;
-      yield* minute;
+      const again = Effect.exit(now.host.reopen(f.origin, reference));
+      expect((yield* again)._tag).toBe("Failure");
       expect(f.refusals).toEqual([FAILED]);
       expect(f.box.running(name)).toBe(true);
-      expect(f.started).toHaveLength(1);
+      // Within the minute it fails the same way, and the tool is left alone. After it the stop is tried again.
       fails = false;
+      expect((yield* again)._tag).toBe("Failure");
+      expect(f.box.running(name)).toBe(true);
       yield* minute;
-      yield* minute;
-      expect(f.refusals).toEqual([FAILED, ASKER]);
+      expect((yield* again)._tag).toBe("Failure");
+      expect(f.refusals.at(-1)).toBe(ASKER);
       expect(f.box.running(name)).toBe(false);
       expect(f.started).toHaveLength(1);
       expect(f.box.count("open")).toBe(1);
