@@ -40,7 +40,6 @@ import {
   temp,
   until,
 } from "./InstalledKalfa.test-support.ts";
-import { savedIn } from "./TwoComputers.project.test-support.ts";
 
 const exec = promisify(execFile);
 const image = await imageOf("kalfa-app-4207-installed-test:1");
@@ -498,7 +497,7 @@ it.runIf(able)(
       const prompt = async (
         ...steps: readonly {
           readonly types: readonly string[];
-          readonly there: (text: string) => boolean | Promise<boolean>;
+          readonly there: (text: string) => boolean;
         }[]
       ) => {
         const child = spawn(
@@ -532,23 +531,15 @@ it.runIf(able)(
         });
         return text;
       };
-      /** Whether the project has saved the start of the job that the room calls this. A line for `@alias` finds the job by that row. */
-      const started = async (alias: string) => {
-        const name = "/" + Buffer.from(alias).toString("hex");
-        return (await savedIn(home, temp)).some(
-          ({ stream, type }) =>
-            stream.startsWith("processes/steps/") && stream.endsWith(name) && type === "started",
-        );
-      };
       const check = async (commit: string, ...before: string[]) => {
         const known = evidence(home).map(({ request }) => request.build);
         const next = () => evidence(home).find(({ request }) => !known.includes(request.build));
-        // A prompt sends its next line once the one before it was taken, and shows a line that was refused. A binding or a start that took
-        // shows nothing. The start comes after the binding, so once the project has saved the job of this name, both are there.
+        // A prompt sends its next line once the one before it was taken, and shows a line that was refused. A binding that took shows
+        // nothing. The start after it shows its own row to who typed it, so then both are there.
         await prompt(
           {
             types: before,
-            there: () => before.length === 0 || started("mine"),
+            there: (text) => before.length === 0 || text.includes("mine started"),
           },
           { types: ["@mine check --commit " + commit], there: () => !!next() },
         );
