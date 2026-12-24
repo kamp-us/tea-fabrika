@@ -60,8 +60,7 @@ const measure = async (name: string, impl: typeof NotesImpl, count: number) => {
   return row;
 };
 
+// `node bench.ts family 1000`: one row, so that the rows can run apart.
+const [shape = "family", count = "1000"] = process.argv.slice(2);
 console.log(`Node ${process.version}, ${cpus().length} cores, ${cpus()[0]?.model}`);
-const rows = [];
-for (const [name, impl] of [["a state for each note", NotesImpl], ["one list", NotesAsList]] as const)
-  for (const count of [1_000, 10_000]) rows.push(await measure(name, impl as typeof NotesImpl, count));
-console.log(JSON.stringify(rows, null, 1));
+console.log(JSON.stringify(await measure(shape === "family" ? "a state for each note" : "one list", (shape === "family" ? NotesImpl : NotesAsList) as typeof NotesImpl, Number(count)), null, 1));

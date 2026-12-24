@@ -48,28 +48,31 @@ const run = (hole: string, changes: ReadonlyArray<Change>, at: number) =>
     const dir = join(root, `mutant-${at}`);
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir);
-    for (const folder of ["state", "program", "lib", "programs", "store-sql", "test"]) cpSync(join(root, folder), join(dir, folder), { recursive: true });
+    for (const folder of ["state", "program", "lib", "programs", "readings", "store-sql", "test"]) cpSync(join(root, folder), join(dir, folder), { recursive: true });
     rmSync(join(dir, "test/real"), { recursive: true });
     for (const [file, from, to] of changes) {
       const text = readFileSync(join(dir, file), "utf8");
       if (text.split(from).length !== 2) throw new Error(`"${hole}": the text to change is there ${text.split(from).length - 1} times`);
       writeFileSync(join(dir, file), text.replace(from, () => to));
     }
-    const child = spawn("npx", ["vitest", "run", relative(lab, dir), "--reporter=json", "--testTimeout=4000"], { cwd: lab });
-    let text = "";
-    child.stdout.on("data", (chunk) => (text += chunk));
+    const child = spawn("npx", ["vitest", "run", relative(lab, dir), "--reporter=json", `--outputFile=${join(dir, "report.json")}`, "--testTimeout=4000"], { cwd: lab, stdio: "ignore" });
     child.once("close", () => {
-      rmSync(dir, { recursive: true, force: true });
       try {
-        const report = JSON.parse(text.slice(text.indexOf('{"numTotalTestSuites"')));
+        const report = JSON.parse(readFileSync(join(dir, "report.json"), "utf8"));
         const red = report.testResults.flatMap((file: any) => (file.assertionResults.length === 0 && file.status === "failed" ? [`${file.name.split("/").at(-1)} does not load`] : file.assertionResults.filter((each: any) => each.status === "failed").map((each: any) => each.title)));
         resolve([hole, red, ""]);
       } catch (error) {
-        resolve([hole, [], `no report: ${error} ${text.slice(0, 300)}`]);
+        resolve([hole, [], ` (no report: ${error})`]);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
       }
     });
   });
 
+// The control: a copy with nothing changed must be green, or red would mean nothing.
+const [, control, trouble] = await run("nothing", [], 999);
+if (control.length > 0 || trouble !== "") throw new Error(`the copy is red with nothing changed: ${control.join(", ")}${trouble}`);
+console.log("green  a copy with nothing changed\n");
 const wanted = mutants.map((each, at) => [each, at] as const).filter(([[hole]]) => hole.includes(process.argv[2] ?? ""));
 const queue = [...wanted];
 let green = 0;

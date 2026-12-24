@@ -1,0 +1,118 @@
+green  a copy with nothing changed
+
+red  2. old code may drop what it does not know
+       - T7e old code meets the new field: it is refused before its first step, and nothing is dropped
+       - T7e old code that is still running is refused at its next step, and at its next look
+       - a field is dropped on purpose, or a value gets a new meaning: the author raises the state's version once
+
+red  2. old code may open a newer version
+       - a field is dropped on purpose, or a value gets a new meaning: the author raises the state's version once
+
+red  1. two states may share a name
+       - service, tx: an old name cannot be taken by a new state while the renamed one still claims it
+       - T8, I-a, I-c: two states with one name are refused when the program is made, with no process and no message
+       - T8, I-b, P8: two sequences given one name by copy and paste are refused
+
+red  3. undo takes back what only moves forward
+       - Notes: save, find, archive, undo, redo, and a restart between each
+       - T9: undo takes back every state of a step, over libraries, but no id; redo; twice; over a restart
+       - U-a, U-b, U-c, tx: a limit and a second sequence that nobody told Undo of are left alone
+       - sql, workflow: an input that asked the host is two steps, and one undo takes back both
+       and 4 more
+
+red  4. a step may wait for outside work
+       - a step never waits: a promise, a sleep, a held lock and a stuck fiber are refused by name, at once
+
+red  5. a saved name that nobody lists is passed over
+       - T7b a state that is renamed and says so keeps its value; one that forgets is refused, not empty
+       - a live old copy is refused when the new code kept a rename in a step that never touched that state
+       - T7d a state is removed on purpose: say so. Its data stays, and the old code can come back
+       - ideal change 4: a sequence that is renamed by its caller is refused, and gives no id twice
+       and 1 more
+
+red  5. a rename is not kept as a fact
+       - T7b a state that is renamed and says so keeps its value; one that forgets is refused, not empty
+       - a rename is a fact of the journal: once a step was kept under the new name, `renamedFrom` can go, with a snapshot or without
+       - a live old copy is refused when the new code kept a rename in a step that never touched that state
+       - U-g, tx, service, atom: undo and redo across a renamed state, with a restart after each step
+
+red  undo puts a patch on a value it was not made from
+       - tx, workflow, cluster: undo never wipes what an unrelated writer changed since: it refuses, and says which state
+       - an undo that can take back one state and not the other takes back neither
+       - U-e, U-f: a write taken back out of turn is refused as a typed error, never put on another value
+
+red  undo may stop half way and keep the half
+       - an undo that can take back one state and not the other takes back neither
+
+red  an answer's step does not know its input
+       - T5, law 2, C-j: killed at each append of an ask, sent again: paid once in effect, and never again once it was kept
+       - a typed failure of the host is an answer; a defect, or an answer that does not fit, is tried again with an error in the log
+       - Watch tells each change once, by itself and over a restart; Brief puts notes beside it
+       - sql, workflow: an input that asked the host is two steps, and one undo takes back both
+       and 1 more
+
+red  memory trusts an append that failed
+       - C-a, C-b: whose answer is lost: an append of the sender, sent again, loses no event, with the wire up or made later, over a restart
+       - C-k, service: two live copies of the sender: every event is heard once, and none that was not kept
+       - T7e old code that is still running is refused at its next step, and at its next look
+       - runs a step once for an id
+       and 2 more
+
+red  a value read is the value kept
+       - I-l, service, atom: a value changed in place leaks nothing, in a failed step or a kept one
+
+red  a fiber left over may use a step that is over
+       - I-k, F8, tx finding 2: a fiber that outlives its step is told that the step is over
+
+red  the store overwrites a place
+       - service: two live copies of Watch tell each change once, and when one stops the other goes on
+       - service, workflow: two live copies both ask, and the first answer stands: one step, one event, one receipt
+       - C-k, service: two live copies of the sender: every event is heard once, and none that was not kept
+       - T7e old code that is still running is refused at its next step, and at its next look
+       and 4 more
+
+red  a step that changed nothing leaves a record
+       - F10, finding 5: a step that changed nothing, said nothing and has no id leaves no record
+
+red  an answer whose step dies is lost
+       - sql: an answer whose step dies is kept, and fixed code takes it without asking again
+
+red  a request has another id each time
+       - T5, law 2, C-j: killed at each append of an ask, sent again: paid once in effect, and never again once it was kept
+       - service, workflow: two live copies both ask, and the first answer stands: one step, one event, one receipt
+
+red  requests of one command run side by side
+       - P1, sql: a look that takes longer than the interval never tells old news as new
+
+red  the later answer of two copies is taken too
+       - service, workflow: two live copies both ask, and the first answer stands: one step, one event, one receipt
+
+red  outside work that dies is not tried again
+       - a host that keeps dying is asked less and less often, and never forgotten
+
+red  a request this code does not know is passed over
+       - sql, service, workflow: a request of the old version is refused by name at the start, never forgotten
+
+red  all wires between two processes share a place
+       - C-d, C-e, service, workflow: one event to two inputs, and a wire added later: each wire has a place of its own
+
+red  a wiped sender is taken for the old one
+       - C-f, sql: a sender that was wiped, and two senders of one program, are all heard
+
+red  an id may name two messages
+       - I-g, sql T6: one message id with two messages is refused by name, and a sender cannot take the kernel's ids
+
+red  the receiver does not look at its place
+       - tx T6: a connection started twice delivers once
+       - C-g: a bad build of the receiver is refused at its start, and loses no message
+       - many ends, stopped at any moment: 40 drawn worlds of two senders and two receivers lose and double nothing
+       - Watch tells each change once, by itself and over a restart; Brief puts notes beside it
+
+red  a clock that was replaced still ticks
+       - workflow: an interval made shorter is short at once, and one old wait never adds a second clock
+
+red  a snapshot stands above the records after it
+       - the sync test: a journal folded from its records, or from a snapshot and the rest, is the one in memory
+       - 60 drawn histories of changes, undo, redo, limits and restarts agree with a plain list, with a snapshot every few steps
+
+27 mutants, 27 turn a test red, 0 survive

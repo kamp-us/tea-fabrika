@@ -264,3 +264,41 @@ it.effect("U1, U2, U-d, atom, service: undo beside a timer: the clock goes on, n
     }));
   }));
 
+
+it.effect("service, workflow: two live copies both ask, and the first answer stands: one step, one event, one receipt", () =>
+  life(new Store.Disk(), Effect.gen(function* () {
+    const asked: Array<string> = [];
+    let answer = (_: string) => {};
+    const slow = (key: string) => Effect.callback<string>((resume) => {
+      asked.push(key);
+      const last = answer;
+      answer = (receipt) => (last(receipt), resume(Effect.succeed(`${receipt} ${asked.length}`)));
+    });
+    yield* Effect.gen(function* () {
+      const one = yield* Process.make(shop(), { id: "shop" });
+      const two = yield* Process.make(shop(), { id: "shop" });
+      yield* one.send("buy", {});
+      yield* pass(2);
+      expect(asked).toEqual([asked[0], asked[0]]); // two calls, one id
+      answer("receipt");
+      yield* pass(2);
+      for (const copy of [one, two]) expect(yield* copy.query(State.get(receipts))).toHaveLength(1);
+      expect(yield* said(one)).toEqual(["paid"]);
+    }).pipe(bank(slow));
+  })));
+
+it.effect("a host that keeps dying is asked less and less often, and never forgotten", () =>
+  life(new Store.Disk(), Effect.gen(function* () {
+    let asked = 0;
+    let well = false;
+    yield* Effect.gen(function* () {
+      const process = yield* Process.make(shop(), { id: "shop" });
+      yield* process.send("buy", {});
+      for (let n = 0; n < 12; n++) yield* pass(10);
+      expect(asked).toBeGreaterThan(4);
+      expect(asked).toBeLessThan(9); // after 0, 1, 3, 7, 15, 31, 63 seconds
+      well = true;
+      for (let n = 0; n < 10; n++) yield* pass(10);
+      expect(yield* said(process)).toEqual(["paid"]);
+    }).pipe(bank(() => Effect.suspend(() => (asked++, well ? Effect.succeed("receipt") : Effect.die("the bank is down")))), silent);
+  })));
