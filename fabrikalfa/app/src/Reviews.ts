@@ -14,7 +14,6 @@ import { Repository } from "@kalfa/git/Repository";
 import type { Sender } from "@kalfa/identity";
 import { EntryId, type Ledger, type Transaction } from "@kalfa/ledger";
 import {
-  answering,
   BranchHosts,
   type BranchSettings,
   ChangeHosts,
@@ -24,8 +23,9 @@ import {
   PackRefused,
   QueueHosts,
   type SendFailed,
+  type TurnRefused,
 } from "@kalfa/os";
-import type { ProjectHost } from "@kalfa/os/node";
+import type { PayingHost, ProjectHost } from "@kalfa/os/node";
 import { type Process, Program, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import {
@@ -40,13 +40,17 @@ import {
   Schema,
   Semaphore,
 } from "effect";
+import type * as Digest from "effect/crypto/Digest";
 
+import { turnHosts } from "./AgentTurns.ts";
 import { authorsOf, commitsOf, recorded } from "./Authors.ts";
 import { look } from "./ChangeReads.ts";
 import { ReviewHost } from "./LocalHosts.ts";
 import type { buildPacks } from "./Packs.ts";
+import { deskOf } from "./Planning.ts";
 import { sameBrief } from "./Plans.ts";
 import { holdings } from "./Reservations.ts";
+import { reviewerOn, type Reviewing } from "./Reviewer.ts";
 import {
   Asked,
   type Basis,
@@ -62,9 +66,11 @@ import {
   Sent,
   type Shown,
   unsent,
+  WORK,
 } from "./ReviewRows.ts";
-import { type Checked, history } from "./TicketHistory.ts";
-import type { tracker } from "./Tracker.ts";
+import { noBrief, type Role } from "./RoleBriefs.ts";
+import { type Checked, history, type TicketFailure } from "./TicketHistory.ts";
+import type { tracker as Tracker } from "./Tracker.ts";
 import { provenBuild } from "./Verdict.ts";
 
 type Input = Parameters<program.Review["Service"]["call"]>[0];
@@ -74,7 +80,7 @@ type Id = typeof Process.Id.Type;
 type Request = Parameters<ProjectHost["bind"]>;
 
 /** The agents' side cannot say now. It is asked again. */
-type Fault = AgentsUnavailable | AgentsRefused | SendFailed;
+type Fault = AgentsUnavailable | AgentsRefused | SendFailed | TicketFailure | TurnRefused;
 /** What the reviewer is asked about. */
 interface About {
   readonly job: Id;
@@ -84,41 +90,47 @@ interface About {
   readonly basis: Basis;
 }
 type Origin = Pick<Agent.Origin, "start" | "caller">;
+/** Nobody paid, and nobody will for this turn. */
+interface Refused {
+  readonly _tag: "Refused";
+  readonly why: "asker" | "payer" | "start" | "changed" | "ticket" | "cut";
+}
+/** A live agent, and what the role brief of this job tells it. */
+interface Reviewer {
+  readonly agent: typeof Sender.cases.agent.Type;
+  readonly origin: Origin;
+  /** The version of `told`. */
+  readonly brief: Basis["brief"];
+  readonly told: string;
+}
 /**
  * Who reviews, and how a turn is asked. A project without one has no `review`. Before `send` every call is free: only a prompt that left can
  * cost money, and the row `sent` is saved before it leaves.
  */
 export interface Reviewers {
-  /** The live agent behind a name, and the version of its brief: null while the project keeps none. */
+  /** Whom `--by` meant when it was typed, for the step's saved request. `job` holds the ticket. */
   readonly find: (
     by: Input["args"]["by"],
     job: Id,
+    request: Request,
   ) => Effect.Effect<
-    {
-      readonly agent: typeof Sender.cases.agent.Type;
-      readonly origin: Origin;
-      readonly brief: string | null;
-    },
-    Fault | { readonly _tag: "NoReviewer" }
+    Reviewer,
+    | Fault
+    | { readonly _tag: "NoReviewer" }
+    /** This build has no usable brief for one of the roles. */
+    | { readonly _tag: "NoRoleBrief"; readonly role: Role }
   >;
   /** Makes the turn for the step's saved request, and gives its reference. */
   readonly issue: (
     request: Request,
-    origin: Origin,
+    reviewer: Reviewer,
     about: About,
-  ) => Effect.Effect<{ readonly reference: string }, Fault | { readonly _tag: "TooLarge" }>;
-  /** Asks for the money's yes, for the step's own turn. It can be asked for again. */
-  readonly take: (
-    request: Request,
-    turn: Asked,
   ) => Effect.Effect<
-    void,
-    | Fault
-    | {
-        readonly _tag: "Refused";
-        readonly why: "asker" | "payer" | "start" | "changed" | "ticket" | "cut";
-      }
+    { readonly reference: string },
+    Fault | Refused | { readonly _tag: "TooLarge" }
   >;
+  /** Asks for the money's yes, for the step's own turn. It can be asked for again. */
+  readonly take: (request: Request, turn: Asked) => Effect.Effect<void, Fault | Refused>;
   /** Lets the prompt go. May cost money, and the same turn twice is one turn. */
   readonly send: (turn: Asked) => Effect.Effect<void, Fault>;
   /** Undefined: not known yet. */
@@ -126,9 +138,6 @@ export interface Reviewers {
 }
 
 interface Settled {
-  /** The project's one tracker. Its admission takes the rows of no other. */
-  readonly tracker: Pick<ReturnType<typeof tracker>, "reviews">;
-  readonly reviewers: Reviewers;
   /** The one repository whose changes this app publishes. */
   readonly repository: RepositoryPath.RepositoryPath;
   /** The reviewed rows that say which program may publish a verdict. */
@@ -139,6 +148,9 @@ interface Settled {
   readonly poll: Duration.Duration;
 }
 interface Options extends Settled {
+  /** The project's one tracker. Its admission takes the rows of no other. */
+  readonly tracker: Pick<ReturnType<typeof Tracker>, "reviews">;
+  readonly reviewers: Reviewers;
   readonly project: Checked["project"];
   readonly computer: Checked["computer"];
   /** The program that alone may write a change. */
@@ -177,8 +189,6 @@ const stuck = (why: Why) => Effect.fail(new Stuck({ why }));
 class Unknown extends Data.TaggedError("Unknown")<{ readonly what: string }> {}
 const unknown = (what: string) => Effect.fail(new Unknown({ what }));
 
-/** The kind of work that a job reserves to change a ticket's code. */
-const WORK = "land";
 const Message = Schema.TaggedStruct("check", { data: program.declaration.inputs.check });
 const readMessage = Schema.decodeUnknownOption(Schema.toCodecJson(Message));
 const isSaved = (message: Schema.Json, { commit }: Input) =>
@@ -458,9 +468,14 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
     const begin = Effect.fnUntraced(function* ({ input, request, step, bound }: Asking) {
       const { by, reviewMaxAge } = input.args;
       const { reviewer, about, isStill } = yield* prepare(input, step, (job) =>
-        reviewers.find(by, job).pipe(Effect.catchTag("NoReviewer", () => stuck("agent"))),
+        reviewers.find(by, job, bound).pipe(
+          Effect.catchTags({
+            NoReviewer: () => stuck("agent"),
+            NoRoleBrief: ({ role }) => stuck(noBrief(role)),
+          }),
+        ),
       );
-      const { agent, origin } = reviewer;
+      const { agent } = reviewer;
       const { commit } = about.basis;
       for (;;) {
         const reviews = yield* all;
@@ -477,9 +492,12 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
           if (standing === "waiting") return yield* unknown("verdict");
           if (standing === "stands") return yield* join(request, like);
         }
-        const { reference } = yield* reviewers
-          .issue(bound, origin, about)
-          .pipe(Effect.catchTag("TooLarge", () => stuck("large")));
+        const { reference } = yield* reviewers.issue(bound, reviewer, about).pipe(
+          Effect.catchTags({
+            TooLarge: () => stuck("large"),
+            Refused: ({ why }) => stuck(why),
+          }),
+        );
         const turn = Asked.make({ request, step, agent, reference, ...about });
         // Again here, for two that started together. The turn of this one has no row then, and is never sent.
         const saved = yield* on((tx) =>
@@ -606,10 +624,24 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
   });
 });
 
-/** Runs the `review` program for a project whose reviewer is given. The hosts it takes must outlive each runner opened on it. */
-export const installReviews = Effect.fn("fabrikalfa.reviews.install")(function* (
+/**
+ * Runs the `review` program for a project whose agents are given. `budget` is the project's `turns.budget`. The hosts it takes must outlive
+ * each runner opened on it.
+ */
+export const installReviews = Effect.fn("fabrikalfa.reviews.install")(function* <E>(
   pack: Effect.Success<ReturnType<typeof buildPacks>>,
-  settled: Settled,
+  {
+    tracker,
+    agents,
+    refill,
+    briefs,
+    budget,
+    ...settled
+  }: Settled &
+    Reviewing<E> & {
+      readonly tracker: Pick<ReturnType<typeof Tracker>, "reviews" | "current">;
+      readonly budget: number;
+    },
 ) {
   const selected = yield* pack.inspect("/packs/fabrika", "review");
   const loaded = yield* pack.resolve(selected);
@@ -617,14 +649,23 @@ export const installReviews = Effect.fn("fabrikalfa.reviews.install")(function* 
   if (!Pack.matches(loaded, program) || !Pack.matches(writer, changerequest))
     return yield* new PackRefused({ reason: "mismatch" });
   const { project, computer } = selected.read;
-  const open = yield* reviewing({ ...settled, project, computer, writer });
+  const hosts = yield* Effect.context<
+    Effect.Services<ReturnType<typeof reviewing>> | Digest.Digest
+  >();
   return {
     program: loaded.program,
     version: loaded.version,
-    services: ({ ledger, bind }: Pick<ProjectHost, "ledger" | "bind">) =>
-      open(
-        { ledger, bind, asker: answering(ledger, { project, place: computer }, loaded) },
-        loaded,
-      ),
+    services: Effect.fnUntraced(function* (host: PayingHost) {
+      const turns = host.turns(turnHosts(tracker, budget));
+      const desk = deskOf(host, loaded, { project, computer }, turns);
+      const reviewers = yield* reviewerOn(desk, loaded, project, {
+        tracker,
+        agents,
+        refill,
+        briefs,
+      });
+      const open = yield* reviewing({ ...settled, tracker, reviewers, project, computer, writer });
+      return yield* open(desk, loaded);
+    }, Effect.provideContext(hosts)),
   };
 });

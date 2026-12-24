@@ -11,6 +11,7 @@ import { expect, it } from "@effect/vitest";
 
 import { installed } from "../../../kalfa/os/src/InstalledRoom.test-support.ts";
 import manifest from "../package.json" with { type: "json" };
+import { leftOut, serve } from "./LeftOut.test-support.ts";
 
 const access = [
   "[access]",
@@ -37,17 +38,39 @@ const others = [
   ["work", "reserve", "reserve --work land as held"],
   ["work", "check_plan", "check_plan as planned"],
 ] as const;
+/** The pack's scripts that this kalfa loads and has no host for: a line for each, and what it lacks. `@ci` is a name that is there. */
+const lacking = [
+  ["/packs/fabrika", "plan --ticket 1 --by @ci as p1", 'plan needs "plan"'],
+  ["/packs/fabrika/work", "plan --ticket 1 --by @ci as p2", 'plan needs "plan"'],
+  [
+    "/packs/fabrika/work",
+    "prepare_change --ticket 1 --by @ci as p3",
+    'prepare_change needs "work"',
+  ],
+  [
+    "/packs/fabrika/work",
+    "finish_change --by @ci --reviewMaxAge 5min as p4",
+    'finish_change needs "work"',
+  ],
+  [
+    "/packs/fabrika/work",
+    "build_change --ticket 1 --by @ci --reviewMaxAge 5min as p5",
+    'build_change needs "work"',
+  ],
+] as const;
 
-// Plants: leave the packs out of `shell` in kalfa/os; leave the ticket host out of Programs.ts.
-it("N8 scenario: a member files tickets from the installed room prompt, reads them again after a close and a kill, and hears what this kalfa lacks", async () => {
+// Plants: leave the packs out of `shell` in kalfa/os; leave the ticket host out of Programs.ts. S5 (ticket 4561): leave the scripts out of
+// `prepare` in kalfa/os.
+it("N8 S5 scenario: a member files tickets from the installed room prompt, reads them again after a close and a kill, and hears what this kalfa lacks, with every script of the pack loaded or named", async () => {
   const temp = await realpath(await mkdtemp(join(tmpdir(), "tickets-")));
   const install = join(temp, "install");
   const [mini, a, b] = [join(temp, "mini"), join(temp, "a"), join(temp, "b")];
-  const { service, step, prompt, transfer, setUp, close } = installed({
+  const kalfa = installed({
     temp,
     install,
     env: { PATH: process.env["PATH"] },
   });
+  const { service, step, prompt, transfer, setUp, close } = kalfa;
   try {
     const [node, script, output, ...rest] = manifest.scripts["build:command"].split(" ");
     expect([node, output]).toEqual(["node", "dist/kalfa"]);
@@ -58,14 +81,27 @@ it("N8 scenario: a member files tickets from the installed room prompt, reads th
     expect([build.status, build.stderr]).toEqual([0, ""]);
     await setUp(mini, a, b);
     const give = (name: string, text: string) => writeFile(join(mini, name), text, { mode: 0o600 });
-    await give("start.fab", "from /packs/fabrika use ci\nsummon ci as ci\n");
+    const starts = [
+      "from /packs/fabrika use ci",
+      "from /packs/fabrika/work use settle",
+      "summon ci as ci",
+      "summon settle --ticket 1 --criterion 1 --opening 1 as settling",
+    ];
+    await give("start.fab", starts.join("\n") + "\n");
     await give("kalfa.toml", access);
     const digest = createHash("sha256").update(access).digest("hex");
     await step(mini, `project configure start.fab kalfa.toml ${"c".repeat(40)} ${digest}`);
-    // The first word is about the pack's own `ci`. Then the project is ready.
+    // The scripts that name a role come first. Every other program of the pack loads, so the next words are about the start file.
     const open = async (args: string) => {
-      const project = await service(mini, args, "program");
-      expect(await project.ask("")).toBe("ready");
+      const project = await serve(kalfa, mini, args);
+      const next = [await project.ask(""), await project.ask(""), await project.ask("")];
+      expect(next).toEqual(["program", "program", "ready"]);
+      expect(project.said[leftOut.length + 1]).toMatchObject({
+        name: "settling",
+        status: "refused",
+        reason:
+          'settle is a script. This kalfa starts scripts only at a prompt. Open a room, type "from /packs/fabrika/work use settle", then settle.',
+      });
       return project;
     };
     let project = await open("project serve invitation.json answer.json members.json");
@@ -114,6 +150,24 @@ it("N8 scenario: a member files tickets from the installed room prompt, reads th
     expect(new Set((await mine.close()).match(/\w+ needs "\w+"/gu))).toEqual(
       new Set(['deliver needs "codehost"']),
     );
+
+    // 5. The pack's scripts. Two run to their end with no agent. Meanwhile each other one says what it lacks.
+    const scripts = prompt(b);
+    scripts.type("from /packs/fabrika/work use pickup, settle");
+    scripts.type("pickup --ticket 1 as picked");
+    scripts.type("settle --ticket 1 --criterion 1 --opening 1 as settled");
+    scripts.type("@settled landed --commit " + "d".repeat(40));
+    for (const [folder, line, lacks] of lacking) {
+      const one = prompt(b);
+      one.type(`from ${folder} use ${line.split(" ")[0]}`);
+      one.type(line);
+      await one.see(lacks + ", and this project does not supply it. Nothing was started.");
+      await one.close();
+    }
+    await scripts.see("slot: reserved the work on ticket 1");
+    await scripts.see("picked   ·  held");
+    await scripts.see("settled  ·  rejected");
+    await scripts.close();
     await reader.close();
     const all = await prompt(b).close();
     for (const n of [1, 2, 3]) expect(all.split("filed ticket " + n), all).toHaveLength(2);
@@ -135,6 +189,8 @@ it("N8 scenario: a member files tickets from the installed room prompt, reads th
     expect(started.map(({ program }) => program)).toEqual([
       ...Array.from({ length: 3 }, () => "/packs/fabrika/tickets/file_ticket"),
       ...others.map(([folder, name]) => `/packs/fabrika/${folder}/${name}`),
+      "/packs/fabrika/work/pickup",
+      "/packs/fabrika/work/settle",
     ]);
     expect(count("tracker/*", "*")).toBe(3);
     saved.close();

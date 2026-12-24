@@ -84,18 +84,22 @@ export const installed = ({ temp, install, preload = "", env = {} }: Options) =>
   const service = async (cwd: string, args: string, state = "ready") => {
     const { child, ended } = start(cwd, args);
     const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+    /** Every answer so far, whole. */
+    const said: Record<string, unknown>[] = [];
     const ask = async (line: string) => {
       if (line) child.stdin.write(line + "\n");
       let answer = await lines.next();
       // What setup still needs is a plain sentence, and no answer to a line.
       while (!answer.done && !answer.value.startsWith("{")) answer = await lines.next();
       if (answer.done) return "exit " + (await ended);
+      said.push(JSON.parse(answer.value));
       const found = /"state":"([a-z]+)"/u.exec(answer.value);
       return found?.[1] ?? answer.value;
     };
     expect(await ask(""), args).toBe(state);
     return {
       ask,
+      said,
       until: (line: string, state: string) =>
         wait(line + " " + state, async () => (await ask(line)) === state),
       stop: async () => {

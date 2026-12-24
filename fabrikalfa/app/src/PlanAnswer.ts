@@ -24,19 +24,27 @@ interface Line {
   /** Inside a fenced code block, its closing fence included. The opening fence stands outside. */
   readonly code: boolean;
 }
-/** A fence may be indented by any depth, since a list indents it. */
-function linesOf(text: string): Line[] {
+/** What may stand before a fence: blanks, marks of a quote and, where a block starts, marks of a list. */
+const OPENS = /^((?:\s|>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]))*)(`{3,}|~{3,})(.*)$/u;
+const ENDS = /^([\s>]*)(`{3,}|~{3,})$/u;
+/**
+ * A block starts at any indent, since a list indents it, and in any depth of lists and quotes. It ends only at a fence of its own, in as many
+ * quotes as it started in. One that ends because its list or quote does, without a fence, goes on to the end of the text.
+ */
+export function linesOf(text: string): Line[] {
   const lines: Line[] = [];
+  const quotes = (marks: string) => marks.split(">").length;
   let at = 0;
-  let fence = "";
+  let open: { readonly fence: string; readonly quotes: number } | undefined;
   for (const line of text.split(/(?<=\n)/u)) {
     const words = line.trimEnd();
-    lines.push({ at, words, code: fence !== "" });
+    lines.push({ at, words, code: !!open });
     at += line.length;
-    const [, mark = "", rest = ""] = /^\s*(`{3,}|~{3,})(.*)$/u.exec(words) ?? [];
-    if (!fence) {
-      if (!mark.startsWith("`") || !rest.includes("`")) fence = mark;
-    } else if (!rest && mark.startsWith(fence)) fence = "";
+    const [, marks = "", fence = "", rest = ""] = (open ? ENDS : OPENS).exec(words) ?? [];
+    if (!fence) continue;
+    if (!open) {
+      if (!fence.startsWith("`") || !rest.includes("`")) open = { fence, quotes: quotes(marks) };
+    } else if (fence.startsWith(open.fence) && quotes(marks) === open.quotes) open = undefined;
   }
   return lines;
 }
@@ -146,7 +154,7 @@ function readQuestion(text: string, [, ...lines]: readonly Line[], end: number, 
   return question && names.size === choices.length ? { question, choices } : undefined;
 }
 
-const bytes = (text: string) => new TextEncoder().encode(text).length;
+export const bytes = (text: string) => new TextEncoder().encode(text).length;
 
 /** A plan, or a question with a plan for each pick. `text` is what is published: it starts at `# Plan` and nothing is cut out of it. */
 type Answer =

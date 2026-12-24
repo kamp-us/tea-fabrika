@@ -7,6 +7,7 @@ import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Result, Schema } from "effect";
 
+import { operations as agents, Reply as AgentReply } from "./AgentWire.ts";
 import { operations as approvals, Reply as ApprovalReply } from "./ApprovalWire.ts";
 import { Lacking, Request } from "./Fabsh.ts";
 import { Read } from "./Read.ts";
@@ -274,6 +275,7 @@ export const Operation = Schema.TaggedUnion({
   ...operations,
   ...approvals,
   ...removal,
+  ...agents,
   submit: { request: Submission },
   route: { owner: Owner, request: Submission },
   receive: {},
@@ -329,6 +331,7 @@ export const Outcome = Schema.Union([
   ShareReply,
   ApprovalReply,
   RemovalReply,
+  AgentReply,
   RoomOutcome,
   // What `disconnect` alone says. Only a laptop that knows the word can ask for it.
   Schema.TaggedStruct("lineTold", { text: Schema.NonEmptyString }),

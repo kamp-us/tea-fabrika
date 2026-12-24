@@ -1,12 +1,12 @@
 import { isName, read } from "@kalfa/fabsh";
 import { Directory, Entry } from "@kalfa/kernel";
 import { Program } from "@kalfa/program";
-import { Effect, FileSystem, Path, Predicate, Redacted, Schema } from "effect";
+import { Effect, FileSystem, Path, Predicate, Redacted, Result, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
 import { type BuildError, failure } from "./BuildError.ts";
 import { transfer } from "./BuiltProof.ts";
-import { type Checked, mismatch, mount, PackRefused } from "./Pack.ts";
+import { type Checked, faultIn, mismatch, mount, PackRefused, type Unread } from "./Pack.ts";
 import { TreeChange } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
 
@@ -22,24 +22,33 @@ type File =
 const invalid = (cause?: unknown) =>
   new PackRefused({ reason: "invalid", cause: Redacted.make(cause) });
 const input = (cause: unknown) => failure("input", cause);
+/** What a script that cannot be read does to its pack. A host that tells people which scripts it leaves out asks for "leave out". */
+type OnUnread = "refuse" | "leave out";
 
 const script = Effect.fnUntraced(function* (
   path: string,
   bytes: Uint8Array,
+  unread: OnUnread,
 ): Effect.fn.Return<Checked, PackRefused, Digest.Digest> {
-  const source = yield* Effect.try({
-    try: () => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
-    catch: invalid,
-  });
   const digest = yield* Digest.Digest;
-  const version = ProgramVersion.make(
-    yield* digest.digestHex(
-      Digest.sha256,
-      new TextEncoder().encode("kalfa/os/script/1\0" + source),
-    ),
+  // The bytes themselves, so a file that is no text has a version too. For text this is the version it always had.
+  const prefix = new TextEncoder().encode("kalfa/os/script/1\0");
+  const named = new Uint8Array(prefix.length + bytes.length);
+  named.set(prefix);
+  named.set(bytes, prefix.length);
+  const version = ProgramVersion.make(yield* digest.digestHex(Digest.sha256, named));
+  const without = (why: Unread, cause: unknown) =>
+    unread === "refuse"
+      ? Effect.fail(invalid(cause))
+      : Effect.succeed<Checked>({ path, version, detail: { _tag: "unreadable", why } });
+  const text = Result.try(() =>
+    new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
   );
+  if (Result.isFailure(text)) return yield* without({ _tag: "text" }, text.failure);
+  const { success: source } = text;
   const reading = read(source, "script", { path, revision: version });
-  if (reading.faults.length) return yield* invalid(reading.faults);
+  const [fault] = reading.faults;
+  if (fault) return yield* without(faultIn(source, fault), reading.faults);
   return { path, version, detail: { _tag: "script", reading } };
 });
 
@@ -94,7 +103,11 @@ const valid = (part: string) => Schema.is(Entry.fields.name)(part) && isName(par
 const suffix = /\.fab(?:\.ts)?$/u;
 
 /** Fold the entire installation before returning any changes to the installer. */
-export const assemble = Effect.fnUntraced(function* (pack: string, files: ReadonlyArray<File>) {
+export const assemble = Effect.fnUntraced(function* (
+  pack: string,
+  files: ReadonlyArray<File>,
+  unread: OnUnread = "refuse",
+) {
   const digest = yield* Digest.Digest;
   const directory = new Directory();
   const changes: Array<typeof TreeChange.cases.added.Type> = [];
@@ -140,7 +153,7 @@ export const assemble = Effect.fnUntraced(function* (pack: string, files: Readon
       "load" in file
         ? yield* native(path, name, file)
         : "bytes" in file
-          ? yield* script(path, file.bytes)
+          ? yield* script(path, file.bytes, unread)
           : undefined;
     if (!checked) return yield* invalid();
     yield* add(room, { kind: "program", id: checked.version, name });

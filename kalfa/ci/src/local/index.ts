@@ -6,7 +6,7 @@ import { Schema } from "effect";
 import { Commands } from "./Store.ts";
 
 export { Builds, Note, Trouble } from "../Builds.ts";
-export { type ContainerOptions, containerRunner } from "./ContainerRunner.ts";
+export { type ContainerOptions, containerRunner, reader } from "./ContainerRunner.ts";
 export { type JobKey, JobRunner, type JobState, RunnerRefused, type Work } from "./JobRunner.ts";
 export {
   cancel,

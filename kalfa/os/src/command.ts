@@ -3,8 +3,11 @@ export { runMini as runCommand } from "./Mini.ts";
 /** The rooms, people and rights that a project's file gives, or why it is refused. */
 export { readAccess } from "./AccessFile.ts";
 export { config, packs } from "./InstalledPacks.ts";
+export type { AgentDesk } from "./AgentDesk.ts";
+export { ProgramVersion } from "./version.ts";
 export {
   type ListedHost,
+  type ProjectAgents,
   type ProjectHosts,
   type ProjectPrograms,
   ProjectRefused,

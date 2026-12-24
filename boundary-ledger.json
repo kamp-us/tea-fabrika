@@ -17,6 +17,14 @@
       "to": "kalfa/os"
     },
     {
+      "from": "fabrikalfa/app/src/Summon.integration.test.ts",
+      "kind": "relative-import-crosses-workspace",
+      "reason": "A test law, S11 (ticket 4387): it types at the prompt of the app's built kalfa with the driver that kalfa/os's own room law uses. A published package may not export a test file, and no product file crosses.",
+      "scope": "fabrikalfa/app",
+      "specifier": "../../../kalfa/os/src/InstalledRoom.test-support.ts",
+      "to": "kalfa/os"
+    },
+    {
       "from": "fabrikalfa/app/src/TwoComputers.run.test-support.ts",
       "kind": "relative-import-crosses-workspace",
       "reason": "The check on two real computers (ticket 4739): it sets its project up in the documented order that kalfa/os's own room laws keep, so the order is written once. A published package may not export a test file, and no product file crosses.",
