@@ -80,13 +80,13 @@ it.effect.prop(
     Effect.gen(function* () {
       const f = yield* talk(draw);
       const turn = yield* f.ask("hello" + draw.text);
-      const others = [[f.member], [f.host]] as const;
       yield* f.turns.signedOut(turn.held.reference);
-      // Until the refusal is saved, there is nothing to say.
-      expect(yield* lines(f)).toEqual([]);
+      // Until the refusal is saved, the line says what it said before.
+      expect(yield* lines(f)).toEqual(["@scout received"]);
       yield* unstarted(f, turn);
       for (let i = 0; i < 2; i++) expect(yield* lines(f)).toEqual([SIGNED_OUT]);
-      for (const chain of others) expect(yield* lines(f, chain)).toEqual([]);
+      // The project's owner reads the same room, and no line of it.
+      expect(yield* lines(f, [f.host])).toEqual([]);
     }).pipe(Effect.scoped),
   slow,
 );
@@ -167,7 +167,7 @@ it.effect.prop(
       yield* f.turns.signedOut(turn.held.reference);
       expect(yield* f.everything).toEqual(earlier);
       yield* unstarted(f, turn);
-      yield* lines(f);
+      // Read before anybody looks at the room, since a reader saves rows of its own.
       const added = (yield* f.everything).filter(
         (row) => !earlier.some((old) => old.stream === row.stream && old.id === row.id),
       );

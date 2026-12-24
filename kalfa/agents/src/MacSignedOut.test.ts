@@ -42,11 +42,12 @@ const How = Schema.Literals(["when asked", "by refusing the session"]);
 
 /** A project with a mention, and a harness whose answers a law changes between two of them. */
 const scene = Effect.fnUntraced(function* (draw: Parameters<typeof mentions>[0]) {
-  const now: { answers: Answers } = { answers: {} };
+  const now: { answers: Answers; wire?: Wire } = { answers: {} };
   const f: Mentioned = yield* mentions(
     draw,
     Array.from({ length: 60 }, () => (wire: Wire) => {
       const { method } = f.p.calls.at(-1)!;
+      now.wire = wire;
       (now.answers[method] ?? works(f.p.remote)[method]!)(wire);
     }),
   );
@@ -109,7 +110,7 @@ it.effect.prop(
         old.end();
         yield* next(f);
       } else {
-        f.job.wires.at(-1)!.respond("eof");
+        now.wire!.respond("eof");
         yield* rest;
       }
       now.answers = signedOut[draw.how];

@@ -410,13 +410,14 @@ it.effect.prop(
       yield* f.host.issue(other, f.prompt);
       wire.reject(-32000);
       yield* until(() => f.errors.length > 0 || f.replies.length > 0);
-      expect(f.inbox.get(f.other)).toEqual(["access"]);
+      const signedOut = "The agent did not start: it is not signed in to Claude.";
+      expect(f.inbox.get(f.other)).toEqual([signedOut]);
       expect(f.inbox.get(f.human)).toEqual([]);
       f.parts.at = () => Effect.fail(new Refused({ reason: "missing", detail: "gone" }));
       yield* f.send(second.work);
       yield* until(() => f.inbox.get(f.human)!.length > 0);
       expect(f.inbox.get(f.human)).toEqual([expect.stringContaining("container tool")]);
-      expect(f.inbox.get(f.other)).toEqual(["access"]);
+      expect(f.inbox.get(f.other)).toEqual([signedOut]);
     }).pipe(Effect.provide(services)),
   runs,
 );
