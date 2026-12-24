@@ -9,7 +9,7 @@ judgment.**
   or `.make(...)` values with no Kalfa wrapper. Upstream's own `Story` test tool runs Notes
   and Watch as they are (`test/story.test.ts`).
 - **Upstream has no durable step.** Its runtime can restore Models, but it replaces a Model that no longer decodes with
-  a fresh one in silence, and starts `init`'s Commands again (`probes/facts.test.ts`). Kalfa would own 769 lines for
+  a fresh one in silence, and starts `init`'s Commands again (`probes/facts.test.ts`). Kalfa would own 772 lines for
   this.
 - **Upstream's own way to compose does not fit a saved process.** A provider or child is a second Model, moved in a
   second update (`probes/providers.test.ts`). So libraries here are fields and wrappers, and the wrapper is 75 of the
@@ -19,6 +19,11 @@ judgment.**
 
 ## Latest
 
+- **The reader's case for named states is about half answered** (`lab/findings/reading/REPORT.md`, section 5). Undo no
+  longer costs every handler a line. A library that hands a value back in the middle of a handler still does. See
+  **Against named states** below.
+- A hole found by the checker of `atom` was here too, in a milder form: a message sent again after its event was renamed
+  gave back an event the program no longer has. It is now refused with the reason (`test/evolution.test.ts`, `[atom T6]`).
 - Undo's disk use was 28.8 MiB for 1,000 saves and is now 0.7 MiB. My first guess at the cause was wrong. The cause was
   my encoder: it wrote any field with a default again in full at every step (`test/encoding.test.ts`).
 - A library that wraps a program can now be used twice on it (`test/libraries.test.ts`).
@@ -105,6 +110,52 @@ cheaply is a whole step as one value that a wrapper can look at and refuse.
 It fails here for four reasons, all in `probes/providers.test.ts`: one message changes two Models in two updates, two
 ids taken in one step are the same id, a renamed provider starts over in silence, and Undo cannot see its Model.
 
+### Against named states: the reader's 80%, and decision 0005
+
+The reader recommends named states, 80% sure, because in the Elm shape a library's private state becomes the program's
+business. In that probe every handler calls `Undo.step`, and the program writes `keepIds`.
+
+**For libraries that watch a step, that cost is gone.** `Undo.of(Plain)` is the whole opt-in. No handler changes, no
+`keepIds`, and the program's own `update` never receives the library's field (`Library.extend` takes it out first).
+Anyone who reads `process.model` from outside still sees it.
+
+**For libraries that a handler calls, the cost stays.** Sequence needs a field, a first value, and a pair to take apart
+and put back. I looked for a way round and found none that keeps both a pure `update` and an id in the same step:
+
+- A provider gives the same id twice in one step.
+- An id counted behind the author's back is state by call order, which the owner ruled out.
+- An id made from the step's own id needs no counter, but it is not a small whole number, and Notes wants 1, 2, 3.
+
+**So the reader's ground holds for Sequence and not for Undo, the audit trail or the rate limit.** Which kind Kalfa will
+have more of decides the question, and the benchmark has one of each. The reader's other condition, slow host calls
+inside a step, is met here by the shape: nothing waits inside a step.
+
+**Decision 0005** dropped tea from the program's API because authors had to learn messages, commands and cells, and a
+program could not run outside the app. Upstream's `Component` changes this much:
+
+- **The second reason is gone.** These programs run in a test, in a script and in upstream's own test tool.
+- **The first is smaller but stands.** Cells are gone, and the words are now Effect's, with its docs. An author still
+  learns model, message, command and `$`, and one host call is still two messages.
+
+So nothing here overturns 0005 by itself. The owner would be choosing those words again, for a pure step.
+
+**Claims in `lab/contenders/today/REPORT.md`, section 8, about the Elm shape:**
+
+| Claim | Here |
+| --- | --- |
+| 100,000 drawn steps as plain function calls | confirmed, about 8 seconds with an undo and a redo checked after each change (`test/pure.test.ts`) |
+| Undo cannot miss a field | confirmed. It takes every field that no library marked |
+| A shape that does not fit is refused before the first message | confirmed (`evolution`) |
+| A library cannot be called | confirmed for Sequence, broken for wrappers |
+| One host call is two messages | confirmed |
+| Events have no home | broken: upstream's component declares them |
+| The whole model in every record | broken: a record holds what changed |
+| It does not answer T11 | broken: that was the product's engine, which waits for its commands. The shape does not |
+
+**What today's product has that this does not** (section 7 there): an accepted input that is safe without its sender, a
+host that can refuse a step from inside, and a life on record with parents and restarts. The fence is here, but an idle
+old copy goes on answering `model` from old state until it next writes.
+
 ### Purity
 
 **The compiler refuses an Effect, a promise, or a run Effect in place of a Command** (`types.ts` 1 to 3). For example:
@@ -173,15 +224,15 @@ SQLite file, one run each, one save at a time. "First" and "last" are the median
 
 | Part | Lines, without comments and blanks |
 | --- | --- |
-| `Process.ts`: the loop, opening, connections | 432 |
+| `Process.ts`: the loop, opening, connections | 435 |
 | `Encoding.ts`: shared encoding, diff, strict read | 99 |
 | `Outside.ts`: both runners. One is enough, about 30 fewer | 83 |
 | `Library.ts`: wrappers | 75 |
 | `Journal.ts`: the store, in memory and SQL | 67 |
 | `Step.ts`, `index.ts` | 13 |
-| **Total** | **769** |
+| **Total** | **772** |
 
-Ideal's kernel is 557 by the same count. **The gap is wider than it looks:** my lines are longer, 57,002 characters with
+Ideal's kernel is 557 by the same count. **The gap is wider than it looks:** my lines are longer, 57,527 characters with
 comments beside 30,956. It buys Commands as steps, the fence, snapshots, refusals with a retry, and strict reads.
 
 **Names to learn beyond upstream:** 12 for a program's author (`Process.make`, `connect`, `send`, `ask`, `model`,
@@ -241,6 +292,7 @@ choice to make is the shape first, and upstream's name for it second.**
 
 ## What this cannot tell us
 
+- **Which kind of library is common,** the kind that watches a step or the kind a handler calls.
 - **How others fare with it.** One author wrote the kernel, the programs, the libraries and most of the attacks.
 - **How ideal fares with the same care.** I wrote its two extra libraries.
 - **Whether upstream's module will settle.** 24 days of history is too little to say.

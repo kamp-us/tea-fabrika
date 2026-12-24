@@ -138,3 +138,22 @@ it.effect("a Command that waits across an upgrade: made again by the new code, o
     }) as Effect.Effect<void, unknown>)
   }
 }))
+
+it.effect("[atom T6] an old message comes again after its event was renamed: refused with the reason, and the process goes on", () => Effect.gen(function*() {
+  const Msg = UiSchema.TaggedEnum({ go: {} })
+  const program = <const Tag extends string>(tag: Tag) => {
+    const Said = UiSchema.TaggedEnum({ [tag]: {} } as { readonly old: {} })
+    return Component.define({ name: "P", model: Schema.Int, message: Msg, events: Said as unknown as Schema.Codec<{ readonly _tag: Tag }, any> })
+      .logic({ init: () => 0, update: { go: ($: any) => $.set($.model + 1).emit({ _tag: tag }) } as any })
+  }
+  const store: Journal.MemoryStore = new Map()
+  const open = (tag: string) => Process.make(program(tag) as any, { id: "p" } as any) as Effect.Effect<Process.Process<any>, any, any>
+  yield* life(store, Effect.flatMap(open("old"), (process) => process.send(Msg.go() as never, { id: "m" }))) as Effect.Effect<any, any>
+  yield* life(store, Effect.gen(function*() {
+    const process = yield* open("new")
+    const error: any = yield* Effect.flip(process.send(Msg.go() as never, { id: "m" }))
+    expect(error).toMatchObject({ _tag: "Refused", message: expect.stringContaining("step 2 took this message and is saved") })
+    expect(yield* process.send(Msg.go() as never, { id: "m2" })).toEqual([{ _tag: "new" }])
+    expect(yield* process.model).toBe(2)
+  })) as Effect.Effect<any, any>
+}))
