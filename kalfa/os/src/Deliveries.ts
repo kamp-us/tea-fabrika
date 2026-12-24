@@ -8,7 +8,15 @@ import { Effect, Match, Option, Redacted, Result, Schema } from "effect";
 import { model, permissions, readersOf } from "./Access.ts";
 import { ciPaths, queueOf } from "./BranchSettings.ts";
 import { barred, type Binding as Attempt, BranchRefused, standing } from "./BranchWrites.ts";
-import { append, type End, landedAs, type Row, saved } from "./DeliveryLedger.ts";
+import {
+  append,
+  type End,
+  endOf as savedEnd,
+  isOwnAsk,
+  landedAs,
+  type Row,
+  saved,
+} from "./DeliveryLedger.ts";
 import { waiting as paused } from "./Pause.ts";
 import { madeBy } from "./PublicationLedger.ts";
 import { Pending } from "./Publications.ts";
@@ -285,8 +293,14 @@ const ending = Effect.fnUntraced(function* (
     const sets = Option.getOrElse(yield* hosts.patchSets(change.id), () => []);
     const rival = { change: numberOf(change), branch: change.source.name, sets, commit: other };
     const maker = yield* step((tx) => makerOf(tx, run, rival));
-    if (maker === "unsure") return;
-    return { end: { _tag: endOf[maker], commit: other }, rival } satisfies Ending;
+    // Who made it is unsure too when no patch set holds it.
+    const set = sets.findLast(({ commit }) => commit === other);
+    if (maker === "unsure" || !set) return;
+    const end: End =
+      maker === "ours"
+        ? { _tag: "own", commit: other }
+        : { _tag: "replaced", ...set, change: rival.change };
+    return { end, rival } satisfies Ending;
   }
   if (isMerged(change) || Option.exists(waiting, ({ commit }) => commit === ask.commit)) return;
   // The newest that this delivery followed comes first.
@@ -296,6 +310,8 @@ const ending = Effect.fnUntraced(function* (
   for (const request of followedOnes) {
     const out = gone.find(({ entry }) => entry.request === request);
     if (!out) continue;
+    // The delivery of this process that asked for it says what became of it: it can have failed, and that is no withdrawal.
+    if (ask.kind === "observe" && (yield* step((tx) => isOwnAsk(tx, run.b, request)))) continue;
     // A host account may have no name, and that says no more than no account.
     const account = Option.getOrUndefined(out.account)?.name || null;
     return { end: { _tag: "withdrawn", account } } satisfies Ending;
@@ -578,4 +594,6 @@ export const Deliveries = {
   bind,
   /** The change a commit is the verified merge of, from what earlier looks saved. It asks no host. */
   landed: landedAs,
+  /** How the delivery that one message began has ended, or none, from what earlier looks saved. It asks no host. */
+  end: savedEnd,
 };

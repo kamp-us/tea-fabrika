@@ -459,6 +459,30 @@ it.effect.prop(
   depth,
 );
 
+// Plants: leave the typed line out; print the answer first; fail on the reply.
+it.effect.prop(
+  "T8 a line answered to its person alone stands in the log right above its answer",
+  { name: identifier, count: integer(1, 4) },
+  ({ name, count }) =>
+    Effect.gen(function* () {
+      const [first, ...rest] = Array.from({ length: count }, (_, i) => `${name}${i} answers`);
+      const line = "stop @" + name;
+      const s = yield* open(() => Effect.succeed({ _tag: "local", said: [first!, ...rest] }), {
+        size: large,
+      });
+      yield* s.send(type(line), enter);
+      yield* s.until(rest.at(-1) ?? first!);
+      const from = s.output.length;
+      yield* s.show(notice("later"));
+      yield* s.until("later");
+      const printed = s.output.slice(0, from).join("");
+      const rows = cells(printed, 100).lines.map((row) => strip(row).trimEnd());
+      const said = rows.flatMap((row) => /\d\d:\d\d {2}\S+ +[>·] {2}(.*)$/u.exec(row)?.[1] ?? []);
+      expect(said).toEqual([line, first, ...rest]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 it.effect.prop(
   "T9 end, write failure and interruption release every reader and discard drafts",
   { name: identifier },
@@ -1272,11 +1296,54 @@ it.effect.prop(
         yield* s.until("denied");
         yield* s.show({ invalidate: true });
         yield* s.until("other cost");
-        yield* s.send(back, key("up"), type("r"), enter);
+        yield* s.send(back, key("up"));
+        // One frame for each key.
+        yield* s.until("r reuse");
+        yield* s.until("r reuse");
+        // The first frame after these is drawn when the line is back in the prompt, or when it is refused there.
+        // So nothing is in flight behind the Enter, and only the check of the reused line can hold it back.
+        yield* s.send(type("r"), key("left"));
+        const drawn = strip(yield* s.next);
+        if (live) expect(drawn).toContain("original cost");
+        yield* s.send(enter);
         yield* s.end;
         yield* Fiber.join(s.fiber);
         expect(answers).toEqual(live ? [original.id, original.id] : [original.id]);
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F15 an answer reused and sent in one burst goes nowhere, since its question was not on the screen yet",
+  { name: identifier, action: from("stop", "kill") },
+  ({ name, action }) =>
+    Effect.gen(function* () {
+      const line = action + " @" + name + " --yes";
+      const original = { id: "original", line, details: ["original cost"] } as const;
+      const other = { id: "other", line, details: ["other cost"] } as const;
+      const answers: (string | undefined)[] = [];
+      const s = yield* open(
+        (_source, _id, question) =>
+          Effect.sync(() => {
+            answers.push(question);
+            const range = { start: 0, end: 0 };
+            const fault = { code: "refused", range, related: [], explanation: "denied" };
+            return { _tag: "refused", fault } as const;
+          }),
+        { size: large },
+        undefined,
+        Effect.sync(() => (answers.length ? [other, original] : [original])),
+      );
+      yield* s.send(key("tab"), type(" "), enter);
+      yield* s.until("denied");
+      yield* s.show({ invalidate: true });
+      yield* s.until("other cost");
+      yield* s.send(back, key("up"), type("r"), enter);
+      yield* s.until("original cost");
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+      expect(answers).toEqual([original.id]);
     }).pipe(Effect.scoped),
   depth,
 );

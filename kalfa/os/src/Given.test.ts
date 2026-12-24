@@ -47,9 +47,10 @@ import { FlowSteps } from "./programs/Flow.ts";
 import { depth, lab, nameOf } from "./ProjectStart.test-support.ts";
 import { setup } from "./RoomFlow.test-support.ts";
 import { scriptStart } from "./Script.ts";
-import { packOf, send } from "./ScriptOrder.test-support.ts";
+import { appliedOn, packOf, send, stream } from "./ScriptOrder.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { ScriptHost } from "./Send.ts";
+import { still } from "./Still.test-support.ts";
 import { draws, fixture } from "./Tree.test-support.ts";
 
 const roles = ["a", "b", "c"] as const;
@@ -582,9 +583,9 @@ it.effect.prop(
   depth,
 );
 
-// Plants: read a step of a script without what it is given; read a followed job without it; answer with more than was declared.
+// Plants: read a followed job without what it is given; answer with more than was declared; work out a step's output in a script's look.
 it.effect.prop(
-  "C6 property: what a program shows is run with the runtime's parts and what it declared, whoever reads it: a person, another program, or the script it is a step of",
+  "C6 property: what a program shows is run with the runtime's parts and what it declared, whoever reads it: a person or another program. The script it is a step of runs none when it wakes",
   { ...draws, worker: held, other: held },
   Effect.fnUntraced(function* ({ worker, other, ...draw }) {
     let target: { name: typeof Process.Name.Type; id: typeof Process.Id.Type } | undefined;
@@ -620,14 +621,12 @@ it.effect.prop(
           target = to;
           return send(own, key, key as never);
         }),
-      script: () => send(job, "again", { _tag: "@wake" }),
     };
     for (const [by, to, who] of [
       ["person", job, "worker"],
       ["person", typed, "other"],
       ["program", job, "worker"],
       ["program", typed, "other"],
-      ["script", job, "worker"],
     ] as const) {
       w.looks.length = 0;
       yield* readers[by](to, by + "-" + who);
@@ -637,6 +636,16 @@ it.effect.prop(
       for (const look of seen())
         expect(look, by + " reads " + who).toMatchObject({ at: "output", keys });
     }
+    // The step rests while its script takes the wake and then looks at it, at once and on its clock.
+    yield* still;
+    w.looks.length = 0;
+    yield* send(job, "again", { _tag: "@wake" });
+    yield* appliedOn(s.f.ledger, stream(job), "again");
+    yield* still;
+    expect(w.looks, "a script's wake").toEqual([]);
+    yield* TestClock.adjust("10 seconds");
+    yield* still;
+    expect(w.looks, "a script's later looks").toEqual([]);
   }, Effect.scoped),
   depth,
 );
@@ -880,8 +889,8 @@ it.effect.prop(
   depth,
 );
 
-// Plants: read a step for a connection, at its line or at its look, without what the step is given; write what a connection sends with what the
-// room holds.
+// A line and a look run no output, so what is seen here is the code of the step's own words and arguments.
+// Plant: write what a connection sends with what the room holds.
 it.effect.prop(
   "C7 property: the code of a step has nothing of the room, or of whoever types a line, around it when a connection reads it",
   draws,

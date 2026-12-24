@@ -24,6 +24,7 @@ import { setup as script, send } from "./ScriptOrder.test-support.ts";
 import { id, read, wrap } from "./Send.test-support.ts";
 import { commands } from "./Send.ts";
 import { quiet, settled, until } from "./StartActs.test-support.ts";
+import { still } from "./Still.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 import { installation } from "./Versions.ts";
 
@@ -662,7 +663,7 @@ it.effect.prop(
   depth,
 );
 
-// Plant: ask all steps at once.
+// Plants: ask all steps at once; work out a step's output when its script looks for events.
 it.effect.prop(
   "W6 a list of many steps works out eight outputs at once and no more",
   { ...draws, more: Schema.Literals([3, 10]) },
@@ -673,6 +674,10 @@ it.effect.prop(
       yield* f.crowd(more);
       for (const seat of seats) f.broken.set(seat, "output never ends");
       Object.assign(f.work, { most: 0, begun: 0 });
+      // Every script looks at its steps now, and only the list may ask for an output.
+      yield* TestClock.adjust("10 seconds");
+      yield* still;
+      expect(f.work).toEqual({ now: 0, most: 0, begun: 0 });
       const list = yield* Effect.forkChild(f.inspect());
       const all = seats.length + more;
       yield* passes(f, 8, "1 second");

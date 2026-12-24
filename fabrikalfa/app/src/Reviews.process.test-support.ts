@@ -1,9 +1,9 @@
-// The project's own process in the whole-run laws of `review`. Node runs this file directly: a fresh runner over the reviewed programs, with
-// every host coming from `localPrograms`, and two `review` processes in the job. The reviewer's agent is a stand-in that keeps its book in files, so
-// it outlives the process: a turn that was paid is a line with the commit it found in its folder, and its answer is there once the law has
-// written it. Its folders are real, and it is as strict as the real side: it knows an agent by its process alone, a closed conversation refuses
-// a prompt, and it writes down each fill that meets a running turn. The process ends itself at the point it is told, as one does that lost its
-// power, and never by a signal.
+// The project's own process in the whole-run laws of `review`, and of `finish_change` over it. Node runs this file directly: a fresh runner
+// over the reviewed programs, with every host coming from `localPrograms`. The job has two `review` processes, or the script `finish_change`.
+// The reviewer's agent is a stand-in that keeps its book in files, so it outlives the process: a turn that was paid is a line with the commit
+// it found in its folder, and its answer is there once the law has written it. Its folders are real, and it is as strict as the real side: it
+// knows an agent by its process alone, a closed conversation refuses a prompt, and it writes down each fill that meets a running turn. The
+// process ends itself at the point it is told, as one does that lost its power, and never by a signal.
 import {
   appendFileSync,
   existsSync,
@@ -17,6 +17,7 @@ import { NodeServices } from "@effect/platform-node";
 import { NoSession } from "@kalfa/agents";
 import { AgentsUnavailable } from "@kalfa/agents/ledger";
 import * as Agent from "@kalfa/agents/program";
+import { source } from "@kalfa/fabrika";
 import * as changerequest from "@kalfa/fabrika/changerequest";
 import * as ci from "@kalfa/fabrika/ci";
 import * as deliver from "@kalfa/fabrika/deliver";
@@ -34,7 +35,7 @@ import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Process, Program } from "@kalfa/program";
-import { Cause, Context, Effect, Layer, Redacted, Result, Schema } from "effect";
+import { Cause, Context, Effect, Layer, Redacted, Result, Schema, Stream } from "effect";
 import { Digest } from "effect/crypto";
 
 import { editRows } from "./Authors.test-support.ts";
@@ -77,6 +78,8 @@ const Living = Schema.Struct({
    * asked first.
    */
   second: Schema.Literals(["never", "at once", "after"]),
+  /** The job hands each push of its own to the real `finish_change`, and says how that ends. Otherwise it asks `ci` and `review` itself. */
+  finishes: Schema.optionalKey(Schema.Boolean),
 });
 export const Life = Schema.fromJsonString(Living);
 /** The reference of the nth turn the agent was asked for. */
@@ -121,7 +124,40 @@ review --by $by --reviewMaxAge 60sec as second
 @second: changes    -> changes
 @second: stuck      -> stuck
 `;
-const packed = (repository: string) =>
+/**
+ * What `land` will do around `finish_change`: hold the ticket, push, and hand each push on. The writer says `pushed` for a person's push too,
+ * so its event goes no further here. In `land` the step `check_push` lets only the job's own push through, and this process does the same.
+ */
+const finishing = (repository: string) => `from . use changerequest
+from ./work use reserve, finish_change
+
+args    --by
+inputs  take slot.take
+        propose writer.propose
+        push writer.push
+        check checks.check
+outputs busy { why }
+        failed { why }
+        landed { commit }
+        stopped {}
+
+reserve --work land as slot
+changerequest --repository ${repository} --branch ${BRANCH} --target main as writer
+finish_change --by $by --reviewMaxAge 60sec as checks
+
+@slot: held           -> held
+@slot: busy           -> busy!
+@slot: failed         -> failed!
+@writer: pushed       -> pushed
+@writer: refused      -> refused
+@writer: moved        -> moved
+@checks: failed       -> red
+@checks: changes      -> changes
+@checks: merge_failed -> merge_failed
+@checks: landed       -> landed!
+@checks: stopped      -> stopped!
+`;
+const packed = (repository: string, finishes: boolean) =>
   assemble("fabrika", [
     ...Object.entries({
       changerequest,
@@ -135,7 +171,18 @@ const packed = (repository: string) =>
       version,
       load: Effect.succeed({ ...module, version }),
     })),
-    { path: "job.fab", bytes: new TextEncoder().encode(job(repository)) },
+    ...(finishes
+      ? [
+          {
+            path: "work/finish_change.fab",
+            bytes: readFileSync(new URL("work/finish_change.fab", source)),
+          },
+        ]
+      : []),
+    {
+      path: "job.fab",
+      bytes: new TextEncoder().encode((finishes ? finishing : job)(repository)),
+    },
   ]);
 const nobody = () => Effect.die("no reviewer");
 /** For a process whose laws are about other programs. Nobody may ask it for a review. */
@@ -166,7 +213,7 @@ const run = Effect.fnUntraced(function* (
   root: string,
   hosts: Place,
   base: string,
-  { first, stop, by, may, second }: typeof Living.Type,
+  { first, stop, by, may, second, finishes = false }: typeof Living.Type,
 ) {
   const inside = (name: string) => `${root}/${name}`;
   const tell = (name: string, value: unknown) => {
@@ -176,7 +223,7 @@ const run = Effect.fnUntraced(function* (
   const has = (name: string) => existsSync(inside(name));
   const crash = Effect.sync(() => process.exit(0));
   const { repository } = hosts;
-  const pack = yield* packed(repository);
+  const pack = yield* packed(repository, finishes);
   const file = inside("project.db");
   const { caller } = yield* mounted(file, pack, first);
   const senders = [caller] as const;
@@ -357,6 +404,15 @@ const run = Effect.fnUntraced(function* (
             relation: "pusher",
             object: `branches:${repository}/fabrikalfa/**`,
           },
+          ...(finishes
+            ? [
+                {
+                  subject: "program:fabrika/deliver",
+                  relation: "queuer",
+                  object: `queue:${repository}`,
+                } as const,
+              ]
+            : []),
           ...(may
             ? [
                 {
@@ -422,6 +478,41 @@ const run = Effect.fnUntraced(function* (
   const target = Schema.fromJsonString(Target);
   const wait = (...names: string[]) =>
     Effect.repeat(Effect.sleep("20 millis"), { until: () => names.some(has) });
+  /** Every message about a commit that a step of the job got from its script, oldest first. */
+  const mail = Effect.gen(function* () {
+    const streams = yield* Stream.runCollect(held.streams("inbox/flow/"));
+    const rows = yield* Effect.forEach(streams, (stream) => read(held, stream));
+    return rows
+      .flat()
+      .toSorted((a, b) => a.position - b.position)
+      .flatMap(({ body }) => {
+        const { to, message } = body as {
+          to?: { id: string };
+          message?: { _tag: string; data?: { commit?: string } };
+        };
+        const commit = message?.data?.commit;
+        return to && message && commit && !message._tag.startsWith("@")
+          ? [{ to: to.id, input: message._tag, commit }]
+          : [];
+      });
+  });
+  /** The job as a person sees it in the job list, again and again. A list that is asked for in the middle of a save comes later. */
+  const listing = Effect.scoped(
+    live(
+      Effect.gen(function* () {
+        const prompt = yield* runner.fabsh({ packs: new Map() }).prompt("/public");
+        const { inspect } = yield* prompt.display;
+        if (!inspect) return yield* Effect.die("missing inspection");
+        const { jobs } = yield* inspect("land");
+        if (jobs[0]) tell("list", jobs[0]);
+        tell("asked", yield* mail);
+      }),
+    ),
+  ).pipe(
+    Effect.catchTag("SendFailed", () => Effect.void),
+    Effect.andThen(Effect.sleep("1 second")),
+    Effect.forever,
+  );
   /** Keeps what the job has said so far in a file of its own. */
   const telling = Effect.suspend(() => {
     const at = Schema.decodeUnknownSync(target)(readFileSync(inside("target"), "utf8"));
@@ -433,7 +524,9 @@ const run = Effect.fnUntraced(function* (
           Effect.sync(() =>
             tell(
               "events",
-              rows.flatMap(({ event }) => (event._tag === "event" ? [event] : [])),
+              rows.flatMap(({ event }) =>
+                event._tag === "event" || (finishes && event._tag === "ending") ? [event] : [],
+              ),
             ),
           ),
         ),
@@ -449,6 +542,7 @@ const run = Effect.fnUntraced(function* (
         Effect.andThen(Effect.sleep("20 millis")),
         Effect.forever,
         Effect.forkScoped,
+        Effect.andThen(finishes ? Effect.forkScoped(listing) : Effect.void),
       );
   });
 
@@ -551,6 +645,10 @@ const run = Effect.fnUntraced(function* (
         }),
       );
       tell("pushed" + n, commit);
+      if (finishes) {
+        yield* send("check" + n, { _tag: "check", data: { commit } });
+        return commit;
+      }
       yield* send("build" + n, { _tag: "build", data: { commit } });
       // The second commit is for the second one, and the first one too when the law wants both.
       if (n === 1 || isBoth) yield* send("check" + n, { _tag: "check", data: { commit } });

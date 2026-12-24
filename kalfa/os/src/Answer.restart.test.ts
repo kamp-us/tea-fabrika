@@ -74,27 +74,40 @@ it.effect.prop(
       const { asked, remote, offer } = yield* restarts(draw.waits);
       const f = yield* answers(draw, { files: { land: file }, home: true });
       const prompt = yield* f.joined(remote);
-      const answer = (source: string, question: string) => prompt.submit({ source, question });
+      const answer = (source: string, question: string, kind?: "restart" | "script") =>
+        prompt.submit({ source, question, ...(kind ? { kind } : {}) });
       yield* f.report(f.to, 1, "failed", "c4", "", f.ada);
       const row = (yield* remote.restarts!.waiting)[0]!;
       expect(row).toMatchObject({ id: offer, line });
       const shown = yield* f.ada.question(line);
       let approved = 0;
       let answered = 0;
-      for (const move of [...draw.waits.moves, "restart", "answer"] as const) {
+      for (const move of [
+        ...draw.waits.moves,
+        "restart",
+        "restart",
+        "restart",
+        "answer",
+      ] as const) {
         if (move === "restart") {
-          expect(yield* answer(line, row.id)).toEqual({ _tag: "local" });
+          // Tab after a whole word adds a space, and the line still says the same.
+          const typed = [line, line + " ", "@t7  restart"][approved % 3]!;
+          expect(yield* answer(typed, row.id, "restart"), typed).toEqual({ _tag: "local" });
           approved++;
         } else if (move === "answer") {
-          const reply = yield* answer(line, shown.id);
+          const reply = yield* answer(line, shown.id, "script");
           expect(reply._tag).toBe(answered ? "refused" : "accepted");
           answered = 1;
         } else if (move === "crossed")
           // The id of a restart, with another line than the one that its row gave.
-          expect(yield* answer("@t7 fix --notes again", row.id)).toMatchObject(no);
+          for (const words of ["@t7 fix --notes again", line + " --notes again", "@t8 restart"])
+            expect(yield* answer(words, row.id, "restart"), words).toMatchObject(no);
         else {
-          const of = move === "other" ? row.id + "x" : shown.id.replace(".", "");
-          expect(yield* answer(line, of)).toMatchObject(no);
+          // Only the kind says who takes an answer. Without one, or with the kind of the other, no id is right.
+          const other = move === "other";
+          expect(yield* answer(line, other ? row.id + "x" : shown.id, "restart")).toMatchObject(no);
+          expect(yield* answer(line, other ? shown.id : row.id)).toMatchObject(no);
+          expect(yield* answer(line, row.id, "script")).toMatchObject({ _tag: "refused" });
         }
         yield* f.quiet;
         expect(asked).toEqual(Array.from({ length: approved }, () => "t7 " + offer));
@@ -116,8 +129,16 @@ it.effect.prop(
       for (const [i, remote] of kinds.entries()) {
         const f = yield* answers(draw, { files: { land: file } });
         const prompt = yield* f.joined(remote);
-        for (const id of [shown, offer, "42"])
-          expect(yield* prompt.submit({ source: line, question: id }), i + id).toMatchObject(no);
+        for (const [id, kind] of [
+          [shown, "script"],
+          // The first computer has restarts, so this one is not of its kind.
+          [offer, i ? "restart" : "script"],
+          ["42", "restart"],
+        ] as const)
+          expect(yield* prompt.submit({ source: line, question: id, kind }), i + id).toMatchObject(
+            no,
+          );
+        expect(yield* prompt.look({ source: line })).toMatchObject({ _tag: "away" });
         expect(sent).toHaveLength(i);
         expect(yield* prompt.line(line)).toEqual({ _tag: "local" });
         expect(sent).toHaveLength(i + 1);
