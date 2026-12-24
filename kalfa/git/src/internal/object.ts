@@ -7,11 +7,13 @@ const encoder = new TextEncoder();
 
 const FORMATS = { sha1: 40 } as const;
 
-/** The form of an object's id: lowercase hex of a length git uses. The length lives in `FORMATS`, in one place. @internal */
+/** The form of an object's id: lowercase hex of a length git uses. The length lives in `FORMATS`, in one place. Effect
+ * shows a pattern in a JSON Schema only when it has the `u` flag. @internal */
 export const OBJECT_ID = new RegExp(
-  `^(?:${Object.values(FORMATS)
-    .map((length) => `[0-9a-f]{${length}}`)
-    .join("|")})$`,
+  Object.values(FORMATS)
+    .map((length) => `^[0-9a-f]{${length}}$`)
+    .join("|"),
+  "u",
 );
 
 type Fields = Pick<Commit.Commit, "tree" | "parents" | "author" | "committer" | "message">;
