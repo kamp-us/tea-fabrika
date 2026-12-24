@@ -25,6 +25,8 @@ export const open = (file: string, { busy = 0, bytes = defaults.limits.bytes, gr
   db.exec(`PRAGMA busy_timeout = ${busy}`)
   let dead = false
   let armed = Number.POSITIVE_INFINITY
+  let failing = Number.POSITIVE_INFINITY
+  let late = false
   let calls = 0
   let told = () => {}
   const died = new Promise<void>((resolve) => (told = resolve))
@@ -41,6 +43,7 @@ export const open = (file: string, { busy = 0, bytes = defaults.limits.bytes, gr
     alive()
     calls += 1
     armed -= 1
+    failing -= 1
     if (armed <= 0) {
       stats.fired += 1
       kill()
@@ -65,6 +68,11 @@ export const open = (file: string, { busy = 0, bytes = defaults.limits.bytes, gr
     exec: (query) => {
       if (grain === "statement" || query === "COMMIT") call()
       else alive()
+      if (query === "COMMIT" && failing <= 0) {
+        failing = Number.POSITIVE_INFINITY
+        if (late) db.exec(query)
+        throw new Error("the disk failed once")
+      }
       db.exec(query)
     }
   }
@@ -72,6 +80,12 @@ export const open = (file: string, { busy = 0, bytes = defaults.limits.bytes, gr
     SqliteLedger.fromNodeSqlite(killable),
     { limits: { bytes } }
   )
-  return { layer, kill, died, dead: () => dead, calls: () => calls, killAt: (n: number) => void (armed = n) }
+  return { layer, kill, died, dead: () => dead, calls: () => calls, killAt: (n: number) => void (armed = n),
+    /** The nth commit from now fails once. `after`: it was kept, and only its answer is lost. */
+    failAt: (n: number, after = false) => {
+      failing = n
+      late = after
+    }
+  }
 }
 export type Disk = ReturnType<typeof open>

@@ -140,13 +140,16 @@ export const make = <P extends Program.Any>(
     }
 
     const declared = new Map<string, State<any>>()
+    const clashing = new Set<string>()
     const decoded = new Map<string, { readonly from: Json; readonly value: unknown }>()
     type Draft = Map<string, Json | undefined>
     const valueOf = (draft: Draft | undefined, key: string) =>
       draft?.has(key) === true ? draft.get(key) : current.states.get(key)
     const read = <A>(state: State<A>, draft?: Draft): Effect.Effect<A> => {
-      const first = declared.get(state.key)
-      if (first !== undefined && first !== state) {
+      const first = declared.get(state.key) ?? state
+      if (first !== state) clashing.add(state.key)
+      // A clash is remembered past the life that met it: the next one could meet only the other state, and share.
+      if (clashing.has(state.key)) {
         return Effect.die(new Error(`two states have the key "${state.key}": declare it once and share it, or rename one`))
       }
       declared.set(state.key, state)
