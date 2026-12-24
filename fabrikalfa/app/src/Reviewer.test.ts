@@ -18,6 +18,7 @@ import {
 } from "./Reviewer.test-support.ts";
 import { endOf, isPaid, type Said } from "./ReviewRows.ts";
 import {
+  breakText,
   briefs,
   broken,
   changed,
@@ -487,7 +488,7 @@ it.effect(
 // ---- V23: the reviewer's brief
 
 const reviewed = versionOf(texts.reviewer);
-// Plants: keep the brief under the job that holds the ticket; take the build's own; ask, or pay, without the version; leave the words out.
+// Plants: keep the brief under the job that holds the ticket; take the build's own; ask, or pay, without the version; put the words back in the prompt.
 it.effect(
   "V23 each review of a job works by the reviewer brief that the outermost job took, whatever is built since, and the next job takes the new one",
   () =>
@@ -514,13 +515,20 @@ it.effect(
         const turn = (yield* w.rows).turnOf(request)!;
         expect(turn.basis.brief, request).toBe(version);
         const { origin, text: prompt } = w.turns.get(turn.reference)!;
-        expect(prompt.startsWith(text + "\n\n# Your task"), request).toBe(true);
+        // B9: its session is told what it is, so the prompt is the task alone.
+        expect(prompt.startsWith("# Your task\n\n"), request).toBe(true);
+        for (const words of [texts, later])
+          expect(prompt, request).not.toContain(words.reviewer.trim());
         const [asked] = w.steps.get(request)!.asked as { about: string }[];
         expect(JSON.parse(asked!.about), request).toMatchObject({ roleBrief: version, commit });
         const files = yield* w.files
           .of(origin)
           .pipe(Effect.provideService(Ledger, w.ledger), Effect.provide(Digest.layerWebCrypto));
         expect(Option.getOrThrow(files), request).toMatchObject({ roleBrief: version });
+        const told = yield* w.files
+          .briefOf(origin)
+          .pipe(Effect.provideService(Ledger, w.ledger), Effect.provide(Digest.layerWebCrypto));
+        expect(told, request).toEqual(Option.some(text));
       }
       expect(w.faults).toEqual([]);
     }),
@@ -545,6 +553,19 @@ it.effect.each(
       expect(yield* w.life((reviewer) => w.review(reviewer, "r1", commit))).toMatchObject({
         _tag: "verdict",
       });
+    }),
+);
+
+// Plants: treat a broken text as an outage, so the review waits for ever.
+it.effect(
+  "B10 a reviewer's brief whose saved text does not fit stops a review before anything is asked",
+  () =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      yield* breakText(w.files, texts.reviewer).pipe(Effect.provideService(Ledger, w.ledger));
+      const no = yield* Effect.exit(w.life((reviewer) => w.review(reviewer, "r1", w.commits[0])));
+      expect(no).toMatchObject(Exit.fail({ _tag: "NoRoleBrief", role: "reviewer" }));
+      expect([w.turns.size, w.steps.get("r1")!.asked, (yield* w.rows).all]).toEqual([0, [], []]);
     }),
 );
 

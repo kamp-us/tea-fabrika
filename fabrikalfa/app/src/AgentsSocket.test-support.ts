@@ -21,6 +21,7 @@ export const calls = [
   { side: "project", name: "summoned", no: false },
   { side: "project", name: "refuse", no: false },
   { side: "project", name: "files", no: false },
+  { side: "project", name: "roleBrief", no: true },
   { side: "project", name: "send", no: false },
   { side: "agents", name: "call", no: false },
   { side: "agents", name: "retire", no: false },

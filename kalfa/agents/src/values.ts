@@ -34,6 +34,8 @@ export interface Open extends Selection {
   readonly folder: string;
   readonly servers: ReadonlyArray<McpServer>;
   readonly permissions: Permissions;
+  /** What the session is told before any prompt, behind the harness's own instructions. The harness does not keep it, so give it at each reopening too. */
+  readonly systemPrompt?: string;
 }
 
 /** A missing count says nothing about how many tokens the turn used. */
@@ -99,13 +101,17 @@ const Choice = Schema.Struct({
   resolved: Schema.NullOr(Schema.String),
 });
 
+const Sha256 = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
+
 export const Session = Schema.Struct({
   model: Choice,
   effort: Choice,
   id: SessionId,
   remote: Schema.NonEmptyString,
   permissions: Schema.toCodecJson(Schema.toType(Permissions)),
-  serversHash: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
+  serversHash: Sha256,
+  /** Of the text it was opened with. A session without one has no such key. */
+  systemPromptHash: Schema.optionalKey(Sha256),
   harness: Schema.String,
   folder: Schema.String,
   usage: Schema.NullOr(Usage),
@@ -120,9 +126,10 @@ export const startSession = ({
   remote,
   permissions,
   serversHash,
+  systemPromptHash,
 }: Pick<
   Session,
-  "id" | "harness" | "folder" | "remote" | "permissions" | "serversHash"
+  "id" | "harness" | "folder" | "remote" | "permissions" | "serversHash" | "systemPromptHash"
 >): Session =>
   Session.make({
     id,
@@ -131,6 +138,7 @@ export const startSession = ({
     remote,
     permissions,
     serversHash,
+    ...(systemPromptHash === undefined ? {} : { systemPromptHash }),
     usage: null,
     last: null,
     model: { typed: null, resolved: null },
@@ -157,6 +165,16 @@ export const applyUpdate = (session: Session, item: Update | Ended): Session =>
 
 export class CannotReopen extends Schema.TaggedError<CannotReopen>()("CannotReopen", {}) {}
 export class ServersDiffer extends Schema.TaggedError<ServersDiffer>()("ServersDiffer", {}) {}
+/** The harness does not say that it takes a text before the first prompt. */
+export class SystemPromptUnsupported extends Schema.TaggedError<SystemPromptUnsupported>()(
+  "SystemPromptUnsupported",
+  {},
+) {}
+/** The session was opened with another text, or with none. */
+export class SystemPromptDiffers extends Schema.TaggedError<SystemPromptDiffers>()(
+  "SystemPromptDiffers",
+  {},
+) {}
 export class SignedOut extends Schema.TaggedError<SignedOut>()("SignedOut", {}) {}
 export class UnknownHarness extends Schema.TaggedError<UnknownHarness>()("UnknownHarness", {}) {}
 export class NoSuchRequest extends Schema.TaggedError<NoSuchRequest>()("NoSuchRequest", {}) {}

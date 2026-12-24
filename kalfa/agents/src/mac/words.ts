@@ -25,8 +25,11 @@ export const words = {
   failed:
     "The agent did not start: the container tool gave no usable answer. It tries again by itself.",
 } as const satisfies Readonly<Record<Refused["reason"], string>>;
+/** For a harness that does not offer to tell a session anything before its first prompt. */
+export const noBrief =
+  "The agent did not start: its harness cannot take a role's brief. Summon the agent with another harness, then start this job again.";
 /** One of the sentences above, so nothing else can reach a person through it. */
-export const Sentence = Schema.Literals([...new Set(Object.values(words))]);
+export const Sentence = Schema.Literals([...new Set(Object.values(words)), noBrief]);
 export type Sentence = typeof Sentence.Type;
 
 const unread = "Kept on this computer: its work could not be read.";

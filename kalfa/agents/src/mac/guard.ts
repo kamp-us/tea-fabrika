@@ -22,7 +22,7 @@ import {
   type People,
   type ProjectSide,
 } from "./project.ts";
-import { type Sentence, words } from "./words.ts";
+import { noBrief, type Sentence, words } from "./words.ts";
 
 type Turns<D extends Program.Declaration, S> = Parameters<typeof makeTurns<D, S>>[1];
 /** What `makeTurns` needs, without the two answers a session home gives: its folder, and whether a session's work ended. */
@@ -102,9 +102,10 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
     })),
   );
 });
-/** The check, with the project in another process. It is told only why this computer started no container. It knows its own no by
- * itself. A no that is made here is not told to it: a harness that is signed out or not in the settings, the host's own
- * `authorize`, a home of someone else. Its person then hears only that the step was refused. */
+/** The check, with the project in another process. It is told only why this computer started no container, or that a harness which
+ * did start cannot take a role's brief. It knows its own no by itself. A no that is made here is not told to it: a harness that is
+ * signed out or not in the settings, the host's own `authorize`, a home of someone else. Its person then hears only that the step was
+ * refused. */
 export const guardApart = <D extends Program.Declaration, S>(
   book: Ledger["Service"],
   host: Host<D, S>,
@@ -278,24 +279,38 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
   };
   // Capture the receiver before start consumes its authorization. A delayed
   // sign-out can arrive after another asker has already opened a session.
-  const signedOut = (folder: string) => {
+  const refusals = (folder: string) => {
     const entry = launches.get(folder);
-    return () =>
+    const refuse = (why: Why) => () =>
       entry
-        ? entry
-            .refuse({ _tag: "access" })
-            .pipe(Effect.catch((error) => host.failure(Cause.fail(error))))
+        ? entry.refuse(why).pipe(Effect.catch((error) => host.failure(Cause.fail(error))))
         : Effect.void;
+    return {
+      signedOut: refuse({ _tag: "access" }),
+      unsupported: refuse({ _tag: "separation", why: noBrief }),
+    };
   };
   const protect = (agents: Agents["Service"]) =>
     Agents.of({
       ...agents,
-      open: (input) =>
-        agents.open(input).pipe(Effect.tapErrorTag("SignedOut", signedOut(input.folder))),
-      reopen: (session, input) =>
-        agents
+      open: (input) => {
+        const { signedOut, unsupported } = refusals(input.folder);
+        return agents
+          .open(input)
+          .pipe(
+            Effect.tapErrorTag("SignedOut", signedOut),
+            Effect.tapErrorTag("SystemPromptUnsupported", unsupported),
+          );
+      },
+      reopen: (session, input) => {
+        const { signedOut, unsupported } = refusals(session.folder);
+        return agents
           .reopen(session, input)
-          .pipe(Effect.tapErrorTag("SignedOut", signedOut(session.folder))),
+          .pipe(
+            Effect.tapErrorTag("SignedOut", signedOut),
+            Effect.tapErrorTag("SystemPromptUnsupported", unsupported),
+          );
+      },
     });
   const rows: Record<string, Harness> = Object.create(null);
   for (const [name, { harness, signIn }] of harnesses) {

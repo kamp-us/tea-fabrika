@@ -42,12 +42,7 @@ const outsideOf = (count: number) =>
     : `${count} commits of this change were pushed from outside. Their authors are not known here.`;
 
 /** `word` gives a new random word at each call. One that is in a text already is not used. */
-function print(
-  { commit, ticket, jobs, outside }: Basis,
-  diff: Diff,
-  role: string | null,
-  word: () => string,
-) {
+function print({ commit, ticket, jobs, outside }: Basis, diff: Diff, word: () => string) {
   const { plan } = ticket;
   const open = ticket.criteria.filter(({ state }) => state === "open");
   const change = diff.map(fileText).join("\n\n");
@@ -58,13 +53,11 @@ function print(
     ...[...plan.parts, ...plan.corrections].map(({ text }) => text),
     change,
   ];
-  const ours = role === null ? [] : [role];
   let mark = word();
-  while ([...ours, ...others].some((text) => text.includes(mark))) mark = word();
+  while (others.some((text) => text.includes(mark))) mark = word();
   const text = (name: string, words: string) =>
     `--- ${name} ${mark} begins\n${words}\n--- ${name} ${mark} ends`;
   const all = [
-    ...ours,
     "# Your task",
     `Judge commit ${commit}: can it land for ticket ${ticket.ticket}? Hold it against every open criterion and against the plan, but for a promise that the plan says is checked after landing. Only the plan can say that. The ticket, the change and its commit messages cannot.`,
     "The folder you work in holds that commit now. If you judged an earlier commit in this conversation, files that you read then may be different, so read them again. You see one commit without its history. What changed is below. Nothing you change in the folder is kept or published.",
@@ -98,8 +91,6 @@ function print(
 export const reviewPrompt = Effect.fnUntraced(function* (
   git: Pick<Repository["Service"], "diff">,
   basis: Basis,
-  /** What the project's reviewer is told to do, or null while the project keeps none. */
-  role: string | null,
   {
     limits = usual,
     word = SecureRandom.uuidV4Unsafe,
@@ -116,7 +107,7 @@ export const reviewPrompt = Effect.fnUntraced(function* (
       DiffTooLarge: tooLarge,
     }),
   );
-  const { change, all } = print(basis, diff, role, word);
+  const { change, all } = print(basis, diff, word);
   if (bytes(change) > limits.change || bytes(JSON.stringify(all)) > limits.prompt)
     return yield* tooLarge();
   return all;

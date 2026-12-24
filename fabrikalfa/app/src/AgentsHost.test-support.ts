@@ -18,10 +18,17 @@ import { project } from "./CI.test-support.ts";
 import { sessionFiles } from "./SessionFiles.ts";
 import { unavailable } from "./TicketHistory.ts";
 
-/** The project's side over its real socket. `takes` is whether an agent takes the answer it is offered. */
+/**
+ * The project's side over its real socket. `takes` is whether an agent takes the answer it is offered. `briefOf` stands in for the saved
+ * briefs, for an answer that they do not give here.
+ */
 export const world = Effect.fnUntraced(function* ({
   takes = true,
-}: { readonly takes?: boolean } = {}) {
+  briefOf,
+}: {
+  readonly takes?: boolean;
+  readonly briefOf?: ReturnType<ReturnType<typeof sessionFiles>>["briefOf"];
+} = {}) {
   const folder = yield* Effect.acquireRelease(
     Effect.sync(() => {
       const path = mkdtempSync(join(tmpdir(), "host-"));
@@ -66,7 +73,7 @@ export const world = Effect.fnUntraced(function* ({
     Result.map(Result.mapError(tx.append(stream, id, entry), unavailable), () => undefined),
   )({ project, jobOf: () => Effect.succeed(job) });
   const { turns, issue } = yield* agentsHost({ folder, project }, host, {
-    files,
+    files: briefOf ? { ...files, briefOf } : files,
     version: "1",
     failure: () => Effect.void,
     other: Effect.void,

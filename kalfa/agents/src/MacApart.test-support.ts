@@ -22,7 +22,7 @@ const shut = unavailable(new Unreachable({ cause: Redacted.make("the project is 
 
 /** One question to the project. Only `allowed` has an action. */
 export interface Question {
-  readonly what: keyof Mac.ProjectSide | "lookup" | "send";
+  readonly what: keyof Mac.ProjectSide | "lookup" | "send" | "systemPrompt";
   readonly action?: Mac.Ask["action"];
 }
 
@@ -77,6 +77,7 @@ export const apart = Effect.fnUntraced(function* (
       ...host,
       lookup: (input) => through("lookup", host.lookup(input)),
       send: (receipt, message) => through("send", host.send(receipt, message)),
+      systemPrompt: (origin) => through("systemPrompt", host.systemPrompt(origin)),
     };
     return yield* Mac.makeApart(book, asked, local, {
       allowed: (ask) =>

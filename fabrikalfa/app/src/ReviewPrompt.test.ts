@@ -145,7 +145,6 @@ const Material = {
   corrections: Schema.Array(Text).check(Schema.isMaxLength(2)),
   files: Schema.Array(Changed).check(Schema.isMaxLength(3)),
   outside: Schema.Literals([0, 1, 12]),
-  role: Schema.NullOr(Schema.Literals(["You review.", "You review. The word-a is yours."])),
 };
 /** The prompt cut at its marks: what is ours, and each text of others with its name. */
 function cut(prompt: string) {
@@ -164,16 +163,16 @@ function cut(prompt: string) {
   }
 }
 
-// Plants: a fixed mark; leave the change, the plan or the role out of the look for the word; print a text without marks; write a path as it is;
+// Plants: a fixed mark; leave the change or the plan out of the look for the word; print a text without marks; write a path as it is;
 // trim a text; leave out a correction; show a criterion that is met; put the rules before the change.
 it.effect.prop(
   "V19 each text of others stands whole between its own marks, and nothing in one changes a word of ours",
   Material,
-  ({ title, body, criteria, parts, corrections, files, outside, role }) =>
+  ({ title, body, criteria, parts, corrections, files, outside }) =>
     Effect.gen(function* () {
       const numbered = criteria.map((one, n) => ({ id: n + 1, ...one }));
       const print = (ticket: Basis["ticket"], diff: Diff, word = words()) =>
-        reviewPrompt(gitOf(diff), { ...basis, ticket, outside }, role, { word });
+        reviewPrompt(gitOf(diff), { ...basis, ticket, outside }, { word });
       const prompt = yield* print(
         ticketOf({ title, body, criteria: numbered, parts, corrections }),
         files.map(changeOf),
@@ -191,7 +190,7 @@ it.effect.prop(
       ];
       expect(texts).toEqual(others);
       // The first word that no text holds, so a mark is ours wherever it is seen.
-      const all = [...others.map(([, text]) => text), role ?? ""].join("\n");
+      const all = others.map(([, text]) => text).join("\n");
       const drawn = words();
       let first = drawn();
       while (all.includes(first)) first = drawn();
@@ -212,7 +211,7 @@ it.effect.prop(
         ),
       );
       expect(ours).toEqual(plain.ours);
-      expect(prompt.startsWith((role ?? "# Your task") + "\n\n")).toBe(true);
+      expect(prompt.startsWith("# Your task\n\n")).toBe(true);
       // How to answer comes last, whole, after everything that others wrote.
       expect(ours.at(-1)!.endsWith("\n\n" + verdictRules)).toBe(true);
     }),
@@ -226,7 +225,7 @@ it.effect(
     Effect.gen(function* () {
       const jobs = ["test", "lint.all"].map((name) => Build.JobName.make(name));
       const say = (more: Partial<Basis>) =>
-        Effect.map(reviewPrompt(gitOf([]), { ...basis, jobs, ...more }, null), (prompt) => prompt);
+        Effect.map(reviewPrompt(gitOf([]), { ...basis, jobs, ...more }), (prompt) => prompt);
       const [none, one, many] = [
         yield* say({}),
         yield* say({ outside: 1 }),
@@ -262,11 +261,11 @@ const claims = {
 // Plants: no promise may be left out; anybody may say so; leave out one that cannot; say it in the ticket's own part.
 it.effect.each(
   (Object.keys(claims) as (keyof typeof claims)[]).flatMap((says) =>
-    [null, "You review."].flatMap((role) => [0, 2].map((outside) => ({ says, role, outside }))),
+    [0, 2].map((outside) => ({ says, outside })),
   ),
 )(
   "V19 every open criterion and the plan must hold, but for what the plan leaves until after landing, whoever says so: %o",
-  ({ says, role, outside }) =>
+  ({ says, outside }) =>
     Effect.gen(function* () {
       const line = { added: true, at: 1, text: claim, end: "\n" as const };
       const file = changeOf({
@@ -279,7 +278,6 @@ it.effect.each(
         yield* reviewPrompt(
           gitOf(says === "change" ? [file] : []),
           { ...basis, outside, ticket: ticketOf(claims[says]) },
-          role,
           { word: words() },
         ),
       );
@@ -301,7 +299,7 @@ it.effect(
     Effect.gen(function* () {
       const bases = ["a", "3", "f"].map(commitOf);
       for (const base of [bases, bases.toReversed()])
-        expect(yield* reviewPrompt(gitOf([], commitOf("3")), { ...basis, base }, null)).toContain(
+        expect(yield* reviewPrompt(gitOf([], commitOf("3")), { ...basis, base })).toContain(
           "# Your task",
         );
     }),
@@ -362,10 +360,14 @@ it.effect.prop(
           ...(fills === "a part" ? { parts: ["p", text] } : {}),
           ...(fills === "a correction" ? { corrections: ["c", text] } : {}),
         });
-        return reviewPrompt(gitOf(filesOf()), { ...basis, ticket }, null, {
-          limits: isChange ? limits : { ...limits, change: 1_000 },
-          word: () => "word-a",
-        });
+        return reviewPrompt(
+          gitOf(filesOf()),
+          { ...basis, ticket },
+          {
+            limits: isChange ? limits : { ...limits, change: 1_000 },
+            word: () => "word-a",
+          },
+        );
       };
       /** The size that counts, read off the prompt itself. */
       const sizeOf = (prompt: string) =>
@@ -398,7 +400,7 @@ it.effect(
         }),
       ];
       const print = (diff: Diff, body = "b") =>
-        reviewPrompt(gitOf(diff), { ...basis, ticket: ticketOf({ body }) }, null);
+        reviewPrompt(gitOf(diff), { ...basis, ticket: ticketOf({ body }) });
       const head = bytes('new file "a.ts", mode 100644\n+ 1 | ');
       expect(yield* print(line("x".repeat(262_144 - head)))).toContain("# Your task");
       const over = yield* Effect.flip(print(line("x".repeat(262_145 - head))));
@@ -418,7 +420,7 @@ it.effect(
       const path = Path.make("a.ts");
       const commit = basis.commit;
       const refused = { diff: () => Effect.die("nobody asks") };
-      const none = yield* Effect.flip(reviewPrompt(refused, { ...basis, base: [] }, null));
+      const none = yield* Effect.flip(reviewPrompt(refused, { ...basis, base: [] }));
       expect(none._tag).toBe("TooLarge");
       const large = [
         new NotUtf8({ path }),
@@ -427,7 +429,7 @@ it.effect(
         new DiffTooLarge({ most: 1 }),
       ];
       for (const failure of large) {
-        const asked = reviewPrompt({ diff: () => Effect.fail(failure) }, basis, null);
+        const asked = reviewPrompt({ diff: () => Effect.fail(failure) }, basis);
         expect((yield* Effect.flip(asked))._tag, failure._tag).toBe("TooLarge");
       }
       const others = [
@@ -435,7 +437,7 @@ it.effect(
         new NoSuchCommit({ id: commit }),
       ];
       for (const failure of others) {
-        const asked = reviewPrompt({ diff: () => Effect.fail(failure) }, basis, null);
+        const asked = reviewPrompt({ diff: () => Effect.fail(failure) }, basis);
         expect(yield* Effect.flip(asked)).toBe(failure);
       }
     }),
@@ -456,7 +458,7 @@ const answering = [
 ];
 // Plants: have the file ask for a word beside an approval; show another line for an approval in the prompt; read only another line as one.
 it.effect(
-  "V23 the answers that the reviewer's own brief and its prompt ask for together are the ones that the reader takes",
+  "V23 the answers that the reviewer's own brief and its prompt ask for side by side are the ones that the reader takes",
   () =>
     Effect.gen(function* () {
       const said = own
@@ -464,8 +466,10 @@ it.effect(
         .map((part) => part.replace(/^- /u, "").replace(/\s+/gu, " ").trim())
         .filter((part) => /approv|verdict|answer|report|ask for|message|\bsay\b/iu.test(part));
       expect(said).toEqual(answering);
-      const prompt = yield* reviewPrompt(gitOf([]), basis, own);
-      expect(prompt.startsWith(own)).toBe(true);
+      const prompt = yield* reviewPrompt(gitOf([]), basis);
+      // Its session is told the file, and the prompt is the task alone.
+      expect(prompt.startsWith("# Your task\n\n")).toBe(true);
+      expect(prompt).not.toContain(own.trim());
       const shown = [...prompt.matchAll(/^~~~markdown\n([^]*?)\n~~~$/gmu)].map(([, text]) => text!);
       expect(shown).toHaveLength(2);
       const [approval, changes] = shown;

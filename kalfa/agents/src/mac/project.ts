@@ -60,7 +60,7 @@ export interface ProjectSide {
   readonly summoned: (ask: {
     readonly agent: typeof Work.Type.agent;
   }) => Effect.Effect<Option.Option<Summoned>, AgentsUnavailable>;
-  /** Tells the person who asked why no container started. It may be told the same again. */
+  /** Tells the person who asked why no container started, or that the harness in it cannot take a role's brief. It may be told the same again. */
   readonly refuse: (told: {
     readonly reference: string;
     readonly why: Sentence;

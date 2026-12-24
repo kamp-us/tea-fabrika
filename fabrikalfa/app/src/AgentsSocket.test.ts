@@ -591,6 +591,7 @@ const token = { tool: "agents.prompt", id: uuid };
 const telling: ReadonlyArray<readonly [Call["name"], unknown]> = [
   ["lookup", { agent: "scout", delivery: "d1", reference: uuid, _tag: "prompt" }],
   ["files", { start: uuid, work }],
+  ["roleBrief", { start: uuid, work }],
   [
     "send",
     {

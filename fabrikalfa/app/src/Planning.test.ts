@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { expect, it } from "@effect/vitest";
+import { Ledger } from "@kalfa/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Logger, Schema } from "effect";
 
@@ -20,6 +21,7 @@ import {
   scene,
 } from "./Planning.test-support.ts";
 import {
+  breakText,
   briefs,
   broken,
   documents,
@@ -330,6 +332,23 @@ it.effect(
     }),
 );
 
+// Plants: treat a broken text as an outage, so the step waits for ever.
+it.effect(
+  "B10 a planner's brief whose saved text does not fit stops a job at its free check and at its paid step, and nothing is paid",
+  () =>
+    Effect.gen(function* () {
+      const place = yield* scene();
+      const { at, job, brief } = yield* place.begin();
+      yield* breakText(at.files, texts.planner).pipe(Effect.provideService(Ledger, at.ledger));
+      at.planner.state.says = ended(planText());
+      const why = "no_planner_brief";
+      expect(yield* at.check(job, brief)).toEqual({ _tag: "wait", reason: why });
+      expect(yield* at.finish(yield* at.prepare(job, brief))).toEqual(blocked(why));
+      expect(yield* at.counts).toEqual(nothing);
+      expect(at.passed).not.toContain("issue");
+    }).pipe(play),
+);
+
 // Plants: name the brief of today's build in the turn; in the session; compare it with today's in `current`; take the briefs again at each life.
 it.effect.prop(
   "A8 A9 a job's session and its paid turn name the brief it took, by the file's own SHA-256, wherever the computer stops and whatever is built then",
@@ -340,7 +359,7 @@ it.effect.prop(
       (point) =>
         Effect.gen(function* () {
           const place = yield* scene();
-          const planner = "Plan. " + words.replaceAll(/\p{Cs}/gu, "");
+          const planner = "You are the planner of tea. " + words.replaceAll(/\p{Cs}/gu, "");
           place.law.briefs = roleBriefs(documents({ ...texts, planner }));
           const { at, job, brief } = yield* place.begin(point);
           at.planner.state.says = ended(planText());
@@ -354,6 +373,8 @@ it.effect.prop(
           yield* next.prepare(job, brief, letter);
           expect([point, yield* next.finish(letter)]).toMatchObject([point, { _tag: "ready" }]);
           expect([point, yield* next.counts]).toEqual([point, once]);
+          // B9: its session is told what it is, so the prompt is the task alone.
+          expect([point, (yield* next.prompts).join("").includes(planner)]).toEqual([point, false]);
           const { ticket, revision } = brief;
           const roleBrief = versionOf(planner);
           expect([point, yield* next.abouts]).toEqual([point, [{ ticket, revision, roleBrief }]]);

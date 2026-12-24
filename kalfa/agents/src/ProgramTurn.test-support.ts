@@ -179,6 +179,7 @@ export const fixture = Effect.fnUntraced(function* (
           return new NoSession();
         return Effect.succeed(access.work ?? origin.work);
       }),
+    systemPrompt: () => Effect.succeed(null),
     look: (origin) =>
       Effect.suspend(() =>
         grants.access ? Effect.succeed(access.work ?? origin.work) : new NoSession(),

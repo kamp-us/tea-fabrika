@@ -46,7 +46,7 @@ export const row = (
           const peer = agent()
             .onRequest(methods.agent.initialize, () => ({
               protocolVersion: PROTOCOL_VERSION,
-              agentCapabilities: { sessionCapabilities: { resume: {} } },
+              agentCapabilities: { sessionCapabilities: { resume: {}, systemPrompt: {} } },
             }))
             .onRequest(methods.agent.session.new, ({ params }) => {
               const sessionId = SecureRandom.uuidV4Unsafe();

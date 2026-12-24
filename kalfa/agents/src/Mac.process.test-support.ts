@@ -247,6 +247,7 @@ export const side = Effect.fnUntraced(function* (dir: string, given: Given) {
       },
       authorize: (origin) => Effect.succeed(origin.work),
       look: (origin) => Effect.succeed(origin.work),
+      systemPrompt: () => Effect.succeed(null),
       open: (origin) => ({
         permissions: { _tag: "reject" },
         declaration: Program.make(origin.work.role, {

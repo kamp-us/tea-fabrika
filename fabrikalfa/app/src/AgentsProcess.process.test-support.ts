@@ -52,8 +52,11 @@ import { agentsHost } from "./AgentsHost.ts";
 import { saying } from "./AgentsLines.ts";
 import { type AgentsLocal, agentsProcess } from "./AgentsProcess.ts";
 import { askAgents, serveAgents } from "./AgentsSocket.ts";
+import { turnFor } from "./AgentTurns.ts";
 import { gitSettings } from "./Changes.test-support.ts";
 import { computer, database, key, mounted, place, project, put, read } from "./CI.test-support.ts";
+import { documents, roles } from "./RoleBriefs.test-support.ts";
+import { roleBriefs } from "./RoleBriefs.ts";
 import { handsOn } from "./Runner.test-support.ts";
 import { sources, sourcesIn } from "./SessionFiles.test-support.ts";
 import { filling } from "./SessionFill.ts";
@@ -94,12 +97,19 @@ export const Order = Schema.fromJsonString(
      * one does, both sides read the harnesses from the project's file, and the agent is summoned with this one of them.
      */
     harness: Schema.NullOr(Schema.String),
+    /**
+     * Null where no law looks at what the agent is told beside its prompts, and its session has no role. Else the agent works in this role, by
+     * the brief that the project's folder has in `role-briefs` when a job first asks.
+     */
+    role: Schema.NullOr(Schema.Literals(roles)),
     /** The second turn is for a job of its own. */
     other: Schema.Boolean,
     /** The waits before each new start of the agent program, in milliseconds. */
     restarts: Schema.Array(Schema.Int),
   }),
 );
+/** The ticket of a turn in a role. */
+const ACCEPTED = { ticket: 1, revision: 1 };
 /** The version of both programs. Every start installs the same ones. */
 const version = ProgramVersion.make("c".repeat(64));
 const people = { member: HumanId.make("member"), ada: HumanId.make("ada") };
@@ -308,7 +318,7 @@ const agentsSide = Effect.fnUntraced(function* (
 
 const projectSide = Effect.fnUntraced(function* (
   folder: string,
-  { hold, gate, restarts, dies, until, fill, other, harness }: typeof Order.Type,
+  { hold, gate, restarts, dies, until, fill, other, harness, role }: typeof Order.Type,
   failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>,
 ) {
   const file = join(folder, "project.db");
@@ -393,6 +403,16 @@ const projectSide = Effect.fnUntraced(function* (
     });
     return { turns, issue };
   });
+  /** The role briefs of the build that runs now. */
+  const build = () =>
+    roleBriefs(
+      documents(
+        Record.fromIterableWith(roles, (each) => [
+          each,
+          readFileSync(at("role-briefs/" + each + ".md")),
+        ]),
+      ),
+    );
   const passes = (call: typeof gate) => (gate === call ? held : Effect.void);
   const code =
     fill === null
@@ -464,31 +484,35 @@ const projectSide = Effect.fnUntraced(function* (
                 agent: agent.id,
                 starter: caller.actsFor,
                 room: "public",
-                role: "scout",
+                role: role ?? "scout",
                 job,
               },
               caller: "signed",
             };
             const request = [named, version, id, { _tag: "check", data: { commit } }] as const;
+            const rows = <A, E>(use: Effect.Effect<A, E, Ledger | Repository | Digest.Digest>) =>
+              use.pipe(
+                Effect.provideService(Ledger, given.ledger),
+                Effect.provideService(Repository, code.git),
+                Effect.provide(Digest.layerWebCrypto),
+              );
+            // As the project's own steps do it: the job's brief first, and its version in the session and in the turn.
+            const taken = role && (yield* rows(files.brief(recipient!, role, build())));
             const { reference } = yield* files
               .ask(
                 [...request],
                 origin,
                 { _tag: "prompt", text: "work" },
-                { commit: code.commits[0], edits: false, roleBrief: null },
+                { commit: code.commits[0], edits: false, roleBrief: taken && taken.version },
                 issue,
               )
-              .pipe(
-                Effect.provideService(Ledger, given.ledger),
-                Effect.provideService(Repository, code.git),
-                Effect.provide(Digest.layerWebCrypto),
-              );
+              .pipe(rows);
             yield* paid.ask([...request], {
               reference,
               agent,
-              work: "work",
-              reservation: 1,
-              about: "brief 1",
+              ...(taken
+                ? turnFor(ACCEPTED, { work: "land", version: 1 }, taken.version)
+                : { work: "work", reservation: 1, about: "brief 1" }),
             });
             yield* Queue.offer(asked, reference);
           }).pipe(Effect.orDie);

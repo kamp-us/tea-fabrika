@@ -944,6 +944,8 @@ export const scene = Effect.fnUntraced(function* ({
       end,
       passed,
       ledger: raw,
+      /** The files and the role briefs of its sessions, for a law that asks no job. */
+      files: store.host.files({ project, jobOf: () => Effect.die("no job") }),
       right: (
         who: Sender,
         action: "use" | "read" | "write",

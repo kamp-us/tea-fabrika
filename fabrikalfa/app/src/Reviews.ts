@@ -103,9 +103,8 @@ interface Refused {
 interface Reviewer {
   readonly agent: typeof Sender.cases.agent.Type;
   readonly origin: Origin;
-  /** The version of `told`. */
+  /** The version of the brief that its session is told. */
   readonly brief: Basis["brief"];
-  readonly told: string;
 }
 /**
  * Who reviews, and how a turn is asked. A project without one has no `review`. Before `send` every call is free: only a prompt that left can

@@ -168,10 +168,10 @@ export const reviewerOn = Effect.fnUntraced(function* <E>(
         if (origin.start !== to.id) return yield* Effect.fail({ _tag: "NoReviewer" } as const);
         // Kept for the outermost job, whatever job holds the ticket, and saved before anything else of this review.
         const outermost = yield* desk.jobOf(request);
-        const { version, text } = yield* files.brief(outermost, ROLE, briefs);
-        return { agent, origin, brief: version, told: text };
+        const { version } = yield* files.brief(outermost, ROLE, briefs);
+        return { agent, origin, brief: version };
       }).pipe(Effect.provideContext(own)),
-    issue: (request, { agent, origin: { start, caller }, told }, { job, basis }) =>
+    issue: (request, { agent, origin: { start, caller } }, { job, basis }) =>
       Effect.gen(function* () {
         const asker = yield* desk.asker(request[2]);
         if (asker._tag === "Gone") return yield* unavailable("the step ended");
@@ -205,7 +205,7 @@ export const reviewerOn = Effect.fnUntraced(function* <E>(
           session = (yield* isOpen(reviews, yield* inSession(last, before)))
             ? last.work.job
             : job + "/" + (before.length + 1);
-        const text = yield* reviewPrompt(git, basis, told).pipe(
+        const text = yield* reviewPrompt(git, basis).pipe(
           Effect.mapError((error) => (error._tag === "TooLarge" ? error : unavailable(error))),
         );
         return yield* files

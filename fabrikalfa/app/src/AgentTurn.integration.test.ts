@@ -283,6 +283,7 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
           },
           authorize: (origin) => Effect.succeed(origin.work),
           look: (origin) => Effect.succeed(origin.work),
+          systemPrompt: () => Effect.succeed(null),
           open: (origin) => ({
             permissions: { _tag: "reject" },
             declaration: Program.make(origin.work.role, {
@@ -462,6 +463,8 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
               ServersDiffer: no,
               SignedOut: no,
               SummonRefused: no,
+              SystemPromptDiffers: no,
+              SystemPromptUnsupported: no,
               UnknownTurn: no,
             }),
           );
