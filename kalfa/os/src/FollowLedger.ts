@@ -183,8 +183,11 @@ type Binding = {
   version: string;
 };
 
-/** The rooms this reader may read now, each with the start of the access that holds. */
-function permission(
+/**
+ * The rooms this reader may read now, each with the start of the access that holds. It reads the whole tree and every grant, so work on many jobs
+ * makes one and shares it. It holds its transaction, so it can answer for no later one.
+ */
+export function permission(
   tx: Transaction,
   gate: RoomDoor["Service"],
   senders: Arrays.NonEmptyReadonlyArray<Sender>,
@@ -210,7 +213,7 @@ function permission(
   };
   const holds = ({ sources: [job] }: Pick<Boundary, "sources">) =>
     job.reads.every((read) => Equal.equals(permitted(read.room), read));
-  return { state, permitted, holds };
+  return { tx, place, state, permitted, holds };
 }
 /** Whether this reader may read every one of these rooms now. */
 export const permits = (rooms: readonly string[], ...reader: Parameters<typeof permission>) => {
@@ -222,10 +225,7 @@ export const holds = (from: Boundary, ...reader: Parameters<typeof permission>) 
   permission(...reader).holds(from);
 
 export function capture(
-  tx: Transaction,
-  gate: RoomDoor["Service"],
-  senders: Arrays.NonEmptyReadonlyArray<Sender>,
-  scope: Pick<typeof Scope.Type, "project" | "place" | "readers">,
+  reader: ReturnType<typeof permission>,
   name: typeof Process.Name.Type,
   target: typeof Process.Id.Type,
   executable: Rooms["executable"] | undefined,
@@ -236,9 +236,7 @@ export function capture(
   /** Called once this reader is known to be allowed the job, by its own records. What fails before it must stay unsaid. */
   allowed?: () => void,
 ) {
-  const { place } = scope;
-  const reader = permission(tx, gate, senders, scope);
-  const { state, permitted } = reader;
+  const { tx, place, state, permitted } = reader;
   const root = previous ?? replay;
   // A hole in a job's records is said only to a reader who may still know of the job.
   if (root && !reader.holds(root)) throw new Revoked();

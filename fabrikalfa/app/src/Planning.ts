@@ -432,6 +432,8 @@ export const plannerHost = Effect.fnUntraced(function* (
       case "over":
         return "cut";
       case "payer":
+      // Only a mention's turn has a post to lose.
+      case "removed":
         return "start";
       case "ended":
         // Nobody is told: the room already shows the stop.

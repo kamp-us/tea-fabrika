@@ -53,10 +53,19 @@ import {
   Work,
 } from "./agent.ts";
 import * as Attempts from "./attempts.ts";
+import type { Answer } from "./mention.ts";
 import { original } from "./receipts.ts";
 import * as Reports from "./reports.ts";
 import { operation, Prompt, Turns, type TurnOperation } from "./turn.ts";
-import { type Binding, key, type Origin, Reply, type Requested, store } from "./work.ts";
+import {
+  type Binding,
+  key,
+  type Origin,
+  type PrivateRequest,
+  Reply,
+  type Requested,
+  store,
+} from "./work.ts";
 
 type Action = Parameters<Check>[0]["operation"] | "state" | "accept" | "deliver";
 type Delivery = {
@@ -96,6 +105,9 @@ interface Host<D extends Program.Declaration, S> {
     /** Answer once something changed after these rows. */
     readonly changed: (after: After) => Effect.Effect<void>;
     readonly record: (report: Reports.Report) => Effect.Effect<void, AgentsUnavailable>;
+    /** What a mention's prompt says after its fixed text. It is asked after every yes and right before the claim, so the project
+     * checks the post and everybody behind it once more. NoSession is final: the turn never starts. Without this no mention does. */
+    readonly words?: (ask: Ask) => Required<string>;
   };
   /** True only when the worker that sent this session's last prompt, its harness and every process
    * that harness started are gone. A dropped connection or a restart is no proof. */
@@ -198,6 +210,7 @@ const message = ({ reference, token, outcome, reason }: Reply): Message => ({
         ),
 });
 const hidden = Effect.withTracerEnabled(false);
+const mentions = ({ request }: Binding) => request._tag === "prompt" && request.mention === true;
 /** A failure that says nothing about the request, so the same request can be tried again. */
 const passing = Schema.is(Schema.Union([AgentsUnavailable, AgentsRefused, UnknownTurn]));
 /** Whether something that was asked is away and may answer the next time. A check cannot fail with that, so it dies with it. */
@@ -608,8 +621,8 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
    * The words need every check that telling the step needs. An end without words needs none, so an
    * asker who lost access still learns that the turn was refused. It is a look: it tells nobody
    * anything. NoSession is final, and AgentsUnavailable means look again. */
-  const said = Effect.fnUntraced(
-    function* (reference: string) {
+  const saidTo = Effect.fnUntraced(
+    function* (reference: string, may: May) {
       const { start, request } = yield* log.issued(reference);
       if (request._tag !== "prompt") return yield* new NoSession();
       const receipt = yield* log.receipt(reference);
@@ -618,11 +631,11 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
       if (!receipt || receipt.outcome === "ended")
         if (retired.has(start) || (yield* own.stopped(start))) return yield* new NoSession();
       if (!receipt) return;
-      const { outcome, turn } = yield* validated(reference, look);
+      const { outcome, turn } = yield* validated(reference, may);
       if (outcome === "set") return yield* new NoSession();
       if (outcome !== "ended") return { how: outcome };
       const b = yield* log.binding(start, reference);
-      const { reason, text, whole, session } = yield* ended(b, look);
+      const { reason, text, whole, session } = yield* ended(b, may);
       return { how: outcome, reason, text, whole: whole && (yield* own.whole(session, turn)) };
     },
     Effect.catchTags({
@@ -631,6 +644,21 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
       // A read asks the book to keep nothing, so there is nothing to refuse.
       AgentsRefused: Effect.die,
     }),
+    hidden,
+  );
+  const said = (reference: string) => saidTo(reference, look);
+  /** The answer of a mention's turn, for the agent's own step to have it posted. NoSession when there is none to post. The step
+   * already took this answer, so its agent need not be up, as for `consume`. A check that dies is asked again. */
+  const reply = Effect.fnUntraced(
+    function* (reference: string) {
+      const { request } = yield* log.issued(reference);
+      if (request._tag !== "prompt" || !request.mention) return yield* new NoSession();
+      const end = yield* saidTo(reference, taking);
+      if (end?.how !== "ended") return yield* new NoSession();
+      const { reason, text, whole } = end;
+      return { reason, text, whole } satisfies Answer;
+    },
+    Effect.catchTag("AgentsRefused", Effect.die),
     hidden,
   );
   const report = (cause: Cause.Cause<unknown>) =>
@@ -945,6 +973,13 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
             tokens = item.usage.tokens;
             return yield* finish(item, true);
           }
+          // A harness may say the prompt back, and the words of a post stay out of this book.
+          if (
+            mentions(b) &&
+            item._tag === "update" &&
+            item.update.sessionUpdate === "user_message_chunk"
+          )
+            return;
           yield* keep(item);
           if (item._tag === "permission_request") live.questions.add(item.request);
           if (item._tag === "permission_answered") live.questions.delete(item.request);
@@ -998,7 +1033,8 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
     live: Live,
     attempt: string,
     id: SessionId,
-    text: string,
+    /** What the book keeps of the prompt, and what the harness gets. They differ for a mention alone. */
+    { text, sent }: { readonly text: string; readonly sent: string },
     saved: Effect.Success<ReturnType<typeof read>>,
     link: Parameters<typeof log.admit>[1],
   ) =>
@@ -1032,7 +1068,7 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
           if (before) live.run = before;
           return claimed;
         }
-        run.writer = yield* restore(trace(prompt(b, live, run, id, text, rows), link)).pipe(
+        run.writer = yield* restore(trace(prompt(b, live, run, id, sent, rows), link)).pipe(
           // A lost turn's connection is no use to the next one.
           Effect.onError(failed(live)),
           Effect.ensuring(Effect.andThen(Effect.sync(forget), wake)),
@@ -1085,7 +1121,10 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
     if (ready === "closed") return "refused";
     if (ready === "moved") return "again";
     const { reference, turn } = b;
-    const answer = yield* host.project.admit({ reference, turn, attempt: ready.id });
+    const { words } = host.project;
+    if (mentions(b) && !words) return "refused";
+    const ask = { reference, turn, attempt: ready.id };
+    const answer = yield* host.project.admit(ask);
     const decision = yield* Schema.decodeUnknownEffect(Decision)(answer).pipe(Effect.mapError(bad));
     if (decision._tag === "no") return "refused";
     if (decision._tag === "wait") {
@@ -1102,7 +1141,9 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
       );
       return "wait";
     }
-    const claimed = yield* begin(b, live, ready.id, id, b.request.text, saved, link);
+    const { text } = b.request;
+    const sent = mentions(b) && words ? text + "\n\n" + (yield* words(ask)) : text;
+    const claimed = yield* begin(b, live, ready.id, id, { text, sent }, saved, link);
     return claimed === "closed" ? "refused" : "again";
   });
   /** A step hears how a turn went once the project has it. */
@@ -1202,7 +1243,8 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
     const name = key(b);
     const worker = Effect.fnUntraced(function* (as: Unstarted) {
       const old = workers.get(name);
-      if (known && state.left.has(b.reference))
+      // A mention goes on in its session by itself. For a job a person chooses, but for what already waited here.
+      if (known && (mentions(b) || state.left.has(b.reference)))
         if (!old?.session || (yield* agents.closed(old.session)))
           return yield* resume(state, b, as);
       // A session that ended before anything was asked of it holds nothing, so another one takes its place.
@@ -1482,6 +1524,8 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
     link: Parameters<typeof log.admit>[1],
   ) {
     const { agent, delivery, reference } = input;
+    // Only the project can answer these two. `withMentions` does, before they get here.
+    if (input._tag === "mention" || input._tag === "reply") return false;
     if (input._tag === "consume") {
       const receipt = yield* validated(reference, taking);
       return (
@@ -1660,11 +1704,15 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
     provider,
     state,
     said,
+    reply,
     recipient,
     take,
     reopen,
     deliver,
-    issue: log.issue,
+    issue: (origin: Origin, request: PrivateRequest) => log.issue(origin, request),
+    /** Issues the prompt of a mention under the mention's own id. The same one again changes nothing. */
+    mention: (id: string, origin: Origin, text: string) =>
+      Effect.asVoid(log.issue(origin, { _tag: "prompt", text, mention: true }, id)),
     origin,
     outcome: settled,
     bindPickup,

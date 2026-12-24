@@ -21,7 +21,12 @@ import { unavailable } from "./TicketHistory.ts";
 /** The project's side over its real socket. `takes` is whether an agent takes the answer it is offered. */
 export const world = Effect.fnUntraced(function* ({
   takes = true,
-}: { readonly takes?: boolean } = {}) {
+  mentions,
+}: {
+  readonly takes?: boolean;
+  /** What the project's rows say of a mention. */
+  readonly mentions?: Partial<ListedHost["turns"]["own"]["mentions"]>;
+} = {}) {
   const folder = yield* Effect.acquireRelease(
     Effect.sync(() => {
       const path = mkdtempSync(join(tmpdir(), "host-"));
@@ -55,6 +60,7 @@ export const world = Effect.fnUntraced(function* ({
         admit: () => Effect.die("not asked"),
         changed: () => Effect.die("not asked"),
         record: (report: unknown) => Effect.sync(() => void recorded.push(report)),
+        mentions,
       },
     },
     agents: Deferred.await(opened),

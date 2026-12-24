@@ -176,6 +176,9 @@ const saved = (plan: Plan) => {
   );
   return { args, version };
 };
+/** The version of the first script in this build. */
+const versionIn = ({ prepared: { installation } }: Opened) =>
+  installation.versions.get(installation.entries.get("/packs/story/script0")!.program)!;
 const startLines = Schema.Array(
   Schema.Literals([
     "from /packs/story use spare",
@@ -231,15 +234,15 @@ it.effect.prop(
   depth,
 );
 
-// Fixed: one line under two builds. Plant: do not refuse a script's line.
+// Fixed: one line under two approved files. Plant: do not refuse a script's line that has no row.
 it.effect(
-  "S3 scenario: a refused start line for a script leaves nothing saved, so a later kalfa starts the very same line",
+  "S3 scenario: a refused start line for a script leaves nothing saved, so the very same line starts once the approved file has its row",
   () =>
     Effect.gen(function* () {
       const f = yield* lab({ id: 1, word: 1, order: false }, [1]);
       const source = "from /packs/story use script0\nsummon script0 --words a as one";
       const reason =
-        'script0 is a script. This kalfa starts scripts only at a prompt. Open a room, type "from /packs/story use script0", then script0.';
+        "The project does not let story/script0 start its own steps. Add a row [[access.relationships]] to kalfa.toml with subject 'program:story/script0', relation 'step_runner', object 'steps:story/script0'. Then run kalfa project configure again.";
       for (let n = 0; n < 2; n++)
         yield* visit(
           Effect.gen(function* () {
@@ -250,10 +253,31 @@ it.effect(
             expect(yield* p.jobs).toEqual([]);
           }),
         );
-      const p = yield* f.open({}, { startLines: true });
+      const p = yield* f.open({}, { stepRunner: "script0" });
       expect(yield* p.startup.deploySource(source)).toMatchObject([
         { name: "one", status: "started" },
       ]);
+    }).pipe(visit, Effect.provide(NodeServices.layer)),
+  60_000,
+);
+
+// Fixed: one update of one script. The project's own tree keeps the version that the name had first (4237).
+it.effect(
+  "S3 scenario: the start file starts a script that an update changed, in its new version, and the script runs to its end",
+  () =>
+    Effect.gen(function* () {
+      const graph: Graph = [1];
+      const f = yield* lab({ id: 1, word: 1, order: false }, graph);
+      const old = yield* visit(Effect.map(f.open(), (p) => versionIn(p)));
+      f.answer(asksIn(graph));
+      const p = yield* f.open({ script0: "changed" }, { stepRunner: "script0" });
+      expect(versionIn(p)).not.toBe(old);
+      const source = "from /packs/story use script0\nsummon script0 --words hi as one";
+      expect(yield* p.startup.deploySource(source)).toMatchObject([
+        { name: "one", status: "started", actual: { version: versionIn(p) } },
+      ]);
+      yield* goOn(f, p, asksIn(graph), graph);
+      once(f, yield* p.jobs, graph);
     }).pipe(visit, Effect.provide(NodeServices.layer)),
   60_000,
 );

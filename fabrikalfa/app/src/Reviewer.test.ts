@@ -65,6 +65,8 @@ const nos = {
   payer: "start",
   over: "cut",
   access: "payer",
+  // Only a mention's turn has a post to lose.
+  removed: "start",
 } as const satisfies Record<No, string>;
 const wait = { _tag: "wait", why: "spent", line: "", after: {} } as unknown as NonNullable<Status>;
 /** Every answer about the money, and why the turn was refused when its asker is there. */

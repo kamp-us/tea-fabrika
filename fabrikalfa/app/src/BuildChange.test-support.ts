@@ -69,6 +69,7 @@ import { target } from "./SessionFiles.test-support.ts";
 import { idOf } from "./TicketHistory.ts";
 import { ticketHosts } from "./Tickets.ts";
 import { TicketAdmission, tracker } from "./Tracker.ts";
+import { orUnfit } from "./WorktreeGit.test-support.ts";
 
 const ROOT = "/packs/fabrika";
 type Pack = Effect.Success<ReturnType<typeof buildPacks>>;
@@ -563,7 +564,11 @@ export const law = <A, E>(
   ) => Effect.Effect<A, E, Layer.Success<typeof NodeServices.layer> | Digest.Digest | Scope.Scope>,
   ...scene: Parameters<typeof sceneOf>
 ) =>
-  run(Effect.flatMap(sceneOf(...scene), (f) => use(f).pipe(Effect.provideService(Rest, f.rest))));
+  run(
+    orUnfit(
+      Effect.flatMap(sceneOf(...scene), (f) => use(f).pipe(Effect.provideService(Rest, f.rest))),
+    ),
+  );
 
 /**
  * Runs one law on a `land` whose project is killed as it pushes: the edit's `last` commit is on the branch, and nothing that the project saved says so. The law
@@ -598,6 +603,6 @@ export const cutLaw = <A, E>(
         );
       });
       // This process keeps the `PATH` it began with, so it is no use to change that one.
-      return yield* whole.pipe(Effect.provideService(ConfigProvider.ConfigProvider, env));
+      return yield* orUnfit(whole).pipe(Effect.provideService(ConfigProvider.ConfigProvider, env));
     }),
   );

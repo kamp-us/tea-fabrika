@@ -1,7 +1,8 @@
 import { Program, Tool } from "@kalfa/program";
 
+import { CommitId as Commit } from "./checks.ts";
+
 const { Schema } = Program;
-const Commit = Program.CommitId;
 // Null means the host could not say who canceled.
 const Account = Schema.NullOr(Schema.NonEmptyString).annotate({ identifier: "account" });
 const CommitBody = Schema.Struct({ commit: Commit });

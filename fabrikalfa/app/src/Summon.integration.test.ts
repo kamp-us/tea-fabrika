@@ -20,7 +20,7 @@ const decodeStart = Schema.decodeUnknownSync(Schema.Struct({ room: Schema.String
 const line = "summon agent --harness claude_code --model fast-one --effort high as scout";
 const answer = (human: string) => [
   "@scout runs on the project's computer, not on yours.",
-  "You pay for its turns. It can't take any yet.",
+  "You pay for its turns.",
   "Its model and effort are not checked yet. They are checked before its first turn.",
   `Open its room: kalfa program fabsh --room /users/${human}/agents/scout`,
 ];
@@ -187,6 +187,9 @@ it("S11 scenario: a person summons an agent at the installed prompt, finds it ag
     const last = prompt(b);
     last.type(line.replace("scout", "kite"));
     await last.see("This project has no agents.");
+    // It hears a question all the same, and that ends at once.
+    last.type("#@scout which rooms?");
+    await last.see("@scout could not start. Nothing was paid.");
     last.type("stop @scout");
     await last.see("scout stopped by you");
     await last.close();

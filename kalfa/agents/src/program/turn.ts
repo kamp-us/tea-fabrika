@@ -1,5 +1,5 @@
-import { AgentId } from "@kalfa/identity";
-import { type Process, Program, State, Tool } from "@kalfa/program";
+import { AgentId, ProjectId } from "@kalfa/identity";
+import { Process, Program, State, Tool } from "@kalfa/program";
 import { Context, Effect, Schema } from "effect";
 
 import { StopReason, TurnId } from "../values.ts";
@@ -54,12 +54,27 @@ const Consume = Schema.Struct({
   _tag: Schema.Literal("consume"),
   answer: Prompt.answer,
 });
+/** What the mail of one mention says. The words of the post are never in it. */
+export const Mention = Schema.Struct({
+  project: ProjectId,
+  room: Schema.NonEmptyString,
+  post: Schema.Struct({ issuer: Process.Id, local: Program.DeliveryId }),
+  content: Schema.NonEmptyString,
+});
+/** Asks the project to pay for a mention's turn, and gives its prompt the mention's own id. */
+const Mentioned = Schema.Struct({
+  ...Origin,
+  _tag: Schema.Literal("mention"),
+  ...Mention.fields,
+});
+/** Asks the project to post what the agent said last in a mention's turn that ended. */
+const Replied = Schema.Struct({ ...Origin, _tag: Schema.Literal("reply") });
 export const operation = {
   role: "agents",
   path: [],
   operation: "turn",
   version: "1",
-  input: Schema.Union([HandOff, Control, Consume]),
+  input: Schema.Union([HandOff, Control, Consume, Mentioned, Replied]),
   answer: Schema.Boolean,
   events: {},
 } as const satisfies Program.Operation;
@@ -75,12 +90,17 @@ export class Turns extends Context.Service<
 >()("@kalfa/agents/program/Turns") {}
 
 const control = Tool.make("agents.control", {
-  parameters: Schema.Union([Control, Consume]),
+  parameters: Schema.Union([Control, Consume, Mentioned, Replied]),
   success: Schema.Boolean,
   execute: (input) => Turns.use((host) => host.call(input)),
 });
 
-const pending = State.make("pending", { schema: Schema.Array(Parameters), defaultValue: () => [] });
+/** A mention's prompt also has its answer posted when it ends. */
+const Pending = Schema.Struct({
+  ...Parameters.fields,
+  mention: Schema.optionalKey(Schema.Literal(true)),
+});
+const pending = State.make("pending", { schema: Schema.Array(Pending), defaultValue: () => [] });
 const Outcome = Schema.Struct({
   ...Reference.fields,
   outcome: Schema.Literals(["ended", "malformed", "stuck", "set", "refused"]),
@@ -93,6 +113,10 @@ export const last = State.make("last", {
 const input = (description: string, ...actions: string[]) =>
   Reference.annotate({ description, actions });
 export const inputs = {
+  mention: Mention.annotate({
+    description: "Start a paid turn that answers a post.",
+    actions: ["turn"],
+  }),
   prompt: input("Start a paid turn.", "turn"),
   config: input("Change the model or effort."),
   answer: input("Answer a permission request."),
@@ -108,12 +132,24 @@ const request = (action: "prompt" | "config") =>
     yield* Prompt(input);
     yield* pending.update((list) => [...list, input]);
   });
+/** The mail's own id names the turn, so a step that runs again asks for the same one. */
+const mention = Effect.fnUntraced(function* (post: typeof Mention.Type, { args }: Given) {
+  const { id: delivery } = yield* Program.Step;
+  const reference: string = delivery;
+  if (!Schema.is(Reference)({ reference })) return;
+  const { agent } = args;
+  if (!(yield* control({ _tag: "mention", agent, delivery, reference, ...post }))) return;
+  const input = { action: "prompt", reference, agent, delivery } as const;
+  yield* Prompt(input);
+  yield* pending.update((list) => [...list, { ...input, mention: true as const }]);
+});
 const send = (_tag: "answer" | "cancel") =>
   Effect.fnUntraced(function* ({ reference }: typeof Reference.Type, { args }: Given) {
     const { id: delivery } = yield* Program.Step;
     yield* control({ _tag, agent: args.agent, delivery, reference });
   });
 export const handlers = {
+  mention,
   prompt: request("prompt"),
   config: request("config"),
   answer: send("answer"),
@@ -142,6 +178,9 @@ export const handlers = {
       }))
     )
       return;
+    // A no is final here: the post is gone, or somebody behind it lost access. The turn is over all the same.
+    if (expected.mention && receipt.outcome === "ended")
+      yield* control({ _tag: "reply", agent: args.agent, delivery: expected.delivery, reference });
     yield* pending.update((list) => list.filter((p) => p.delivery !== expected.delivery));
     yield* last.set({ reference, outcome: receipt.outcome });
   }),
