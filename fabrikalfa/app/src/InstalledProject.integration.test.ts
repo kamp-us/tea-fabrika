@@ -1,7 +1,7 @@
 // Ticket 4307, part 3: what the project of an installed kalfa opens on, what it leaves out or refuses, and who may write there. Every law types
 // at a room prompt of this project's own kalfa, built and copied away. The whole way of a change to `main` is in InstalledQueue.integration.test.ts.
 import { existsSync } from "node:fs";
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 
@@ -328,54 +328,78 @@ poll-interval = "soon"
   },
 };
 const PLAIN = without(FILE, "[ci.local]", "[codehost.local]");
-// Amendment 10 of ticket 4307. Plants: read the settings of all programs for `ci` alone; read the build host's for it; read the code host's
-// before asking whether the queue process ran.
+/** The three lines of a project where such a setting is wrong. Each gives the setting's own message as its reason. */
+const wrongly = (name: string) =>
+  ["changerequest", "deliver", "work/read_change_request"].map((path) => ({
+    state: "unloaded",
+    program: "/packs/fabrika/" + path,
+    reason: expect.stringContaining(name),
+  }));
+const SOON = 'poll-interval = "soon"\n';
+// Amendments 10 and 11 of ticket 4307. Plants: read the settings of all programs for `ci` alone; read the build host's for it; let a wrong
+// setting of the code host refuse; refuse on a `changes.db` that cannot be used.
 it.each([
-  { which: "has the jobs alone", text: JOBS, left: noChanges },
-  {
-    which: "is whole and whose queue process never ran",
-    text: PLAIN,
-    left: leftOutFor(
-      "No queue process has put the merge rules of the project's file in place yet",
-      "start the build host, then start the queue process, or restart it if it runs, then start the project again",
-    ),
-  },
+  { which: "has the jobs alone", text: JOBS, ran: false },
+  { which: "is whole and whose queue process never ran", text: PLAIN, ran: false },
+  { which: "is whole and whose queue process ran", text: PLAIN, ran: true },
 ])(
   "O1 a wrong setting that `ci` does not use closes no project whose file $which, wherever it stands",
-  async ({ text, left }) => {
-    const t = await team("unused-" + left.length + text.length);
+  async ({ text, ran }) => {
+    const t = await team(`unused-${text.length}-${ran}`);
     const own = async (body: string) => {
       await mkdir(join(t.mini, ".kalfa"), { recursive: true });
       await writeFile(join(t.mini, ".kalfa", "kalfa.toml"), body);
     };
-    const opensWithCI = async (where: string) => {
+    /** Opens the project, which starts `ci` and leaves the other three out because of this setting. */
+    const opensWithCI = async (name: string) => {
       const project = await t.opens();
-      expect(project.said.slice(0, -1), where).toEqual(left);
-      expect(project.said.at(-1), where).toMatchObject({ state: "program", name: "ci" });
+      expect(project.said.slice(0, -1), name).toEqual(text === JOBS ? noChanges : wrongly(name));
+      expect(project.said.at(-1), name).toMatchObject({ state: "program", name: "ci" });
       await project.stop();
     };
+    const withEnv = async (env: Record<string, string>, body: () => Promise<void>) => {
+      Object.assign(t.env, env);
+      await body();
+      for (const name of Object.keys(env)) delete t.env[name];
+    };
     try {
+      if (ran) {
+        await t.configure(FILE, CI);
+        await hostsRun(t.mini);
+      }
       await t.configure(text + UNUSED.file, CI);
-      await opensWithCI("the project's file");
+      await opensWithCI("delivery.ci");
       await t.configure(text, CI);
       await own(UNUSED.own);
-      await opensWithCI("a person's own file");
+      await opensWithCI("delivery.ci");
       await own("");
-      Object.assign(t.env, UNUSED.env);
-      await opensWithCI("the environment");
-      for (const name of Object.keys(UNUSED.env)) delete t.env[name];
-      // What `ci` does use refuses, as it did before.
-      t.env["KALFA_CI_CONFLICTS"] = "x";
-      expect(await t.refuses()).toContain("KALFA_CI_CONFLICTS");
-      delete t.env["KALFA_CI_CONFLICTS"];
-      if (text !== PLAIN) return;
+      await withEnv(UNUSED.env, () => opensWithCI("KALFA_DELIVERY_CI"));
+      // What `ci` does use refuses, as it did before, also beside a wrong one that it does not use.
+      await own("[codehost.local]\n" + SOON);
+      await withEnv({ KALFA_CI_CONFLICTS: "x" }, async () =>
+        expect(await t.refuses()).toContain("KALFA_CI_CONFLICTS"),
+      );
+      await own("");
+      if (!ran) return;
 
-      // Once the queue process ran, all programs start, and a setting that one of them uses is not left out.
-      await t.configure(FILE, CI);
-      await hostsRun(t.mini);
-      await own('[codehost.local]\npoll-interval = "soon"\n');
-      await t.configure(PLAIN, CI);
-      expect(await t.refuses()).toContain("codehost.local.poll-interval");
+      // Each setting of a host alone.
+      await own("[codehost.local]\n" + SOON);
+      await opensWithCI("~/.kalfa/kalfa.toml, line 2: codehost.local.poll-interval");
+      await own("[ci.local]\n" + SOON);
+      await opensWithCI("~/.kalfa/kalfa.toml, line 2: ci.local.poll-interval");
+      await own("");
+      await withEnv({ KALFA_CODEHOST_LOCAL_POLL_INTERVAL: "x" }, () =>
+        opensWithCI("KALFA_CODEHOST_LOCAL_POLL_INTERVAL"),
+      );
+      await t.configure(text + "[codehost.list]\nmost = 0\n", CI);
+      await opensWithCI("codehost.list.most");
+      await t.configure(text, CI);
+      const changes = join(t.mini, ".kalfa-mini", "changes.db");
+      const kept = await readFile(changes);
+      await writeFile(changes, "This is no database.".repeat(100));
+      await opensWithCI(`This file of the project cannot be used: ${changes}. To use `);
+      await writeFile(changes, kept);
+      // No program uses this one. The build host says it itself.
       await own("[ci.local]\nlog-bytes = 0\n");
       const project = await t.opens();
       expect(project.said).toMatchObject([{ state: "program", name: "ci" }]);
@@ -499,8 +523,14 @@ it("O2 a project that lacks what a saved job of one of its programs needs says s
         `There is a saved job of ${name}. The project's file lacks ci.local.commands. Add it to kalfa.toml. ${fix}`,
       );
       expect((await historyOf(t.mini)).slice(0, before.length)).toEqual(before);
-
       await t.configure(FILE);
+      t.env["KALFA_CODEHOST_LOCAL_POLL_INTERVAL"] = "x";
+      const reason = await t.refuses();
+      expect(reason).toContain(`There is a saved job of ${name}. `);
+      expect(reason).toContain("KALFA_CODEHOST_LOCAL_POLL_INTERVAL");
+      delete t.env["KALFA_CODEHOST_LOCAL_POLL_INTERVAL"];
+      expect((await historyOf(t.mini)).slice(0, before.length)).toEqual(before);
+
       project = await t.opens();
       tab = t.prompt();
       tab.type(`kill @kept_${name} --yes`);

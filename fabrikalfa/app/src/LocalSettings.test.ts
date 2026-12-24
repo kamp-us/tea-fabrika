@@ -482,9 +482,8 @@ it.effect.each([
     }),
 );
 
-const CI = "delivery.ci";
-// Amendment 10 of ticket 4307. The other settings that `ci` does not use are read after this decision, and the installed O1 and B hold them.
-// Plant: read `delivery.ci` before asking whether the queue process ran.
+// Amendments 10 and 11 of ticket 4307. The installed O1 holds the settings that the hosts read. Plants: let such a setting refuse; read it before
+// the tables are right.
 it.effect.each([
   { place: "the project's file", more: ["[delivery]", 'ci = "scripts/**"'], home: "", env: {} },
   {
@@ -495,15 +494,31 @@ it.effect.each([
   },
   { place: "the environment", more: [], home: "", env: { KALFA_DELIVERY_CI: "x" } },
 ])(
-  "O3 a wrong setting that `ci` does not use refuses a project whose queue process ran, and no other: $place",
+  "O3 a wrong setting that `ci` does not use leaves `ci` alone and is named, whether the queue process ran or not, and a table that is wrong too refuses: $place",
   ({ more, home, env }) =>
     Effect.gen(function* () {
-      for (const commands of ["good", "absent"])
+      const name = Object.keys(env)[0] ?? "delivery.ci";
+      for (const { is, tables, says } of [
+        { is: "right", tables: {}, says: undefined },
+        { is: "without commands", tables: { commands: [] }, says: undefined },
+        { is: "without accounts", tables: { accounts: [] }, says: "codehost.accounts" },
+        { is: "wrong in a rule", tables: { main: WRONG.main[1] }, says: "codehost.rules" },
+        {
+          is: "without the command of one job",
+          tables: { commands: GOOD.commands.slice(0, -1) },
+          says: "These jobs have no command: tests.",
+        },
+        {
+          is: "with a rule that nobody can meet",
+          tables: { main: [GOOD.main[0]!, "qualified = [5]", "needs = []"] },
+          says: "asks for a review by accounts that are not in people",
+        },
+      ])
         for (const builds of [false, true])
           for (const queue of [false, true]) {
-            const on = `commands: ${commands}, build host ran: ${builds}, queue process ran: ${queue}`;
+            const on = `tables: ${is}, build host ran: ${builds}, queue process ran: ${queue}`;
             const said = yield* starts(
-              textOf({ ...(commands === "absent" && { commands: [] }), more }),
+              textOf({ ...tables, more }),
               (rows) => ({
                 commands: Effect.succeed(builds ? Option.some(rows.commands) : Option.none()),
                 rules: {
@@ -515,9 +530,17 @@ it.effect.each([
               }),
               home,
             );
-            if (commands === "good" && queue)
-              expect(Option.getOrUndefined(Exit.findErrorOption(said))?.message, on).toContain(CI);
-            else expect(said, on).toMatchObject({ value: { _tag: "CiAlone" } });
+            if (says)
+              expect(Option.getOrUndefined(Exit.findErrorOption(said))?.message, on).toContain(
+                says,
+              );
+            else
+              expect(said, on).toMatchObject({
+                value: {
+                  _tag: "CiAlone",
+                  ...(is === "right" && { wrong: { message: expect.stringContaining(name) } }),
+                },
+              });
           }
     }).pipe(
       Effect.provide(
