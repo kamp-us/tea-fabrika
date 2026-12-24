@@ -1,12 +1,13 @@
 /** Outside work and time, killed at every storage call by a store that counts all of them. */
 import { it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Context, Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
-import { Process, Store } from "../../contenders/service/kernel/index.ts";
+import { Process, Program, Store } from "../../contenders/service/kernel/index.ts";
 import { WatchLive, Worktree } from "../../contenders/service/programs/watch.ts";
 import { log, settle } from "./kit.ts";
+import * as Recorded from "./lib/Recorded.ts";
 
 /** A memory store that dies just before its nth call, the reads of `wait` included. */
 const killable = (disk: Store.Disk, at: number) => {
@@ -92,5 +93,27 @@ it.effect("CONFIRMED T12: killed before any storage call of a tick, Watch tells 
       expect(told, `kill at call ${at}`).toEqual(expected);
     }
     expect(fired).toBeGreaterThan(8);
+  }),
+);
+
+class Mailer extends Context.Service<Mailer, { readonly send: Effect.Effect<string> }>()("rt/host/Mailer") {}
+it.effect("lib/Recorded.ts: the `once` that types cannot let you forget also works: a kill after the answer sends no second mail", () =>
+  Effect.gen(function* () {
+    const Go = Program.make("go", { inputs: { go: Schema.Struct({}) }, events: { sent: Schema.String } });
+    const live = Recorded.implement(Go, {
+      inputs: { go: () => Effect.flatMap(Recorded.once("mail", Schema.String, Mailer.use((mailer) => mailer.send)), (id) => Go.say("sent", id)) },
+    });
+    const disk = Store.makeDisk();
+    let sent = 0;
+    const mailer = Mailer.of({ send: Effect.sync(() => `mail ${++sent}`) });
+    const run = (lines: Store.Disk) =>
+      Effect.scoped(Effect.flatMap(Process.make(live, "p"), (process) => process.call("go", {}, { id: "m" }))).pipe(
+        Effect.provideService(Mailer, mailer),
+        Effect.provide(Store.layerMemory(lines)),
+      );
+    yield* run(disk);
+    disk.set("p", disk.get("p")!.filter((line) => !line.includes('"_tag":"step"'))); // the machine died before the step's append
+    expect(yield* run(disk)).toEqual([{ name: "sent", payload: "mail 1" }]);
+    expect(sent).toBe(1);
   }),
 );

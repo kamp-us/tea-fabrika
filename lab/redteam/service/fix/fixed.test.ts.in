@@ -4,14 +4,11 @@ import { Effect, Schema } from "effect";
 import { expect } from "vitest";
 
 import { Connection, Process, Program, State, Store } from "./kernel/index.ts";
-import * as Sequence from "./lib/Sequence.ts";
 import { notes, NotesLive } from "./programs/notes.ts";
-import { hold, life, settle, why } from "../../kit.ts";
+import { hold, settle, why } from "../../kit.ts";
 
-const run = life as unknown as <A, E>(disk: Store.Disk, body: Effect.Effect<A, E, any>) => Effect.Effect<A, E>;
 const own = <A, E>(disk: Store.Disk, body: Effect.Effect<A, E, any>): Effect.Effect<A, E> =>
   Effect.scoped(body).pipe(Effect.provide(Store.layerMemory(disk))) as Effect.Effect<A, E>;
-void run;
 
 const texts = Effect.map(notes, (all) => all.map((note) => `${note.id}:${note.text}`));
 const ten = Effect.gen(function* () {
@@ -89,4 +86,17 @@ it.effect("a read is lazy and claims nothing, and clear on a renamed state clear
     }));
   }),
 );
-void Sequence;
+
+it.effect("old code that meets a field it does not know stops, and drops nothing", () =>
+  Effect.gen(function* () {
+    const disk = Store.makeDisk();
+    const Tagged = Schema.Struct({ id: Schema.Int, text: Schema.String, archived: Schema.Boolean, tag: Schema.String });
+    const newer = State.make("notes", { schema: Schema.Array(Tagged), defaultValue: () => [] });
+    const P = Program.make("notes", { inputs: { put: Schema.Struct({}) }, events: {} });
+    yield* own(disk, Effect.flatMap(Process.make(Program.implement(P, { inputs: { put: () => newer.set([{ id: 1, text: "a", archived: false, tag: "x" }]) } }), "n"), (process) => process.call("put", {})));
+    const before = disk.get("n")!.filter((line) => line.includes('"writes"')).length;
+    const exit = yield* own(disk, Effect.flatMap(Process.make(NotesLive, "n"), (process) => Effect.exit(process.call("save", { text: "b" }))));
+    expect((why(exit) as any).cause).toMatchObject({ _tag: "Unreadable", state: "notes" });
+    expect(disk.get("n")!.filter((line) => line.includes('"writes"')).length).toBe(before);
+  }),
+);

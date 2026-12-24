@@ -1,0 +1,11 @@
+with Undo      100 saves  log 27.0 MB  one save now writes 789 KB, takes 17.6 ms  all 0.7 s  reopen 244 ms
+with Undo      200 saves  log 184.7 MB  one save now writes 2357 KB, takes 68.0 ms  all 5.0 s  reopen 1484 ms
+with Undo      400 saves  log 975.3 MB  one save now writes 5532 KB, takes 128.4 ms  all 23.0 s  reopen 8750 ms
+no Undo        100 saves  log 0.4 MB  one save now writes 8 KB, takes 0.2 ms  all 0.0 s  reopen 2 ms
+no Undo        200 saves  log 1.6 MB  one save now writes 16 KB, takes 1.0 ms  all 0.1 s  reopen 7 ms
+no Undo        400 saves  log 6.4 MB  one save now writes 32 KB, takes 0.9 ms  all 0.2 s  reopen 44 ms
+no Undo       1000 saves  log 39.8 MB  one save now writes 79 KB, takes 2.5 ms  all 1.1 s  reopen 249 ms
+ideal, with its Undo 100 saves  log 0.06 MB  all 0.1 s
+ideal, with its Undo 200 saves  log 0.11 MB  all 0.1 s
+ideal, with its Undo 400 saves  log 0.23 MB  all 0.4 s
+file store, with Undo, 100 saves: 6.4 s, 27.0 MB

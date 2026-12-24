@@ -53,3 +53,6 @@ edit("Connection.ts",
   ("    const { from, to } = options;\n", "    const { from, to } = options;\n    let sent = -1;\n"),
   ("              id: `${from.process}/${cursor}/${at}`,", "              id: `${from.process}/${cursor}/${at}/${options.input}`,"),
 )
+# 7. A saved field this code does not know is a refusal, not a silent drop at the next write.
+edit("internal/buffer.ts",
+  ("      return Schema.decodeUnknownEffect(json(codec))(saved.value).pipe(\n", '      return Schema.decodeUnknownEffect(json(codec), { onExcessProperty: "error" })(saved.value).pipe(\n'))
