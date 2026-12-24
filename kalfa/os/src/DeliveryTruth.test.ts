@@ -397,7 +397,9 @@ it.effect.prop(
         const { reply } = yield* f.yes(to);
         const line = `${says} Stop leaves it there. ${mayMerge}`;
         expect(reply).toMatchObject({ _tag: "ending", risks: [line] });
-        const all = yield* f.ledger.transaction((tx) => second.driver.risks(tx, to.id));
+        const all = yield* f.ledger.transaction((tx) =>
+          second.driver.consequences(tx).risks(to.id),
+        );
         expect(all).toEqual([line]);
       }
     }).pipe(Effect.scoped),

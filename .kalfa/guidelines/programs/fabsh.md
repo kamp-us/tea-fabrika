@@ -459,8 +459,9 @@ including `help` and `deps`, as well as the scripts it inspects.
   filled when a job starts. `help --process @land` assumes a process named `land` is running. To inspect the running process
   named `t7` above, use `help --process @t7`.
 - `deps --program land` shows who uses what and where each limit comes from. The path
-  `land → work/build_change → changerequest` traces those uses to the review watch. A new run on the same open pull
-  request uses [the same branch writer](https://github.com/kamp-us/tea-fabrika/issues/3512#issuecomment-7729177149).
+  `land → work/finish_change → review` ends at the one step that uses the review age. Each new run on the same open pull
+  request has a branch writer of its own today. [4595](https://github.com/kamp-us/tea-fabrika/issues/4595) is the ticket
+  that would let a later run go on with that branch.
   Each run keeps its own maximum age for review observations. `deps --program try_once` shows the same need
   through the same builder. An edge can pass the typed result to another step.
   `deps` ends with `listed` and `help` with `described`. Either ends with `refused` and the reason: `invalid`,

@@ -88,10 +88,12 @@ fc.assert(property, { seed, numRuns: runsFor({ fast: 10, full: 100 }) });
   runs in main Vitest: it makes one run folder (`vr-*`) in the temp folder for each project and removes it when the run
   ends, on a plain end and on Ctrl+C or a kill. The setup file gives each test file a fresh empty `HOME` inside that
   run folder, no XDG folder, and one seed for fast-check and Effect, so a failing case replays the same way
-  everywhere. A config that loses the base's global setup fails every test file with `RunFolderMissing`; one that adds
-  its own keeps the base's, since `mergeConfig` joins the lists. A config's own setup file that makes a home of its
-  own reads the run folder with `provided(inject("runFolder"))` from the root, and makes the home inside it. A law
-  never sets the seed or its own time limit.
+  everywhere. When a property law fails, its error and what replays it go to stderr at once, under `First failure of
+  <law>, before shrinking:`, so look there when a law shows only a timeout. A config that loses
+  the base's global setup fails every test file with `RunFolderMissing`; one that adds its own keeps the base's, since
+  `mergeConfig` joins the lists. A config's own setup file that makes a home of its own reads the run folder with
+  `provided(inject("runFolder"))` from the root, and makes the home inside it. A law never sets the seed or its own
+  time limit.
 - **The integration split.** The base leaves out every `*.integration.test.*` file, so a bare
   `vitest run`, a folder path or a file path never starts the real thing an integration law starts. A package with
   integration laws adds `vitest.integration.config.ts`, `export default integration(config)` over its own config, which
@@ -103,19 +105,20 @@ fc.assert(property, { seed, numRuns: runsFor({ fast: 10, full: 100 }) });
   the connection when the scope closes. It is the one file that imports `node:sqlite`, so the root never loads it, and
   lint holds that too.
 
-| File                         | Job                                                                                               |
-| ---------------------------- | ------------------------------------------------------------------------------------------------- |
-| `src/vitest/index.ts`        | the root: the depth, `Recorder`, `Stub`, `base`, and `RunFolder` and `provided`                   |
-| `src/vitest/Depth.ts`        | `depth`, `runsFor`, `runsAt`, `decodeDepth`, `DEPTH_VARIABLE`; reads `KALFA_QUALITY_VITEST_DEPTH` |
-| `src/vitest/Recorder.ts`     | the call recorder                                                                                 |
-| `src/vitest/Stub.ts`         | the platform-object stand-in                                                                      |
-| `src/vitest/Base.ts`         | `base`, the test base a package's Vitest config merges, and `integration`, its integration config |
-| `src/vitest/GlobalSetup.ts`  | the base's global setup, in main Vitest: makes, provides and removes the run folder               |
-| `src/vitest/RunFolder.ts`    | `RunFolder`, the run folder's path, and `provided`, which throws `RunFolderMissing` without one   |
-| `src/vitest/Setup.ts`        | the base's setup file: a fresh home in the run folder, then the seed for both engines             |
-| `src/vitest/Home.ts`         | `freshHome`: a new empty `HOME`, and no XDG folder, with Playwright's browser folder kept         |
-| `src/vitest/Seed.ts`         | the one seed both property engines draw from                                                      |
-| `src/vitest/TestDatabase.ts` | the test database; the only file that imports `node:sqlite`                                       |
+| File                         | Job                                                                                                    |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `src/vitest/index.ts`        | the root: the depth, `Recorder`, `Stub`, `base`, and `RunFolder` and `provided`                        |
+| `src/vitest/Depth.ts`        | `depth`, `runsFor`, `runsAt`, `decodeDepth`, `DEPTH_VARIABLE`; reads `KALFA_QUALITY_VITEST_DEPTH`      |
+| `src/vitest/Recorder.ts`     | the call recorder                                                                                      |
+| `src/vitest/Stub.ts`         | the platform-object stand-in                                                                           |
+| `src/vitest/Base.ts`         | `base`, the test base a package's Vitest config merges, and `integration`, its integration config      |
+| `src/vitest/GlobalSetup.ts`  | the base's global setup, in main Vitest: makes, provides and removes the run folder                    |
+| `src/vitest/RunFolder.ts`    | `RunFolder`, the run folder's path, and `provided`, which throws `RunFolderMissing` without one        |
+| `src/vitest/Setup.ts`        | the base's setup file: a fresh home in the run folder, the seed and the first failure for both engines |
+| `src/vitest/FirstFailure.ts` | writes a law's first failure, and what replays it, to stderr before shrinking                          |
+| `src/vitest/Home.ts`         | `freshHome`: a new empty `HOME`, and no XDG folder, with Playwright's browser folder kept              |
+| `src/vitest/Seed.ts`         | the one seed both property engines draw from                                                           |
+| `src/vitest/TestDatabase.ts` | the test database; the only file that imports `node:sqlite`                                            |
 
 ## Formatter settings
 

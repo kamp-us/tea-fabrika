@@ -273,7 +273,7 @@ it.effect.prop(
             yield* go(move, true);
             const told = yield* ended.later;
             const others = about(
-              yield* f.ledger.transaction((tx) => second.driver.risks(tx, to.id)),
+              yield* f.ledger.transaction((tx) => second.driver.consequences(tx).risks(to.id)),
             );
             expect(others, label).toEqual(told);
             // Exactly one line of each entry that the question named, to its end, and none of any other.
@@ -321,7 +321,7 @@ it.effect.prop(
         withdraw: [d.own],
       });
       const second = yield* f.by(f.host);
-      const told = yield* f.ledger.transaction((tx) => second.driver.risks(tx, to.id));
+      const told = yield* f.ledger.transaction((tx) => second.driver.consequences(tx).risks(to.id));
       expect(told).toEqual([taking]);
     }).pipe(Effect.scoped),
   depth,

@@ -240,7 +240,7 @@ it.effect.prop(
           authority,
         );
         yield* (yield* f.browser([f.host])).check(f.room, "read");
-        const risks = yield* f.ledger.transaction((tx) => host.risks(tx, to.id));
+        const risks = yield* f.ledger.transaction((tx) => host.consequences(tx).risks(to.id));
         expect(risks).toContain(
           `Change secret (hidden-) is queued. ${action === "stop" ? "Stop tries to take it out." : "Kill leaves it there."} It may still merge.`,
         );

@@ -1,25 +1,51 @@
-// `build` as a person types it, with every script and program of the real pack under it, on a real project file: the tickets, the reservations,
-// the saved plan, the session files, real Git and the local code host with its two processes. Only the builder is a stand-in, and it works in
-// a real worktree, so no turn costs money. Time is the test clock's, which stands still while a program of this process runs.
+// `build` or `land` as a person types it, with every script and program of the real pack under it, on a real project file: the tickets, the
+// reservations, the saved plan, the session files, real Git and the local code host with its two processes. Only the builder is a stand-in, and it works in
+// a real worktree, so no turn costs money. Under `land` nobody reviews: that is where its laws end. Time is the test clock's, which stands still
+// while a program of this process runs.
+import { execFileSync } from "node:child_process";
+import { existsSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+
 import type { NodeServices } from "@effect/platform-node";
 import { NoSession } from "@kalfa/agents";
+import * as review from "@kalfa/fabrika/review";
 import { CheckPlan, check } from "@kalfa/fabrika/work/check_plan";
+import * as plan_work from "@kalfa/fabrika/work/plan_work";
 import { Repository } from "@kalfa/git/Repository";
 import { EntryId, Ledger } from "@kalfa/ledger";
+import * as Sqlite from "@kalfa/ledger/sqlite";
 import { BranchHosts, SendDoor, Tree } from "@kalfa/os";
 import type * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Process, Program } from "@kalfa/program";
-import { Context, Duration, Effect, Layer, Result, Schedule, type Schema, Scope } from "effect";
+import {
+  ConfigProvider,
+  Context,
+  Duration,
+  Effect,
+  FileSystem,
+  Layer,
+  Result,
+  Schedule,
+  type Schema,
+  Scope,
+} from "effect";
 import type { Digest } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
 import { turnHosts } from "./AgentTurns.ts";
-import { type mounted, place, project, read as rowsOf, type Target } from "./CI.test-support.ts";
+import {
+  database,
+  type mounted,
+  place,
+  project,
+  read as rowsOf,
+  type Target,
+} from "./CI.test-support.ts";
 import { type Closed, TESTS } from "./Edits.test-support.ts";
 import { type Builders, installEdits, NoBuilder, rulesOf } from "./Edits.ts";
 import { AFRESH, TWO, world } from "./EditsReal.test-support.ts";
-import { configured } from "./Land.test-support.ts";
+import { configured, silence } from "./Land.test-support.ts";
 import { scene as folder } from "./LocalHosts.test-support.ts";
 import { Place, projectHosts } from "./LocalHosts.ts";
 import { localPrograms } from "./LocalPrograms.ts";
@@ -30,14 +56,21 @@ import { planSource } from "./PlanRows.ts";
 import { PlanSource } from "./Plans.ts";
 import { installPushes } from "./Pushes.ts";
 import { briefs } from "./RoleBriefs.test-support.ts";
-import { type Installed, type Life, Rest, run, stage, until } from "./ScriptStage.test-support.ts";
+import {
+  type Installed,
+  type Life,
+  passes,
+  Rest,
+  run,
+  stage,
+  until,
+} from "./ScriptStage.test-support.ts";
 import { target } from "./SessionFiles.test-support.ts";
 import { idOf } from "./TicketHistory.ts";
 import { ticketHosts } from "./Tickets.ts";
 import { TicketAdmission, tracker } from "./Tracker.ts";
 
 const ROOT = "/packs/fabrika";
-const BUILD = ROOT + "/build";
 type Pack = Effect.Success<ReturnType<typeof buildPacks>>;
 type Mounted = Effect.Success<ReturnType<typeof mounted>>;
 type Origin = Parameters<Builders<Closed>["issue"]>[0];
@@ -64,6 +97,8 @@ export interface Turn {
 }
 /** A first edit: a test, and then `a.txt`. */
 export const first: Turn = { does: AFRESH + TWO };
+/** The same with the file that the build looks for, so its build passes. */
+export const passing: Turn = { does: AFRESH + "echo good > good\n" + TWO };
 /** One more commit, which leaves this text in `a.txt`. */
 export const again = (text: string): Turn => ({
   does: `echo ${text} > a.txt\ngit add -A\ngit commit -q -m ${text}\n`,
@@ -75,12 +110,42 @@ const STEPS = { editor: 0, writer: 3 } as const;
 const programsRunning = () =>
   process.getActiveResourcesInfo().filter((kind) => kind === "ProcessWrap").length;
 
+/**
+ * A `git` that the project of one law finds first on its `PATH`, and whether it has cut that project off. It is the real one, but the `th` time it has moved a
+ * branch of a change it never comes back to say so. That is what a project leaves which is killed between the push and its answer.
+ */
+const cutting = Effect.fnUntraced(function* (th: number) {
+  const bin = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+  const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const met = `${bin}/${th}`;
+  // Its folder goes with the law, so none of these outlives it for long.
+  const script = `#!/bin/sh
+case "$*" in *" update-ref "*" refs/heads/fabrikalfa/"*)
+  "${real}" "$@" || exit
+  nth=1
+  until mkdir "${bin}/$nth" 2>/dev/null; do nth=$((nth + 1)); done
+  [ "$nth" = ${th} ] || exit 0
+  while [ -d "${bin}" ]; do sleep 0.05; done
+  exit 1 ;;
+esac
+exec "${real}" "$@"
+`;
+  writeFileSync(bin + "/git", script, { mode: 0o755 });
+  const env = ConfigProvider.fromEnv({
+    env: { ...process.env, PATH: `${bin}:${process.env["PATH"]}` },
+  });
+  return { env, isCut: () => existsSync(met) };
+});
+
 const sceneOf = Effect.fnUntraced(function* (
   pack: Pack,
   planned: Planned,
   /** What the builder does, turn by turn. One turn more is a fault of the law. */
   turns: readonly Turn[],
+  /** What the person types. */
+  script: "build" | "land" = "build",
 ) {
+  const path = `${ROOT}/${script}`;
   const { on, local, at } = yield* TestClock.withLive(
     Effect.gen(function* () {
       const on = yield* world;
@@ -235,6 +300,28 @@ const sceneOf = Effect.fnUntraced(function* (
           return yield* call({ ...delivery("check_plan"), brief });
         }).pipe(Effect.orDie),
     });
+  /** Each commit that a reviewer was asked about. Nobody answers. */
+  const reviews: string[] = [];
+  /** What `land` needs beside the hosts of `build`: a planner that finds the saved plan and is never paid, and a reviewer. */
+  const landing = (caller: Mounted["caller"], ledger: Ledger["Service"]) => {
+    const { call } = checking(caller, ledger);
+    return silence([plan_work.declaration, review.declaration]).pipe(
+      Context.add(
+        plan_work.Check,
+        plan_work.Check.of({
+          contract: plan_work.check,
+          call: ({ id, metadata, brief }) => call({ id, metadata, brief }),
+        }),
+      ),
+      Context.add(
+        review.Review,
+        review.Review.of({
+          contract: review.review,
+          call: ({ commit }) => Effect.sync(() => void reviews.push(commit)),
+        }),
+      ),
+    );
+  };
   const install = Effect.fnUntraced(function* ({ caller, device }: Mounted) {
     if (!device) return yield* Effect.die("no device");
     agent = yield* joined(file, caller, device);
@@ -302,6 +389,7 @@ const sceneOf = Effect.fnUntraced(function* (
           tickets,
         ).install({ project, computer: place, repository: target.repository }, host);
         return Context.mergeAll(
+          script === "land" ? landing(caller, host.ledger) : Context.empty(),
           planned === "without plan_work"
             ? ticketed
             : Context.add(ticketed, CheckPlan, checking(caller, host.ledger)),
@@ -316,7 +404,7 @@ const sceneOf = Effect.fnUntraced(function* (
       services,
     };
   });
-  const { open, caller } = yield* stage(file, pack, [BUILD], install, undefined, yield* configured);
+  const { open, caller } = yield* stage(file, pack, [path], install, undefined, yield* configured);
 
   /** Files ticket 1, and records its plan. */
   const files = Effect.fnUntraced(function* ({ ledger }: Life) {
@@ -362,7 +450,11 @@ const sceneOf = Effect.fnUntraced(function* (
   // ---- what a law does and reads
 
   const start = (life: Life, name = "tea", ticket = 1) =>
-    life.start(BUILD, `build --ticket ${ticket} --by @scribe as ${name}`, "start-" + name);
+    life.start(
+      path,
+      `${script} --ticket ${ticket} ${script === "land" ? "--planner @scribe --builder @scribe --reviewer @scribe" : "--by @scribe"} as ${name}`,
+      "start-" + name,
+    );
   /** A step of the `build_change` in this job. */
   const step = (life: Life, job: Job, name: keyof typeof STEPS) =>
     Effect.flatMap(life.stepOf(job, 2), (builder) => life.stepOf(builder, STEPS[name]));
@@ -394,8 +486,46 @@ const sceneOf = Effect.fnUntraced(function* (
         }),
     };
   });
+  /** Every row of one table of a host's own file. */
+  const table = (file: string, name: string) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => new DatabaseSync(file, { readOnly: true })),
+      (db) => Effect.sync(() => db.prepare("SELECT * FROM " + name).all()),
+      (db) => Effect.sync(() => db.close()),
+    );
+  const changes = table(at.changes, "changes");
+  /** What the world outside the project holds, read from Git, the code host and the build host. */
+  const outside = Effect.gen(function* () {
+    const names = yield* on.ours(
+      "git for-each-ref --format='%(refname:short)' refs/heads/fabrikalfa",
+    );
+    const branches = names.trim().split("\n").filter(Boolean);
+    const commits = yield* Effect.forEach(branches, (name) =>
+      Effect.map(on.ours(`git rev-list --reverse ${on.base}..${name}`), (text) =>
+        text.trim().split("\n"),
+      ),
+    );
+    return { commits, changes: yield* changes, builds: yield* table(at.builds, "builds") };
+  });
+  /** Each commit that the closed project knows is on its branch, and `answered` once it knows that the whole push is done. */
+  const known = Effect.gen(function* () {
+    const ledger = yield* Ledger.pipe(
+      Effect.provide(Sqlite.layer(Sqlite.fromNodeSqlite(yield* database(file)))),
+    );
+    return (yield* rowsOf(ledger, "os/branch-outcomes")).flatMap(({ type, body }) =>
+      type === "settled"
+        ? [(body as Schema.JsonObject)["commit"]]
+        : type === "answered"
+          ? [type]
+          : [],
+    );
+  }).pipe(Effect.scoped);
   return {
     open,
+    outside,
+    changes,
+    known,
+    reviews,
     files,
     start,
     step,
@@ -434,3 +564,40 @@ export const law = <A, E>(
   ...scene: Parameters<typeof sceneOf>
 ) =>
   run(Effect.flatMap(sceneOf(...scene), (f) => use(f).pipe(Effect.provideService(Rest, f.rest))));
+
+/**
+ * Runs one law on a `land` whose project is killed as it pushes: the edit's `last` commit is on the branch, and nothing that the project saved says so. The law
+ * goes on from the closed project.
+ */
+export const cutLaw = <A, E>(
+  use: (
+    scene: Scene,
+    job: Job,
+  ) => Effect.Effect<A, E, Layer.Success<typeof NodeServices.layer> | Digest.Digest | Scope.Scope>,
+  pack: Pack,
+  last: number,
+) =>
+  run(
+    Effect.gen(function* () {
+      const { env, isCut } = yield* cutting(last);
+      const whole = Effect.gen(function* () {
+        const f = yield* sceneOf(pack, "fits", [passing], "land");
+        const killed = Effect.gen(function* () {
+          const life = yield* f.open;
+          yield* f.files(life);
+          const job = yield* f.start(life);
+          // The clock stands still from the cut on, since a program runs that never ends.
+          yield* Effect.forkScoped(passes(1000));
+          yield* TestClock.withLive(
+            Effect.repeat(Effect.sleep("20 millis"), { until: () => isCut() }),
+          );
+          return job;
+        }).pipe(Effect.scoped);
+        return yield* Effect.flatMap(killed, (job) => use(f, job)).pipe(
+          Effect.provideService(Rest, f.rest),
+        );
+      });
+      // This process keeps the `PATH` it began with, so it is no use to change that one.
+      return yield* whole.pipe(Effect.provideService(ConfigProvider.ConfigProvider, env));
+    }),
+  );
