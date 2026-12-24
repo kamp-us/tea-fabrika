@@ -31,6 +31,16 @@ export const computer = () => {
   let approved = image;
   /** The container service runs over another data folder, with nothing in it. */
   let elsewhere = false;
+  /** What a law's own container answers to the look at the image's files, and what it starts. */
+  const inside: {
+    look: (limit: Parameters<Guest["read"]>[1]) => Effect.Effect<string, Refused>;
+    spawn: (
+      name: string,
+    ) => Pick<ChildProcessSpawner.ChildProcessSpawner["Service"], "spawn">["spawn"];
+  } = {
+    look: () => Effect.die("nobody looks at the files of an image"),
+    spawn: () => () => Effect.die("no program runs here"),
+  };
   const there = (spec: Spec) => !elsewhere && spec.image === approved;
   const absent = () => new Refused({ reason: "image", detail: "no such image" });
   const note = (what: Call["what"], name: string, args: Call["args"] = []) =>
@@ -52,11 +62,11 @@ export const computer = () => {
     };
     const guest = (name: string, token: object): Guest => {
       const runs = () => !gone() && boxes.get(name)?.runs === token;
-      const spawner = ChildProcessSpawner.make(() => Effect.die("no program runs here"));
+      const spawner = ChildProcessSpawner.make((command) => inside.spawn(name)(command));
       spawners.set(spawner, name);
       return {
         spawner,
-        read: (args, _limit, stdin) =>
+        read: (args, limit, stdin) =>
           Effect.gen(function* () {
             note("read", name, args);
             const files = volumes.get(name);
@@ -69,6 +79,8 @@ export const computer = () => {
             yield* Effect.yieldNow;
             if (!runs()) return yield* failed("stopped");
             const say = (text: string) => new TextEncoder().encode(text);
+            if (args.some((arg) => arg.includes("sha256sum")))
+              return say(yield* inside.look(limit));
             if (program === "put") files.set(path, input ?? "");
             else if (program === "names") return say([...files.keys()].join("\n"));
             else if (program === "get") {
@@ -146,6 +158,7 @@ export const computer = () => {
   };
   return {
     calls,
+    inside,
     made,
     process,
     /** Whose guest a spawner is of. */

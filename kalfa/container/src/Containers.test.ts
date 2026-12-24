@@ -1237,6 +1237,26 @@ it.effect(
         [table, user, folder, args.indexOf("cat")].toSorted((a, b) => a - b),
       );
       expect(args.slice(-2)).toEqual(["cat", "--ssh"]);
+      // The change of user and all of the environment, so no variable of this computer or of the image is in it.
+      expect(args.slice(user)).toEqual([
+        "/usr/bin/setpriv",
+        "--reuid=1000",
+        "--regid=1000",
+        "--clear-groups",
+        "--bounding-set=-all",
+        "--inh-caps=-all",
+        "--no-new-privs",
+        "--seccomp-filter=/usr/lib/kalfa/vsock-filter.bpf",
+        "--",
+        "/usr/bin/env",
+        "-i",
+        "--chdir=/session/a",
+        "HOME=/session",
+        "PATH=/usr/local/bin:/usr/bin:/bin",
+        "LANG=C.UTF-8",
+        "cat",
+        "--ssh",
+      ]);
     }).pipe(Effect.scoped),
 );
 

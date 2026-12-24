@@ -37,7 +37,7 @@ import { HandOff, type TurnOperation } from "./program/turn.ts";
 
 /** A harness in perl alone, since the image has no JSON library: it reads what it needs from each line, and its prompts are in
  * hex. It keeps each conversation in a file, and knows only the ones it finds there. */
-const AGENT = `
+export const AGENT = `
 use strict; use IO::Socket::INET; $| = 1;
 my $kept = "/session/conversations"; mkdir $kept;
 sub answer { print '{"jsonrpc":"2.0","id":', $_[0], ',', $_[1], "}\\n" }
@@ -109,6 +109,8 @@ export interface Given {
   readonly told?: (words: string) => void;
   readonly signIn?: SignIn;
   readonly unpublished?: Mac.Sessions["unpublished"];
+  /** Runs a chat instead of the script, over this image and by this call. The caller brings the call, so this gives no way in. */
+  readonly chat?: { readonly image: string; readonly make: typeof Mac.make };
 }
 
 /** One more process of the project's side over this folder. */
@@ -238,7 +240,7 @@ export const side = Effect.fnUntraced(function* (dir: string, given: Given) {
         })),
       ),
   });
-  const host = yield* Mac.make(
+  const host = yield* (given.chat?.make ?? Mac.make)(
     seen(book, end),
     {
       lookup: (input) => {
@@ -275,7 +277,7 @@ export const side = Effect.fnUntraced(function* (dir: string, given: Given) {
     },
     {
       containers,
-      spec: { image, size: "1G", cpus: 1, memory: "512M" },
+      spec: { image: given.chat?.image ?? image, size: "1G", cpus: 1, memory: "512M" },
       fill: (origin, home) =>
         here("in fill").pipe(
           Effect.andThen(given.fill?.(origin, home) ?? Effect.void),
@@ -286,14 +288,16 @@ export const side = Effect.fnUntraced(function* (dir: string, given: Given) {
           Effect.andThen(given.unpublished?.(origin, home) ?? Effect.succeed(undefined)),
         ),
       harnesses: {
-        first: {
-          harness,
-          signIn: (home, who) =>
-            here("in the sign-in").pipe(
-              Effect.andThen(given.signIn?.(home, who) ?? Effect.void),
-              Effect.tap(() => here("after the sign-in")),
-            ),
-        },
+        first: given.chat
+          ? { chat: true }
+          : {
+              harness,
+              signIn: (home, who) =>
+                here("in the sign-in").pipe(
+                  Effect.andThen(given.signIn?.(home, who) ?? Effect.void),
+                  Effect.tap(() => here("after the sign-in")),
+                ),
+            },
       },
       current: (origin) =>
         Effect.as(here(), {

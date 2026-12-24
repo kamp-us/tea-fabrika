@@ -107,6 +107,22 @@ it.effect(
     }),
 );
 
+/** As the start check of a chat fails. Its class is that package's own, so only its shape gets here. */
+const notForChat = (part: "image" | "files") => ({ _tag: "NotForChat", part, seen: SECRET });
+// Plants: say that something failed; say which part it was.
+it.effect("a chat in another image is said in one line of its own, whatever the check saw", () =>
+  Effect.gen(function* () {
+    const { said, says } = heard();
+    for (const part of ["image", "files"] as const) {
+      yield* says.failure(Cause.fail(notForChat(part)));
+      yield* says.failure(Cause.die(notForChat(part)));
+    }
+    expect(said).toEqual([
+      "The image in agents.image is not the one that this kalfa was reviewed with, so Claude does not start in it. Another build of the same files is another image. Agents with other harnesses are not affected.",
+    ]);
+  }),
+);
+
 const Step = Schema.Struct({
   reason: Schema.Literals(reasons.filter((reason) => reason !== "service")),
   /** Seconds since the one before. */
