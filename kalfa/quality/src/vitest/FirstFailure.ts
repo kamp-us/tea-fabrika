@@ -5,14 +5,20 @@
  *
  * `Setup.ts` loads this module while it swaps `effect/Arbitrary`, so it reads that path only as a type.
  */
+import { inspect } from "node:util";
+
 import type * as Arbitrary from "effect/Arbitrary";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import fc from "fast-check";
 import { TestRunner } from "vitest";
 
 import { SEED } from "./Seed.ts";
 
-/** The running test's full name. Read as a check starts: later, another test may be the current one. */
+/**
+ * The running test's full name. Read as a check starts: later, another test may be the current one. Vitest keeps one
+ * current test, so property laws that run concurrently can all get the name of the one started last.
+ */
 const lawName = (): string => TestRunner.getCurrentTest()?.fullName ?? "a check outside a test";
 
 /**
@@ -22,6 +28,28 @@ const lawName = (): string => TestRunner.getCurrentTest()?.fullName ?? "a check 
 const tell = (law: string, report: string): void => {
   process.stderr.write(`\nFirst failure of ${law}, before shrinking:\n${report}\n`);
 };
+
+/**
+ * All that `fault` holds, at any depth: causes, fields and gathered errors. An Effect error leaves its stack out of
+ * its own printed form, so the stack goes first where that form lacks it.
+ */
+const whole = (fault: unknown): string => {
+  const text = inspect(fault, { depth: Infinity });
+  const stack = fault instanceof Error ? (fault.stack ?? "") : "";
+  const [headline = ""] = stack.split("\n", 1);
+
+  return text.startsWith(headline) ? text : `${stack}\n${text}`;
+};
+
+/** The faults in an Effect check's failure: `@effect/vitest` hands over a `Cause`, other callers the bare error. */
+const faultsOf = (error: unknown): ReadonlyArray<unknown> =>
+  Cause.isCause(error)
+    ? error.reasons.flatMap((reason) => {
+        if (Cause.isFailReason(reason)) return [reason.error];
+
+        return Cause.isDieReason(reason) ? [reason.defect] : [];
+      })
+    : [error];
 
 /**
  * `effect/Arbitrary` with a `checkEffect` that writes the first failure. Effect gives no hook between that failure and
@@ -43,9 +71,11 @@ export const withFirstFailure = (real: typeof Arbitrary): typeof Arbitrary => ({
 
       if (first._tag !== "Falsified") return first;
 
-      tell(law, real.formatCheckFailure(first) ?? "");
-
       const { failure, runs } = first;
+      // Effect's own text leaves out an error's fields and the errors it gathers, so each fault follows it whole.
+      const faults = failure._tag === "ReturnedFalse" ? [] : faultsOf(failure.error);
+      tell(law, [real.formatCheckFailure(first), ...faults.map(whole)].join("\n"));
+
       let run = 0;
 
       return yield* real.checkEffect(
@@ -82,13 +112,12 @@ export const firstFailure: fc.Plugin<unknown> = () => {
     if (told || outcome === null || fc.PreconditionFailure.isFailure(outcome)) return outcome;
 
     told = true;
-    const { error } = outcome;
     tell(
       law,
       [
         `Counterexample: ${fc.stringify(value)}`,
         `Replay: path "${run}" with this law's own seed (${SEED} if it sets none) and the same examples. If the law sets a path, add ${run} to its last number.`,
-        error instanceof Error ? (error.stack ?? String(error)) : fc.stringify(error),
+        whole(outcome.error),
       ].join("\n"),
     );
 
