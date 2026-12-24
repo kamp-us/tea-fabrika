@@ -370,30 +370,39 @@ it.effect.prop(
   depth,
 );
 
-// Plant: take the last row of the job that made the entry for the end of the job that was stopped.
+// Plants: take the last row of the job that made the entry for the end of the job that was stopped; leave out a merge that it saved; go on saying
+// that the change is queued.
 it.effect.prop(
-  "HL9 that a live job took its entry out is no end for a stopped job that followed it: somebody may have queued the commit again, so its line ends with the round that reads the host",
+  "HL9 that a live job took its entry out is no end for a stopped job that followed it: its line ends with the round that reads the host. That it merged is one, whoever saved it",
   draws,
   (draw) =>
     Effect.gen(function* () {
       const w = yield* world(draw);
-      for (const action of actions) {
-        const maker = yield* allowed(w);
-        const b = w.bindingOf(maker);
-        yield* look(w, b);
-        const at = yield* another(w, maker);
-        yield* look(w, w.bindingOf(at, "observe"));
-        const says = yield* over(w, at, action);
-        expect(yield* says).toContain(mayMerge);
-        const c2 = yield* pushOn(w, maker);
-        expect(yield* look(w, b)).toEqual(replaced(c2));
-        expect((yield* rowsOf(w, b)).at(-1), action).toBe("left");
-        expect(yield* says, action).toBe(`Can't tell if change ${its(at)} is queued. ${mayMerge}`);
-        yield* settled(w);
-        expect(yield* says, action).toBe(isOut(at));
-      }
+      for (const action of actions)
+        for (const merges of [false, true]) {
+          const name = `${action}, ${merges ? "merged" : "taken out"}`;
+          const maker = yield* allowed(w);
+          const b = w.bindingOf(maker);
+          yield* look(w, b);
+          const at = yield* another(w, maker);
+          yield* look(w, w.bindingOf(at, "observe"));
+          const says = yield* over(w, at, action);
+          expect(yield* says, name).toContain(mayMerge);
+          const merged = merges ? yield* w.merge : undefined;
+          if (!merges) yield* pushOn(w, maker);
+          yield* look(w, b);
+          expect((yield* rowsOf(w, b)).at(-1), name).toBe(merges ? "landed" : "left");
+          // Somebody may have queued the commit again.
+          if (!merges)
+            expect(yield* says, name).toBe(
+              `Can't tell if change ${its(at)} is queued. ${mayMerge}`,
+            );
+          else expect(yield* says, name).toBe(mergedAs(at, merged));
+          yield* settled(w);
+          expect(yield* says, name).toBe(merges ? mergedAs(at, merged) : isOut(at));
+        }
     }),
-  depth,
+  { ...depth, timeout: 60_000 },
 );
 
 // Plant: let an entry on its way out speak before one that was seen after it.
@@ -737,6 +746,51 @@ it.effect.prop(
           }
           expect(yield* isMerged(w, at.c1), name).toBe(merged !== undefined);
         }
+    }),
+  { ...depth, timeout: 60_000 },
+);
+
+// Plant: let the first last row of the job end its line.
+it.effect.prop(
+  "HL18 while one of two deliveries of a job still follows the change, the last row of the other one does not end the line, also when the project dies between the two",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      for (const action of actions) {
+        const at = yield* allowed(w);
+        const [b, watch] = [w.bindingOf(at), w.bindingOf(at, "observe")];
+        for (const each of [b, watch]) expect(yield* look(w, each)).toEqual(queued(at.c1));
+        const says = yield* over(w, at, action);
+        if (action === "kill")
+          yield* w.takeOut(at.change, at.c1, (yield* w.requestOf(at.change))!, stranger);
+        const lefts = Effect.map(
+          Effect.all([rowsOf(w, b), rowsOf(w, watch)]),
+          (all) => all.filter((rows) => rows.at(-1) === "left").length,
+        );
+        let isDead = false;
+        w.meet({
+          before: () => (isDead ? Effect.die("killed") : Effect.void),
+          after: (call) =>
+            call !== "ledger"
+              ? Effect.void
+              : Effect.flatMap(lefts, (count) => {
+                  isDead ||= count > 0;
+                  return isDead ? Effect.die("killed") : Effect.void;
+                }),
+        });
+        yield* Effect.exit(round(w));
+        expect(yield* lefts, action).toBe(1);
+        expect(yield* says, action).toContain(mayMerge);
+        yield* w.enqueue(at.change, at.c1);
+        for (const _again of [1, 2]) {
+          yield* settled(w);
+          expect(yield* says, action).toContain(mayMerge);
+        }
+        const merged = yield* w.merge;
+        yield* settled(w);
+        expect(yield* says, action).toBe(mergedAs(at, merged, action === "stop" ? " first," : ""));
+      }
     }),
   { ...depth, timeout: 60_000 },
 );
