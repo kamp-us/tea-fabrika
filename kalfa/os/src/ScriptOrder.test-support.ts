@@ -1,6 +1,6 @@
 import { expect } from "@effect/vitest";
 import { Ledger, RemoteLedger, StorageFailed, Unreachable, type Entry } from "@kalfa/ledger";
-import { Process, Program } from "@kalfa/program";
+import { Process, Program, Tool } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import {
   Cause,
@@ -24,12 +24,31 @@ import { lab, read, wrap } from "./Send.test-support.ts";
 import { commands, ScriptHost } from "./Send.ts";
 import { closing } from "./Still.test-support.ts";
 
-const input = Schema.Struct({ head: Schema.String, count: Schema.Int }).annotate({ actions: [] });
+/** What a `source` can do in one step beside its words. Each saves messages of its own, which are applied after the step's answer is saved. */
+export const Act = Schema.Literals(["tool", "timer", "defer"]);
+type Act = typeof Act.Type;
+const peek = Tool.make("peek", {
+  parameters: Schema.Struct({}),
+  success: Schema.Int,
+  execute: () => Effect.succeed(1),
+});
+/** Its answer comes only when a law sends one. */
+const later = Tool.deferred("later", { parameters: Schema.Int, execute: () => Effect.void });
+const input = Schema.Struct({
+  head: Schema.String,
+  count: Schema.Int,
+  acts: Schema.optionalKey(Schema.Array(Act)),
+}).annotate({ actions: [] });
 const commit = Schema.Struct({ commit: Schema.String });
 const blank = { args: {}, outputs: {}, startup: { actions: [] }, needs: [] };
 const source = Program.make("source", {
   ...blank,
-  inputs: { report: input, cancel: input, reset: input },
+  inputs: {
+    report: input,
+    cancel: input,
+    reset: input,
+    "@later": later.answer.annotate({ actions: [] }),
+  },
   events: {
     passed: Schema.Struct({ head: Schema.String }),
     canceled: Schema.Struct({}),
@@ -78,13 +97,20 @@ export const packOf = Effect.fnUntraced(function* (
         // Only a pack that asks for one has an init, since an init saves its own journal rows.
         ...(init ? { init: () => init } : {}),
         inputs: {
-          report: ({ head, count }) =>
+          report: ({ head, count, acts = [] }) =>
             Effect.gen(function* () {
+              for (const act of acts) {
+                if (act === "tool") yield* peek({});
+                else if (act === "timer") yield* Process.startTimer("1 second");
+                else yield* later(1);
+              }
               for (let i = 0; i < count; i++) yield* Program.emit(source, "passed", { head });
             }),
           cancel: () => Program.emit(source, "canceled", {}),
           reset: () => Program.emit(source, "fresh", {}),
+          "@later": () => Effect.void,
         },
+        timeout: () => Effect.void,
       }),
     }),
     native(
@@ -178,7 +204,17 @@ export const saves = (rows: readonly Entry[]) =>
     ];
   });
 export const stream = ({ name, id }: { name: string; id: string }) => "journal/" + name + "#" + id;
-export const message = (_tag: string, head: string, count = 1) => ({ _tag, data: { head, count } });
+export const message = (_tag: string, head: string, count = 1, acts: readonly Act[] = []) => ({
+  _tag,
+  data: { head, count, ...(acts.length && { acts }) },
+});
+/** The answers of a process that are saved and that no row says are applied. */
+export const unapplied = (rows: readonly Entry[]) => {
+  const over = new Set(
+    rows.flatMap(({ body }) => (Schema.is(applied)(body) ? [body.record.sourceId] : [])),
+  );
+  return rows.filter(({ body }) => Schema.is(success)(body) && !over.has(body.record.id));
+};
 
 /**
  * Look until something is there, and answer it. A look may wait for a signature or a hash. Those take real time, which neither a yield nor the
@@ -387,9 +423,12 @@ export const setup = Effect.fnUntraced(function* (
       head: string,
       count = 1,
       input = "report",
+      acts: readonly Act[] = [],
     ) {
       const source = children[slot]!;
-      const answer = yield* f.run(p.submit(source, delivery(key), message(input, head, count)));
+      const answer = yield* f.run(
+        p.submit(source, delivery(key), message(input, head, count, acts)),
+      );
       expect(answer._tag).toBe("accepted");
       const history = yield* appliedAnswer(stream(source), key);
       return history.find(
