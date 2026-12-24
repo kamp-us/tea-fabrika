@@ -24,6 +24,21 @@ export const json = <A>(schema: State.Codec<A>): Schema.Codec<A, Schema.Json> =>
   return made;
 };
 
+/** What a declaration stores: its version and the JSON shape of its schema. Two declarations with one shape are one state. */
+const shapes = new WeakMap<object, string>();
+const shape = (state: State.Any): string => {
+  const found = shapes.get(state);
+  if (found !== undefined) return found;
+  let made = `${state.version}`;
+  try {
+    made += JSON.stringify(Schema.toJsonSchemaDocument(state.schema));
+  } catch {
+    made += "?";
+  }
+  shapes.set(state, made);
+  return made;
+};
+
 export class Buffer extends Context.Service<Buffer, StepBuffer>()("lab/service/Buffer") {}
 
 /** Runs against the buffer of the step around it. The public types say which code has one. */
@@ -61,7 +76,7 @@ export class StepBuffer {
   private claim(state: State.Any): void {
     const owner = this.on.claims.get(state.name);
     if (owner === undefined) this.on.claims.set(state.name, state);
-    else if (owner !== state) throw new Duplicate(state.name);
+    else if (owner !== state && shape(owner) !== shape(state)) throw new Duplicate(state.name);
   }
 
   /** The saved form a name has now: what this step put there, else what is stored. */

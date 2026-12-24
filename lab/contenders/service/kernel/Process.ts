@@ -117,6 +117,9 @@ export const make = <P extends Program.Any, R>(
     if (model.program !== undefined && !names.includes(model.program))
       return yield* new WrongProgram({ process: id, saved: model.program, opened: program.name });
     if (model.program !== program.name) yield* append({ _tag: "process", program: program.name });
+    const retired = program.retired.filter((name) => model.states.has(name));
+    if (retired.length > 0)
+      yield* append({ _tag: "step", writes: Object.fromEntries(retired.map((name) => [name, null])), events: [] });
     yield* catchUp;
 
     const buffer = (writable: boolean, input?: string) =>

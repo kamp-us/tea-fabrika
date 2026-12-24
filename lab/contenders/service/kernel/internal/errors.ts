@@ -24,12 +24,12 @@ export class Unreadable extends Error {
   }
 }
 
-/** Two different declarations use one name in one process. */
+/** Two declarations with different shapes use one name in one process. */
 export class Duplicate extends Error {
   readonly _tag = "Duplicate";
   readonly state: string;
   constructor(state: string) {
-    super(`two different states are named "${state}"`);
+    super(`two states with different shapes are named "${state}"`);
     this.state = state;
   }
 }

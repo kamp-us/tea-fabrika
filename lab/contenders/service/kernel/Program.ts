@@ -14,6 +14,8 @@ export interface Program<Name extends string, Inputs extends Fields, Events exte
   readonly error: State.Codec<E>;
   /** Names this program had before. A process made under one of them opens. */
   readonly formerly: ReadonlyArray<string>;
+  /** Names of states this program no longer has. What is stored under them is taken out when a process opens. */
+  readonly retired: ReadonlyArray<string>;
   /** Says an event. It is kept, in order, when the step ends well. */
   readonly say: <K extends keyof Events & string>(
     name: K,
@@ -39,6 +41,7 @@ export const make = <
     readonly events: Events;
     readonly error?: ErrorSchema;
     readonly formerly?: ReadonlyArray<string>;
+    readonly retired?: ReadonlyArray<string>;
   },
 ): Program<Name, Inputs, Events, ErrorSchema["Type"]> => ({
   name,
@@ -46,6 +49,7 @@ export const make = <
   events: options.events,
   error: options.error ?? Schema.Never,
   formerly: options.formerly ?? [],
+  retired: options.retired ?? [],
   say: (event, payload) =>
     inStep((buffer) =>
       Schema.encodeEffect(json(options.events[event] as State.Codec<unknown>))(payload).pipe(
