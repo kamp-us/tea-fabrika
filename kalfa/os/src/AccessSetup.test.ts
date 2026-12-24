@@ -24,6 +24,8 @@ import {
   worlds,
 } from "./AccessFile.test-support.ts";
 import { applyAccess } from "./AccessSetup.ts";
+import { agentRooms } from "./AgentRoom.ts";
+import { Tree, TreeChange } from "./index.ts";
 import { lines } from "./ProjectLines.ts";
 import { draws, fixture } from "./Tree.test-support.ts";
 import { ProgramVersion } from "./version.ts";
@@ -329,6 +331,64 @@ it.effect.prop(
       const { rooms } = yield* (yield* f.browser()).open("/users");
       expect(rooms.map(({ id }) => id)).toEqual([]);
       expect((yield* f.held).slice(0, private_.length)).toEqual(private_);
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "F3 property: files that rename rooms leave every room under /users/ its path, and cannot take the id of one",
+  { world: worlds, id: draws.id, word: draws.word },
+  ({ world, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* lab({ ...draw, order: true });
+      const { helper } = f.people;
+      const summoned = agentRooms(f.ledger, { project: f.project, sender: f.host });
+      const id = yield* summoned(helper);
+      const home = "/users/" + f.member;
+      /** The id at each path, by its own person's reads. */
+      const theirs = Effect.gen(function* () {
+        const tree = yield* f.browser([f.guest]);
+        const ids: Record<string, string> = {};
+        for (const path of [home, home + "/agents", home + "/agents/helper"])
+          ids[path] = (yield* tree.open(path)).read.room;
+        return ids;
+      });
+      const before = yield* theirs;
+      expect(before[home + "/agents/helper"]).toBe(id);
+      // The first two are side by side, so every world has rooms that trade names.
+      const [first] = world.rooms;
+      const beside = { ...first!, under: 0 };
+      const old = planOf({ ...world, rooms: [beside, beside, ...world.rooms.slice(1)] });
+      const traded = good(old, { what: "renames", next: world });
+      yield* f.apply(textOf(rowsOf(old, f.people)));
+      const saved = yield* f.held;
+      const rows = rowsOf(traded, f.people);
+      for (const taken of Object.values(before)) {
+        const claimed = rows.concat(
+          { key: "x", text: "[[access.rooms]]" },
+          { key: "x.id", text: `id = "${taken}"` },
+          { key: "x.path", text: 'path = "/public/x"' },
+          { key: "x.follows", text: "follows = true" },
+        );
+        expect(refusal(yield* Effect.result(f.apply(textOf(claimed), { n: 2 }))), taken).toContain(
+          "This id is taken",
+        );
+        expect(yield* f.held, taken).toEqual(saved);
+      }
+      yield* f.apply(textOf(rows), { n: 2 });
+      expect(yield* summoned(helper)).toBe(id);
+      expect(yield* theirs).toEqual(before);
+      expect(yield* f.seen(traded)).toEqual(modeled(traded));
+      const renamed = (yield* f.held).flatMap(({ stream, body }) =>
+        stream === Tree.stream && Schema.is(TreeChange)(body) && body._tag === "renamed"
+          ? [body.room]
+          : [],
+      );
+      expect(new Set(renamed)).toEqual(
+        new Set(
+          traded.rooms.flatMap((room, at) => (room.name === old.rooms[at]!.name ? [] : [room.id])),
+        ),
+      );
     }),
   depth,
 );

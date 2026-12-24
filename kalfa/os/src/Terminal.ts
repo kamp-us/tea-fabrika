@@ -646,7 +646,8 @@ export const inTerminal = Effect.fnUntraced(function* (
     room: pin.room,
     label: path.split("/").at(-1) || "/",
     reader: identity(pin),
-    destination: pin.room,
+    // The prompt reads this once. A rename under /users/ needs a prompt that can follow it first (4728).
+    destination: path.startsWith("/users/") ? path : pin.room,
     ...(inspect ? { inspect: (job?: string) => Effect.map(inspect(job), requests) } : {}),
     readPosts,
     senders: [senders[0]!, ...senders.slice(1)],
