@@ -202,6 +202,9 @@ const bad: Record<string, (world: World) => Promise<Partial<Given>>> = {
   "for an image that is given with another digest": async () => ({
     image: `made-up/chat:1@${OTHER}`,
   }),
+  "for an image whose name the tool would read as an option": async () => ({
+    image: `--privileged@${DIGEST}`,
+  }),
   "in a tree with a file that changed": async ({ at }) => {
     await appendFile(at("tree/file"), "more\n");
     return {};
@@ -320,7 +323,9 @@ for (const [what, [act, ended, name = two]] of Object.entries(surprises))
     const { given, started, folder, record } = await setup([one, name, four], { [name]: act });
     expect(await attempt(given)).toBe(ended);
     expect(await started()).toStrictEqual([[one], [name]]);
-    expect((await record()).slice(-2)).toMatchObject([
+    // A container that broke is deleted by name too, and has a line for that in between.
+    const lines = (await record()).filter(({ event }) => event !== "container deleted");
+    expect(lines.slice(-2)).toMatchObject([
       { event: "case ended", case: name, outcome: ended },
       { event: "attempt ended", outcome: ended },
     ]);
