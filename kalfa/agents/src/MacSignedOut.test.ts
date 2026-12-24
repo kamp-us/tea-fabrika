@@ -1,0 +1,232 @@
+// A harness that says it is signed out before a turn was admitted: the project hears that once, under the request's own name, and
+// nothing else is told as that (ticket 4710). The harness is a script on the wire, and nothing here has a login.
+import { expect, it } from "@effect/vitest";
+import { Refused } from "@kalfa/container";
+import { Effect, Schema } from "effect";
+
+import { NoSession, SignedOut } from "./index.ts";
+import { minute } from "./MacApart.test-support.ts";
+import { type Mentioned, mentions, speak } from "./MacMention.test-support.ts";
+import type { Wire } from "./Peer.test-support.ts";
+import { inputs, runs, services } from "./Program.test-support.ts";
+import { reach } from "./ProgramTurn.test-support.ts";
+import { rest } from "./ProgramTurnStart.test-support.ts";
+
+/** What the project is told. The line under a post is written from it. */
+const SIGNED_OUT = "The agent did not start: it is not signed in to Claude.";
+
+/** How the harness answers one call. Without one it works, as a harness that is signed in does. */
+type Answers = Partial<Record<string, (wire: Wire) => void>>;
+const works = (remote: string): Required<Answers> => ({
+  initialize: (wire) =>
+    wire.respond({
+      protocolVersion: 1,
+      agentCapabilities: { auth: { status: {} }, sessionCapabilities: { resume: {} } },
+    }),
+  "auth/status": (wire) => wire.respond({ state: "authenticated" }),
+  "session/new": (wire) => wire.respond({ sessionId: remote }),
+  "session/resume": (wire) => wire.respond({}),
+  "session/prompt": (wire) => speak(wire, "I heard you"),
+});
+/** The two ways a harness says it before any prompt: when it is asked, and by refusing the session. */
+const signedOut = {
+  "when asked": {
+    "auth/status": (wire) => wire.respond({ state: "unauthenticated" }),
+  },
+  "by refusing the session": {
+    "session/new": (wire) => wire.reject(-32000),
+    "session/resume": (wire) => wire.reject(-32000),
+  },
+} as const satisfies Record<string, Answers>;
+const How = Schema.Literals(["when asked", "by refusing the session"]);
+
+/** A project with a mention, and a harness whose answers a law changes between two of them. */
+const scene = Effect.fnUntraced(function* (draw: Parameters<typeof mentions>[0]) {
+  const now: { answers: Answers } = { answers: {} };
+  const f: Mentioned = yield* mentions(
+    draw,
+    Array.from({ length: 60 }, () => (wire: Wire) => {
+      const { method } = f.p.calls.at(-1)!;
+      (now.answers[method] ?? works(f.p.remote)[method]!)(wire);
+    }),
+  );
+  return { f, now };
+});
+/** The next agents process. It takes up the book first, and then gets what the step still asks. */
+const next = Effect.fnUntraced(function* (f: Mentioned) {
+  const life = yield* f.life();
+  yield* life.host.takeUp;
+  yield* rest;
+  yield* life.moved;
+  yield* minute;
+  return life;
+});
+/** What this computer's own log was told. */
+const heard = (f: Mentioned) =>
+  f.errors.flatMap((cause) =>
+    cause.reasons.flatMap((reason) =>
+      reason._tag === "Fail" ? [reason.error] : reason._tag === "Die" ? [reason.defect] : [],
+    ),
+  );
+const SignedOutHeard = Schema.is(SignedOut);
+const asked = (f: Mentioned, method: string) => f.p.calls.filter((c) => c.method === method).length;
+
+it.effect.prop(
+  "a mention of a signed-out agent at its first start tells the project once, under its own name, and runs once it is signed in",
+  { ...inputs, how: How },
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, now } = yield* scene(draw);
+      now.answers = signedOut[draw.how];
+      const post = yield* f.mention("first");
+      yield* minute;
+      yield* minute;
+      expect(f.door.told).toEqual([{ reference: f.turnOf(post), why: SIGNED_OUT }]);
+      expect(new Set(f.answers(post))).toEqual(new Set(["refused"]));
+      expect(f.prompts()).toBe(0);
+      expect(heard(f).filter(SignedOutHeard)).toMatchObject([{ beforeTurn: true }]);
+      now.answers = {};
+      const again = yield* f.mention("again");
+      yield* minute;
+      expect(f.answers(again)).toEqual(["ended"]);
+      // The first question is over, and never runs by itself.
+      expect(f.texts()).toHaveLength(1);
+      expect(f.door.told).toHaveLength(1);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+it.effect.prop(
+  "a mention whose session is opened again by a signed-out agent tells the project once, and the talk goes on once signed in",
+  { ...inputs, how: How, lost: Schema.Literals(["restarted", "the idle connection dropped"]) },
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, now } = yield* scene(draw);
+      const old = yield* f.life();
+      yield* f.mention("before");
+      yield* minute;
+      if (draw.lost === "restarted") {
+        old.end();
+        yield* next(f);
+      } else {
+        f.job.wires.at(-1)!.respond("eof");
+        yield* rest;
+      }
+      now.answers = signedOut[draw.how];
+      const post = yield* f.mention("signed out");
+      yield* minute;
+      yield* minute;
+      expect(f.door.told).toEqual([{ reference: f.turnOf(post), why: SIGNED_OUT }]);
+      expect(new Set(f.answers(post))).toEqual(new Set(["refused"]));
+      expect(heard(f).filter(SignedOutHeard)).toMatchObject([{ beforeTurn: true }]);
+      now.answers = {};
+      const again = yield* f.mention("again");
+      yield* minute;
+      expect(f.answers(again)).toEqual(["ended"]);
+      expect(asked(f, "session/new")).toBe(1);
+      expect(f.texts()).toHaveLength(2);
+      expect(f.door.told).toHaveLength(1);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+/** Each other way a mention ends with no start or no answer. */
+const others: Readonly<Record<string, (scene: Effect.Success<ReturnType<typeof scene>>) => void>> =
+  {
+    ...Object.fromEntries(
+      Refused.fields.reason.literals.map((reason) => [
+        "the container is refused: " + reason,
+        ({ f }: Effect.Success<ReturnType<typeof scene>>) => {
+          f.parts.at = (moment) =>
+            moment === "before open" ? new Refused({ reason, detail: "private" }) : Effect.void;
+        },
+      ]),
+    ),
+    "no files": ({ f }) => {
+      f.parts.fill = () => Effect.fail(new NoSession());
+    },
+    "access lost": ({ f }) => {
+      f.door.people = (_, usual) => ({ ...usual, payer: f.other });
+    },
+    "the harness says nothing readable": ({ now }) => {
+      now.answers = { initialize: (wire) => wire.respond({ protocolVersion: "none" }) };
+    },
+    "the harness ends at its start": ({ now }) => {
+      now.answers = { initialize: (wire) => wire.respond("eof") };
+    },
+    "the harness ends at the session": ({ now }) => {
+      now.answers = { "session/new": (wire) => wire.respond("eof") };
+    },
+    "the harness refuses the session for another reason": ({ now }) => {
+      now.answers = { "session/new": (wire) => wire.reject(-32603) };
+    },
+    "the login ends in the middle of the turn": ({ now }) => {
+      now.answers = { "session/prompt": (wire) => wire.reject(-32000) };
+    },
+    "the harness ends in the middle of the turn": ({ now }) => {
+      now.answers = { "session/prompt": (wire) => wire.respond("eof") };
+    },
+  };
+
+for (const [name, breaks] of Object.entries(others))
+  it.effect.prop(
+    "nothing but a signed-out answer before a turn is told as one: " + name,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const made = yield* scene(draw);
+        const { f } = made;
+        breaks(made);
+        yield* f.mention("asked");
+        yield* minute;
+        yield* minute;
+        expect(f.door.told.filter(({ why }) => why === SIGNED_OUT)).toEqual([]);
+        expect(heard(f).filter((e) => SignedOutHeard(e) && "beforeTurn" in e)).toEqual([]);
+      }).pipe(Effect.provide(services)),
+    { arbitrary: { runs: 2 } },
+  );
+
+it.effect.prop(
+  "after a login that ended in the middle of a turn, the next mention is told as signed out",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, now } = yield* scene(draw);
+      now.answers = { "session/prompt": (wire) => wire.reject(-32000) };
+      const cut = yield* f.mention("cut");
+      yield* reach("the prompt", () => asked(f, "session/prompt") > 0);
+      yield* minute;
+      expect(f.door.told).toEqual([]);
+      now.answers = signedOut["when asked"];
+      const later = yield* f.mention("later");
+      yield* minute;
+      expect(f.door.told).toEqual([{ reference: f.turnOf(later), why: SIGNED_OUT }]);
+      expect(f.answers(cut)).not.toContain("refused");
+      expect(new Set(f.answers(later))).toEqual(new Set(["refused"]));
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+it.effect.prop(
+  "a project that is gone between the two calls gets the refusal once it is back, and no harness is asked again",
+  { ...inputs, how: How, sentence: Schema.Literals(["arrived", "did not arrive"]) },
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, now } = yield* scene(draw);
+      now.answers = signedOut[draw.how];
+      if (draw.sentence === "did not arrive") f.door.lose = 1;
+      let away = true;
+      f.door.lost = ({ what }) => (away && what === "send" ? "away" : undefined);
+      const post = yield* f.mention("asked");
+      yield* minute;
+      expect(f.answers(post)).toEqual([]);
+      const calls = f.p.calls.length;
+      away = false;
+      yield* minute;
+      yield* minute;
+      expect(f.answers(post)).toEqual(["refused"]);
+      expect(f.p.calls).toHaveLength(calls);
+      expect(f.door.told).toHaveLength(draw.sentence === "arrived" ? 1 : 0);
+    }).pipe(Effect.provide(services)),
+  runs,
+);

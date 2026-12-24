@@ -2,6 +2,7 @@
 // The project behind it is a stand-in: a Ledger in memory and an open that the law ends.
 import { expect, it } from "@effect/vitest";
 import { NoSession } from "@kalfa/agents";
+import * as Mac from "@kalfa/agents/mac";
 import * as Agent from "@kalfa/agents/program";
 import { AgentId, AgentName, HumanId } from "@kalfa/identity";
 import { EntryId, Ledger } from "@kalfa/ledger";
@@ -473,4 +474,27 @@ it.live.prop(
       );
     }).pipe(Effect.scoped, Effect.provide(layer)),
   { arbitrary: { runs: 8 } },
+);
+
+/** The one no that the line under a post says. */
+const SIGNED_OUT = "The agent did not start: it is not signed in to Claude." as Mac.Sentence;
+
+// Plants: keep every no; keep none; keep it under another name.
+it.live(
+  "H17 of every no of this computer the project keeps the signed-out one alone, under the request's name",
+  () =>
+    Effect.gen(function* () {
+      const kept: string[] = [];
+      const w = yield* world({
+        mentions: {
+          signedOut: (reference: string) => Effect.sync(() => void kept.push(reference)),
+        },
+      });
+      for (const why of Mac.Sentence.literals)
+        if (why !== SIGNED_OUT) yield* w.ask.refuse({ reference: crypto.randomUUID(), why });
+      expect(kept).toEqual([]);
+      const reference = crypto.randomUUID();
+      yield* w.ask.refuse({ reference, why: SIGNED_OUT });
+      expect(kept).toEqual([reference]);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
 );

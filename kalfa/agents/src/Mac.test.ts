@@ -167,7 +167,9 @@ it.effect.prop(
             wire.respond({ sessionId: f.p.remote });
           } else wire.reject(-32000);
           yield* until(() => f.errors.length > 0 || f.replies.length > 0);
-          expect(f.refusals).toContain("access");
+          expect(f.refusals).toContain(
+            revoked ? "access" : "The agent did not start: it is not signed in to Claude.",
+          );
           expect(f.jobs.flatMap((j) => j.p.started)).toEqual([f.job.home.folder]);
           expect(f.p.calls).toHaveLength(2);
           expect(f.replies.every((r) => r.outcome === "refused")).toBe(true);

@@ -1,6 +1,6 @@
 // What the agents process says of a trouble, and that nothing of a prompt gets into it (ticket 4422).
 import { expect, it } from "@effect/vitest";
-import { NoSession } from "@kalfa/agents";
+import { NoSession, SignedOut } from "@kalfa/agents";
 import { AgentsUnavailable, UnknownTurn } from "@kalfa/agents/ledger";
 import { Refused } from "@kalfa/container";
 import { Unreachable } from "@kalfa/ledger";
@@ -104,6 +104,29 @@ it.effect(
           ],
         );
       }
+    }),
+);
+
+/** What the person who runs the agents process reads of a question that a signed-out agent did not take. */
+const SIGNED_OUT =
+  "An agent is not signed in to Claude, so it did not answer. This question is not tried again.";
+const FAILED =
+  "Something failed in the agents process. A prompt that waits is tried again by itself. If this line comes back, start the agents process again.";
+
+// Plants: say it of every signed-out answer; say of a signed-out one that it is tried again; say it each time.
+it.effect(
+  "a harness signed out before a turn has a line of its own, and one in a turn has not",
+  () =>
+    Effect.gen(function* () {
+      const signedOut = heard();
+      const before = new SignedOut({ beforeTurn: true });
+      yield* signedOut.says.failure(Cause.fail(before));
+      yield* signedOut.says.failure(Cause.die(before));
+      expect(signedOut.said).toEqual([SIGNED_OUT]);
+      // The login ended while the turn ran. That line is the one of any failure.
+      const inTurn = heard();
+      yield* inTurn.says.failure(Cause.fail(new SignedOut()));
+      expect(inTurn.said).toEqual([FAILED]);
     }),
 );
 

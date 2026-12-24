@@ -160,7 +160,12 @@ export const talk = Effect.fnUntraced(function* (draw: Parameters<typeof setup>[
     return turn;
   });
   /** A reader of the project's posts, who also gets the state of each turn. */
-  const reader = Effect.fnUntraced(function* (chain: Chain = [f.guest], pageRows?: number) {
+  const reader = Effect.fnUntraced(function* (
+    chain: Chain = [f.guest],
+    pageRows?: number,
+    /** How the turns stand, for a law whose project was opened again. */
+    states = turns.states,
+  ) {
     const made = yield* f.install(chain);
     const { client, joined } = projectPosts(
       made.runner,
@@ -172,7 +177,7 @@ export const talk = Effect.fnUntraced(function* (draw: Parameters<typeof setup>[
       f.rooms,
       undefined,
       pageRows,
-      turns.states,
+      states,
     );
     const pull = Effect.fnUntraced(function* (
       kind: "history" | "personal",

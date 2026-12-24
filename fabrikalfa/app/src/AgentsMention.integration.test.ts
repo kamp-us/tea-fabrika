@@ -19,6 +19,7 @@ import { ChildProcessSpawner } from "effect/process";
 import { Socket, SocketServer } from "effect/socket";
 
 import { sockets } from "./AgentsCalls.ts";
+import { saying } from "./AgentsLines.ts";
 import { agentsProcess } from "./AgentsProcess.ts";
 import { every } from "./AgentsSocket.test-support.ts";
 import { askAgents, serveProject } from "./AgentsSocket.ts";
@@ -171,4 +172,113 @@ it.live.prop(
       ),
     ),
   { arbitrary: { runs: runsFor({ fast: 10, full: 60 }) } },
+);
+
+it.live.prop(
+  "Q6 over the sockets: a signed-out agent is told to the project by the mention's own name and said once, with no paid turn",
+  {
+    given: every.issue,
+    allowed,
+    agent: Arbitrary.schema(Mac.Summoned),
+    handOff: Arbitrary.schema(Schema.Struct({ token, turn })),
+    n: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000_000 })),
+  },
+  ({ given, allowed, agent: drawn, handOff, n }) =>
+    Effect.gen(function* () {
+      const folder = yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const path = mkdtempSync(join(tmpdir(), "signed-out-"));
+          chmodSync(path, 0o700);
+          return path;
+        }),
+        (path) => Effect.sync(() => rmSync(path, { recursive: true, force: true })),
+      );
+      yield* Effect.acquireRelease(
+        Effect.sync(() => process.umask(0o077)),
+        (old) => Effect.sync(() => process.umask(old)),
+      );
+      const { origin: drew } = given.input as { readonly origin: Agent.Origin };
+      const origin = { ...drew, work: { ...drew.work, role: "mention", job: "mention" } };
+      const summoned: Mac.Summoned = {
+        request: { ...drawn.request, harness: "first", model: none, effort: none },
+        started: { ...drawn.started, id: origin.start },
+        life: "up",
+      };
+      const reference = SecureRandom.uuidV4Unsafe();
+      const heard: string[] = [];
+      const refused: unknown[] = [];
+      const sent: unknown[] = [];
+      const said: string[] = [];
+      const away = () => Effect.fail("away");
+      yield* serveProject(
+        {
+          admit: () => Effect.sync(() => (heard.push("admit"), Agent.Decision.cases.yes.make({}))),
+          changed: () => Effect.never,
+          record: () => Effect.void,
+          words: () => Effect.sync(() => (heard.push("words"), "words")),
+          lookup: (input) => Effect.succeed({ ...input, ...origin }),
+          allowed: () => Effect.succeed(allowed as never),
+          summoned: () => Effect.succeed(Option.some(summoned)),
+          refuse: (told) => Effect.sync(() => void refused.push(told)),
+          files: away,
+          send: ({ message }) => Effect.sync(() => sent.push(message) > 0),
+        },
+        () => Effect.void,
+      ).pipe(
+        Effect.provideServiceEffect(SocketServer.SocketServer, listen(folder, sockets.project)),
+      );
+      const agent = peer(n, [
+        { protocolVersion: 1, agentCapabilities: { auth: { status: {} } } },
+        { state: "unauthenticated" },
+      ]);
+      const says = saying((_state, { say }) => Effect.sync(() => void said.push(say)));
+      yield* agentsProcess(
+        folder,
+        {
+          containers: computer().process(),
+          spec: { image },
+          fill: () => () => Effect.void,
+          unpublished: () => Effect.succeed("unread"),
+          harnesses: { first: { harness: agent.row } },
+        },
+        {
+          failure: says.failure,
+          other: Effect.die("another build"),
+          away: Effect.void,
+          stuck: Effect.void,
+          waits: { cancel: "1 second", cost: "1 second" },
+        },
+      );
+      const ask = yield* askAgents(Effect.void).pipe(
+        Effect.provideServiceEffect(Socket.Socket, dial(folder, sockets.agents)),
+      );
+      yield* ask.mention({ reference, origin, text: "You were mentioned." });
+      const { token, turn } = handOff;
+      yield* ask.call({
+        _tag: "prompt",
+        agent: origin.work.agent,
+        reference,
+        token,
+        turn: turn as Agent.Reply["turn"],
+        delivery: reference as Agent.Reply["delivery"],
+      });
+      yield* Effect.sync(() => sent.length).pipe(
+        Effect.repeat({ until: (all) => all > 0, schedule: Schedule.spaced("20 millis") }),
+      );
+      expect(refused).toEqual([
+        { reference, why: "The agent did not start: it is not signed in to Claude." },
+      ]);
+      expect(said).toEqual([
+        "An agent is not signed in to Claude, so it did not answer. This question is not tried again.",
+      ]);
+      expect(heard).toEqual([]);
+      expect(agent.calls.filter(({ method }) => method.startsWith("session/"))).toEqual([]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provideService(
+        ChildProcessSpawner.ChildProcessSpawner,
+        ChildProcessSpawner.make(() => Effect.die("no program runs here")),
+      ),
+    ),
+  { arbitrary: { runs: 2 } },
 );
