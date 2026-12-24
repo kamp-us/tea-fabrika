@@ -20,6 +20,7 @@ import {
   notice,
   small,
   large,
+  unsized,
   key,
   type,
   clear,
@@ -276,8 +277,10 @@ it.effect.prop(
               yield* s.show(item);
             }
             const printed = yield* s.until("wide-");
-            expect(cells(printed, size.columns).lines).toHaveLength(1);
-            expect(strip(printed)).toContain(name);
+            const [start, ...rest] = cells(printed, size.columns).lines.map(strip);
+            for (const line of rest) expect(line).toMatch(/^ {2,}│ {2}/u);
+            const whole = start! + rest.map((line) => line.replace(/^ +│ {2}/u, "")).join("");
+            expect(whole.split(name)).toHaveLength(3);
             if (first) check(printed);
             else yield* resize;
           }
@@ -363,7 +366,11 @@ it.effect.prop(
         rows.push({ ...notice(result, "why"), _tag: "step", result });
       const outputs: string[][] = [];
       for (const canColor of [false, true]) {
-        const s = yield* open(undefined, { canPrompt: canColor, canColor });
+        const s = yield* open(undefined, {
+          canPrompt: canColor,
+          canColor,
+          size: canColor ? large : unsized,
+        });
         yield* s.show(...rows, notice("finish"));
         yield* s.until("finish");
         const lines = s.output
@@ -415,7 +422,7 @@ it.effect.prop(
   { name: identifier, whole: Schema.Boolean },
   ({ name, whole }) =>
     Effect.gen(function* () {
-      const s = yield* open(undefined, { canPrompt: true, canColor: true });
+      const s = yield* open(undefined, { canColor: true, size: large });
       const row = { ...notice("a", (whole ? "failed " : "") + "tests"), _tag: "step" } as const;
       yield* s.show({ ...row, result: "failed", step: name }, notice("finish"));
       yield* s.until("finish");
@@ -881,7 +888,8 @@ it.effect.prop(
   ({ name }) =>
     Effect.gen(function* () {
       for (const canPrompt of [true, false]) {
-        const s = yield* open(undefined, { reader: "a", canPrompt, canColor: true });
+        const size = canPrompt ? { columns: 100, rows: 12 } : unsized;
+        const s = yield* open(undefined, { reader: "a", canPrompt, canColor: true, size });
         const row = {
           ...room,
           at: 0,
@@ -912,7 +920,7 @@ it.effect.prop(
         expect(bytes.split(received.text)).toHaveLength(2);
         expect(bytes.split(hidden.text)).toHaveLength(2);
         if (canPrompt) {
-          expect(cells(frame, 36)).toMatchObject({ line: "land-7> draft", cursor: 12 });
+          expect(cells(frame, 100)).toMatchObject({ line: "land-7> draft", cursor: 12 });
           yield* s.send(back);
           const history = strip(yield* s.until("barrier"));
           expect(history).not.toContain(received.text);

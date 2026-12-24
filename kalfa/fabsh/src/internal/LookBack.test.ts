@@ -10,22 +10,28 @@ import { lookBack, type Selection } from "./LookBack.ts";
 const depth = { arbitrary: { runs: runsFor({ fast: 150, full: 1000 }) } };
 const width = CliOutput.displayWidth;
 
-// The cells left on a real screen after a clear, with its own wrapping and scrolling.
+// The cells left on a real screen after a clear, with its own wrapping and scrolling. With its wrapping
+// off, what comes after the last column is written over that column.
 function visible(bytes: string, columns: number, rows: number) {
   const grid: string[][] = [[]];
   let used = 0;
+  let wraps = true;
   const line = () => {
     grid.push([]);
     if (grid.length > rows) grid.shift();
     used = 0;
   };
-  for (const token of bytes.match(/\p{Cc}\[[\d;]*m|\r\n|\P{Cc}+/gu) ?? []) {
+  for (const token of bytes.match(/\p{Cc}\[[?\d;]*[mhl]|\r\n|\P{Cc}+/gu) ?? []) {
     if (token === "\r\n") line();
+    else if (/\?7[hl]$/u.test(token)) wraps = token.endsWith("h");
     else if (!token.startsWith("\x1b"))
       for (const char of graphemes(token)) {
         const n = width(char);
         if (n > columns) continue;
-        if (used + n > columns) line();
+        if (used + n > columns) {
+          if (wraps) line();
+          else used -= width(grid.at(-1)!.pop() ?? "");
+        }
         grid.at(-1)!.push(char);
         used += n;
       }
@@ -41,6 +47,7 @@ type Shape = {
   length: number;
   wide: boolean;
   color: boolean;
+  breaks: boolean;
   detail: number;
 };
 const boolean = Arbitrary.schema(Schema.Boolean);
@@ -50,6 +57,7 @@ const shapes = Arbitrary.array(
     length: integer(1, 45),
     wide: boolean,
     color: boolean,
+    breaks: boolean,
     detail: integer(0, 6),
   }),
   { minLength: 1, maxLength: 6 },
@@ -61,12 +69,15 @@ function build() {
   const log: Printed[] = [];
   const posts: Post[] = [];
   let next = 0;
-  const add = ({ kind, length, wide, color, detail }: Shape) => {
+  const add = ({ kind, length, wide, color, breaks, detail }: Shape) => {
     const index = log.length;
     const chars = Array.from({ length }, () =>
       String.fromCodePoint((wide ? 0x4e00 : 0x100) + next++),
     );
-    const text = chars.join("");
+    // Every fifth character starts a line, and every tenth leaves a blank one before it.
+    const text = chars
+      .map((char, i) => (breaks && i && i % 5 === 0 ? (i % 10 ? "\n" : "\n\n") : "") + char)
+      .join("");
     // A report repeats the id of its post, and is no evidence for it.
     const previous = kind === "report" ? posts.at(-1) : undefined;
     const id = previous?.id ?? "row:" + index;
@@ -79,7 +90,7 @@ function build() {
       ...(kind === "post" ? { source: "#" + text, post: true } : {}),
       ...(kind === "report" ? { post: true } : {}),
     };
-    log.push({ display: "10:00  " + name + "  #  " + text, selection });
+    log.push({ drawn: { head: "10:00  " + name + "  #  ", text }, selection });
     if (kind === "post") posts.push({ id, chars, index });
   };
   return { log, posts, add };
@@ -157,7 +168,7 @@ it.prop(
         if (id) removed.add(id);
         for (const row of log)
           if (row.selection?.id === id) {
-            row.display = "";
+            delete row.drawn;
             delete row.selection;
           }
       } else if (step.act === "resize") size = { columns: step.columns, rows: step.rows };
@@ -255,7 +266,7 @@ it.prop(
       const views = parts();
       for (const cells of views) for (const char of cells) shown.add(char);
       // The last part ends with the last words of the row, and is never empty.
-      expect(views.at(-1)).toContain(graphemes(log[i]!.display).at(-1));
+      expect(views.at(-1)).toContain(graphemes(log[i]!.drawn!.text).at(-1));
       if (i === 0) break;
       look.move({ _tag: pageUp ? "history" : "up" }, Math.max(1, size.rows - (lead.length || 2)));
       const at = log.findIndex((row) => row.selection === look.selected());
@@ -277,17 +288,20 @@ it.prop(
 );
 
 it.prop(
-  "U3 a post that wraps past the view starts at its first words and needs its other parts",
+  "U3 a post that goes on past the view starts at its first words and needs its other parts",
   {
     length: integer(80, 200),
-    columns: integer(20, 40),
+    window: integer(20, 40),
     rows: integer(3, 6),
     wide: boolean,
+    breaks: boolean,
     one: boolean,
   },
-  ({ length, columns, rows, wide, one }) => {
+  ({ length, window, rows, wide, breaks, one }) => {
+    // In a narrow window a short first line can start under the name, and one line then holds no words.
+    const columns = breaks ? Math.max(30, window) : window;
     const { log, posts, add } = build();
-    add({ kind: "post", length, wide, color: false, detail: 0 });
+    add({ kind: "post", length, wide, color: false, breaks, detail: 0 });
     const look = lookBack(log);
     look.open(1);
     const [post] = posts;
@@ -313,7 +327,10 @@ it.prop(
 
 it("U3 scenario: a screen one cell wide cannot show 界, and a wider one can", () => {
   const look = lookBack([
-    { display: "Ada # a界", selection: { id: "one", text: "#a界", source: "#a界", post: true } },
+    {
+      drawn: { head: "Ada # ", text: "a界" },
+      selection: { id: "one", text: "#a界", source: "#a界", post: true },
+    },
   ]);
   look.open(1);
   const paint = (columns: number) => {
@@ -337,7 +354,7 @@ it("U3 scenario: a screen one cell wide cannot show 界, and a wider one can", (
 it("U3 scenario: details that take the whole view hide the older posts, which do not count", () => {
   const { log, add } = build();
   for (const detail of [0, 0, 5])
-    add({ kind: "post", length: 3, wide: false, color: false, detail });
+    add({ kind: "post", length: 3, wide: false, color: false, breaks: false, detail });
   const look = lookBack(log);
   look.open(3);
   const paint = () =>

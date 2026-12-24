@@ -20,10 +20,7 @@ import { type Role, type RoleBriefs, Version } from "./RoleBriefs.ts";
 import { strict, TicketFailure, unavailable } from "./TicketHistory.ts";
 
 const Target = { repository: RepositoryPath.RepositoryPath, branch: Ref.BranchName };
-/**
- * What `ask` is told of a session. `edits` says that there will be work to publish. `roleBrief` is null for an agent that has no role in a job,
- * such as one that was only mentioned in a room.
- */
+/** What `ask` is told of a session. `edits` says that there will be work to publish. `roleBrief` is null for an agent that has no role in a job. */
 const Files = { commit: CommitId, edits: Schema.Boolean, roleBrief: Schema.NullOr(Version) };
 /** The commit of the target branch that a job took the first time it needed the code. */
 const Pinned = Schema.TaggedStruct("pinned", { job: Process.Id, ...Target, commit: CommitId });
@@ -36,13 +33,13 @@ const Taken = Schema.TaggedStruct("role-briefs", {
   builder: Version,
   reviewer: Version,
 });
-/** One session, by every part of what names its home, and the outermost job it works for. */
-export const Session = Schema.TaggedStruct("session", {
-  job: Process.Id,
-  start: Process.Id,
-  work: Agent.Work,
-  ...Files,
-});
+const named = { job: Process.Id, start: Process.Id, work: Agent.Work };
+/** A session that works on a commit. */
+const OnCommit = Schema.TaggedStruct("session", { ...named, ...Files });
+/** One that only answers mentions. It gets an empty folder, which is saved as a fact: a missing row still starts nothing. */
+const Bare = Schema.TaggedStruct("bare-session", named);
+/** One session, by every part of what names its home, and the outermost job it works for. A mention has no job but its agent's own process. */
+export const Session = Schema.Union([OnCommit, Bare]);
 export type Session = typeof Session.Type;
 /** Which session a prompt is for, by the prompt's reference. */
 const Prompted = Schema.TaggedStruct("prompt", {
@@ -238,14 +235,17 @@ export const sessionFiles = (append: Append) => {
         Result.gen(function* () {
           const row = yield* sessions.read(tx, id, Agent.key(session));
           const last = (yield* movesOf(tx, id, session)).at(-1);
-          return Option.map(row, (asked) => (last ? { ...asked, commit: last.commit } : asked));
+          return Option.map(row, (asked) =>
+            last && asked._tag === "session" ? { ...asked, commit: last.commit } : asked,
+          );
         }),
       );
     }, Effect.withTracerEnabled(false));
 
     /** The text of the role brief that a session was asked for with, or nothing: it has no such session, or that one has no role. */
     const briefOf = Effect.fnUntraced(function* (session: Named) {
-      const version = Option.getOrUndefined(yield* of(session))?.roleBrief;
+      const found = Option.getOrUndefined(yield* of(session));
+      const version = found?._tag === "session" && found.roleBrief;
       return version ? Option.some(yield* textOf(version)) : Option.none();
     }, Effect.withTracerEnabled(false));
 
@@ -268,7 +268,7 @@ export const sessionFiles = (append: Append) => {
       );
       const { start, work } = origin;
       const row = yield* Schema.decodeUnknownEffect(
-        Session,
+        OnCommit,
         strict,
       )({ _tag: "session", job, start, work, commit, edits, roleBrief }).pipe(
         Effect.mapError((cause) => no("invalid", cause)),
@@ -285,7 +285,7 @@ export const sessionFiles = (append: Append) => {
           return yield* sessions.first(tx, id, row);
         }),
       );
-      const same = edits ? row : { ...row, commit: kept.commit };
+      const same = edits || kept._tag !== "session" ? row : { ...row, commit: kept.commit };
       if (!Equal.equals(kept, same)) return yield* no("denied", "this session has other files");
       return yield* issue(origin, prompt);
     }, Effect.withTracerEnabled(false));
@@ -320,7 +320,7 @@ export const sessionFiles = (append: Append) => {
             before: movesOf(tx, id, session),
           }),
         );
-        if (Option.isNone(asked) || asked.value.edits)
+        if (Option.isNone(asked) || asked.value._tag !== "session" || asked.value.edits)
           return yield* no("denied", "this session keeps its files");
         yield* known(row.commit);
         const last = before.at(-1);
@@ -347,11 +347,39 @@ export const sessionFiles = (append: Append) => {
       const kept = yield* step((tx) => prompts.first(tx, promptId(row.reference), row));
       if (!Equal.equals(kept, row)) return yield* no("denied", "this prompt is another session's");
     }, Effect.withTracerEnabled(false));
+    /** Saves the session of a mention and whose prompt it is, both or neither, before anybody else hears of the prompt. Asked again, it finds them. */
+    const mentioned = Effect.fnUntraced(function* (reference: string, origin: Agent.Origin) {
+      const { start, work } = origin;
+      const session = Bare.make({ _tag: "bare-session", job: start, start, work });
+      const row = Prompted.make({ _tag: "prompt", reference, ...origin });
+      const id = yield* sessionId(session);
+      yield* step((tx) =>
+        Result.gen(function* () {
+          const filled = yield* sessions.read(tx, id, Agent.key(session));
+          const named = yield* prompts.read(tx, promptId(reference), reference);
+          // A no keeps what was written before it, so both are looked at first.
+          if (
+            !Equal.equals(
+              Option.getOrElse(filled, () => session),
+              session,
+            ) ||
+            !Equal.equals(
+              Option.getOrElse(named, () => row),
+              row,
+            )
+          )
+            return yield* Result.fail(no("denied", "another session's"));
+          yield* sessions.first(tx, id, session);
+          yield* prompts.first(tx, promptId(reference), row);
+          return undefined;
+        }),
+      );
+    }, Effect.withTracerEnabled(false));
     /** Whose prompt this is, or nothing when nobody issued it here. */
     const prompted = (reference: string) =>
       step((tx) => prompts.read(tx, promptId(reference), reference)).pipe(
         Effect.withTracerEnabled(false),
       );
-    return { pin, ask, of, move, prompt, prompted, brief, briefOf };
+    return { pin, ask, of, move, prompt, mentioned, prompted, brief, briefOf };
   };
 };

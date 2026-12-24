@@ -23,6 +23,7 @@ import { contextOf } from "./Given.ts";
 import { Script, SendDoor } from "./index.ts";
 import { copy, delivery } from "./node.test-support.ts";
 import { build, native, root as folder, script, version } from "./Pack.test-support.ts";
+import { stepRunnersOf } from "./ProgramRights.test-support.ts";
 import { start } from "./Project.ts";
 import { roomHost, shared } from "./RoomFlow.ts";
 import { id, read } from "./Send.test-support.ts";
@@ -524,6 +525,8 @@ export const lab = Effect.fnUntraced(function* (
         ),
         available: () => state.available,
         authorize: () => true,
+        // The rows are not the subject here, so every script has its own.
+        relationships: stepRunnersOf(installed),
         grants: (_, project, path, actions) =>
           project === f.project && (path === "root" ? actions.join() === "start" : !actions.length),
         supply: (choice, contract) => {

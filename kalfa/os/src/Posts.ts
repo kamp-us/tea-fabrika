@@ -1,6 +1,6 @@
 import { isName, mentions } from "@kalfa/fabsh";
 import { roomAt, type RoomDoor, TreeRefused } from "@kalfa/kernel";
-import type { Ledger, Prefix, Transaction } from "@kalfa/ledger";
+import type { EntryId, Ledger, Prefix, Transaction } from "@kalfa/ledger";
 import { Program, type Process } from "@kalfa/program";
 import { Clock, Effect, Equal, Result, Schema } from "effect";
 
@@ -10,6 +10,7 @@ import { jobRows } from "./JobRows.ts";
 import { membership } from "./Membership.ts";
 import { address, scopeOf } from "./MentionAccess.ts";
 import { projectMentions } from "./Mentions.ts";
+import type { MentionStates } from "./MentionTurns.ts";
 import { oversize } from "./MessageSize.ts";
 import { named } from "./Names.ts";
 import type { Content } from "./PostContent.ts";
@@ -27,7 +28,7 @@ import {
 import { access, proof, reader, type Read } from "./Read.ts";
 import { exportRoom as history } from "./RoomExport.ts";
 import type { Rooms } from "./RoomFlow.ts";
-import { roomClient, roomPage } from "./RoomPages.ts";
+import { isAnswerTo, roomClient, roomPage } from "./RoomPages.ts";
 import {
   type ExportChoice,
   fingerprint,
@@ -82,6 +83,7 @@ export function projectPosts(
   limit?: number,
   /** The most rows of the room that one page covers. */
   pageRows?: number,
+  states?: MentionStates,
 ) {
   const { project, root: owner } = origin;
   const computer = { project, place };
@@ -321,6 +323,7 @@ export function projectPosts(
               op.request,
               gate,
               pageRows,
+              states && (() => states(tx, prefix)),
             );
           const { members, lastRemoval } = current;
           if ("change" in op) {
@@ -412,15 +415,20 @@ export function projectPosts(
       }),
     );
   });
-  /** May these senders be told that the room has a new post? Only while they may read it and have joined. */
-  const joined = (room: string) =>
+  /** May these senders be told that the room has these new posts? Only while they may read it, and have joined or asked for one of them. */
+  const joined = (room: string, posts: readonly EntryId[] = []) =>
     check((tx, gate, prefix) =>
       Result.gen(function* () {
         const stream = yield* Result.mapError(
           roomAt(room, gate).read((name) => name),
           treeError,
         );
-        return Membership.guards.joined(membership(tx, prefix, origin, stream).current(senders));
+        if (Membership.guards.joined(membership(tx, prefix, origin, stream).current(senders)))
+          return true;
+        if (!posts.length) return false;
+        const { items } = records(tx, prefix, { _tag: "project", project, root: owner });
+        const [me] = readersOf(senders);
+        return posts.some((key) => isAnswerTo(items, items.get(key)?.request, me));
       }),
     );
   return {

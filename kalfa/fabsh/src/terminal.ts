@@ -119,9 +119,9 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   rows: Stream.Stream<Row | Completion<R>, E, R>,
 ) {
   const terminal = yield* Terminal.Terminal;
-  const { canPrompt, canColor } = yield* TerminalCapabilities.TerminalCapabilities;
+  const { canPrompt, canColor, canAnimate } = yield* TerminalCapabilities.TerminalCapabilities;
   const { label, reader, room, project, senders, submit, readNotices } = options;
-  const output = screen(label, canPrompt, canColor, options.destination ?? "", room);
+  const output = screen(label, canPrompt, canColor, options.destination ?? "", room, canAnimate);
   let membership = options.membership;
   let deferred = false;
   const { look } = output;
@@ -144,6 +144,8 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   const key = keyboard();
   const keys = yield* terminal.readInput;
   const sizes = yield* terminal.size;
+  // A row can be printed before the first size arrives, unless a prompt waits for it.
+  const width = canPrompt ? 0 : yield* terminal.columns;
   yield* Effect.addFinalizer(() => display(output.close()).pipe(Effect.ignore({ log: "Debug" })));
   const send = deliver(submit);
   const commands = yield* Queue.unbounded<Entry>();
@@ -718,7 +720,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
     }
     if (fresh) redrawing = false;
     const bytes = output.paint(
-      edit,
+      edit.columns ? edit : { ...edit, columns: width },
       failed,
       pending.size > 0,
       drained,

@@ -11,7 +11,8 @@ import { ConfigProvider, Effect, FileSystem, Layer, Path } from "effect";
 import * as fc from "fast-check";
 
 import { leftOut } from "./LeftOut.test-support.ts";
-import { ciSettings, paying } from "./Programs.ts";
+import { ciSettings } from "./LocalPrograms.ts";
+import { paying } from "./Programs.ts";
 import { known, look, word } from "./TwoComputers.answer.test-support.ts";
 import { insideOf } from "./TwoComputers.box.test-support.ts";
 import { projectFile, type Saved, wronglyLeftOut } from "./TwoComputers.project.test-support.ts";

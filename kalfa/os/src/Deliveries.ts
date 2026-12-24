@@ -3,9 +3,11 @@ import { CommitId } from "@kalfa/git/CommitId";
 import { EntryId, Ledger, type Transaction } from "@kalfa/ledger";
 import { Permission } from "@kalfa/permissions";
 import { Process } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Match, Option, Redacted, Result, Schema } from "effect";
 
 import { model, permissions, readersOf } from "./Access.ts";
+import { standingOf } from "./Bindings.ts";
 import { ciPaths, queueOf } from "./BranchSettings.ts";
 import { barred, type Binding as Attempt, BranchRefused, standing } from "./BranchWrites.ts";
 import {
@@ -13,7 +15,9 @@ import {
   type End,
   endOf as savedEnd,
   isOwnAsk,
+  isQuiet,
   landedAs,
+  type Quiet,
   type Row,
   saved,
 } from "./DeliveryLedger.ts";
@@ -75,16 +79,30 @@ interface Binding extends Omit<Attempt, "branch" | "attempt"> {
     process: typeof Process.Id.Type,
   ) => Result.Result<boolean, unknown>;
 }
-interface Run {
-  readonly b: Binding;
-  readonly ask: { readonly kind: (typeof Ask.Type)["_tag"]; readonly commit: CommitId };
+/** One delivery by what is saved of it, whether its job goes on or not. */
+interface Known {
+  readonly b: Pick<Binding, "project" | "repository" | "name" | "id" | "request">;
+  readonly ask: { readonly commit: CommitId };
   readonly owner: EntryId;
   /** The id of its request to queue. The same for every try, so a host that keeps its first answer can make one entry only. */
   readonly own: string;
 }
+interface Run extends Known {
+  readonly b: Binding;
+  readonly ask: { readonly kind: (typeof Ask.Type)["_tag"]; readonly commit: CommitId };
+}
 type Saved = Result.Result.Success<ReturnType<typeof saved>>;
 
 const proof = { _tag: "proof" } as const;
+/** The names that the requests of one delivery go by. */
+export const known = Effect.fnUntraced(function* (b: Known["b"], commit: CommitId) {
+  const at = [b.project, b.name, b.id, b.request];
+  const owner = EntryId.make(yield* digest(at));
+  return { b, ask: { commit }, owner, own: yield* digest([...at, commit]) } satisfies Known;
+});
+/** The name of the request that takes an entry out: one for one entry, whoever of ours takes it out. */
+const takesOut = (entry: string) => digest([entry, "withdraw"]);
+
 const wait = (cause: unknown) => new Pending({ cause: Redacted.make(cause) });
 const denied = () => new BranchRefused({ reason: "denied" });
 const isRefused = Schema.is(BranchRefused);
@@ -97,29 +115,44 @@ const step = <A, E>(run: (tx: Transaction) => Result.Result<A, E>) =>
       isRefused(error) && error.reason === "denied" ? error : wait(error),
     ),
   );
-const rowOf = ({ b: { project, repository, name, id, request } }: Run) => ({
+const rowOf = ({ b: { project, repository, name, id, request } }: Known) => ({
   project,
   repository,
   name,
   id,
   request,
 });
-const save = (run: Run, row: Row) => step((tx) => append(tx, run.owner, row));
-const read = (run: Run) => step((tx) => saved(tx, run.owner));
+const save = (run: Known, row: Row) => step((tx) => append(tx, run.owner, row));
+const read = (run: Known) => step((tx) => saved(tx, run.owner));
 
 type LookOf<T extends Look["_tag"]> = Extract<Look, { readonly _tag: T }>;
 /** The end that is on record, or none. */
-const over = ({ landed, end }: Saved): LookOf<"landed"> | End | undefined =>
+const over = ({ landed, end }: Saved): LookOf<"landed"> | End | Quiet | undefined =>
   Option.match(landed, {
     onNone: () => Option.getOrUndefined(end),
     onSome: (commit) => ({ _tag: "landed", commit }),
   });
-/** Saves the last row of a delivery and answers its end. The first one saved stands, so a look that was slower answers that. */
-const settle = (run: Run, row: Extract<Row, { readonly _tag: "landed" | "left" }>) =>
+/** Whether its job is over for good. */
+const isGone = (tx: Transaction, { b: { name, id } }: Known) =>
+  Result.map(
+    Result.mapError(ProcessLedger.registration(tx, name, id), wait),
+    (now) => standingOf(now, id) === "gone",
+  );
+/**
+ * Saves the last row of a delivery and answers its end. The first one saved stands, so a look that was slower answers that. `isLast`: a round over
+ * the ended jobs saves it. A look of the job itself that is slower than the job leaves the end to those rounds, which wait for more than it does.
+ */
+const settle = (
+  run: Known,
+  row: Extract<Row, { readonly _tag: "landed" | "left" }>,
+  isLast = false,
+) =>
   step((tx) =>
     Result.gen(function* () {
       const first = over(yield* saved(tx, run.owner));
       if (first) return first;
+      if (row._tag === "left" && !isLast && (yield* isGone(tx, run)))
+        return yield* Result.fail(denied());
       yield* append(tx, run.owner, row);
       return over(yield* saved(tx, run.owner));
     }),
@@ -130,7 +163,13 @@ const follow = (run: Run, entry: string) =>
     Result.gen(function* () {
       const { saw } = yield* saved(tx, run.owner);
       if (entry === run.own || saw.includes(entry)) return;
-      yield* append(tx, run.owner, { _tag: "saw", ...rowOf(run), nth: saw.length + 1, entry });
+      yield* append(tx, run.owner, {
+        _tag: "saw",
+        ...rowOf(run),
+        nth: saw.length + 1,
+        entry,
+        commit: run.ask.commit,
+      });
     }),
   );
 
@@ -162,7 +201,7 @@ const isMerged = Schema.is(ChangeRequest.Merged);
 const isClosed = Schema.is(ChangeRequest.Closed);
 const isProcess = Schema.is(Process.Id);
 const numberOf = ({ id }: Change) => id.number;
-const idOf = ({ b }: Run, number: Change["id"]["number"]) =>
+const idOf = ({ b }: Known, number: Change["id"]["number"]) =>
   new ChangeRequest.ChangeRequestId({ repository: b.repository, number });
 
 /**
@@ -236,7 +275,7 @@ const judge = Effect.fnUntraced(function* ({ b, ask }: Run, change: Change) {
 
 /** A merge of the change, whoever asked for it. It lands this delivery only as a verified merge of the asked commit. */
 const landing = Effect.fnUntraced(function* (
-  run: Run,
+  run: Known,
   { change, merged }: Place,
   mergedAs: CommitId,
 ) {
@@ -465,13 +504,15 @@ const send = Effect.fnUntraced(function* (
  * Saves how the delivery ends and what must be out of the queue first. From then on nothing is asked for it. It saves nothing when another
  * look ended it already, and waits when a try or a push came since this look read the rows.
  */
-const leave = (run: Run, now: Saved, { end, rival }: Ending) =>
+const leave = (run: Run, before: Saved, { end, rival }: Ending) =>
   step((tx) =>
     Result.gen(function* () {
       const { landed, leaving, tries } = yield* saved(tx, run.owner);
       if (Option.isSome(landed) || Option.isSome(leaving)) return;
+      // Its job ended since this look began. From then on only a stop may take its entry out.
+      if (yield* isGone(tx, run)) return yield* Result.fail(denied());
       const maker = rival && (yield* makerOf(tx, run, rival));
-      if (tries !== now.tries || (maker && (maker === "unsure" || endOf[maker] !== end._tag)))
+      if (tries !== before.tries || (maker && (maker === "unsure" || endOf[maker] !== end._tag)))
         return yield* Result.fail(new Pending({}));
       // A request with no answer counts too: it may still arrive.
       yield* append(tx, run.owner, {
@@ -485,9 +526,10 @@ const leave = (run: Run, now: Saved, { end, rival }: Ending) =>
 
 /**
  * Takes out what a saved end names, and tells the end once the host shows that all of it is out. A merge that got there first wins. No
- * reply counts, so a lost one costs one more look.
+ * reply counts, so a lost one costs one more look. `isLast`: its job is over, so nobody follows what else waits for the same commit. Then the end
+ * waits for that too.
  */
-const finish = Effect.fnUntraced(function* (run: Run) {
+const finish = Effect.fnUntraced(function* (run: Known, isLast = false) {
   const { b, ask } = run;
   const hosts = yield* QueueHosts;
   const now = yield* read(run);
@@ -511,9 +553,11 @@ const finish = Effect.fnUntraced(function* (run: Run) {
     const gone = out.length > 0 ? yield* hosts.withdrawn(change) : [];
     const rest = out.filter((request) => !gone.some(({ entry }) => entry.request === request));
     if (rest.length > 0) return rest;
+    const waits = Option.filter(place?.waiting ?? Option.none(), (of) => of.commit === ask.commit);
+    if (isLast && Option.exists(waits, ({ request }) => !out.includes(request))) return uncertain;
     // Whoever queued it. `now` saw the end before this read, so after a no no merge of the asked commit can begin and land.
     if (yield* hosts.begun(change, ask.commit)) return uncertain;
-    return (yield* settle(run, { _tag: "left", ...rowOf(run) })) ?? uncertain;
+    return (yield* settle(run, { _tag: "left", ...rowOf(run) }, isLast)) ?? uncertain;
   });
   const rest = yield* settled;
   if ("_tag" in rest) return rest;
@@ -522,8 +566,7 @@ const finish = Effect.fnUntraced(function* (run: Run) {
     yield* writer
       .write(
         Write.Write.withdraw({
-          // One name for one entry, whoever of ours takes it out.
-          request: yield* digest([entry, "withdraw"]),
+          request: yield* takesOut(entry),
           change,
           commit: ask.commit,
           entry,
@@ -534,12 +577,67 @@ const finish = Effect.fnUntraced(function* (run: Run) {
   return "_tag" in last ? last : uncertain;
 });
 
+/** What became of the change of a job that is over, by one reading of the host. None: it may still merge, or nobody can tell. */
+const fateOf = Effect.fnUntraced(function* (
+  run: Known,
+  change: ChangeRequest.ChangeRequestId,
+  entry?: string,
+) {
+  const { ask } = run;
+  const hosts = yield* QueueHosts;
+  const place = Option.getOrUndefined(yield* hosts.place(change));
+  if (!place) return;
+  if (isMerged(place.change)) {
+    if (Option.exists(place.merged, (from) => from !== ask.commit))
+      return { _tag: "over" } as const;
+    yield* landing(run, place, place.change.mergedAs);
+    return;
+  }
+  if (isClosed(place.change)) return { _tag: "over" } as const;
+  if (Option.exists(place.waiting, ({ commit }) => commit === ask.commit)) return;
+  if (entry === undefined) return { _tag: "over" } as const;
+  const out = (yield* hosts.withdrawn(change)).find((each) => each.entry.request === entry);
+  if (!out) return;
+  return Option.contains(out.request, yield* takesOut(entry))
+    ? ({ _tag: "stopped" } as const)
+    : ({ _tag: "withdrawn", account: Option.getOrUndefined(out.account)?.name || null } as const);
+});
+
+/**
+ * One look at a delivery whose job is over. `entry`: the request that it follows and that may still merge. `leaving`: how it ends was saved
+ * already, by its own job or by an earlier look, and that is carried out. `owed`: a saved stop takes its own entry out. Else it only looks.
+ */
+export const settleOne = Effect.fnUntraced(function* (
+  run: Known,
+  number: ChangeRequest.ChangeRequestId["number"],
+  { entry, why }: { readonly entry: string | undefined; readonly why: "leaving" | "owed" | "look" },
+) {
+  if (why !== "leaving") {
+    const isOwed = why === "owed";
+    const stopped = { _tag: "stopped" } as const;
+    const end = isOwed ? stopped : yield* fateOf(run, idOf(run, number), entry);
+    if (!end) return;
+    yield* step((tx) =>
+      Result.gen(function* () {
+        // A look that was slower may have saved its merge.
+        if (over(yield* saved(tx, run.owner))) return;
+        const out = isOwed ? [run.own] : [];
+        yield* append(tx, run.owner, { _tag: "leaving", ...rowOf(run), end, out });
+      }),
+    );
+  }
+  yield* finish(run, true);
+});
+
 const look = Effect.fnUntraced(
   function* (run: Run) {
     const now = yield* read(run);
     const ended = over(now);
     if (ended) return ended;
-    if (Option.isSome(now.leaving)) return yield* finish(run);
+    if (Option.isSome(now.leaving)) {
+      const { end } = now.leaving.value;
+      return isQuiet(end) ? end : yield* finish(run);
+    }
     const followed = Option.isSome(now.change);
     const first = yield* see(run, now, followed);
     if (first.lost) return yield* Effect.andThen(leave(run, now, first.lost), finish(run));
@@ -579,9 +677,10 @@ function bind(binding: Binding) {
           },
           catch: (cause) => new BranchRefused({ reason: "invalid", cause: Redacted.make(cause) }),
         });
-        const at = [b.project, b.name, b.id, b.request];
-        const owner = EntryId.make(yield* digest(at));
-        return yield* look({ b, ask, owner, own: yield* digest([...at, ask.commit]) });
+        const { owner, own } = yield* known(b, ask.commit);
+        const found = yield* look({ b, ask, owner, own });
+        // Its job is over, and so is this process: there is nobody to tell.
+        return isQuiet(found) ? yield* denied() : found;
       }),
   };
 }

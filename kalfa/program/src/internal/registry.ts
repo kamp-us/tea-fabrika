@@ -436,6 +436,12 @@ export const makeRegistry = (
     owner: Starting,
     join: (child: Starting) => Effect.Effect<void>,
   ) => Effect.Effect<void>,
+  /** Ends a start whose code is not installed, so it is not in this table. False when no such start waits. */
+  endMissing: (
+    target: Exclude<Target, Name>,
+    request: string,
+    action: "stop" | "kill",
+  ) => Effect.Effect<boolean> = () => Effect.succeed(false),
 ) =>
   Effect.gen(function* () {
     const exclusive = installed !== undefined;
@@ -1508,7 +1514,8 @@ export const makeRegistry = (
                 typeof target !== "string" &&
                 request !== undefined &&
                 registrations &&
-                (yield* Effect.orDie(registrations.released(name, target.id, request, place)))
+                ((yield* Effect.orDie(registrations.released(name, target.id, request, place))) ||
+                  (yield* endMissing(target, request, options.signal ?? "stop")))
               ) {
                 // Recovery has no in-memory end answer. A matching release proves
                 // this start ended even when a successor already owns the name.

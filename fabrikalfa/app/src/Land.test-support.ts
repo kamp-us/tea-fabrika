@@ -30,6 +30,7 @@ import * as config from "@kampus/etc/config";
 import { Context, Duration, Effect, FileSystem, Layer, Schema } from "effect";
 
 import { computer, database, mounted, place, project, type Target } from "./CI.test-support.ts";
+import { taken } from "./FinishChange.test-support.ts";
 import {
   type Life,
   type Said,
@@ -240,8 +241,7 @@ export const desk = Effect.fnUntraced(function* (
   const { names, ways }: Line = typed[script];
   const isReal = builder === "real";
   const registration = `${ROOM}/${script}`;
-  /** One entry for each request, by its id. A request that comes again after a restart is the same one, as it is for a real host. */
-  const calls = new Map<string, string>();
+  const calls = taken();
   /** How many minutes old a review may be, as each program that got a request was told. */
   const reviewAges: Record<string, number> = {};
   // `build` and its plan check are in the pack only where a row needs them: the project reads its whole tree again and again.
@@ -263,7 +263,7 @@ export const desk = Effect.fnUntraced(function* (
         if (reviewMaxAge) reviewAges[from.name] = Duration.toMinutes(reviewMaxAge);
         const answer = good[`${from.name}.${input}`];
         if (answer) return answer(body as never, id);
-        calls.set(id, inWords(isBuilder ? "builder" : from.name, input, body, args));
+        calls.add(id, inWords(isBuilder ? "builder" : from.name, input, body, args));
         return undefined;
       });
       const load = Effect.succeed({ ...program, version });
@@ -289,7 +289,7 @@ export const desk = Effect.fnUntraced(function* (
       Effect.succeed({
         programs: new Map(),
         cost: () => ({ payer: "member", amount: 2 }),
-        services: () => Effect.succeed(Context.empty()),
+        services: calls.services,
       }),
     { room: ROOM, line: "ci" },
     yield* configured,
@@ -314,8 +314,8 @@ export const desk = Effect.fnUntraced(function* (
       isNamed = true;
       return life;
     }),
-    /** Every request that a program got, in order. */
-    calls: () => [...calls.values()],
+    /** Every request that a program got, as `taken` puts them. */
+    calls: calls.words,
     reviewAges,
     /** Types the script for ticket 7, with another agent for each part. */
     start: (life: Life, name = "t7") =>

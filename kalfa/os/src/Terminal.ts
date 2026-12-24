@@ -272,6 +272,8 @@ const status = (state: Membership) => ({
 });
 const temporary = (cause: SendFailed) =>
   cause.connection?.reason === "temporary" || (!cause.connection && cause.reason === "unavailable");
+/** This prompt shows an agent's answer to its own person, joined or not, and how a mention's turn stands. */
+const knows = { answers: true } as const;
 function next(
   read: Read,
   state: Membership,
@@ -279,11 +281,12 @@ function next(
   head: Revision,
   history?: Revision,
 ): Pull {
-  if (history !== undefined) return { _tag: "history", read, after, head: history };
-  if (state._tag === "away" || state.start > head) return { _tag: "personal", read, after, head };
+  if (history !== undefined) return { _tag: "history", read, after, head: history, ...knows };
+  if (state._tag === "away" || state.start > head)
+    return { _tag: "personal", read, after, head, ...knows };
   // A join never grants a subscription to earlier peer posts.
-  if (after < state.start) return { _tag: "personal", read, after, head: state.start };
-  return { _tag: "updates", read, join: state.join, after, head };
+  if (after < state.start) return { _tag: "personal", read, after, head: state.start, ...knows };
+  return { _tag: "updates", read, join: state.join, after, head, ...knows };
 }
 
 type Unread = NonNullable<Display["unread"]>;
@@ -331,6 +334,10 @@ const remind = Effect.fnUntraced(function* (unread: Unread, wake: Effect.Effect<
 });
 
 const startIn = (source: string) => readLine(source, "prompt").nodes[0]?._tag === "start";
+const saysYes = (source: string) => {
+  const node = readLine(source, "prompt").nodes[0];
+  return node?._tag === "control" && !!node.yes;
+};
 /** The starts of this person that left and have no answer yet, as one prompt follows them. */
 const followStarts = Effect.fnUntraced(function* (
   /** What this computer knows now. */
@@ -594,6 +601,7 @@ export const inTerminal = Effect.fnUntraced(function* (
     Reader.match(actor, {
       human: ({ id }) => human(id),
       agent: ({ id, owner }) => ({ id, name: id, starter: owner }),
+      program: ({ id }) => human(id),
     }),
   );
   const { starter } = senders[0]!;
@@ -671,13 +679,17 @@ export const inTerminal = Effect.fnUntraced(function* (
     refresh: prompt.line,
     ...(prompt.look ? { look: prompt.look } : {}),
     submit: (source, id, question, kind) =>
-      (question
-        ? prompt.submit
-          ? prompt.submit({ source, question, ...(kind ? { kind } : {}) }, id)
-          : Effect.succeed<Effect.Success<ReturnType<Prompt["line"]>>>({
+      // The prompt may know of a question that no frame has shown yet. So only a `--yes` that Enter confirmed goes out as its answer.
+      (prompt.submit && (question || saysYes(source))
+        ? prompt.submit(
+            { source, ...(question ? { question } : {}), ...(kind ? { kind } : {}) },
+            id,
+          )
+        : question
+          ? Effect.succeed<Effect.Success<ReturnType<Prompt["line"]>>>({
               _tag: "confirmationRequired",
             })
-        : prompt.line(source, id)
+          : prompt.line(source, id)
       ).pipe(
         Effect.map((reply) => {
           const local = prompt.postId(id);
@@ -834,7 +846,7 @@ export const inTerminal = Effect.fnUntraced(function* (
     for (;;) {
       const pull: Pull =
         personal || held
-          ? { _tag: "personal", read: pin, after, head: current.head }
+          ? { _tag: "personal", read: pin, after, head: current.head, ...knows }
           : next(pin, state, after, current.head, history);
       const result = yield* serial(
         page(pull).pipe(

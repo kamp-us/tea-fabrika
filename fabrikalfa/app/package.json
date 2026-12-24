@@ -25,7 +25,8 @@
     "check:installed:clean": "vitest run --config vitest.installed.config.ts src/TwoComputers.clean.installed.ts",
     "deploy": "FABRIKALFA_COMMIT=$(git rev-parse HEAD) alchemy deploy alchemy.run.ts --stage prod --yes",
     "test": "node src/installed.test-support.ts && vitest run --exclude '**/*.visual.test.*'",
-    "test:integration": "node src/installed.test-support.ts && vitest run --config vitest.integration.config.ts",
+    "test:integration:one": "node src/installed.test-support.ts && vitest run --config vitest.integration.config.ts --project 'pack A-E' --outputFile.json=.turbo/test-report-one.json",
+    "test:integration:two": "node src/installed.test-support.ts && vitest run --config vitest.integration.config.ts --project '!pack A-E' --outputFile.json=.turbo/test-report-two.json",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {

@@ -164,6 +164,56 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "S15 a remembered question goes with every `--yes`, only `line` says that it was asked, and a retry keeps both",
+  { name: identifier, gap, action: from("stop", "kill") },
+  ({ name, gap, action }) =>
+    Effect.gen(function* () {
+      const offered = action + " @" + name;
+      const source = gap + action + gap + "@" + name + gap + "--yes" + gap;
+      let seen: unknown[] = [];
+      const p = yield* openPrompt("prompt").pipe(
+        Effect.provideService(LineHost, {
+          prepare: (line) =>
+            Effect.sync(() => {
+              if (line.source === offered)
+                return {
+                  _tag: "confirmationRequired",
+                  question: { id: name, line: offered + " --yes", details: ["ends"] },
+                } as const;
+              seen.push([line.question, line.kind]);
+              return { _tag: "pending" } as const;
+            }),
+          admit: () => Effect.die("unexpected dispatch"),
+        }),
+      );
+      const none = [undefined, undefined];
+      const guess = [name, undefined];
+      const answer = [name, "job"];
+      const confirmed = { source, question: name, kind: "job" } as const;
+      const key = (first: string) => Program.DeliveryId.make(name + first);
+      const both = Effect.fnUntraced(function* (id: Program.DeliveryId) {
+        yield* p.submit({ source }, id);
+        yield* p.line(source, id);
+      });
+      // No question came yet.
+      yield* p.submit({ source }, key("early"));
+      yield* p.line(source, key("typed"));
+      expect(seen).toEqual([none, none]);
+      yield* p.line(offered);
+      seen = [];
+      yield* p.submit({ source }, key("late"));
+      yield* p.line(source, key("read"));
+      yield* p.submit(confirmed, key("meant"));
+      yield* p.submit(confirmed, key("meant"));
+      expect(seen).toEqual([guess, answer, answer, answer]);
+      seen = [];
+      for (const first of ["early", "typed", "late", "read", "meant"]) yield* both(key(first));
+      expect(seen).toEqual([none, none, guess, answer, answer].flatMap((pair) => [pair, pair]));
+    }).pipe(Effect.scoped),
+  checks,
+);
+
+it.effect.prop(
   "CF6 a typed input sent again under its key only looks at the question it showed, and no question comes without a kind",
   { name: identifier },
   ({ name }) =>

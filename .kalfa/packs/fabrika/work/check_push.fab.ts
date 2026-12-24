@@ -7,10 +7,11 @@
 // another way needs a person.
 import { Program, State, Tool } from "@kalfa/program";
 
+import { CommitId as Commit } from "../checks.ts";
+
 const { Schema } = Program;
 const Words = Program.NonBlankString;
 const Positive = Program.PositiveInt;
-const Commit = Program.CommitId;
 
 const reports = {
   pushed: Schema.Struct({

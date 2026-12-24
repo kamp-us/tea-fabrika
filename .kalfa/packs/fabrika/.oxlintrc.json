@@ -20,6 +20,64 @@
         ]
       },
       "excludeFiles": ["**/*.test.ts", "**/*.test-support.ts", "vitest.config.ts"]
+    },
+    {
+      "files": ["./*.fab.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**", "!@kalfa/program", "@kalfa/program/**", "!./checks.ts"],
+                "caseSensitive": true,
+                "message": "A program imports only @kalfa/program and the pack's own checks.ts. Its host supplies every adapter."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["./*/*.fab.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**", "!@kalfa/program", "@kalfa/program/**", "!../checks.ts"],
+                "caseSensitive": true,
+                "message": "A program imports only @kalfa/program and the pack's own checks.ts. Its host supplies every adapter."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["./checks.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@kalfa/git/CommitId",
+                "allowImportNames": ["CommitId"],
+                "message": "checks.ts takes only the CommitId check from git."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["**", "!@kalfa/program", "@kalfa/program/**", "!@kalfa/git/CommitId"],
+                "caseSensitive": true,
+                "message": "checks.ts imports only @kalfa/program and git's CommitId check."
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }

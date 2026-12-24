@@ -37,7 +37,7 @@ import {
 } from "effect";
 
 import { noteLine } from "./BuildLines.ts";
-import type { buildPacks } from "./Packs.ts";
+import type { Found, Source } from "./Packs.ts";
 import { Judged, judge, select, shorten, size } from "./Verdict.ts";
 
 const normal = Build.PriorityClass.make("normal");
@@ -525,8 +525,8 @@ export const ciServices = Effect.fnUntraced(function* ({
 });
 
 /** Runs the `ci` program's checks and observes on this app's build host. The hosts it takes must outlive each runner opened on it. */
-export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
-  pack: Effect.Success<ReturnType<typeof buildPacks>>,
+export const installCI = Effect.fn("fabrikalfa.ci.install")(function* <F extends Found, E, R>(
+  pack: Source<F, E, R>,
   repository: Build.Repository,
   values: Settings.Values,
   poll: Duration.Duration,

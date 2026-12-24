@@ -897,11 +897,14 @@ for (const [path, { declaration }] of Object.entries(tables))
               const data = decode(value);
               if (data._tag === "None" || !fits(data.value)) continue;
               const words = Program.wordsFrom(declaration, { name, data: value });
-              expect(words, JSON.stringify([name, value])).not.toBe("broken");
+              // The message holds the whole data, and these two run for every copy. So it is written only for a copy that fails.
+              if (words === "broken")
+                expect(words, JSON.stringify([name, value])).not.toBe("broken");
               // A job's own push names the job's request and nobody's account.
               const asked = path === "changerequest" && isObject(value) && isObject(value["asker"]);
               if (shown.has([path, name, field].join(" ")) && !asked) continue;
-              expect(leaked(words), JSON.stringify([name, value, words])).toBe(false);
+              const out = leaked(words);
+              if (out) expect(out, JSON.stringify([name, value, words])).toBe(false);
               reached.add(field);
             }
       }

@@ -7,9 +7,11 @@ import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
+import { runsFor } from "@kalfa/quality/vitest";
 import {
   Arbitrary,
   Context,
+  Deferred,
   Effect,
   Exit,
   Layer,
@@ -47,7 +49,7 @@ import { FlowSteps } from "./programs/Flow.ts";
 import { depth, lab, nameOf } from "./ProjectStart.test-support.ts";
 import { setup } from "./RoomFlow.test-support.ts";
 import { scriptStart } from "./Script.ts";
-import { appliedOn, packOf, send, stream } from "./ScriptOrder.test-support.ts";
+import { appliedOn, comes, packOf, send, stream } from "./ScriptOrder.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { ScriptHost } from "./Send.ts";
 import { still } from "./Still.test-support.ts";
@@ -989,14 +991,20 @@ it.effect(
     ),
 );
 
-// Plant: leave the look at the installer's answer out.
-it.effect.prop(
-  "C8 property: a project with a script opens only when its installer gave the tree that a script reads, and saves no start when it does not",
-  { ...draws, last: Arbitrary.schema(Schema.Boolean) },
-  ({ last, ...draw }) =>
+const trees = { ...draws, last: Arbitrary.schema(Schema.Boolean) };
+/**
+ * A project with a script is opened without the tree, then with it, and closed with a job of the script to take back. It closes as soon as
+ * the job has started, wherever that is by then, or with `cut` in the middle of the job's first step, which waits for a step of the script.
+ */
+const treeNeeded =
+  (cut: boolean) =>
+  ({ last, ...draw }: Parameters<typeof setup>[0] & { readonly last: boolean }) =>
     Effect.gen(function* () {
       const f = yield* setup(draw);
-      const { pack } = yield* packOf([send]);
+      const reached = yield* Deferred.make<void>();
+      const gate = yield* Deferred.make<void>();
+      const init = Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(gate));
+      const { pack } = yield* packOf([send], undefined, undefined, cut ? init : undefined);
       for (const change of pack.changes) yield* f.change(change);
       const { tree, sendDoor } = yield* f.bind(f.chain);
       const plan = yield* Script.prepare(pack, root, "task").pipe(
@@ -1014,11 +1022,11 @@ it.effect.prop(
       const withTree = Context.make(Tree, tree);
       const saved = Effect.gen(function* () {
         const ledger = yield* disk(file);
-        const rows: string[] = [];
+        const rows = [];
         for (const name of yield* Stream.runCollect(ledger.streams("")))
           if (!name.startsWith("os/"))
-            for (const { type } of yield* read(ledger, name)) rows.push(name + " " + type);
-        return rows;
+            for (const row of yield* read(ledger, name)) rows.push({ name, ...row });
+        return rows.toSorted((a, b) => a.position - b.position);
       }).pipe(Effect.scoped);
       const refused = Effect.gen(function* () {
         const before = yield* saved;
@@ -1033,6 +1041,7 @@ it.effect.prop(
           path: [Program.binding(scripts[0]!).name, Tree.key],
         });
         expect(yield* saved).toEqual(before);
+        return before;
       });
 
       // The first open of a file makes it. It holds no script, so it needs no tree.
@@ -1052,6 +1061,7 @@ it.effect.prop(
         const [request] = yield* p.find();
         const step = yield* Effect.repeat(p.step(request!.send), { until: (value) => !!value });
         if (step?.result._tag !== "started") return yield* Effect.die("not started");
+        if (cut) yield* Deferred.await(reached);
         return step.result.to;
       }).pipe(
         Effect.provideService(SendDoor, sendDoor),
@@ -1059,13 +1069,41 @@ it.effect.prop(
         Effect.scoped,
       );
       // With a job of the script to take back, nothing of it runs again.
-      yield* refused;
+      const before = yield* refused;
       const again = yield* Effect.scoped(
-        Effect.flatMap(open(all, withTree), (p) => p.whereis(id.name)),
+        Effect.gen(function* () {
+          const p = yield* open(all, withTree);
+          // A job whose step was cut finishes it after the open, and `whereis` finds nobody until then.
+          if (cut) expect(yield* p.whereis(id.name)).toEqual(Option.none());
+          yield* Deferred.succeed(gate, undefined);
+          return yield* comes("the job that was taken back", p.whereis(id.name));
+        }),
       );
-      expect(Option.getOrUndefined(again)?.id).toBe(id.id);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      expect(again.id).toBe(id.id);
+      // Every row is still there, and the job has the one start it had, and no end.
+      const after = yield* saved;
+      expect(after.slice(0, before.length)).toEqual(before);
+      const job = after.filter(({ name }) => name === ProcessLedger.streamOf(id.name));
+      const lives = job
+        .map(({ type }) => type)
+        .filter((type) => /^(starting|released)$/u.test(type));
+      expect(lives).toEqual(["starting"]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+
+// Plants: leave the look at the installer's answer out; take back no job; or take it back under a new id.
+it.effect.prop(
+  "C8 property: a project with a script opens only when its installer gave the tree that a script reads, and saves no start when it does not",
+  trees,
+  treeNeeded(false),
   depth,
+);
+
+// Plants: the same, or ask for the job right after the open, as this law did before 4605.
+it.effect.prop(
+  "C8 property: a job of the script that was in the middle of its first step when the project closed is the same job after the next open, and nothing of it is lost",
+  trees,
+  treeNeeded(true),
+  { arbitrary: { runs: runsFor({ fast: 3, full: 10 }) } },
 );
 
 // Plant: swap the two in `known`.

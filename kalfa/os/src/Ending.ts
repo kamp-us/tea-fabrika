@@ -51,10 +51,14 @@ const signal = (choice: Choice, pid: typeof Process.Pid.Type) => {
     metadata: { signal: { _tag: "app" }, jobEnding: keyOf(choice.claim) },
   };
 };
+/** What a stop takes out of the queue. A request with no answer may still arrive, so it is owed as well. */
 const withdrawal = (choice: Choice) =>
   choice.claim.request.action === "kill"
     ? []
-    : choice.outside.filter((f) => f._tag === "queue" && f.state === "queued").map((f) => f.id);
+    : choice.outside
+        .filter((f) => f._tag === "queue")
+        .filter(({ state, theirs }) => !theirs && (state === "queued" || state === "unknown"))
+        .map(({ id }) => id);
 export const message = (choice: Choice) => {
   if (choice.policy._tag === "typed") return;
   return Result.getOrThrow(

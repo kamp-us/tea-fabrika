@@ -7,6 +7,7 @@
  */
 import type { RepositoryPath } from "@kalfa/codehost";
 import * as changerequest from "@kalfa/fabrika/changerequest";
+import { CommitId } from "@kalfa/fabrika/checks";
 import * as check from "@kalfa/fabrika/work/check_push";
 import { Edit } from "@kalfa/fabrika/work/edit";
 import * as push from "@kalfa/fabrika/work/push";
@@ -78,8 +79,8 @@ const Row = Schema.TaggedUnion({
     turn: Schema.NonEmptyString,
     kind: Schema.Literals(["propose", "push"]),
     /** The commit the first new one stands on. */
-    on: Program.CommitId,
-    commits: Schema.Array(Program.CommitId),
+    on: CommitId,
+    commits: Schema.Array(CommitId),
   },
   /** Why nothing of an edit was sent. It is saved before `push` is told too, so nobody waits for an edit that was told already. */
   stuck: { request: EntryId, why: push.Why },
@@ -92,7 +93,7 @@ const Row = Schema.TaggedUnion({
       pushed: {
         change: Program.PositiveInt,
         patchSet: Program.PositiveInt,
-        commit: Program.CommitId,
+        commit: CommitId,
       },
       refused: { why: Schema.String },
       moved: {},

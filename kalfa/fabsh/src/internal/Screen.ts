@@ -4,6 +4,7 @@ import { CliOutput } from "effect/cli";
 import type { Preferences } from "./Completion.ts";
 import { type Edit, graphemes } from "./Editor.ts";
 import type { ExportControls } from "./Export.ts";
+import { type Drawn, layout, print } from "./Lines.ts";
 import { lookBack, type Selection } from "./LookBack.ts";
 import { controls as reminders, type Reminder, skipped } from "./Reminders.ts";
 import { safe, stuck, style } from "./Rows.ts";
@@ -100,9 +101,12 @@ export function screen(
   color: boolean,
   destination: string,
   id: string,
+  /** Whether the output is a terminal that knows its codes. */
+  terminal: boolean,
 ) {
-  const log: { display: string; transient: boolean; question: boolean; selection?: Selection }[] =
-    [];
+  const log: { drawn?: Drawn; transient: boolean; question: boolean; selection?: Selection }[] = [];
+  const lay = (rows: typeof log, columns: number) =>
+    rows.flatMap(({ drawn }) => (drawn ? layout(drawn, columns) : []));
   const look = lookBack(log);
   let held: readonly string[] = [];
   const deferred: typeof log = [];
@@ -193,15 +197,14 @@ export function screen(
   ) {
     adopted = undefined;
     if (!interactive) {
-      const out = log
-        .splice(0)
-        .map((r) => r.display + "\n")
-        .join("");
-      return out;
+      // Output with no width, such as a file, breaks a row only where its text does.
+      const lines = lay(log.splice(0), edit.columns || Number.POSITIVE_INFINITY);
+      return lines.length ? print([...lines, { text: "" }], "\n", terminal) : "";
     }
     if (!edit.columns || !edit.rows) return "";
     columns = edit.columns;
-    let bytes = started ? "" : "\x1b[?2004h";
+    // A room that was killed while it wrote can have left the terminal's wrapping off.
+    let bytes = started ? "" : "\x1b[?2004h\x1b[?7h";
     started = true;
     if (detail && !closing) {
       bytes += history ? "" : enter;
@@ -220,15 +223,17 @@ export function screen(
     history = false;
     bytes += erase(last, columns, retain ? [] : held);
     const over = place === "over" && list && !closing;
-    if (!over) for (const row of deferred.splice(0)) if (row.display) bytes += row.display + "\r\n";
+    const rows = over ? [] : deferred.splice(0);
     for (const row of log.splice(shown)) {
       if (over && row.question) {
         if (!row.transient) deferred.push(row);
-      } else if (row.display) bytes += row.display + "\r\n";
+      } else rows.push(row);
       // A private result leaves neither text nor a selection for look-back.
       if (!row.transient) log.push(row);
     }
     shown = log.length;
+    const lines = lay(rows, columns);
+    if (lines.length) bytes += print([...lines, { text: "" }]);
     if (closing) {
       started = false;
       return bytes + "\x1b[?2004l";
@@ -268,14 +273,14 @@ export function screen(
     look,
     /** Whether the last frame wrote every line that was appended. */
     written: () => shown === log.length,
-    append: (selection: Selection, display: string, question = false, transient = false) =>
-      log.push({ selection, display, question, transient }),
+    append: (selection: Selection, drawn: Drawn, question = false, transient = false) =>
+      log.push({ selection, drawn, question, transient }),
     historyRows: (...args: Parameters<typeof header>) => args[0].rows - header(...args).length,
     shownGuess: () => adopted,
     remove: (id: string) => {
       for (const row of log)
         if (row.selection?.id === id) {
-          row.display = "";
+          delete row.drawn;
           delete row.selection;
         }
     },

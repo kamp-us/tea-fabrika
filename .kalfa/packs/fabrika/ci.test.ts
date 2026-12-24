@@ -6,10 +6,13 @@ import { Context, Effect, Layer, Result, Schema, Stream } from "effect";
 import * as ci from "./ci.fab.ts";
 import pack from "./package.json" with { type: "json" };
 
-it("P1 scenario: the private pack depends only on Program", () => {
+it("P1 scenario: the private pack depends only on Program and on git, whose commit check it shares", () => {
   expect(pack.name).toBe("@kalfa/fabrika");
   expect(pack.private).toBe(true);
-  expect(pack.dependencies).toEqual({ "@kalfa/program": "workspace:*" });
+  expect(pack.dependencies).toEqual({
+    "@kalfa/git": "workspace:*",
+    "@kalfa/program": "workspace:*",
+  });
   expect(pack.kalfa.uses.toSorted()).toEqual(["message", "process", "program"]);
 });
 
@@ -38,7 +41,7 @@ it.effect("O1 type: only observation says unchecked, and a cancel names an accou
     ] as const)
       for (const outcome of outcomes)
         expect(Schema.is(outcome)({ _tag: "canceled", account }), String(account)).toBe(valid);
-    expect(Object.keys(pack.dependencies)).toEqual(["@kalfa/program"]);
+    expect(Object.keys(pack.dependencies)).toEqual(["@kalfa/git", "@kalfa/program"]);
   }),
 );
 

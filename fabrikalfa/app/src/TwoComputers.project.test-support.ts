@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { Schema } from "effect";
 
-import { leftOut } from "./LeftOut.test-support.ts";
+import { leftOut, noChanges } from "./LeftOut.test-support.ts";
 
 /**
  * The project file of the installed checks. Both people may use `/public`, and A alone the desk. It has the rows that the product's readers ask for
@@ -39,13 +39,13 @@ const LeftOut = Schema.decodeUnknownOption(
     }),
   ),
 );
-/** The scripts that a serving project left out and should have loaded: each that is not on the list, or is there for another reason. */
+/** The programs that a project served from this file left out and should have loaded: each that is not on the list, or is there for another reason. */
 export const wronglyLeftOut = (lines: readonly string[]) =>
   lines.filter((line) => {
     const said = LeftOut(line);
     return (
       said._tag === "Some" &&
-      !leftOut.some(
+      ![...leftOut, ...noChanges].some(
         ({ program, reason }) => program === said.value.program && reason === said.value.reason,
       )
     );

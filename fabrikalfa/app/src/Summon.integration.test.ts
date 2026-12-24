@@ -12,7 +12,7 @@ import { Schema } from "effect";
 import { inject } from "vitest";
 
 import { installed, sized } from "../../../kalfa/os/src/InstalledRoom.test-support.ts";
-import { serve } from "./LeftOut.test-support.ts";
+import { changesLeftOut, serve } from "./LeftOut.test-support.ts";
 
 const Row = Schema.Struct({ stream: Schema.String, type: Schema.String, body: Schema.Json });
 const decode = Schema.decodeUnknownSync(Row);
@@ -20,7 +20,7 @@ const decodeStart = Schema.decodeUnknownSync(Schema.Struct({ room: Schema.String
 const line = "summon agent --harness claude_code --model fast-one --effort high as scout";
 const answer = (human: string) => [
   "@scout runs on the project's computer, not on yours.",
-  "You pay for its turns. It can't take any yet.",
+  "You pay for its turns.",
   "Its model and effort are not checked yet. They are checked before its first turn.",
   `Open its room: kalfa program fabsh --room /users/${human}/agents/scout`,
 ];
@@ -76,9 +76,10 @@ it("S11 scenario: a person summons an agent at the installed prompt, finds it ag
       await step(mini, `project configure start.fab kalfa.toml ${"c".repeat(40)} ${digest}`);
     };
     await configure(access + harness);
-    // The scripts it leaves out come first, then the pack's own `ci`. Then the project is ready.
+    // What it leaves out comes first: the scripts, then the three programs for changes. The pack's own `ci` is next, and then the project is ready.
     const open = async (args: string) => {
       const project = await serve({ service }, mini, args);
+      await changesLeftOut(project);
       expect(await project.ask("")).toBe("program");
       expect(await project.ask("")).toBe("ready");
       return project;
@@ -187,6 +188,9 @@ it("S11 scenario: a person summons an agent at the installed prompt, finds it ag
     const last = prompt(b);
     last.type(line.replace("scout", "kite"));
     await last.see("This project has no agents.");
+    // It hears a question all the same, and that ends at once.
+    last.type("#@scout which rooms?");
+    await last.see("@scout could not start. Nothing was paid.");
     last.type("stop @scout");
     await last.see("scout stopped by you");
     await last.close();

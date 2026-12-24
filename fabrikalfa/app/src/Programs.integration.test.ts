@@ -15,7 +15,7 @@ import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 import { inject } from "vitest";
 
-import { leftOut } from "./LeftOut.test-support.ts";
+import { leftOut, noChanges } from "./LeftOut.test-support.ts";
 
 const Report = Schema.fromJsonString(
   Schema.Struct({
@@ -156,23 +156,21 @@ it("the built kalfa starts the pack's ci and the project's config once, and find
     await person("7 seconds");
     // The builds file is where the program's host keeps its work. A folder in its place cannot open, and text is no database.
     const builds = join(home, ".kalfa-mini", "builds.db");
-    for (const [spoil, reason] of [
-      [
-        () => mkdir(builds),
-        "The project's builds could not be opened. Stop any other kalfa and run this again.",
-      ],
-      [
-        () => writeFile(builds, "not a database".repeat(100)),
-        "The project's Git folder or builds could not be opened. Stop any other kalfa and run this again.",
-      ],
-    ] as const) {
+    for (const spoil of [
+      () => mkdir(builds),
+      () => writeFile(builds, "not a database".repeat(100)),
+    ]) {
       await spoil();
       const spoiled = await serve("project serve invitation.json answer.json members.json");
-      expect(await spoiled.next()).toEqual({ state: "refused", reason });
+      expect(await spoiled.next()).toEqual({
+        state: "refused",
+        reason: `This file of the project cannot be used: ${builds}. Check that this account may write it and that nothing else was saved in its place. Then run this again.`,
+      });
       expect(await spoiled.ended).toBe(1);
       await rm(builds, { recursive: true });
     }
     const first = await serve("project serve invitation.json answer.json members.json");
+    for (const line of noChanges) expect(await first.next()).toEqual(line);
     const started = [await first.next(), await first.next()];
     expect(started).toEqual(
       [
@@ -191,6 +189,7 @@ it("the built kalfa starts the pack's ci and the project's config once, and find
     expect(await first.ended).toBe("SIGKILL");
     await person("soon");
     const second = await serve("project serve");
+    for (const line of noChanges) expect(await second.next()).toEqual(line);
     for (const one of started) expect(await second.next()).toEqual({ ...one, status: "running" });
     expect((await second.next()).state).toBe("ready");
     second.child.stdin.end("stop\n");

@@ -16,7 +16,7 @@ import {
 
 import { door as permissions, readersOf } from "./Access.ts";
 import type { Link } from "./Connection.ts";
-import { type Fabsh, lacks, theProjects } from "./Fabsh.ts";
+import { type Fabsh, isBare, lacks, theirs, theProjects } from "./Fabsh.ts";
 import type { ProjectHost } from "./Gateway.ts";
 import { oversize } from "./MessageSize.ts";
 import { pauses } from "./Pause.ts";
@@ -599,7 +599,7 @@ export function routing(settings: Settings) {
         code: "denied",
         range: { start: 0, end: 0 },
         related: [],
-        explanation: "The project could not accept this line.",
+        explanation: theirs,
       },
     } as const;
     const missing = {
@@ -733,6 +733,10 @@ export function routing(settings: Settings) {
                 request: { routed: { call: left.call, source: line.source } },
               }
             : another(range);
+        // A bare name waits only once the project said which program it means.
+        const node = parse(line.source, line.entry).nodes[0];
+        if (node?._tag === "start" && isBare(line, node) && !Schema.is(Chosen)(result))
+          return fault;
         const kept = yield* waits.save({
           ...asked,
           room: pin ?? "unknown",

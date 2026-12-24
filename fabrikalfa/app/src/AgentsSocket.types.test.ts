@@ -16,7 +16,9 @@ type Error<F extends (...args: never) => unknown> =
   ReturnType<F> extends Effect.Effect<unknown, infer E> ? E : never;
 
 it("type: the turns take the asking end as their project", () => {
-  expectTypeOf<Pick<Project, "admit" | "changed" | "record">>().toExtend<Host["project"]>();
+  expectTypeOf<Pick<Project, "admit" | "changed" | "record" | "words">>().toExtend<
+    Host["project"]
+  >();
   expectTypeOf<Project["lookup"]>().toExtend<Host["lookup"]>();
   type Send = Parameters<Project["send"]>[0];
   expectTypeOf<Parameters<Host["send"]>>().toExtend<[Send["receipt"], Send["message"]]>();
@@ -40,17 +42,26 @@ it("type: the project asks for what the agents process has", () => {
   type Asked = Parameters<Agents["issue"]>[0];
   expectTypeOf<Parameters<Issue>>().toEqualTypeOf<[Asked["origin"], Asked["request"]]>();
   expectTypeOf<Parameters<Agents["call"]>>().toEqualTypeOf<Parameters<Turns["Service"]["call"]>>();
+  type Mentions = Effect.Success<ReturnType<typeof Mac.make>>;
+  type Named = Parameters<Agents["mention"]>[0];
+  expectTypeOf<[Named["reference"], Named["origin"], Named["text"]]>().toExtend<
+    Parameters<Mentions["mention"]>
+  >();
+  expectTypeOf<Effect.Success<ReturnType<Mentions["reply"]>>>().toExtend<
+    Effect.Success<ReturnType<Agents["reply"]>>
+  >();
   type Retire = Parameters<Agents["retire"]>[0];
   expectTypeOf<Parameters<Turns["Service"]["retire"]>>().toEqualTypeOf<
     [Retire["start"], Retire["how"]]
   >();
 });
-it("type: only four calls can say no, and waiting for a change cannot fail", () => {
+it("type: only these calls can say no, and waiting for a change cannot fail", () => {
   type No<F extends (...args: never) => unknown> = NoSession extends Error<F> ? true : false;
   expectTypeOf<{ [K in keyof Project]: No<Project[K]> }>().toEqualTypeOf<{
     admit: false;
     changed: false;
     record: false;
+    words: true;
     lookup: true;
     allowed: true;
     summoned: false;
@@ -62,6 +73,8 @@ it("type: only four calls can say no, and waiting for a change cannot fail", () 
     readonly call: false;
     readonly retire: false;
     readonly issue: true;
+    readonly mention: true;
+    readonly reply: true;
     readonly resume: true;
   }>();
   expectTypeOf<Error<Project["changed"]>>().toEqualTypeOf<never>();

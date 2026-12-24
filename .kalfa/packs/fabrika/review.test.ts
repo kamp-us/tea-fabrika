@@ -3,6 +3,7 @@ import { Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Result, Schema, SchemaAST } from "effect";
 
+import { CommitId } from "./checks.ts";
 import * as review from "./review.fab.ts";
 
 type Reviewed = typeof review.reviewed.success.Type;
@@ -107,7 +108,7 @@ const commitsIn = (
 };
 /** One check, and the same one where its field may be left out. */
 const both = (schema: Schema.Top) => [schema.ast, Schema.optionalKey(schema).ast];
-const sameCheck = both(Program.CommitId);
+const sameCheck = both(CommitId);
 /** An input of plain text takes the commit of any program, and `verify_landing` has one. */
 const taken = [...sameCheck, ...both(Schema.String)];
 /** The commits of an event or input by their paths: those that fit any other program, and those that do not. */
@@ -122,7 +123,7 @@ const sorted = (kind: "inputs" | "events", schema: Schema.Top) => {
 const pattern = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u));
 /** What a field can hold, whether it fits an event and an input of another program, and what its path adds. */
 const leaves = [
-  { schema: Program.CommitId, event: true, input: true, step: "" },
+  { schema: CommitId, event: true, input: true, step: "" },
   { schema: pattern.annotate({ identifier: "commit" }), event: false, input: false, step: "" },
   { schema: pattern, event: false, input: false, step: "" },
   { schema: Schema.Struct({ commit: Schema.String }), event: false, input: true, step: ".commit" },

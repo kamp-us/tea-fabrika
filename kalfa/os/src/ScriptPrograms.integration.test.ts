@@ -117,14 +117,17 @@ const world = async (temp: string, start: string) => {
     }
     return opened;
   };
+  const approve = async (settings: string) => {
+    const give = (name: string, text: string) => writeFile(join(mini, name), text, { mode: 0o600 });
+    await give("start.fab", start);
+    await give("kalfa.toml", settings);
+    const digest = createHash("sha256").update(settings).digest("hex");
+    await kit.step(mini, `project configure start.fab kalfa.toml ${"c".repeat(40)} ${digest}`);
+  };
   const begin = async () => {
     await put();
     await kit.setUp(mini, a, b);
-    const give = (name: string, text: string) => writeFile(join(mini, name), text, { mode: 0o600 });
-    await give("start.fab", start);
-    await give("kalfa.toml", access);
-    const digest = createHash("sha256").update(access).digest("hex");
-    await kit.step(mini, `project configure start.fab kalfa.toml ${"c".repeat(40)} ${digest}`);
+    await approve(access);
   };
   return {
     ...kit,
@@ -134,6 +137,7 @@ const world = async (temp: string, start: string) => {
     put,
     open,
     begin,
+    approve,
     held: join(settings, "held"),
     asked: async () =>
       (await readFile(join(settings, "asked"), "utf8").catch(() => "")).split("\n").filter(Boolean),
@@ -182,7 +186,7 @@ it("S4 scenario: a script typed in a room goes on after a kill in its inner step
     let project = await p.open("project serve invitation.json answer.json members.json");
     expect(named(project)).toEqual(unloaded);
     const refusal =
-      'relay is a script. This kalfa starts scripts only at a prompt. Open a room, type "from /packs/story use relay", then relay.';
+      "The project does not let story/relay start its own steps. Add a row [[access.relationships]] to kalfa.toml with subject 'program:story/relay', relation 'step_runner', object 'steps:story/relay'. Then run kalfa project configure again.";
     expect(project.said.filter(({ state }) => state === "program")).toMatchObject([
       { name: "boot", status: "refused", reason: refusal },
     ]);
@@ -191,10 +195,9 @@ it("S4 scenario: a script typed in a room goes on after a kill in its inner step
     const right = await p.service(p.b, "up connection.json");
     const theirs = p.prompt(p.b);
 
-    // 1. What the refusal says to type starts the script.
-    const [, words, name] = /type "(.+)", then (.+)\.$/u.exec(refusal)!;
-    theirs.type(words!);
-    theirs.type(name + " --words hello as first");
+    // 1. A person who types it needs no row.
+    theirs.type("from /packs/story use relay");
+    theirs.type("relay --words hello as first");
     await theirs.see("passes hello-passed");
 
     // 2. The project dies while the inner step of the inner script waits for its answer.
@@ -233,7 +236,25 @@ it("S4 scenario: a script typed in a room goes on after a kill in its inner step
       "say",
       "pass",
     ]);
-    expect(await p.asked()).toEqual(["hello", "hello-passed", "late", "late", "late-passed"]);
+    const asked = ["hello", "hello-passed", "late", "late", "late-passed"];
+    expect(await p.asked()).toEqual(asked);
+
+    // 4. With the row that the refusal named, the same start line starts the script, and it runs to its end with nobody at a prompt.
+    const row =
+      'relationships = [{ subject = "program:story/relay", relation = "step_runner", object = "steps:story/relay" }]';
+    await p.approve(access.replace("relationships = []", row));
+    project = await p.open("project serve");
+    expect(project.said.filter(({ state }) => state === "program")).toMatchObject([
+      { name: "boot", status: "started" },
+    ]);
+    await expect.poll(p.asked, { timeout: 25_000 }).toEqual([...asked, "boot", "boot-passed"]);
+    await project.stop();
+    expect(
+      p
+        .starts()
+        .slice(starts.length)
+        .map(({ program }) => program),
+    ).toEqual(["relay", "say", "pass"]);
   });
 }, 240_000);
 

@@ -7,7 +7,7 @@ import { Context, Deferred, Effect, Exit, Fiber, Option, Result, Stream } from "
 import { controls } from "./Control.ts";
 import { nameOf } from "./Pause.test-support.ts";
 import type { Read } from "./Read.ts";
-import { setup as rooms } from "./RoomFlow.test-support.ts";
+import { decisions, setup as rooms } from "./RoomFlow.test-support.ts";
 import { shared } from "./RoomFlow.ts";
 import { counted, id, read, wrap } from "./Send.test-support.ts";
 import { commands } from "./Send.ts";
@@ -39,7 +39,7 @@ const warm = (ledger: Store, cut: () => number, then: Effect.Effect<void> = Effe
   return Object.assign(at(then), { at });
 };
 
-/** Each message this reader sent, worked out one by one from the whole history, then the ended jobs: what a look must tell. */
+/** Each message this reader sent, worked out one by one from the whole history: what a look must tell, all but the ones that went well. */
 const looks = Effect.fnUntraced(function* (f: Rig, source: Store, chain: Chain = [f.guest]) {
   const reader = yield* f.reader(chain, source);
   const { runner } = yield* stamped(Context.make(Ledger, source), chain);
@@ -49,7 +49,15 @@ const looks = Effect.fnUntraced(function* (f: Rig, source: Store, chain: Chain =
   const p = commands(runner, home, chain, [], id(), none, none, none, none, bound);
   const each = Effect.map(reader.run(p.find(f.room)), (rows) =>
     rows.flatMap(({ send, outcome }) =>
-      outcome ? [sentence(send, outcome), ...(outcome.risks ?? [])] : [],
+      outcome
+        ? [
+            {
+              well: outcome._tag === "answered",
+              text: sentence(send, outcome),
+              risks: outcome.risks,
+            },
+          ]
+        : [],
     ),
   );
   const told = reader.run(Effect.flatMap(reader.posts.open(f.path), p.notices));
@@ -102,13 +110,14 @@ it.effect.prop(
         for (let n = 0; n < jobs; n++) yield* stop(yield* start);
         yield* look;
         const idle = yield* look;
-        expect(idle.told).toHaveLength(2 * jobs);
+        // `start` waited for each answer, and a look tells only of the jobs that ended.
+        expect(idle.told).toHaveLength(jobs);
         const name = yield* start;
         const answered = yield* look;
-        expect(answered.told).toHaveLength(2 * jobs + 1);
+        expect(answered.told).toEqual(idle.told);
         yield* stop(name);
         const ended = yield* look;
-        expect(ended.told).toHaveLength(2 * jobs + 2);
+        expect(ended.told).toHaveLength(jobs + 1);
         return [idle.rows, answered.rows, ended.rows];
       });
       const few = 1 + (draw.id % 3);
@@ -126,6 +135,8 @@ it.effect.prop(
         const f = yield* rig(draw);
         const { ledger, cost } = counted(f.ledger);
         const { told } = yield* f.reader([f.guest], ledger);
+        // It reads past the count, so it can say how far the messages are and cost the look nothing.
+        const { results } = yield* f.reader([f.guest]);
         const { send } = yield* f.sender([f.guest]);
         const look = Effect.gen(function* () {
           const { rows, heads } = { ...cost };
@@ -141,7 +152,7 @@ it.effect.prop(
           yield* f.end(over, "normal");
           yield* look;
         }
-        const ended = 2 * Math.ceil(messages / 4);
+        const over = 2 * Math.ceil(messages / 4);
         const to = yield* f.begin();
         const say = Effect.fnUntraced(function* (key: string, act: "ok" | "fail") {
           const sent = yield* send(to, key, act);
@@ -156,12 +167,16 @@ it.effect.prop(
         // The rows of a crashed or started step can still follow, so the job is quiet from the second look on.
         yield* look;
         const waiting = yield* look;
-        expect([arrived[0], waiting[0]]).toEqual([ended + messages + 1, ended + messages + 1]);
+        const wrong = Math.floor(messages / 2);
+        const all = yield* results;
+        expect(all).toHaveLength(over + messages + 1);
+        expect(all.filter((how) => how === "refused")).toHaveLength(wrong);
+        expect([arrived[0], waiting[0]]).toEqual([wrong, wrong]);
         yield* f.end(to, "stop");
         yield* look;
-        const over = yield* look;
-        expect(over[0]).toBeGreaterThan(ended + messages + 1);
-        return [arrived, waiting, over].map(([, ...cost]) => cost);
+        const last = yield* look;
+        expect(last[0]).toBeGreaterThan(wrong);
+        return [arrived, waiting, last].map(([, ...cost]) => cost);
       });
       const few = 1 + (draw.id % 3);
       expect(yield* measure(few + 16)).toEqual(yield* measure(few));
@@ -252,10 +267,12 @@ const ways = {
   late: "an answer is saved after its job's end",
   refusedLate: "a refusal is saved after its job's end",
 };
+// Plants: tell of an input that went well; leave out a refusal too; leave out all of a message that went well, with the work it left running.
 // Plants: take an answer as final; take a late answer or refusal as final; tell another room's messages; leave out what a job left running; skip an open message for good; count a message as checked against rows it was not; keep one list for all people.
 for (const how of ["stop", "kill", "normal", "late", "refusedLate"] as const)
   it.effect.prop(
-    "NL2 at every saved row a host that looked before tells what a full read tells: " + ways[how],
+    "NL2 at every saved row a look tells every result but a good one, also on a host that looked before: " +
+      ways[how],
     draws,
     (draw) =>
       Effect.gen(function* () {
@@ -281,6 +298,7 @@ for (const how of ["stop", "kill", "normal", "late", "refusedLate"] as const)
           }),
         );
         const seen = new Set<string>();
+        const well = new Set<string>();
         for (const [n, at] of cuts.entries()) {
           cut = at;
           // The rows moved to the end are the point of two of these histories, so everyone looks at each of the last few.
@@ -291,25 +309,32 @@ for (const how of ["stop", "kill", "normal", "late", "refusedLate"] as const)
             if (all !== "failed" && often) {
               const each = yield* cold.each;
               const own = all.filter(({ id }) => !/^(?:\["|)end:/u.test(id));
-              expect(own.map(({ text }) => text)).toEqual(each);
+              expect(own.map(({ text }) => text)).toEqual(
+                each.flatMap(({ well, text, risks = [] }) => [...(well ? [] : [text]), ...risks]),
+              );
               expect(new Set(all.map((one) => one.id)).size).toBe(all.length);
-              for (const text of each) seen.add(person + text);
+              for (const { text } of own) seen.add(person + text);
+              for (const one of each) if (one.well) well.add(person + one.text);
             }
             for (const { every, look } of kept)
               if (every === 1 || often)
                 expect(yield* settle(look.told), "row " + at + " every " + every).toEqual(all);
           }
         }
-        const heard = (word: string) => [...seen].some((text) => text.endsWith(word));
-        expect(heard("z was answered.") && heard("z was refused.")).toBe(true);
+        const among = (texts: ReadonlySet<string>) => (word: string) =>
+          [...texts].some((text) => text.endsWith(word));
+        const [heard, went] = [among(seen), among(well)];
+        expect(heard("was answered.")).toBe(false);
+        // It went well first, and nothing said so. Its later refusal is told.
+        expect(went("z was answered.") && heard("z was refused.")).toBe(true);
         expect(heard("y was refused.") && heard("a was never taken.")).toBe(true);
         const ended = how === "stop" || how === "kill";
-        expect(heard("v was answered.")).toBe(!ended);
+        expect(went("v was answered.")).toBe(!ended);
         expect(heard("v was interrupted. Its result is unknown.")).toBe(ended || how === "late");
         expect(heard("you may not do this here.")).toBe(true);
         expect(heard("q was interrupted. Its result is unknown.")).toBe(how === "refusedLate");
         expect(heard("Admitted work may continue.")).toBe(true);
-        expect(heard("t was answered.")).toBe(false);
+        expect(went("t was answered.")).toBe(false);
       }).pipe(Effect.scoped),
     slow,
   );
@@ -440,6 +465,116 @@ it.effect.prop(
             expect(yield* settle(next.told), way + " " + step).toEqual(yield* settle(cold.told));
           }
         }
+    }).pipe(Effect.scoped),
+  slow,
+);
+
+// Plants: show one row for two failures; leave out a refusal; take an input that went well out of My requests; tell of one that still waits.
+it.effect.prop(
+  "NL6 the room has a row for each failure and none for what went well or waits, and My requests has every input",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* rig(draw);
+      const { send } = yield* f.sender([f.guest]);
+      const { p, run, told, posts } = yield* looks(f, f.ledger);
+      const to = yield* f.begin();
+      // Two different inputs, the same one twice, and the same failure twice.
+      const typed = [
+        ["one", "ok"],
+        ["two", "die"],
+        ["same", "ok"],
+        ["same-again", "ok"],
+        ["bad", "fail"],
+        ["bad-again", "fail"],
+      ] as const;
+      for (const [key, act] of typed) {
+        const sent = yield* send(to, key, act);
+        yield* f.settled(to, key, sent, act === "fail" ? "step_err" : "step_ok");
+      }
+      const mine = Effect.map(
+        run(Effect.flatMap(posts.open(f.path), (read) => p.inspect({ read }))),
+        ({ team }) => team.map(({ send: { local } }) => local).toSorted(),
+      );
+      const keys: string[] = typed.map(([key]) => key);
+      const bad = ["Your input bad was refused.", "Your input bad-again was refused."];
+      const texts = Effect.map(told, (all) => all.map(({ text }) => text));
+      expect(yield* texts).toEqual(bad);
+      expect(yield* mine).toEqual(keys.toSorted());
+      yield* send(to, "open", "block");
+      yield* f.blocked;
+      yield* send(to, "waiting");
+      keys.push("open", "waiting");
+      expect(yield* texts).toEqual(bad);
+      expect(yield* mine).toEqual(keys.toSorted());
+      yield* f.end(to, "stop");
+      const rows = yield* told;
+      expect(rows.map(({ text }) => text).filter((text) => text.startsWith("Your input"))).toEqual([
+        ...bad,
+        "Your input open was interrupted. Its result is unknown.",
+        "Your input waiting was never taken.",
+      ]);
+      expect(rows.at(-1)!.text).toMatch(/^Ended @/u);
+      expect(new Set(rows.map(({ id }) => id)).size).toBe(rows.length);
+      expect(yield* mine).toEqual(keys.toSorted());
+    }).pipe(Effect.scoped),
+  slow,
+);
+
+// Plants: tell of a good input that has no saved take; tell of one that an earlier build saved; forget a refusal from before this host.
+it.effect.prop(
+  "NL7 a room of an earlier build, closed between a receipt and its notice, opens with its refusals and none of its good inputs",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* rooms(draw);
+      const lines = ["@after check --commit c1", "@after refuse", "@after check --commit c2"];
+      const receipts = Effect.map(read(f.ledger, "os/sends"), (rows) => rows.length);
+      // Nobody looks at the notices while this host is up, so each of them is owed when it closes.
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const host = yield* f.memory(undefined, undefined, undefined, "1.0.0");
+          const prompt = yield* host.prompt();
+          expect((yield* prompt.line(f.first))._tag).toBe("accepted");
+          yield* decisions(f.ledger, 1);
+          for (const line of lines) expect((yield* prompt.line(line))._tag).toBe("accepted");
+          yield* f.received(2);
+          yield* Effect.repeat(host.run(host.p.find()), {
+            until: (all) => all.length === 4 && all.every(({ outcome }) => outcome),
+            times: 5000,
+          });
+        }),
+      );
+      const saved = yield* receipts;
+      // The first builds saved no take. The job's own journal says that it took the message.
+      for (const takes of [true, false]) {
+        const source = takes
+          ? f.ledger
+          : wrap(f.ledger, (tx) => ({
+              ...tx,
+              get: (stream, key) => (stream === "os/takes" ? Option.none() : tx.get(stream, key)),
+            }));
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const host = yield* f.memory(undefined, source, undefined, "2.0.0");
+            const { tree } = yield* f.bind(f.chain);
+            const pin = (yield* tree.open(f.path)).read;
+            const all = yield* host.run(host.p.find());
+            expect(all.map(({ outcome }) => outcome?._tag)).toEqual([
+              "answered",
+              "answered",
+              "refused",
+              "answered",
+            ]);
+            const refusal = "Your input " + all[2]!.send.local + " was refused.";
+            for (let look = 0; look < 2; look++)
+              expect((yield* host.run(host.p.notices(pin))).map(({ text }) => text)).toEqual([
+                refusal,
+              ]);
+          }),
+        );
+      }
+      expect(yield* receipts).toBe(saved);
     }).pipe(Effect.scoped),
   slow,
 );

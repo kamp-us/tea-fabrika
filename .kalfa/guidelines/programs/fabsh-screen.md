@@ -48,7 +48,19 @@ Tab fills `@t8 raise`.
 - **Means:** For the first run, fabsh's pane is one fixed-width font, one size and one row height. Time, name and a
   one-character sign sit in columns, and the text follows. The font and its size come from the person's own config and
   the fonts on their computer; with nothing set, the system's fixed-width font. No font ships with fabsh. The prompt is
-  a prompt, never a message box. It names the pane's room, as in `land-7>`.
+  a prompt, never a message box. It names the pane's room, as in `land-7>`. A row that takes more than one line sets its
+  further lines in under its text, with a bar under the sign. When the time, the names and the sign take over half the
+  window, the bar stands in the third column instead. On a terminal whose width is known, no line of a message starts at
+  the left edge when it is printed ([the owner's choice](https://github.com/kamp-us/tea-fabrika/issues/4788#issuecomment-8021962494)).
+
+  ```text
+  21:19  ada + scout  #  Here is the change:
+                      │  find: ({ text }) => {
+                      │    const words = text.split(" ");
+                      │  }
+  21:21  noor     #  wait, I have not looked yet
+  ```
+
 - **Why:** the UNIX paper says the shell "indicates its readiness to accept another command by typing a prompt
   character"
   ([what each generation of text screens invented](https://github.com/kamp-us/tea-fabrika/blob/4405092b8da08e5615108134a886e3974f63ed6f/.kalfa/research/text-screen-primitives.md)).
@@ -59,8 +71,10 @@ Tab fills `@t8 raise`.
   has to feel like one.
 - **Elm or OTP:** the view is a pure function of the model, as in Elm. We leave Elm at the font: the person's terminal
   picks it, not the program.
-- **WCAG:** 1.4.4 Resize Text and 1.4.12 Text Spacing rest on the person's own font and size. 1.4.10 Reflow: a
-  terminal wraps a long row again when a pane gets narrower. One VoiceOver run in Apple's Terminal, a stock terminal
+- **WCAG:** 1.4.4 Resize Text and 1.4.12 Text Spacing rest on the person's own font and size. 1.4.10 Reflow: the
+  room wraps a row at the window's width when it prints it. A printed row is not drawn again (S2), so a window made
+  narrower later is not covered: the terminal wraps its rows again in its own way. Look-back and a room that is opened
+  again lay every row out at the new width. One VoiceOver run in Apple's Terminal, a stock terminal
   and not fabrika's own pane, read the try's rows as text. Every "VoiceOver run" on this page is that one run. Needs a
   run in fabrika's own pane, which is drawn another way.
 
@@ -92,7 +106,11 @@ Tab fills `@t8 raise`.
 ## S3: view source
 
 - **Means:** What fabsh shows is text a person could have typed or can copy, and a flow shows its steps. A typed line
-  shows as it was typed. `log @t7` prints the flow's rows again, together, below, and changes nothing above.
+  shows as it was typed. `log @t7` prints the flow's rows again, together, below, and changes nothing above. Text that a
+  terminal copies from a row of several lines has the bar in it, and a break wherever the room wrapped. In look-back, `c`
+  copies the text as it was sent. A line break is the only control character that is not shown as a code, so code that is
+  set in by tabs shows `\u0009` for each tab. A terminal set to draw ambiguous signs two cells wide can cut the end of a
+  full line; `c` still copies the whole text.
 - **Why:** Oberon's authors: "One simply doesn't type commands! They are usually visible somewhere already."
   ([what each generation of text screens invented](https://github.com/kamp-us/tea-fabrika/blob/4405092b8da08e5615108134a886e3974f63ed6f/.kalfa/research/text-screen-primitives.md)).
 - **Example:** the room shows ada's `land --ticket 7 --builder @forge --reviewer @scout as t7` as she typed it, so
@@ -409,6 +427,7 @@ Tab fills `@t8 raise`.
   It shows what a stock terminal does with these rows, and nothing more. It cannot say how fabrika's own pane reads,
   what was spoken between two samples, how any other setting or a braille display behaves, or whether any WCAG
   criterion passes.
+- Whether a screen reader reads the bar on every further line of a row (S1). It probably does, and nobody has tried it.
 - What a screen reader says in fabrika's own pane is not designed, and no principle on this page picks it. The owner
   ruled that work out of the first run on 2026-12-16
   ([the screen ticket, point 8n](https://github.com/kamp-us/tea-fabrika/issues/3570#issuecomment-7762434459)).

@@ -34,6 +34,13 @@ import * as Worktree from "./Worktree.ts";
 
 const LONG = 300_000;
 
+/**
+ * Turns git's own clean-up off for the rest of one script. A newer git starts it after a commit and does not wait for it, so a lock file comes
+ * and goes. A script needs this when it commits and `.git` is copied or listed as a whole right after.
+ */
+const NO_CLEANUP =
+  "export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false;";
+
 /** What an agent did in its worktree, and what our side must say of it. `ROOT` is the folder beside the worktree. */
 type Arm = readonly [label: string, script: string, says: Verdict];
 
@@ -768,7 +775,7 @@ it.live(
         const from = yield* store();
         const read = yield* local;
         const at = yield* opened(from);
-        yield* agent(at.folder, `${TWO} mkdir in; ln -s "$PWD/in" "$ROOT/link"`, {
+        yield* agent(at.folder, `${NO_CLEANUP} ${TWO} mkdir in; ln -s "$PWD/in" "$ROOT/link"`, {
           ROOT: at.outside,
         });
         const before = yield* fs.readDirectory(at.folder, { recursive: true });
@@ -1764,7 +1771,7 @@ it.live(
           [
             [
               "refs in another repository, which git reads there",
-              `${TWO} cp -R .git "$ROOT/common"; git --git-dir="$ROOT/common" branch side; echo "$ROOT/common" > .git/commondir; git show-ref -q --verify refs/heads/side`,
+              `${NO_CLEANUP} ${TWO} cp -R .git "$ROOT/common"; git --git-dir="$ROOT/common" branch side; echo "$ROOT/common" > .git/commondir; git show-ref -q --verify refs/heads/side`,
             ],
             ["a commondir that leads nowhere", `${TWO} ln -s nowhere .git/commondir`],
             ["a folder named reftable", `${TWO} mkdir .git/reftable`],

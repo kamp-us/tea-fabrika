@@ -101,7 +101,9 @@ export const setup = Effect.fnUntraced(function* (
   ) {
     const name = Process.Name.make(alias);
     const launch = Effect.gen(function* () {
-      mentionTargets.push({ name, room, program: good.program, scope: scope! });
+      // A name that was free and is taken again keeps its target, as at an installer.
+      if (!mentionTargets.some((one) => one.name === name))
+        mentionTargets.push({ name, room, program: good.program, scope: scope! });
       return started(
         yield* (yield* registry).start(
           {

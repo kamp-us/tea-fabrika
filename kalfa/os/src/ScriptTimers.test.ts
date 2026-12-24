@@ -97,7 +97,7 @@ const talk = Effect.fnUntraced(function* (
       );
       if (isSaid(last?.body)) yield* spoken();
     }),
-    // No start file can start a script's steps on this build. So the host reads that chain's timers as asked for by the project.
+    // A person starts the script here, and no start file does. So the host reads that chain's timers as asked for by the project.
     change: (tx) => ({
       ...tx,
       read: (stream, ...rest) => {

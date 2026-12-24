@@ -253,20 +253,23 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
     Program.DeliveryId,
     {
       question: string | undefined;
+      kind: Kind | undefined;
       post: boolean;
       source: string;
       id: Program.DeliveryId;
       answer: Deferred.Deferred<typeof Answer.Type>;
     }
   >();
-  const submit = Effect.fnUntraced(function* (
+  const send = Effect.fnUntraced(function* (
     input: typeof Submission.Type,
-    key?: Program.DeliveryId,
+    key: Program.DeliveryId | undefined,
+    /** Whether the caller read what the last reply asked. If not, a remembered question goes out with no kind, as a guess. */
+    asked: boolean,
   ): Effect.fn.Return<Reply> {
     const decoded = decode(input);
     if (decoded._tag === "None")
       return refused(fault("invalid", "Submit a single line.", { start: 0, end: 0 }));
-    const { source, kind } = decoded.value;
+    const { source, kind: given } = decoded.value;
     const parsed = read(source, entry);
     const post = parsed.nodes[0];
     const posting = post?._tag === "post" && !parsed.faults.length;
@@ -282,6 +285,11 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
     const question = prior
       ? prior.question
       : (decoded.value.question ?? (typed ? undefined : offers.get(line)));
+    const kind = typed
+      ? given
+      : prior
+        ? prior.kind
+        : (given ?? (question && asked ? "job" : undefined));
     if (
       (decoded.value.question && prior && question !== decoded.value.question) ||
       (prior && prior.source !== reference) ||
@@ -313,7 +321,7 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
     const id = prior?.id ?? fresh();
     const delivery = fresh();
     if (key !== undefined)
-      attempts.set(key, { question, post: posting, source: reference, id, answer });
+      attempts.set(key, { question, kind, post: posting, source: reference, id, answer });
     waiting.set(delivery, answer);
     if (posting && !prior) live.set(id, post.text);
     yield* Queue.offer(
@@ -355,9 +363,14 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
     return attempt?.post === false ? attempt.id : undefined;
   };
   return {
-    submit,
+    /**
+     * Answers the question that it names. A `--yes` that names none carries the one this prompt was last asked at that
+     * line, so it is no fresh command, but with no kind: nobody says that its person saw it.
+     */
+    submit: (input: typeof Submission.Type, key?: Program.DeliveryId) => send(input, key, false),
     look,
-    line: (source: string, key?: Program.DeliveryId) => submit({ source }, key),
+    /** For a caller that reads each reply before it sends the next line. A `--yes` answers what the last reply asked. */
+    line: (source: string, key?: Program.DeliveryId) => send({ source }, key, true),
     postId,
     lineId,
   };

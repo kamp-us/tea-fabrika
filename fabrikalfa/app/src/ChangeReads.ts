@@ -41,7 +41,7 @@ import {
 } from "effect";
 
 import { placeOf, work } from "./ChangePlaces.ts";
-import type { buildPacks } from "./Packs.ts";
+import type { Found, Source } from "./Packs.ts";
 import { holdings, within } from "./Reservations.ts";
 
 type Look = reader.Look;
@@ -398,10 +398,11 @@ interface Options {
  * Answers the `read_change_request` program's questions, each as its own asker, once what it saw last is not so any more. The hosts are
  * taken here and not by `services`, as in `installDelivery`: no program may reach them. They must outlive each runner opened on it.
  */
-export const installChangeReads = Effect.fn("fabrikalfa.change_reads.install")(function* (
-  pack: Effect.Success<ReturnType<typeof buildPacks>>,
-  { repository, poll }: Options,
-) {
+export const installChangeReads = Effect.fn("fabrikalfa.change_reads.install")(function* <
+  F extends Found,
+  E,
+  R,
+>(pack: Source<F, E, R>, { repository, poll }: Options) {
   const selected = yield* pack.inspect("/packs/fabrika/work", "read_change_request");
   const loaded = yield* pack.resolve(selected);
   const writer = yield* pack.resolve(yield* pack.inspect("/packs/fabrika", "changerequest"));

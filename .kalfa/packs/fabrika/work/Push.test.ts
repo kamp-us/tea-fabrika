@@ -6,6 +6,7 @@ import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Duration, Effect, Result, Schema, SchemaAST, Stream } from "effect";
 
 import * as changerequest from "../changerequest.fab.ts";
+import { CommitIds } from "../checks.ts";
 import * as check from "./check_push.fab.ts";
 import * as push from "./push.fab.ts";
 import * as verify from "./verify.fab.ts";
@@ -96,14 +97,14 @@ it("P1 and C1 every part with a check that goes between the programs is the very
           expect(part === theirs.get(name)![at], what + " " + name).toBe(true),
         );
   }
-  expect(push.declaration.events.push.fields.commits).toBe(Program.CommitIds);
+  expect(push.declaration.events.push.fields.commits).toBe(CommitIds);
 });
 
 // Plant (P3): let push make a plain list. Plant (P1): take actions for a report.
 it.effect("P3 type: an empty push is no event, and neither program can touch a branch itself", () =>
   Effect.gen(function* () {
     const { push: event } = push.declaration.events;
-    expectTypeOf<typeof event.Type.commits>().toEqualTypeOf<typeof Program.CommitIds.Type>();
+    expectTypeOf<typeof event.Type.commits>().toEqualTypeOf<typeof CommitIds.Type>();
     const [some] = yield* Arbitrary.sampleEffect(Arbitrary.schema(event), { count: 1 });
     expect(Schema.is(event)(some)).toBe(true);
     expect(Schema.is(event)({ ...some, commits: [] })).toBe(false);

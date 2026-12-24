@@ -48,7 +48,7 @@ export const drop = (value: Document["value"], path: Path): Document["value"] =>
 };
 
 /**
- * The keys of `value` that lie on one of `paths` or inside one: a table on the way to a path keeps only the keys that go on toward one, and the value at a path comes whole. Every other key is left out. A plain value where a path needs a table stays, so the check can say it is a table of settings, not a value.
+ * The keys of `value` that lie on one of `paths` or inside one: a table on the way to a path keeps only the keys that go on toward one, and the value at a path comes whole. Every other key is left out, and so is a table that keeps none. A plain value where a path needs a table stays, so the check can say it is a table of settings, not a value.
  */
 export const keep = (value: Document["value"], paths: ReadonlyArray<Path>): Document["value"] =>
   Rec.fromEntries(
@@ -63,9 +63,13 @@ export const keep = (value: Document["value"], paths: ReadonlyArray<Path>): Docu
         return [[key, below]];
       }
 
-      return [
-        [key, Predicate.isObject(below) && !Array.isArray(below) ? keep(below, rest) : below],
-      ];
+      if (!Predicate.isObject(below) || Array.isArray(below)) {
+        return [[key, below]];
+      }
+
+      const kept = keep(below, rest);
+
+      return Rec.isEmptyRecord(kept) ? [] : [[key, kept]];
     }),
   );
 

@@ -219,8 +219,8 @@ it.effect.prop(
       ).toBe("denied");
       const pin = yield* reader(f.runner, f.project, f.computer, [f.guest]).open("/public");
       const notices = yield* sender.notices(pin.read).pipe(Effect.provideService(SendDoor, mine));
+      // `quiet` was answered, as the history above says, so nothing is told of it.
       expect(notices).toMatchObject([
-        { text: "Your input quiet was answered." },
         { text: "Your input same was interrupted. Its result is unknown." },
         { actor: f.guest.actsFor, text: "Ended @test. The name is free." },
       ]);

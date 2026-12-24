@@ -193,6 +193,47 @@ it.effect.prop(
   depth,
 );
 
+it.effect.prop(
+  "Q5 a mention's session is saved with no commit, together with whose prompt it is, and neither is ever another session's",
+  { again: Schema.Boolean, taken: Schema.Literals(["nothing", "the prompt", "the session"]) },
+  ({ again, taken }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const w = yield* world;
+        const files = w.at();
+        const [one, two] = [id(61), id(62)];
+        const mention = (reference: string, of: Origin) =>
+          files.mentioned(reference, of).pipe(w.provide);
+        const { start, work } = origin;
+        const next = elsewhere["another person's"]!;
+        // Its folder was filled with a commit, or its name was given to somebody else's prompt.
+        if (taken === "the session") yield* w.ask(origin, w.commits[0]);
+        if (taken === "the prompt") yield* mention(one, next);
+        const before = yield* w.rowsOf();
+        if (taken !== "nothing") {
+          expect(yield* reason(mention(one, origin))).toBe("denied");
+          return expect(yield* w.rowsOf()).toEqual(before);
+        }
+        yield* mention(one, origin);
+        if (again) yield* mention(one, origin);
+        yield* mention(two, origin);
+        const session = { _tag: "bare-session", job: start, start, work };
+        const prompt = (reference: string) => ({ _tag: "prompt", reference, ...origin });
+        expect((yield* w.rowsOf()).map(({ body }) => body)).toEqual([
+          session,
+          prompt(one),
+          prompt(two),
+        ]);
+        expect(yield* files.of(origin).pipe(w.provide)).toEqual(Option.some(session));
+        expect(yield* files.briefOf(origin).pipe(w.provide)).toEqual(Option.none());
+        expect(yield* files.of(next).pipe(w.provide)).toEqual(Option.none());
+        // A job never works in the folder of a talk.
+        expect(yield* reason(w.ask(origin, w.commits[0]))).toBe("denied");
+      }),
+    ),
+  { arbitrary: { runs: runsFor({ fast: 8, full: 20 }) } },
+);
+
 it.effect(
   "F2 two at once for one session with two commits and work to publish: one is asked, the other refused",
   () =>
@@ -484,7 +525,9 @@ it.effect.prop(
           if (exit._tag === "Success" && !isLeft) expect(folder, shown).toBe(commit);
           const now = Option.getOrThrow(yield* w.provide(w.at().of(origin)));
           expect(now, shown).toMatchObject({ commit: saved.at(-1)?.commit ?? begin, edits });
-          expect(Option.getOrThrow(yield* w.provide(w.at().of(beside))).commit).toBe(begin);
+          expect(Option.getOrThrow(yield* w.provide(w.at().of(beside)))).toMatchObject({
+            commit: begin,
+          });
         }
         const { start, work } = origin;
         expect((yield* w.rowsOf()).slice(2).map(({ type, body }) => ({ type, body }))).toEqual(
@@ -544,7 +587,7 @@ it.effect.prop(
         const failures = answers.flatMap((one) => (one._tag === "Failure" ? [one.failure] : []));
         expect(failures).toMatchObject(same ? [] : [{ reason: "unavailable" }]);
         const commit = same || filled[0] === "one" ? w.commits[1] : w.commits[2];
-        expect(Option.getOrThrow(yield* w.provide(w.at().of(origin))).commit).toBe(commit);
+        expect(Option.getOrThrow(yield* w.provide(w.at().of(origin)))).toMatchObject({ commit });
       }),
     ),
   { arbitrary: { runs: runsFor({ fast: 8, full: 40 }) } },
@@ -583,6 +626,28 @@ it.effect("F3 what cannot be moved, and why", () =>
       expect(filled).toHaveLength(2);
     }),
   ),
+);
+
+// Plant: take the refusal of a session without a commit out of `move`.
+it.effect(
+  "F3 the session of a mention is never moved to a commit: nothing is filled, asked or saved",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const w = yield* world;
+        yield* w.provide(w.at().mentioned(id(63), origin));
+        const before = yield* w.rowsOf();
+        const met: string[] = [];
+        const how = {
+          isOver: () => Effect.sync(() => (met.push("over"), true)),
+          fill: () => Effect.sync(() => void met.push("fill")),
+        };
+        const moved = w.at().move(origin, { commit: w.commits[1], turn: "one" }, how);
+        expect(yield* reason(w.provide(moved))).toBe("denied");
+        expect(met).toEqual([]);
+        expect(yield* w.rowsOf()).toEqual(before);
+      }),
+    ),
 );
 
 it.effect("F3 a moved row that is not this session's, or cannot be read, is never its answer", () =>
