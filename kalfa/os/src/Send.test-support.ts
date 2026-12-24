@@ -1,10 +1,11 @@
 import { type Sender } from "@kalfa/identity";
 import { type Entry, EntryId, Ledger, Revision, type Transaction } from "@kalfa/ledger";
+import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
 import type { ProcessLedger } from "@kalfa/program/ledger";
-import { type Array, Context, Effect, Result, Schema, Stream } from "effect";
+import { type Array, Context, Effect, Option, Result, Schema, Stream } from "effect";
 
-import { SendDoor } from "./index.ts";
+import { SendDoor, Tree } from "./index.ts";
 import { delivery } from "./node.test-support.ts";
 import { memoryContent } from "./PostContent.ts";
 import { projectPosts } from "./Posts.ts";
@@ -21,6 +22,51 @@ export const wrap = (ledger: Ledger["Service"], change: (tx: Transaction) => Tra
     ...ledger,
     transaction: (step) => ledger.transaction((tx) => step(change(tx))),
   });
+/**
+ * Counts the rows each transaction takes from the Ledger, and how often it asks how far a stream goes. `steps` holds how often each transaction
+ * read each stream, one map for each. It hands on all the Ledger gives.
+ */
+export const counted = (ledger: Ledger["Service"]) => {
+  const steps: Map<string, number>[] = [];
+  const cost = { rows: 0, heads: 0, reads: new Map<string, number>(), steps };
+  return {
+    cost,
+    ledger: Ledger.of({
+      ...ledger,
+      transaction: (step) =>
+        ledger.transaction((tx, ...rest) => {
+          const reads = new Map<string, number>();
+          steps.push(reads);
+          return step(
+            {
+              ...tx,
+              read: (...args) => {
+                const page = tx.read(...args);
+                for (const all of [cost.reads, reads])
+                  all.set(args[0], (all.get(args[0]) ?? 0) + 1);
+                cost.rows += page.entries.length;
+                return page;
+              },
+              get: (...args) => {
+                const row = tx.get(...args);
+                cost.rows += Option.isSome(row) ? 1 : 0;
+                return row;
+              },
+              head: (stream) => {
+                cost.heads++;
+                return tx.head(stream);
+              },
+            },
+            ...rest,
+          );
+        }),
+    }),
+  };
+};
+
+/** How often each of these transactions read the tree and the grants. */
+export const accessReads = ({ steps }: Pick<ReturnType<typeof counted>["cost"], "steps">) =>
+  steps.map((reads) => [Tree.stream, Permissions.STREAM].map((at) => reads.get(at) ?? 0));
 /** Whoever asks for the work of a start file's program: the project itself, and no person. */
 export const byFile = (project: string): Program.Metadata => ({
   identity: { _tag: "project", project, program: "root" },
