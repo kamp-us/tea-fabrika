@@ -842,9 +842,9 @@ it.effect.prop(
       const f = yield* talk(draw);
       for (const text of ["one", "two"]) yield* f.ask(text + draw.text);
       const me = yield* f.reader();
-      // The host of the agent's process writes its takes whenever it gets to them.
+      // The agent's own process writes its takes and its journal whenever it gets to them.
       const saved = Effect.map(f.everything, (rows) =>
-        rows.filter(({ stream }) => stream !== "os/takes"),
+        rows.filter(({ stream }) => !/^(?:journal\/|os\/takes$)/u.test(stream)),
       );
       const before = yield* saved;
       for (const away of [true, true, false, true, false]) {
