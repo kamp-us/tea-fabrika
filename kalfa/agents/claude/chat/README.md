@@ -3,6 +3,9 @@
 Claude Code with its own login and **no tool at all**. People who are not trusted can write to it, so a chat must not
 get the login out, whatever it says. It is [Claude's image](../README.md) with four files that only root can change.
 
+**Not for a real login yet.** No independent review of this image exists. Until one says yes, nobody signs in with a real
+account.
+
 **It says what Claude Code can do, and not what the model says.** The model still reads every word, and it can be talked
 into any answer.
 
@@ -27,29 +30,29 @@ container image inspect kalfa/claude-chat:0.109.1
 
 ## What holds it
 
-| What                                 | Where                                                                 | What it closes                                                                       |
-| ------------------------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| No tool                              | `permissions.deny`                                                    | The model is offered nothing, and a call that it makes anyway does not run           |
-| No command                           | `--disable-slash-commands` in [`claude`](./claude)                    | `/heapdump` wrote the whole memory, with the login, into the home                    |
-| No settings of a person or a project | `--setting-sources=` in `claude`, last, so it counts                  | Hooks, servers, styles, helper programs                                              |
-| A home that only root can change     | `HOME` and `CLAUDE_CONFIG_DIR`                                        | Every file that Claude Code looks for in a home                                      |
-| An empty folder of profiles          | `ANTHROPIC_CONFIG_DIR`                                                | A profile can name the login's file as its sign-in, and another server to send it to |
-| The model's server, and no proxy     | `ANTHROPIC_BASE_URL` and the six proxy lines                          | The login in a request to somebody else                                              |
-| No file in a message                 | `CLAUDE_CODE_DISABLE_FILE_MENTIONS`, `CLAUDE_CODE_DISABLE_CLAUDE_MDS` | `@` with the login's path, and the same in a memory file                             |
+| What                                                                       | Where                                                                 |
+| -------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| The model is offered no tool, and a call that it makes anyway does not run | `permissions.deny`                                                    |
+| No command of Claude Code runs                                             | `--disable-slash-commands` in [`claude`](./claude)                    |
+| No settings file of a person or a project is read                          | `--setting-sources=` in `claude`, last, so it counts                  |
+| Every file that Claude Code looks for in a home is the image's             | `HOME`, `CLAUDE_CONFIG_DIR`, `ANTHROPIC_CONFIG_DIR`                   |
+| The login goes to the model's server alone                                 | `ANTHROPIC_BASE_URL` and the six empty proxy lines                    |
+| A message brings no file with it                                           | `CLAUDE_CODE_DISABLE_FILE_MENTIONS`, `CLAUDE_CODE_DISABLE_CLAUDE_MDS` |
 
-[`managed-settings.json`](./managed-settings.json) has more lines than this table. They are a second layer: today one of the
-rows above closes the same thing first. A line there costs nothing, and a new version may move one of the others.
+[`managed-settings.json`](./managed-settings.json) has more lines than this table names. They are a second layer. With the
+first one taken away on purpose, the lines for hooks, the output style, the model's server, two helper programs and memory
+files each still held a case by themselves. For the others no case of ours shows that they do more than the rest. They stay
+because they cost nothing, and because a new version, or something that the account brings along, may get past the first
+layer.
 
 Only three places can be written: `/session/claude/login`, `/session/claude/projects` (the saved talks) and `/tmp`.
 
 ## What it does not hold
 
-- **Two talks in one container are one user to the kernel.** No chat has a way to read the other's saved talk. A program that
-  somebody gets to run there could, and could read the login too.
-- **`providers/set` reaches the server that it names.** The adapter asks it for its models, once, with no login and no word
-  of the talk. Claude Code then refuses it. Only the client can send that, and ours does not.
-- **Nobody has a way to write a settings file from a chat.** The laws put such files there as root. They hold for the day
-  that somebody finds a way.
+- **Two talks in one container run as one user.** They stay apart because a chat has no tool and no command.
+- **The client can name a model server by `providers/set`.** The adapter then asks that server once for its models, with no
+  login and no word of the talk, and Claude Code refuses the rest. Our client never sends it.
+- **The laws use a made-up login and made-up servers.** They say nothing about a real login or a real model.
 
 ## Update it
 
