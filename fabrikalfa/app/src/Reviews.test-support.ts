@@ -195,7 +195,7 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
           type No = Effect.Error<ReturnType<Reviewers["find"]>>;
           if (!agent) return Effect.fail<No>({ _tag: "NoReviewer" });
           if (role) return Effect.fail<No>({ _tag: "NoRoleBrief", role });
-          return Effect.succeed({ agent, brief, told: "", origin: {} as never });
+          return Effect.succeed({ agent, brief, origin: {} as never });
         }),
       ),
     issue: (_request, _origin, { basis }) =>
