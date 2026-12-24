@@ -1,7 +1,8 @@
-// A harness that says it is signed out before a turn was admitted: the project hears that once, under the request's own name, and
-// nothing else is told as that (ticket 4710). The harness is a script on the wire, and nothing here has a login.
+// A harness that says it is signed out before a turn was admitted: the project hears that of a mention once, under its own name, once
+// the request is saved as over. Nothing else is told as that (ticket 4710). The harness is a script on the wire, with no login.
 import { expect, it } from "@effect/vitest";
 import { Refused } from "@kalfa/container";
+import { Ledger } from "@kalfa/ledger";
 import { Effect, Schema } from "effect";
 
 import { NoSession, SignedOut } from "./index.ts";
@@ -228,6 +229,155 @@ it.effect.prop(
       expect(f.answers(post)).toEqual(["refused"]);
       expect(f.p.calls).toHaveLength(calls);
       expect(f.door.told).toHaveLength(draw.sentence === "arrived" ? 1 : 0);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+type Life = Effect.Success<ReturnType<Mentioned["life"]>>;
+/** The harness answers as `answers` say, and then `done` runs. */
+const answering = (answers: Answers, done: () => void): Answers =>
+  Object.fromEntries(
+    Object.entries(answers).map(([method, answer]) => [
+      method,
+      (wire: Wire) => {
+        answer!(wire);
+        done();
+      },
+    ]),
+  );
+/** Where the first process stops, from the harness's answer to just after the request is saved as over. */
+const cuts = [
+  "the harness has answered",
+  "the project has heard it",
+  "the terminal line is said",
+  "the closing cannot be written",
+  "the closing is saved",
+] as const;
+/** No process can have saved the request as over at these, so it is tried again. */
+const unsaved: readonly string[] = [
+  "the harness has answered",
+  "the terminal line is said",
+  "the closing cannot be written",
+];
+/** What the harness is at the next try. */
+const afters = ["signs in", "fails for another reason", "is still signed out"] as const;
+
+for (const cut of cuts)
+  for (const after of afters)
+    it.effect.prop(
+      "a reason the project holds stays true: the first try stops where " +
+        cut +
+        ", and the harness then " +
+        after,
+      { ...inputs, how: How, opened: Schema.Literals(["for the first time", "again"]) },
+      (draw) =>
+        Effect.gen(function* () {
+          const { f, now } = yield* scene(draw);
+          if (draw.opened === "again") {
+            yield* f.mention("before");
+            yield* minute;
+          }
+          let life: Life | undefined;
+          let stopped = false;
+          const turnOver = () => {
+            stopped = true;
+            now.answers = {
+              "signs in": {},
+              "fails for another reason": { initialize: (wire: Wire) => wire.respond("eof") },
+              "is still signed out": signedOut[draw.how],
+            }[after];
+          };
+          const end = () => {
+            if (stopped) return;
+            turnOver();
+            life!.end();
+          };
+          // A process that ended says nothing more to the project.
+          f.door.lost = ({ what }) => (what === "refuse" && life?.gone() ? "away" : undefined);
+          const full = Ledger.of({
+            ...f.local,
+            transaction: (step) =>
+              f.local.transaction((tx) =>
+                step({
+                  ...tx,
+                  append: (name, id, row) => {
+                    if (row.type === "closed" && !stopped) {
+                      turnOver();
+                      throw new Error("the disk is full");
+                    }
+                    return tx.append(name, id, row);
+                  },
+                }),
+              ),
+          });
+          life = yield* f.life(
+            cut === "the closing is saved"
+              ? ("after closed" as Parameters<Mentioned["life"]>[0])
+              : undefined,
+            {},
+            cut === "the closing cannot be written" ? full : f.local,
+          );
+          yield* life.host.takeUp;
+          yield* rest;
+          yield* life.moved;
+          yield* minute;
+          now.answers =
+            cut === "the harness has answered"
+              ? answering(signedOut[draw.how], end)
+              : signedOut[draw.how];
+          if (cut === "the project has heard it") f.door.arrived = end;
+          if (cut === "the terminal line is said") {
+            const push = f.errors.push.bind(f.errors);
+            f.errors.push = (...causes) => {
+              const size = push(...causes);
+              if (heard(f).some(SignedOutHeard)) end();
+              return size;
+            };
+          }
+          const before = asked(f, "initialize");
+          const post = yield* f.mention("asked");
+          yield* minute;
+          yield* minute;
+          if (cut !== "the closing cannot be written") {
+            expect(life.gone()).toBe(true);
+            if (!stopped) turnOver();
+            f.door.lost = undefined;
+            f.door.arrived = undefined;
+            yield* next(f);
+          }
+          yield* minute;
+          yield* minute;
+          expect(stopped).toBe(true);
+          const tries = asked(f, "initialize") - before;
+          const held = [...new Set(f.door.told.map(({ why }) => why))];
+          for (const { reference } of f.door.told) expect(reference).toBe(f.turnOf(post));
+          if (unsaved.includes(cut)) expect(tries).toBe(2);
+          expect(new Set(f.answers(post))).toEqual(
+            new Set([tries === 2 && after === "signs in" ? "ended" : "refused"]),
+          );
+          // What the second try said is what the project holds. With no second try the reason may be lost.
+          if (tries === 2)
+            expect(held).toEqual(after === "is still signed out" ? [SIGNED_OUT] : []);
+          else {
+            expect(tries).toBe(1);
+            expect([[], [SIGNED_OUT]]).toContainEqual(held);
+          }
+        }).pipe(Effect.provide(services)),
+      { arbitrary: { runs: 4 } },
+    );
+
+it.effect.prop(
+  "a job of a signed-out agent tells the project nothing, since no post has a line to say it",
+  { ...inputs, how: How },
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, now } = yield* scene(draw);
+      now.answers = signedOut[draw.how];
+      const reference = yield* f.send();
+      yield* minute;
+      expect(new Set(f.answers(reference))).toEqual(new Set(["refused"]));
+      expect(heard(f).filter(SignedOutHeard)).toMatchObject([{ beforeTurn: true }]);
+      expect(f.door.told).toEqual([]);
     }).pipe(Effect.provide(services)),
   runs,
 );

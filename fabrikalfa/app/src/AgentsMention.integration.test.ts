@@ -268,9 +268,7 @@ it.live.prop(
       expect(refused).toEqual([
         { reference, why: "The agent did not start: it is not signed in to Claude." },
       ]);
-      expect(said).toEqual([
-        "An agent is not signed in to Claude, so it did not answer. This question is not tried again.",
-      ]);
+      expect(said).toEqual(["An agent is not signed in to Claude, so it did not answer."]);
       expect(heard).toEqual([]);
       expect(agent.calls.filter(({ method }) => method.startsWith("session/"))).toEqual([]);
     }).pipe(

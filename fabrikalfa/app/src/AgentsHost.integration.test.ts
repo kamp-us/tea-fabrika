@@ -481,7 +481,7 @@ const SIGNED_OUT = "The agent did not start: it is not signed in to Claude." as 
 
 // Plants: keep every no; keep none; keep it under another name.
 it.live(
-  "H17 of every no of this computer the project keeps the signed-out one alone, under the request's name",
+  "H18 over the socket, the project keeps the signed-out no alone, under the request's name",
   () =>
     Effect.gen(function* () {
       const kept: string[] = [];

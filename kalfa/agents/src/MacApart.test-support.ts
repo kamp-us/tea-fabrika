@@ -51,6 +51,8 @@ export const apart = Effect.fnUntraced(function* (
     told: [] as { readonly reference: string; readonly why: string }[],
     /** How many of the next sentences do not arrive. */
     lose: 0,
+    /** Runs once a sentence arrived. */
+    arrived: undefined as (() => void) | undefined,
     side: undefined as Omit<Mac.ProjectSide, "refuse"> | undefined,
   };
   const through = <A, E, R>(
@@ -109,7 +111,10 @@ export const apart = Effect.fnUntraced(function* (
               door.lose--;
               return shut;
             }
-            return Effect.sync(() => void door.told.push(told));
+            return Effect.sync(() => {
+              door.told.push(told);
+              door.arrived?.();
+            });
           }),
         ),
     });

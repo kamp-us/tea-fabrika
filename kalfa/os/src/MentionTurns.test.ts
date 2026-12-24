@@ -9,7 +9,7 @@ import { connect } from "./Connection.ts";
 import { projectHost } from "./Gateway.ts";
 import { mentionRows } from "./MentionRows.ts";
 import { talk, type Talk } from "./MentionTurns.test-support.ts";
-import { mentionTurns } from "./MentionTurns.ts";
+import { mentionTurns, ReadsSignedOut } from "./MentionTurns.ts";
 import { ids, TEN, uuid } from "./PaidTurns.test-support.ts";
 import { inputs, join } from "./Posts.test-support.ts";
 import { laptop } from "./Project.test-support.ts";
@@ -486,6 +486,15 @@ const held: readonly (readonly [string, Step, string])[] = [
     "@scout received. It answers your earlier message first.",
   ],
   ["the agent was stopped", (f) => f.scout.exit, unpaidLine],
+  [
+    "the agent is not signed in",
+    (f, { held: { reference } }) =>
+      Effect.andThen(
+        f.turns.signedOut(reference),
+        f.end({ reference, turn: reference, attempt: reference }, "refused"),
+      ),
+    "@scout is not signed in, so it did not start. Nothing was paid.",
+  ],
 ];
 // Plants: give somebody who may not read the agent's room no state; give them the whole entry.
 it.effect.prop(
@@ -528,7 +537,7 @@ it.effect.prop(
         yield* go(f, turn);
         yield* reads(f, line, how);
       }
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.provideService(ReadsSignedOut, true), Effect.scoped),
   slow,
 );
 

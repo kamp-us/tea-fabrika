@@ -108,8 +108,7 @@ it.effect(
 );
 
 /** What the person who runs the agents process reads of a question that a signed-out agent did not take. */
-const SIGNED_OUT =
-  "An agent is not signed in to Claude, so it did not answer. This question is not tried again.";
+const SIGNED_OUT = "An agent is not signed in to Claude, so it did not answer.";
 const FAILED =
   "Something failed in the agents process. A prompt that waits is tried again by itself. If this line comes back, start the agents process again.";
 
@@ -127,6 +126,10 @@ it.effect(
       const inTurn = heard();
       yield* inTurn.says.failure(Cause.fail(new SignedOut()));
       expect(inTurn.said).toEqual([FAILED]);
+      // Another failure beside it is not explained by it.
+      const more = heard();
+      yield* more.says.failure(Cause.combine(Cause.fail(before), Cause.die(new Error(SECRET))));
+      expect(more.said).toEqual([FAILED]);
     }),
 );
 

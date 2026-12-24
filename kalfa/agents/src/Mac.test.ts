@@ -167,9 +167,7 @@ it.effect.prop(
             wire.respond({ sessionId: f.p.remote });
           } else wire.reject(-32000);
           yield* until(() => f.errors.length > 0 || f.replies.length > 0);
-          expect(f.refusals).toContain(
-            revoked ? "access" : "The agent did not start: it is not signed in to Claude.",
-          );
+          expect(f.refusals).toContain("access");
           expect(f.jobs.flatMap((j) => j.p.started)).toEqual([f.job.home.folder]);
           expect(f.p.calls).toHaveLength(2);
           expect(f.replies.every((r) => r.outcome === "refused")).toBe(true);
@@ -410,14 +408,13 @@ it.effect.prop(
       yield* f.host.issue(other, f.prompt);
       wire.reject(-32000);
       yield* until(() => f.errors.length > 0 || f.replies.length > 0);
-      const signedOut = "The agent did not start: it is not signed in to Claude.";
-      expect(f.inbox.get(f.other)).toEqual([signedOut]);
+      expect(f.inbox.get(f.other)).toEqual(["access"]);
       expect(f.inbox.get(f.human)).toEqual([]);
       f.parts.at = () => Effect.fail(new Refused({ reason: "missing", detail: "gone" }));
       yield* f.send(second.work);
       yield* until(() => f.inbox.get(f.human)!.length > 0);
       expect(f.inbox.get(f.human)).toEqual([expect.stringContaining("container tool")]);
-      expect(f.inbox.get(f.other)).toEqual([signedOut]);
+      expect(f.inbox.get(f.other)).toEqual(["access"]);
     }).pipe(Effect.provide(services)),
   runs,
 );

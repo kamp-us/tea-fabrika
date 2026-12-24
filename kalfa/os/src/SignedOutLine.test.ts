@@ -6,7 +6,7 @@ import { Format } from "@kalfa/transport";
 import * as Memory from "@kalfa/transport/memory";
 import { Duration, Effect, Option, Result, Schema } from "effect";
 
-import { connect, gateway } from "./Connection.ts";
+import { connect, gateway, Woken } from "./Connection.ts";
 import type { ProjectHost } from "./Gateway.ts";
 import { mentionRows } from "./MentionRows.ts";
 import { talk, type Talk } from "./MentionTurns.test-support.ts";
@@ -213,7 +213,8 @@ const Challenge = Schema.Struct({ challenge: SignIn.Challenge });
 
 it.effect.prop(
   "a prompt of this build says that it reads the new word, and one of main does not",
-  { ...draws, features: Schema.Literals(["none", "wakes"]) },
+  // The installed prompt asks for wakes, so this build's hello is read with them and without.
+  { ...draws, features: Schema.Literals(["none", "wakes"]), woken: Schema.Boolean },
   (draw) =>
     Effect.gen(function* () {
       const { host, a, f, prepared } = yield* room(draw);
@@ -226,7 +227,9 @@ it.effect.prop(
         );
         return client;
       });
-      const link = yield* connect(yield* pair, prepared, signer);
+      const link = yield* connect(yield* pair, prepared, signer).pipe(
+        Effect.provideService(Woken, draw.woken ? () => {} : undefined),
+      );
       expect(yield* link.exchange({ _tag: "computers" })).toEqual({
         _tag: "failed",
         reason: "denied",
