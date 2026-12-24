@@ -1227,8 +1227,14 @@ export function commands(
       .transaction((tx, prefix) =>
         Result.map(enter(tx), (gate) => {
           const output: Notice[] = [];
-          const show = (id: string, actor: string, text: string, risks: readonly string[]) => {
-            output.push({ id, actor, text });
+          // Without `text`, only what is left running is told.
+          const show = (
+            id: string,
+            actor: string,
+            text: string | undefined,
+            risks: readonly string[],
+          ) => {
+            if (text !== undefined) output.push({ id, actor, text });
             for (const risk of risks)
               output.push({ id: JSON.stringify([id, risk]), actor, text: risk });
           };
@@ -1241,7 +1247,8 @@ export function commands(
               show(
                 "send:" + key,
                 actor.id,
-                sentence(send, told.outcome),
+                // An input that went well says nothing of its own. What it started says what happened.
+                told.outcome._tag === "answered" ? undefined : sentence(send, told.outcome),
                 bound ? jobs.risks(job) : [],
               );
           for (const item of jobs.ended(pin.room))

@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { InboxLedger } from "@kalfa/program/ledger";
-import { Effect, Fiber } from "effect";
+import { Effect, Fiber, Schema } from "effect";
 
 import {
   type Answer,
@@ -693,6 +693,61 @@ it.effect.prop(
       expect((yield* t.drain()).sent).toBe(1);
       expect((yield* t.drain()).sent).toBe(1);
       expect(f.output.begun).toBe(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: hide only the sends that a prompt made; hide only ids that begin with `edge-`; hide only a second send with one id.
+it.effect.prop(
+  "L26 one line that went well adds no row to the room, however many sends it becomes: a script's start, two connections, the same line twice",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      /** Every send of the line with this id, once all of them went well. */
+      const settled = (line: string, count: number) =>
+        f.until(
+          count + " good results of " + line,
+          Effect.gen(function* () {
+            yield* f.watched();
+            const all = (yield* f.seen("noor")).filter(
+              ({ send: { local } }) => local === line || local.endsWith(":" + line),
+            );
+            return all.length >= count && all.every(({ outcome }) => outcome?._tag === "answered")
+              ? all.map(({ send: { local } }) => local)
+              : undefined;
+          }),
+        );
+      const say = Effect.fnUntraced(function* (line: string) {
+        const reply = yield* f.type("noor", line);
+        if (reply._tag !== "accepted") return yield* Effect.die(new Error(JSON.stringify(reply)));
+        return (yield* read(f.ledger, "os/sends")).at(-1)!.body;
+      });
+      const idOf = (body: unknown) =>
+        Schema.decodeUnknownSync(Schema.Struct({ send: Schema.Struct({ local: Schema.String }) }))(
+          body,
+        ).send.local;
+      for (const alias of ["a", "b", "c"]) yield* f.step("box", alias);
+      yield* f.wire("noor", "@a: said -> @b.pass");
+      yield* f.wire("noor", "@b: said -> @c.check");
+      const script = yield* f.step("relay", "r");
+      const start = (yield* f.seen("noor")).find(({ to }) => to.id === script.id)!.send.local;
+      // The room passes the start on to the script under the id of the line.
+      expect(yield* settled(start, 2)).toEqual([start, start]);
+      const input = idOf(yield* say("@a say --commit c1"));
+      const passed = yield* settled(input, 3);
+      expect(passed).toHaveLength(3);
+      expect(passed.filter((local) => local.startsWith("edge-"))).toHaveLength(2);
+      const twice = [
+        idOf(yield* say("@c check --commit same")),
+        idOf(yield* say("@c check --commit same")),
+      ];
+      expect(new Set(twice).size).toBe(2);
+      for (const line of twice) expect(yield* settled(line, 1)).toEqual([line]);
+      const { told, requests } = yield* f.own("noor");
+      expect(told).toEqual([]);
+      for (const line of [start, input, ...twice]) expect(requests).toContain(line);
+      expect(new Set(requests).size).toBeGreaterThanOrEqual(4);
     }).pipe(Effect.scoped),
   depth,
 );
