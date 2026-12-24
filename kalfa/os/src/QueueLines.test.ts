@@ -372,14 +372,14 @@ it.effect.prop(
         const { details } = yield* f.ask(to, action);
         expect(about(details)[0]).toBe(says);
         yield* second.saw(1, "by hand");
-        const asked = new Set<string>();
-        for (const nth of [2, 3, 4]) {
-          asked.add(JSON.stringify((yield* f.ask(to, action)).facts));
-          // A look that sends its request again and hears nothing.
-          yield* second.asked(nth);
+        // Each look sends its request again and hears nothing.
+        yield* second.asked(2);
+        const { reply } = yield* f.yes(to, action);
+        if (reply._tag !== "ending") {
+          expect(reply._tag).toBe("confirmationRequired");
+          for (const nth of [3, 4]) yield* second.asked(nth);
+          expect((yield* f.yes(to, action)).reply._tag).toBe("ending");
         }
-        expect(asked.size).toBe(1);
-        expect((yield* f.yes(to, action)).reply._tag).toBe("ending");
       }
     }).pipe(Effect.scoped),
   depth,

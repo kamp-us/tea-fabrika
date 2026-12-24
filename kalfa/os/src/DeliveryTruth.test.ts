@@ -1,5 +1,6 @@
 // What a person is told of a change once the job that waited for it is over, held against what the code host itself has in its queue.
 import { expect, it } from "@effect/vitest";
+import { Errors } from "@kalfa/codehost";
 import { EntryId } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
@@ -736,17 +737,23 @@ const endOf = (w: World, { project, name, id: process, request }: Binding) =>
 
 // Plants: hand out an end that only the saved rows know; hide each end of a job that is over.
 it.effect.prop(
-  "HL13 a delivery that a round ended after a stop or a kill tells later readers no end, one whose job had saved its end tells that one, and a merge is told",
+  "HL13 later readers are told no end that only a stop or a kill made, and they are told one that the job had saved, a merge, and who took the entry out",
   draws,
   (draw) =>
     Effect.gen(function* () {
       const w = yield* world(draw);
       for (const action of actions)
-        for (const how of ["ended by the round", "its end was saved", "merged"] as const) {
+        for (const how of ["nothing merged", "saved", "merged", "taken out"] as const) {
+          // A stop takes the entry out itself.
+          if (action === "stop" && how === "taken out") continue;
           const name = `${action}, ${how}`;
-          const { at, b } = yield* asked(w, "answered");
+          const at = yield* allowed(w);
+          const b = w.bindingOf(at);
+          const isRefused = action === "kill" && how === "nothing merged";
+          w.meet(isRefused ? { say: new Errors.NotReady({ missing: [{ _tag: "commit" }] }) } : {});
+          yield* w.look(b);
           let end = Option.none<unknown>();
-          if (how === "its end was saved") {
+          if (how === "saved") {
             const c2 = yield* pushOn(w, at);
             w.meet({ loseOut: "never" });
             yield* w.look(b);
@@ -754,8 +761,10 @@ it.effect.prop(
           }
           yield* Effect.asVoid(over(w, at, action));
           if (how === "merged") end = Option.some({ _tag: "landed", commit: yield* w.merge });
-          else if (how === "ended by the round" && action === "kill")
+          else if (how === "taken out") {
             yield* w.takeOut(at.change, at.c1, (yield* w.requestOf(at.change))!, robot);
+            end = Option.some({ _tag: "withdrawn", account: robot.name });
+          }
           expect(yield* endOf(w, b), name).toEqual(Option.none());
           yield* settled(w);
           expect((yield* rowsOf(w, b)).at(-1), name).toBe(how === "merged" ? "landed" : "left");
