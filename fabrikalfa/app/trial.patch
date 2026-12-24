@@ -1,0 +1,222 @@
+diff --git a/.kalfa/packs/fabrika/work/prepare_change.fab b/.kalfa/packs/fabrika/work/prepare_change.fab
+index dcb763b..c3955d1 100644
+--- a/.kalfa/packs/fabrika/work/prepare_change.fab
++++ b/.kalfa/packs/fabrika/work/prepare_change.fab
+@@ -1,5 +1,6 @@
+ from . use pickup, read_change_request, plan
+ from ../tickets use assign_ticket
++from .. use changerequest
+ 
+ args    --ticket --by
+ inputs  answer planner.answer
+@@ -11,6 +12,7 @@ outputs ready { brief, plan }
+ pickup --ticket $ticket as job
+ assign_ticket as owner
+ read_change_request as change
++changerequest as writer
+ plan --ticket $ticket --by $by as planner
+ 
+ @job: held        -> @owner.if_empty
+@@ -21,6 +23,10 @@ plan --ticket $ticket --by $by as planner
+ 
+ @change: absent   -> @planner.check
+ @change: open     -> open!
++@change: unopened -> @writer.propose
++@writer: pushed   -> open!
++@writer: refused  -> stopped!
++@writer: moved    -> stopped!
+ @change: queued   -> delivering!
+ @change: merged   -> delivering!
+ @change: closed   -> stopped!
+diff --git a/.kalfa/packs/fabrika/work/read_change_request.fab.ts b/.kalfa/packs/fabrika/work/read_change_request.fab.ts
+index 3abe2db..ccaebf2 100644
+--- a/.kalfa/packs/fabrika/work/read_change_request.fab.ts
++++ b/.kalfa/packs/fabrika/work/read_change_request.fab.ts
+@@ -100,6 +100,10 @@ const events = {
+     _tag: "notice",
+     text: "no change request for ticket " + brief.ticket + " yet",
+   })),
++  unopened: Program.say(
++    Schema.Struct({ job: Words, turn: Words, base: Commit }).annotate(final),
++    ({ base }) => ({ _tag: "notice", text: "found pushed commits at " + short(base) + " with no change request" }),
++  ),
+   open: Program.say(found, ({ commit }) => ({
+     _tag: "notice",
+     text: "found an open change request at " + short(commit),
+@@ -148,6 +152,7 @@ const Look = Schema.TaggedUnion({
+   /** No waiting ends this. `denied`: this job does not hold the ticket. `invalid`: the change is shared with another ticket, or may be under another repository name. */
+   refused: { reason: Schema.Literals(["denied", "invalid"]) },
+   absent: {},
++  unopened: { job: Words, turn: Words, base: Commit },
+   open: At,
+   queued: At,
+   merged: At,
+@@ -220,6 +225,7 @@ export const step = <R>(
+           return yield* new Program.Refused({ reason });
+         }),
+       absent: () => emit("absent", { brief: asked.brief }),
++      unopened: ({ job, turn, base }) => emit("unopened", { job, turn, base }),
+       open: ({ commit }) => emit("open", { commit }),
+       queued: ({ commit }) => emit("queued", { commit }),
+       merged: ({ commit }) => emit("merged", { commit }),
+diff --git a/fabrikalfa/app/src/ChangePlaces.ts b/fabrikalfa/app/src/ChangePlaces.ts
+index da0a3f8..e0a7dc1 100644
+--- a/fabrikalfa/app/src/ChangePlaces.ts
++++ b/fabrikalfa/app/src/ChangePlaces.ts
+@@ -91,6 +91,19 @@ export const placeOf = (
+     const named = args.branch ?? known?.branch;
+     if (named !== undefined) return { repository, branch: named };
+     const ticket = yield* ticketOf(tx, asked, jobs);
++    const mail = Option.getOrUndefined(tx.get(InboxLedger.streamOf(asked.name), asked.request));
++    const { message } = yield* Result.mapError(readMail(mail?.body), unavailable);
++    const m = message as any;
++    if (ticket !== undefined && m._tag === "propose" && !m.data.commits?.length) {
++      const all = yield* Result.mapError(Publications.requests(tx, at), unavailable);
++      const left = [];
++      for (const one of all) {
++        if (one.id === id || one.job === undefined || one.changes.size) continue;
++        const takes = yield* jobs.takes(one.job as Id);
++        if (takes.some(({ brief }) => brief.ticket === ticket)) left.push(one.branch);
++      }
++      if (left.length === 1) return { repository, branch: left[0] };
++    }
+     const branch =
+       ticket === undefined
+         ? undefined
+diff --git a/fabrikalfa/app/src/ChangeReads.ts b/fabrikalfa/app/src/ChangeReads.ts
+index 3325615..4114c24 100644
+--- a/fabrikalfa/app/src/ChangeReads.ts
++++ b/fabrikalfa/app/src/ChangeReads.ts
+@@ -69,12 +69,14 @@ interface Saved {
+   readonly ours: readonly Number[];
+   /** The changes that another ticket's requests opened or pushed to, also when ours did too. */
+   readonly others: readonly Number[];
++  readonly left?: any;
+ }
+ /** The same branch with what the code host has. */
+ export interface Branch extends Saved {
+   readonly exists: boolean;
+   /** Every change request of the branch, whatever its state. */
+   readonly changes: readonly Change[];
++  readonly whole?: any;
+ }
+ /** Everything that was read, whole. A read that failed makes no `Looked`, so it can never reach `absent`. */
+ export interface Looked {
+@@ -114,7 +116,7 @@ const waits = ({ ending, coming, branches }: Looked): readonly Why[] => {
+         .map((change): Why => ({ _tag: "missing", change })),
+     ),
+     ...branches
+-      .filter(({ exists, changes, shared }) => exists && !changes.length && !shared)
++      .filter(({ exists, changes, shared, whole }) => exists && !changes.length && !shared && !whole)
+       .map(({ branch }): Why => ({ _tag: "branch", branch })),
+   ];
+ };
+@@ -136,7 +138,8 @@ const settle = (looked: Looked): Look => {
+     .flatMap((branch) => branch.changes.filter((change) => !isForeign(branch)(change)))
+     .toSorted((a, b) => b.change - a.change);
+   const [newest, ...rest] = found;
+-  if (!newest) return { _tag: "absent" };
++  const whole = looked.branches.filter((b) => b.whole);
++  if (!newest) return whole.length === 1 ? { _tag: "unopened", ...whole[0]!.whole } : { _tag: "absent" };
+   const { state, ...at } = newest;
+   return { _tag: state, ...at, others: rest.map(({ change }) => change).toReversed() };
+ };
+@@ -206,6 +209,7 @@ const recordsIn = (tx: Transaction, { project, repository, writer, ticket, asker
+         known.set(job, found);
+         return found;
+       });
++    const publishes = yield* Publications.publishes(tx, { project, repository });
+     const all = [];
+     for (const { to, id, issuer, refused, kind } of sent) {
+       // A process that was started with nothing at all may have saved no arguments.
+@@ -223,6 +227,7 @@ const recordsIn = (tx: Transaction, { project, repository, writer, ticket, asker
+         kind,
+         place,
+         isOurs: own.has(issuer),
++        left: to.standing === "gone" && own.has(issuer) ? publishes.filter((p) => p.id === to.id && p.request === id && p.commits.length).map((p) => ({ job: holder, turn: p.turn, trees: p.commits.map((c) => c.tree) }))[0] : undefined,
+         changes: [...(row?.changes ?? [])],
+         asked: row?.job !== undefined,
+         isForeign: tickets.some((each) => each !== ticket),
+@@ -277,6 +282,7 @@ const records = Effect.fnUntraced(function* (ledger: Ledger["Service"], ask: Ask
+     const foreign = here.filter((each) => each.isForeign);
+     return {
+       branch,
++      left: ours.find((o) => o.left)?.left,
+       wrote: ours.some(({ asked }) => asked),
+       shared: foreign.some(({ asked }) => asked),
+       busy: here.filter(({ isOurs, over }) => !isOurs && !over).map(({ to }) => to.name),
+@@ -337,10 +343,21 @@ const seen = Effect.fnUntraced(function* (
+       return { change: id.number, state, commit, patchSet: number.value };
+     }),
+   );
+-  const exists =
+-    changes.length > 0 ||
+-    Option.isSome(yield* Context.get(hosts, BranchHosts).head(repository, saved.branch));
+-  return { ...saved, exists, changes } satisfies Branch;
++  const head = Option.getOrUndefined(yield* Context.get(hosts, BranchHosts).head(repository, saved.branch));
++  const exists = changes.length > 0 || head !== undefined;
++  let whole;
++  if (head && saved.left && !changes.length) {
++    const { job, turn, trees } = saved.left;
++    let at = head;
++    let same = true;
++    for (const tree of trees.toReversed()) {
++      const made = yield* Context.get(hosts, ChangeHosts).commit(repository, at).pipe(Effect.orDie);
++      same &&= made.tree === tree;
++      at = made.parents[0]!;
++    }
++    if (same) whole = { job, turn, base: head };
++  }
++  return { ...saved, exists, changes, whole } satisfies Branch;
+ });
+ const at = (state: Change["state"], commit: CommitId) => ({ state, commit });
+ 
+diff --git a/kalfa/os/src/Publications.ts b/kalfa/os/src/Publications.ts
+index f677aff..038e73f 100644
+--- a/kalfa/os/src/Publications.ts
++++ b/kalfa/os/src/Publications.ts
+@@ -43,7 +43,8 @@ import {
+   requestsOf,
+   type Row,
+ } from "./PublicationLedger.ts";
+-import { digest } from "./Send.ts";
++import { digest, standingOf } from "./Send.ts";
++import { ProcessLedger } from "@kalfa/program/ledger";
+ import { strict } from "./TreeLedger.ts";
+ 
+ const from = { job: Schema.NonEmptyString, turn: Schema.NonEmptyString, target: Ref.BranchName };
+@@ -136,15 +137,21 @@ const save = (run: Run, row: Row, ...at: readonly number[]) =>
+   commit((tx) => append(tx, keyOf(row._tag, run.owner, ...at), row));
+ 
+ /** The branch is ours to move, or nobody's yet, and every sender may still push it. A held process may come back, so it waits. */
+-const admit = (tx: Transaction, { b, claim }: Run) =>
++const admit = (tx: Transaction, { b, claim, ask }: Run) =>
+   Result.gen(function* () {
+     const attempt = { ...b, attempt: b.request };
+     if ((yield* standing(tx, attempt)) === "held") return yield* Result.fail(new Pending({}));
+     const claimed = yield* get(tx, "claimed", claim);
+-    if (Option.exists(claimed, ({ _tag, ...holder }) => !Equal.equals(holder, placeOf(b))))
+-      return Option.none();
++    let opens = false;
++    if (Option.exists(claimed, ({ _tag, ...holder }) => !Equal.equals(holder, placeOf(b)))) {
++      if (ask._tag !== "propose" || ask.commits.length || Option.isNone(claimed)) return Option.none();
++      const { name, id } = claimed.value;
++      const saved = Result.getOrThrow(ProcessLedger.registration(tx, name, id));
++      if (standingOf(saved, id) !== "gone") return Option.none();
++      opens = true;
++    }
+     const { proof } = yield* permission(tx, attempt, b.repository, b.branch);
+-    return Result.isSuccess(proof) ? Option.some(Option.isSome(claimed)) : Option.none();
++    return Result.isSuccess(proof) ? Option.some(!opens && Option.isSome(claimed)) : Option.none();
+   });
+ 
+ /** Text that reads back as it was asked. Git stores another character for a lone surrogate, half of one. */
+@@ -364,7 +371,7 @@ const accept = Effect.fnUntraced(function* (run: Run) {
+       yield* Result.mapError(append(tx, keyOf("asked", run.owner), asked), (error) =>
+         error._tag === "TooBig" ? refuse("host", head, error) : error,
+       );
+-      if (!still.value) yield* append(tx, run.claim, { _tag: "claimed", ...placeOf(b) });
++      if (!still.value && Option.isNone(yield* get(tx, "claimed", run.claim))) yield* append(tx, run.claim, { _tag: "claimed", ...placeOf(b) });
+     }),
+   );
+   return asked;

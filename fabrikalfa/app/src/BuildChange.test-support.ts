@@ -605,7 +605,7 @@ export const probe = <A, E>(
     Effect.gen(function* () {
       const git = yield* holding(...hold);
       const whole = Effect.gen(function* () {
-        const f = yield* sceneOf(pack, "fits", [passing, passing], "land");
+        const f = yield* sceneOf(pack, "fits", process.env["PROBE"]!.endsWith("-red") ? [first, again("three")] : [passing, passing], "land");
         return yield* use(f, git).pipe(Effect.provideService(Rest, f.rest));
       });
       return yield* whole.pipe(Effect.provideService(ConfigProvider.ConfigProvider, git.env));

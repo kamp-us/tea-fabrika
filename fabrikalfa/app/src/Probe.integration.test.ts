@@ -58,7 +58,10 @@ const reasons = (x: any, at = ""): string[] =>
 const second = (f: BuildChange.Scene, life: any, seconds = 200) =>
   Effect.gen(function* () {
     const job = yield* f.start(life, "again");
-    for (let n = 0; n < seconds && f.reviews.length === 0; n++) yield* passes(1);
+    for (let n = 0; n < seconds && f.reviews.length === 0; n++) {
+      yield* passes(1);
+      if (which.endsWith("-red") && (yield* life.told(job)).length) break;
+    }
     say("second land told", yield* life.told(job));
     const list = (what: string) =>
       Effect.gen(function* () {
