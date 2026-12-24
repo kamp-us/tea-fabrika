@@ -39,8 +39,8 @@ _Avoid_: mock, fake, double
 **Test base**:
 The test settings a package's Vitest config merges: one time limit for every test and hook, a global setup that makes
 the run folder, and a setup file that gives each test file a fresh home inside the run folder and one seed for both
-property engines. It leaves out every integration law, so a plain run starts no real thing. A package takes it; it
-never copies it.
+property engines, and writes a law's first failure before the engine looks for a smaller case. It leaves out every
+integration law, so a plain run starts no real thing. A package takes it; it never copies it.
 _Avoid_: shared config, preset, defaults
 
 **Integration config**:
