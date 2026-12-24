@@ -148,24 +148,35 @@ const run = <A, E, R>(
     return out.value
   })
 
+/** A step's result and its error are stored, so each needs a schema. Only `void` and "cannot fail" need none. */
 type StepOptions<A, E> = {
   readonly success?: Schema.Codec<A, any> | undefined
   readonly error?: Schema.Codec<E, any> | undefined
 }
+type Ran<A, E, R> = ReturnType<typeof run<A, E, R>>
 
 /** One atomic step: all its state writes and all its events commit together, or none do. */
-export const step = <A, E, R>(
-  name: string,
-  effect: Effect.Effect<A, E, R>,
-  options: StepOptions<A, E> = {}
-) => run(name, true, Effect.provideService(effect, Writing, true), options)
+export const step: {
+  <R>(name: string, effect: Effect.Effect<void, never, R>): Ran<void, never, Exclude<R, Writing>>
+  <A, E, R>(
+    name: string,
+    effect: Effect.Effect<A, E, R>,
+    options: StepOptions<A, E>
+  ): Ran<A, E, Exclude<R, Writing>>
+} = (name: string, effect: Effect.Effect<any, any, any>, options: any = {}) =>
+  run(name, true, Effect.provideService(effect, Writing, true), options) as any
 
-/** A step that may read and say, and cannot write: `Writing` is missing, so a `set` inside it does not compile. */
-export const view = <A, E, R>(
-  name: string,
-  effect: Effect.Effect<A, E, R>,
-  options: StepOptions<A, E> = {}
-) => run<A, E, R>(name, false, effect, options)
+type ReadOnly<R> = [Writing] extends [R] ? "a view cannot write" : R
+
+/** A step that may read and say, and cannot write: a `set` inside it does not compile. */
+export const view: {
+  <R>(name: string, effect: Effect.Effect<void, never, ReadOnly<R>>): Ran<void, never, R>
+  <A, E, R>(
+    name: string,
+    effect: Effect.Effect<A, E, ReadOnly<R>>,
+    options: StepOptions<A, E>
+  ): Ran<A, E, R>
+} = (name: string, effect: Effect.Effect<any, any, any>, options: any = {}) => run(name, false, effect, options) as any
 
 // ---------------------------------------------------------------------------------------------- programs
 

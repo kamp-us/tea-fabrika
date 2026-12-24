@@ -27,6 +27,7 @@ const Pair = program("pair", {
     fails: Schema.Struct({}),
     dies: Schema.Struct({}),
     slow: Schema.Struct({ millis: Schema.Number }),
+    slowFails: Schema.Struct({ millis: Schema.Number }),
     loop: Schema.Struct({ names: Schema.Array(Schema.String) })
   },
   events: { wrote: Schema.Struct({}), gave: Schema.Struct({ what: Schema.String }) }
@@ -49,6 +50,9 @@ const PairLive = Pair.toLayer({
       yield* b.set(2)
       yield* Pair.say("wrote", {})
     })),
+  slowFails: ({ millis }) =>
+    step("slow", Effect.andThen(a.set(1), Effect.andThen(Effect.sleep(millis), Effect.fail(new Boom()))), { error: Boom })
+      .pipe(Effect.catchTag("Boom", () => Effect.void)),
   // T8: the SAME step name used in a loop.
   loop: ({ names }) =>
     Effect.gen(function*() {
@@ -143,19 +147,17 @@ it.live("T4 100 saves at once give 100 notes with 100 ids, and two processes do 
     expect(state["n2/notes"]).toEqual([{ id: 1, text: "other", archived: false }])
   }).pipe(Effect.provide(notesApp())), 60_000)
 
-it.live("T4 a background fiber writes the store while a step is open: its write lands INSIDE the step's transaction", () =>
+it.live("T4 a fiber outside any step writes the store while a step is open: it waits, and is not swallowed by the step", () =>
   Effect.gen(function*() {
     const store = yield* Store
-    // The step holds its transaction for 300 ms and then fails. A fiber outside any step writes at 100 ms.
-    const fiber = yield* Effect.forkChild(Effect.exit(Pair.send("p1", "m1", "fails", {})))
-    const slow = yield* Effect.forkChild(Pair.send("p2", "m2", "slow", { millis: 300 }))
+    // The step writes `a`, holds its transaction for 300 ms, then fails. A background fiber writes at 100 ms.
+    const failing = yield* Effect.forkChild(Pair.send("p2", "m2", "slowFails", { millis: 300 }))
     yield* Effect.sleep(100)
+    const started = Date.now()
     yield* store.set("lib", "background", "1")
-    yield* Fiber.join(fiber)
-    yield* Fiber.join(slow)
-    const state = yield* rows
-    console.log("T4 background write:", JSON.stringify(state))
-    expect(state["lib/background"]).toBe(1)
+    expect(Date.now() - started).toBeGreaterThan(150) // it waited for the step: SQLite has one connection
+    yield* Fiber.join(failing)
+    expect(yield* rows).toEqual({ "lib/background": 1 }) // the step rolled back, the background write did not
   }).pipe(Effect.provide(pairApp())))
 
 // ------------------------------------------------------------------------------------------------ T6
