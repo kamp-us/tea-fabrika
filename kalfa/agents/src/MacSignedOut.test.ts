@@ -229,6 +229,9 @@ it.effect.prop(
       expect(f.answers(post)).toEqual(["refused"]);
       expect(f.p.calls).toHaveLength(calls);
       expect(f.door.told).toHaveLength(draw.sentence === "arrived" ? 1 : 0);
+      // Plant: let a sentence that the project did not take end the step as a defect.
+      const kinds = f.errors.flatMap((cause) => cause.reasons.map((reason) => reason._tag));
+      expect(kinds).not.toContain("Die");
     }).pipe(Effect.provide(services)),
   runs,
 );
@@ -311,9 +314,7 @@ for (const cut of cuts)
               ),
           });
           life = yield* f.life(
-            cut === "the closing is saved"
-              ? ("after closed" as Parameters<Mentioned["life"]>[0])
-              : undefined,
+            cut === "the closing is saved" ? "after closed" : undefined,
             {},
             cut === "the closing cannot be written" ? full : f.local,
           );

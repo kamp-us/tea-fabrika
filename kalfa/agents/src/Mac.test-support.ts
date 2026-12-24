@@ -89,7 +89,8 @@ export const removals = [
   "after remove",
   "after removed",
 ] as const;
-export type Point = (typeof points)[number] | (typeof removals)[number];
+/** A place that only a refusal gets to: its closing is saved. */
+export type Point = (typeof points)[number] | (typeof removals)[number] | "after closed";
 
 /** A process that ends at its point: nothing it calls answers any more, and it cleans nothing up. */
 export const ending = (at: Point | undefined, ended = () => {}) => {
