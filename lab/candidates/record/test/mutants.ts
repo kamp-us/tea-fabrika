@@ -40,6 +40,7 @@ const mutants: ReadonlyArray<readonly [hole: string, ...changes: ReadonlyArray<C
   ["the receiver does not look at its place", ["program/Process.ts", 'if (last !== undefined && (last.seq > from.seq || (last.seq === from.seq && last.index >= from.index))) return { value: "old" as const };', ""]],
   ["an id may name two messages", ["program/Process.ts", "if (record.name !== input || JsonPatch.get(noteOf(record).payload ?? null, encoded).length > 0) return", "if (record.seq < 0) return"]],
   ["a clock that was replaced still ticks", ["lib/Every.ts", "if ((yield* State.get(due)) !== at) return [] as const;", ""]],
+  ["a snapshot is believed whatever the records say", ["state/Journal.ts", "if (last !== saved.last || first === undefined || readRecord(first).born !== saved.born) return;", ""]],
   ["a snapshot stands above the records after it", ["state/Journal.ts", "readTo = Math.max(0, seq - settings.remember);", "readTo = seq;"]],
 ];
 

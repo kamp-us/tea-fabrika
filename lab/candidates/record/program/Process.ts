@@ -13,7 +13,20 @@ export class IdReused extends Schema.TaggedError<IdReused>()("IdReused", { id: S
 /** An event was kept in a shape that today's program cannot read. */
 export class UnreadableEvent extends Schema.TaggedError<UnreadableEvent>()("UnreadableEvent", { event: Schema.Json, message: Schema.String }) {}
 
-export type SendError = InvalidInput | IdReused | UnreadableEvent | Journal.StepError;
+/** The host did not allow the step. Nothing of it was kept, and the program had no say in it. */
+export class Denied extends Schema.TaggedError<Denied>()("Denied", { reason: Schema.String }) {}
+
+export type SendError = InvalidInput | IdReused | UnreadableEvent | Denied | Journal.StepError;
+
+/** What a step is about to keep, for the host to look at. */
+export interface Asked {
+  /** The input, or the command whose answer is taken. */
+  readonly name: string;
+  readonly id: string | undefined;
+  readonly events: ReadonlyArray<Schema.Json>;
+  /** The outside work it asks for. */
+  readonly requests: ReadonlyArray<{ readonly command: string; readonly payload: Schema.Json }>;
+}
 
 /** What a process keeps with a step, beside its writes. */
 export const Note = Schema.Struct({
@@ -77,6 +90,11 @@ export interface Options extends Partial<Journal.Settings> {
   readonly id: string;
   /** How to try again when outside work dies, or when a step cannot take its answer. */
   readonly retry?: Schedule.Schedule<unknown>;
+  /**
+   * The host's say over each step: a reason refuses it whole. It is asked when the program's code is over, so the
+   * program cannot catch it. An input is `Denied`. An answer is held and tried again, until it is allowed.
+   */
+  readonly permit?: (step: Asked) => string | undefined;
 }
 /** One second, then twice as long each time, and never more than five minutes. */
 export const patience = Schedule.exponential("1 second").pipe(
@@ -98,7 +116,7 @@ export const make = Effect.fnUntraced(function* <P extends Program.Any, Names ex
   options: Options,
 ): Effect.fn.Return<Process<P, Names>, Journal.StepError, Store.Store | Scope.Scope | Needs> {
   const { commands, handlers, program, starts } = implementation;
-  const { id, retry = patience, ...settings } = options;
+  const { id, permit, retry = patience, ...settings } = options;
   const context = yield* Effect.context<Needs>();
   const scope = yield* Scope.Scope;
   const tags = new Map(program.events.map((event) => [tagOf(event), event] as const));
@@ -122,9 +140,18 @@ export const make = Effect.fnUntraced(function* <P extends Program.Any, Names ex
     });
     return { events, kept };
   });
+  const allowed = Effect.fnUntraced(function* (events: ReadonlyArray<Schema.Json>) {
+    if (permit === undefined) return;
+    const info = yield* Step.info;
+    const requests = (yield* State.entries(Command.pending)).filter(([key]) => key.startsWith(`${info.seq}.`)).map(([, { command, payload }]) => ({ command, payload }));
+    const reason = permit({ name: info.name ?? "", id: info.id, events, requests });
+    if (reason !== undefined) return yield* new Denied({ reason });
+  });
   const handle = Effect.fnUntraced(function* (input: string, payload: Schema.Json) {
     const value = yield* Effect.mapError(decode(program.inputs[input], payload), (error) => new InvalidInput({ input, message: error.message }));
-    return yield* say(handlers[input]!(value));
+    const said = yield* say(handlers[input]!(value));
+    yield* allowed(said.kept);
+    return said;
   });
 
   const read = (stored: Schema.Json): Effect.Effect<any, UnreadableEvent> => {
@@ -189,6 +216,7 @@ export const make = Effect.fnUntraced(function* <P extends Program.Any, Names ex
             ? Effect.flatMap(Effect.orDie(decode(command.success, got.success)), (value) => command.onSuccess(value, payload))
             : Effect.flatMap(Effect.orDie(decode(command.error, got.failure)), (error) => command.onFailure(error, payload)),
         );
+        yield* Effect.orDie(allowed(kept));
         return { value: undefined, note: { answer: got, events: kept } };
       }),
       { name: command.name, root: asked.root },
@@ -283,7 +311,7 @@ export const make = Effect.fnUntraced(function* <P extends Program.Any, Names ex
             const result = yield* Effect.result(Step.attempt(handle(input, event)));
             if (result._tag === "Success") return { value: "taken" as const, note: { payload: event, events: result.success.kept } };
             const error = result.failure as { readonly _tag?: string; readonly message?: string };
-            const refused = error instanceof InvalidInput ? { _tag: error._tag, message: error.message } : yield* Effect.orDie(encode(program.error, error));
+            const refused = error instanceof InvalidInput ? { _tag: error._tag, message: error.message } : error instanceof Denied ? { _tag: error._tag, reason: error.reason } : yield* Effect.orDie(encode(program.error, error));
             return { value: "refused" as const, note: { payload: event, refused } };
           }),
           { name: input, root: "self" },

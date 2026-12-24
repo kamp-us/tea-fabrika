@@ -303,13 +303,20 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
   });
   const catchUp = read(false);
 
-  /** The snapshot, if there is one that can be read. The records it covers are read only for the history. */
+  /**
+   * The snapshot, if it can be read and was made from these very records. The records alone say what happened: a
+   * snapshot whose last record is not here, or is another one, is as good as none. The records it covers are read only
+   * for the history.
+   */
   const load = Effect.gen(function* () {
     const text = yield* store.loadSnapshot(id);
     if (text === undefined) return;
     try {
       const saved = JSON.parse(text);
-      if (saved.format !== 1) return;
+      if (saved.format !== 2) return;
+      const [first] = yield* store.read(id, 0, 1);
+      const [last] = yield* store.read(id, saved.seq - 1, 1);
+      if (last !== saved.last || first === undefined || readRecord(first).born !== saved.born) return;
       for (const [state, kept] of saved.cells as ReadonlyArray<readonly [string, Kept]>) cells.set(state, freeze(kept));
       seq = saved.seq;
       born = saved.born;
@@ -318,9 +325,9 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
       cells.byName.clear();
     }
   });
-  const snapshot = Effect.suspend(() => {
+  const snapshot = (last: string) => Effect.suspend(() => {
     const all = [...cells.byName].flatMap(([name, members]) => [...members.values()].map((kept) => [name, kept] as const));
-    return store.saveSnapshot(id, seq, JSON.stringify({ format: 1, seq, born, cells: all }));
+    return store.saveSnapshot(id, JSON.stringify({ format: 2, seq, born, last, cells: all }));
   }).pipe(Effect.catch((error) => Effect.logWarning(`journal "${id}" could not save a snapshot. Nothing is lost`, error)));
 
   /** The step as the free functions of `State` and `Step` see it. Writes go to the draft and nowhere else. */
@@ -476,12 +483,13 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
         };
         // From here until the record is taken in, an interrupt or an error leaves us not knowing. So say so first.
         stale = true;
-        const kept = yield* store.append(id, { seq: record.seq, id: input, text: writeRecord(record) });
+        const text = writeRecord(record);
+        const kept = yield* store.append(id, { seq: record.seq, id: input, text });
         if (!kept) continue;
         take(record, drafted);
         stale = false;
         ring();
-        if (seq % settings.snapshotEvery === 0) yield* snapshot;
+        if (seq % settings.snapshotEvery === 0) yield* snapshot(text);
         return { _tag: "kept" as const, value, record };
       }
     }).pipe(lock.withPermit, alone);

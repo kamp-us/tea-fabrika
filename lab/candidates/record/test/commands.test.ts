@@ -302,3 +302,55 @@ it.effect("a host that keeps dying is asked less and less often, and never forgo
       expect(yield* said(process)).toEqual(["paid"]);
     }).pipe(bank(() => Effect.suspend(() => (asked++, well ? Effect.succeed("receipt") : Effect.die("the bank is down")))), silent);
   })));
+
+it.effect("today's product: the host refuses a whole step for what it asks, and the program cannot catch it", () =>
+  life(new Store.Disk(), Effect.gen(function* () {
+    let open = false;
+    const paid: Array<string> = [];
+    yield* Effect.gen(function* () {
+      const tries = State.make("tries", { schema: Schema.Int, defaultValue: () => 0 });
+      const pay = ({ to }: { readonly to: string }) => Bank.use((bank) => Effect.orDie(bank.pay(to)));
+      const then = Command.make("then", { payload: { to: Schema.String }, success: Schema.String, run: pay, onSuccess: () => Effect.succeed([]) });
+      const call = Command.make("call", { payload: { to: Schema.String }, success: Schema.String, run: pay, onSuccess: () => Effect.as(Command.request(then, { to: "b" }), []) });
+      const Caller = Program.make("caller", { inputs: { call: { to: Schema.String }, count: {} } });
+      const impl = Program.implement(Caller, {
+        uses: [tries, call, then],
+        handlers: {
+          call: ({ to }) => Effect.andThen(State.update(tries, (n) => n + 1), Command.request(call, { to })).pipe(Effect.catchCause(() => Effect.void), Effect.as([])),
+          count: () => Effect.as(State.update(tries, (n) => n + 1), []),
+        },
+      });
+      const process = yield* Process.make(impl, { id: "p", permit: ({ requests }) => (!open && requests.some((each) => (each.payload as { to: string }).to === "b") ? "not to b" : undefined) });
+      expect(yield* Effect.flip(process.send("call", { to: "b" }))).toMatchObject({ _tag: "Denied", reason: "not to b" });
+      expect(process.journal.head()).toBe(0);
+      yield* process.send("count", {});
+      // An answer whose step asks for what is not allowed is held. The world is not asked again.
+      yield* process.send("call", { to: "a" });
+      yield* pass(8);
+      expect([paid, yield* process.waiting, yield* process.query(State.get(tries))]).toEqual([["a"], ["call"], 2]);
+      open = true;
+      yield* pass(20);
+      expect([paid, yield* process.waiting]).toEqual([["a", "b"], []]);
+    }).pipe(bank((to) => Effect.sync(() => (paid.push(to), to))), silent);
+  })));
+
+it.effect("is a typed failure final for its message id? It is as if never sent. A refusal that must stand is an event", () =>
+  life(new Store.Disk(), Effect.gen(function* () {
+    class Refused extends Schema.TaggedClass<Refused>()("refused", {}) {}
+    const Door = Program.make("door", { inputs: { fail: {}, answer: {}, unlock: {} }, events: [Refused], error: Schema.Literal("locked") });
+    const locked = State.make("locked", { schema: Schema.Boolean, defaultValue: () => true });
+    const impl = Program.implement(Door, {
+      uses: [locked],
+      handlers: {
+        fail: () => Effect.flatMap(State.get(locked), (shut) => (shut ? Effect.fail("locked" as const) : Effect.succeed([]))),
+        answer: () => Effect.map(State.get(locked), (shut) => (shut ? new Refused() : [])),
+        unlock: () => Effect.as(State.set(locked, false), []),
+      },
+    });
+    const door = yield* Process.make(impl, { id: "door" });
+    expect(yield* Effect.flip(door.send("fail", {}, { id: "a" }))).toBe("locked");
+    expect(yield* door.send("answer", {}, { id: "b" })).toMatchObject([{ _tag: "refused" }]);
+    yield* door.send("unlock", {});
+    expect(yield* door.send("fail", {}, { id: "a" })).toEqual([]);
+    expect(yield* door.send("answer", {}, { id: "b" })).toMatchObject([{ _tag: "refused" }]);
+  })));

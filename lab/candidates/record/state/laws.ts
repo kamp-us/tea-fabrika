@@ -46,11 +46,10 @@ export const laws = (one: Store["Service"], two: Store["Service"]) => {
     yield* expect(law, yield* one.append("text ' ?", entry(1, "' OR 1=1 --", text)), true);
     yield* expect(law, [yield* two.read("text ' ?", 0, 1), yield* two.find("text ' ?", "' OR 1=1 --")], [[text], text]);
 
-    law = "a later snapshot stands, and an earlier one never takes its place";
+    law = "the last snapshot that was saved is the one that is read";
     yield* expect(law, yield* one.loadSnapshot("a"), undefined);
-    yield* one.saveSnapshot("a", 2, "two");
-    yield* two.saveSnapshot("a", 4, "four");
-    yield* one.saveSnapshot("a", 3, "three");
+    yield* one.saveSnapshot("a", "two");
+    yield* two.saveSnapshot("a", "four");
     yield* expect(law, [yield* one.loadSnapshot("a"), yield* two.loadSnapshot("a"), yield* one.loadSnapshot("a/b")], ["four", "four", undefined]);
   });
 };
