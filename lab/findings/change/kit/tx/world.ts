@@ -1,8 +1,10 @@
+import { join } from "node:path";
+
 // Starts the programs over one SQLite file. You should not need to change this file.
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { Effect, Layer } from "effect";
 import { layerSql } from "effect/persistence/KeyValueStore";
-import { join } from "node:path";
+
 import { Process } from "./kernel/index.ts";
 import { Brief } from "./programs/Brief.ts";
 import { Notes } from "./programs/Notes.ts";
@@ -21,7 +23,8 @@ export const open = (folder: string): Promise<World> =>
       const start: Record<string, number> = {};
       for (const name of ["notes", "brief"]) start[name] = (yield* all[name]!.events).length;
       yield* wire(notes, brief);
-      const events = (name: string) => () => Effect.runSync(all[name]!.events).slice(start[name]!).map(event);
+      const events = (name: string) => () =>
+        Effect.runSync(all[name]!.events).slice(start[name]!).map(event);
       return {
         send: (name, input, payload, id) =>
           Effect.gen(function* () {

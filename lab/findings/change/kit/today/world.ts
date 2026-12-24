@@ -1,5 +1,6 @@
 // Starts the programs over one SQLite file. You should not need to change this file.
 import { join } from "node:path";
+
 import * as App from "./host/app.ts";
 import * as Disk from "./host/disk.ts";
 import * as Brief from "./programs/brief.fab.ts";
@@ -12,13 +13,20 @@ export const open = async (folder: string): Promise<World> => {
   const brief = App.load(Brief);
   const app = await App.open(Disk.open(join(folder, "ledger.db")), {
     programs: [notes, brief],
-    start: [{ name: "notes", program: notes }, { name: "brief", program: brief }],
+    start: [
+      { name: "notes", program: notes },
+      { name: "brief", program: brief },
+    ],
     connections: wiring,
   });
   const event = (said: App.Event): Event => ({ event: said.name, data: said.data });
-  const start = { notes: (await app.events("notes")).length, brief: (await app.events("brief")).length };
+  const start = {
+    notes: (await app.events("notes")).length,
+    brief: (await app.events("brief")).length,
+  };
   const seen: Record<string, ReadonlyArray<Event>> = { notes: [], brief: [] };
-  const look = async (name: "notes" | "brief") => (seen[name] = (await app.events(name)).slice(start[name]).map(event));
+  const look = async (name: "notes" | "brief") =>
+    (seen[name] = (await app.events(name)).slice(start[name]).map(event));
   // The connections run by themselves, over and over, as a room's flow does.
   let open = true;
   const flow = (async () => {

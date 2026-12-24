@@ -1,4 +1,3 @@
-
 What must stay true:
 
 - Everything the programs do today still works, apart from what the change asks for.

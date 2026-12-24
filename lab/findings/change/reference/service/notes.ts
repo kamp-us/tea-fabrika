@@ -11,7 +11,11 @@ export const Note = Schema.Struct({
 });
 export type Note = typeof Note.Type;
 
-export const notes = State.make("cards", { schema: Schema.Array(Note), defaultValue: () => [], formerly: ["notes"] });
+export const notes = State.make("cards", {
+  schema: Schema.Array(Note),
+  defaultValue: () => [],
+  formerly: ["notes"],
+});
 export const ids = Sequence.make("notes/ids");
 const undo = Undo.make("notes/undo", { except: [ids.state] }); // an id is never reused, so undo leaves the counter
 
@@ -57,8 +61,12 @@ export const NotesLive = Program.implement(Notes, {
       yield* Notes.say("archived", archived);
     }),
     undo: () =>
-      Effect.flatMap(undo.undo, (out) => (out ? Notes.say("undone", out) : Notes.say("nothing", {}))),
+      Effect.flatMap(undo.undo, (out) =>
+        out ? Notes.say("undone", out) : Notes.say("nothing", {}),
+      ),
     redo: () =>
-      Effect.flatMap(undo.redo, (out) => (out ? Notes.say("redone", out) : Notes.say("nothing", {}))),
+      Effect.flatMap(undo.redo, (out) =>
+        out ? Notes.say("redone", out) : Notes.say("nothing", {}),
+      ),
   },
 });

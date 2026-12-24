@@ -2,5 +2,11 @@
 import type { Connection } from "./host/app.ts";
 
 export const wiring: ReadonlyArray<Connection> = [
-  { from: "notes", event: "found", to: "brief", input: "heard", map: ({ text, notes }) => ({ text, notes }) },
+  {
+    from: "notes",
+    event: "found",
+    to: "brief",
+    input: "heard",
+    map: ({ text, notes }) => ({ text, notes }),
+  },
 ];

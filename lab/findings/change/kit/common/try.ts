@@ -2,6 +2,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { open } from "./world.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "try-"));

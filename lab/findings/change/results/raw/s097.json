@@ -1,102 +1,102 @@
 {
- "id": "s097",
- "model": "eventlog",
- "task": "rename-state",
- "trial": 3,
- "book": "closed",
- "done": true,
- "turns": 8,
- "seconds": 1243.171,
- "tokens": {
-  "input": 16,
-  "output": 3415,
-  "cacheWrite": 29236,
-  "cacheRead": 531803
- },
- "checks": 1,
- "ownRuns": [],
- "outside": [],
- "answer": "Changed: programs/notes.ts renames the saved fold `active` to `cards`, stored as `notes/cards` (was `notes/active`). Its two reads now use `cards`. Nothing else changed; wiring.ts, brief.ts, watch.ts and the libraries are untouched. Undo and redo use the events, not the fold, so they cover the change unchanged.\n\nBelief: right, if folds are rebuilt from the event log.\n\nGuesses, because the README does not say:\n- A fold's name is only a label, so the notes survive the rename and fold back in the same order from the same events.\n- The kernel does not keep fold state keyed by name. If it does, the old state would be lost.\n- `noteIds` (the id sequence) was left as it is, since the task asked only for the saved state.\n- No `{ was: [...] }` option was added, because the README documents that option only for events.\n",
- "steps": [
-  {
-   "tool": "Bash",
-   "input": {
-    "command": "cat <ws>/TASK.md",
-    "description": "Read the task file"
-   }
+  "id": "s097",
+  "model": "eventlog",
+  "task": "rename-state",
+  "trial": 3,
+  "book": "closed",
+  "done": true,
+  "turns": 8,
+  "seconds": 1243.171,
+  "tokens": {
+    "input": 16,
+    "output": 3415,
+    "cacheWrite": 29236,
+    "cacheRead": 531803
   },
-  {
-   "result": "# Your task\n\nThis folder holds a few small connected programs, written in a programming model you have not seen before.\n`README.md` explains the model. The programs are in `programs/`: Notes keeps notes, and Brief hears about notes and\nabout changed files. `wiring.ts` connects them. `try.ts` runs them.\n\nA person who uses these programs asks for this change:\n\n**A new name for the saved state.** Notes keeps its notes in a saved state (a named state, a cell, an atom, a fold or\na table, whatever this model calls it). The team now calls notes \"cards\" inside the program.\n\n- Give that saved state the name `cards`, both the name in the code and the name it is stored under. If its name has a\n  prefix such as `notes/`, keep the prefix and change the last part.\n- Nothing else changes: the inputs, the events and what they carry stay as they are.\n- People have saved notes under the old name. After this change every one of them is still there, in the same order,\n  archived ones stay archived, and new notes get ids that were never used.\n\nWhat must stay true:\n\n- Everything the programs do today still works, apart from what the change asks for.\n- People already have saved notes, made by the programs as they are now. The changed programs open that same saved data.\n- If Notes has `undo` and `redo` here, they cover the new change as well, as they cover the changes of today.\n\nHow to work:\n\n1. Work only inside this folder. Do not read files outside it, apart from this folder's `node_modules`.\n2. The source of the model itself (the kernel) is not in this folder, so nothing here can be run or type checked, and\n   that is on purpose. `README.md`, the programs and the libraries are all you have. Do not run or check any code.\n3. Write the whole change in `programs/` and `wiring.ts`, as well as you can, in one go. Read it over once. Then stop.\n4. Do not change the libraries in `lib/` or `libs/`, `world.ts` or `world-api.ts`.\n\nEnd with a short answer of at most 120 words: what you changed, whether you believe that it is right, and which things\nyou had to guess because the README does not say them."
-  },
-  {
-   "tool": "Bash",
-   "input": {
-    "command": "cd <ws> && find . -path ./node_modules -prune -o -type f -print && echo ---- && cat README.md",
-    "description": "List folder files and read the README"
-   }
-  },
-  {
-   "result": "./programs/notes.ts\n./programs/brief.ts\n./programs/watch.ts\n./world.ts\n./README.md\n./TASK.md\n./wiring.ts\n./package.json\n./lib/sequence.ts\n./lib/undo-inverse.ts\n./lib/undo.ts\n./world-api.ts\n----\n# eventlog: state is a fold over a log of typed events\n\n## Notes, in full\n\n```ts\nimport { Effect, Schema } from \"effect\";\nimport { emit, event, fold, program, read, step } from \"../kernel.ts\";\nimport * as Sequence from \"../lib/sequence.ts\";\nimport * as Undo from \"../lib/undo.ts\";\n\nexport const Note = Schema.Struct({ id: Schema.String, text: Schema.String });\nexport type Note = typeof Note.Type;\n\n// Events: the only thing that is ever stored.\nexport const Saved = event(\"notes/saved\", Note);\nexport const Archived = event(\n  \"notes/archived\",\n  Schema.Struct({ id: Schema.String }),\n);\nexport const Missing = event(\n  \"notes/missing\",\n  Schema.Struct({ id: Schema.String }),\n);\nexport const Found = event(\n  \"notes/found\",\n  Schema.Struct({ text: Schema.String, notes: Schema.Array(Note) }),\n);\n\n// State: a fold. Its shape is never stored, so it can change freely.\nexport const active = fold(\"notes/active\", [] as ReadonlyArray<Note>)\n  .on(Saved, (notes, note) => [...notes, note])\n  .on(Archived, (notes, { id }) => notes.filter((note) => note.id !== id));\n\nexport const noteIds = Sequence.make(\"noteIds\");\nexport const undo = Undo.make({ except: [Found, Missing] });\n\nexport const Notes = program(\"notes\", {\n  save: step(Schema.Struct({ text: Schema.String }), ({ text }) =>\n    Effect.gen(function* () {\n      const n = yield* noteIds.next;\n      yield* emit(Saved({ id: `n${n}`, text }));\n    }),\n  ),\n  find: step(Schema.Struct({ text: Schema.String }), ({ text }) =>\n    Effect.gen(function* () {\n      const notes = (yield* read(active)).filter((note) =>\n        note.text.includes(text),\n      );\n      yield* emit(Found({ text, notes }));\n    }),\n  ),\n  archive: step(Schema.Struct({ id: Schema.String }), ({ id }) =>\n    Effect.gen(function* () {\n      const notes = yield* read(active);\n      yield* emit(\n        notes.some((note) => note.id === id)\n          ? Archived({ id })\n          : Missing({ id }),\n      );\n    }),\n  ),\n  ...undo.steps,\n});\n```\n\nRunning it:\n\n```ts\nconst notes = yield * spawn(Notes, \"notes-1\"); // needs a Journal\nconst said = yield * notes.send(\"save\", { text: \"tea\" }, \"msg-1\"); // the events of this step\nconst list = yield * notes.query(read(active)); // read-only\n```\n\n## The thesis\n\nState is what you get by folding a durable log of typed events. A step decides events from an input and the current\nstate. The events of one step are appended as one commit, in one storage call. Kalfa owns the log's shape and the fold.\nEffect does the rest.\n\n## The concepts\n\n| Name                                | What it is                                                                                           |\n| ----------------------------------- | ---------------------------------------------------------------------------------------------------- |\n| `event(name, schema)`               | A typed, named fact. The name is its identity in the log. `{ was: [...] }` keeps old names readable. |\n| `fold(name, initial).on(event, f)`  | State. Never stored. `{ whole: true }` makes it read retracted commits too.                          |\n| `step(input, decide)`               | Reads folds, emits events. `{ gather, decide }` asks the host first, outside the process's turn.     |\n| `read(fold)`, `emit(event(...))`    | What a step does. `read` needs a `Reader`, `emit` needs a `Tx`.                                      |\n| `program(name, steps)`              | A record of steps. `{ version }` makes older code refuse a newer log.                                |\n| `spawn(program, id)`                | One process: one log, one writer. `send`, `transact`, `query`, `stateAt`.                            |\n| `Journal`                           | Two calls: read lines from a position, append a line at a position.                                  |\n| `Retracted`, `Restored`             | The two events the kernel reads itself: take a commit out of the folds, put it back. Undo uses them. |\n| `connect({from, event, to, input})` | A reader of one log that sends to another process. The message id is the log position.               |\n\n## Who owns what\n\nKalfa owns `kernel.ts` (374 lines): the commit format, the fold with retraction, the one-writer turn, input ids, the\nconnection reader. Effect owns types and upcasting (`Schema`), requirements and host capabilities (`Context`, `Layer`),\nfailure, interruption and fibers, time (`Clock`, `Effect.sleep`, `TestClock`), and the durable store (`effect/sql`).\nNothing from `effect/eventlog` is used: [`probe/upstream.test.ts`](./probe/upstream.test.ts) shows why.\n\n## Files\n\n- [`kernel.ts`](./kernel.ts): all of the above. [`journals.ts`](./journals.ts): a test disk that can crash, and SQLite.\n- [`lib/sequence.ts`](./lib/sequence.ts), [`lib/undo.ts`](./lib/undo.ts): the two libraries.\n  [`lib/undo-inverse.ts`](./lib/undo-inverse.ts): Undo by compensating events, kept for comparison.\n- [`programs/`](./programs): Notes, Watch, Brief.\n- [`test/`](./test): T1 to T12 and the two saved-state laws. [`probe/`](./probe): upstream, and speed.\n- [`REPORT.md`](./REPORT.md): the verdicts. [`SKETCH.md`](./SKETCH.md): the first-minutes sketch, kept as it was.\n\nRun from `lab/`: `npx vitest run contenders/eventlog` and `npx tsc --noEmit -p contenders/eventlog`."
-  },
-  {
-   "tool": "Bash",
-   "input": {
-    "command": "cd <ws> && for f in programs/*.ts wiring.ts world.ts world-api.ts lib/*.ts package.json; do echo \"==== $f\"; cat \"$f\"; done",
-    "description": "Print all programs, wiring, libs and world files"
-   }
-  },
-  {
-   "result": "==== programs/brief.ts\nimport { Effect, Schema } from \"effect\";\nimport { emit, event, fold, program, read, step } from \"../kernel.ts\";\nimport { Found, Note } from \"./notes.ts\";\nimport { Change } from \"./watch.ts\";\n\nexport const Heard = event(\n  \"brief/heard\",\n  Schema.Struct({ notes: Schema.Array(Note) }),\n);\nconst Told = Schema.Struct({\n  path: Schema.String,\n  change: Schema.String,\n  notes: Schema.Array(Note),\n});\nexport const Matched = event(\"brief/matched\", Told);\nexport const Unmatched = event(\"brief/unmatched\", Change);\nexport const Repeated = event(\"brief/repeated\", Change);\n\nconst notes = fold(\"brief/notes\", [] as ReadonlyArray<Note>).on(\n  Heard,\n  (_, heard) => heard.notes,\n);\n/** What was told for each path: the change and the ids of the notes, as one string. */\nconst told = fold(\"brief/told\", {} as Readonly<Record<string, string>>)\n  .on(Matched, (map, t) => ({ ...map, [t.path]: key(t.change, t.notes) }))\n  .on(Unmatched, (map, t) => ({ ...map, [t.path]: key(t.change, []) }));\nconst key = (change: string, about: ReadonlyArray<Note>) =>\n  `${change}|${about.map((n) => n.id).join(\",\")}`;\n\nexport const Brief = program(\"brief\", {\n  // The payload of Notes' `found` fits this input as it is.\n  heard: step(Found.schema, (found) => emit(Heard({ notes: found.notes }))),\n  changed: step(Change, ({ path, change }) =>\n    Effect.gen(function* () {\n      const about = (yield* read(notes)).filter((note) =>\n        note.text.includes(path),\n      );\n      if ((yield* read(told))[path] === key(change, about))\n        return yield* emit(Repeated({ path, change }));\n      yield* emit(\n        about.length > 0\n          ? Matched({ path, change, notes: about })\n          : Unmatched({ path, change }),\n      );\n    }),\n  ),\n});\n==== programs/notes.ts\nimport { Effect, Schema } from \"effect\";\nimport { emit, event, fold, program, read, step } from \"../kernel.ts\";\nimport * as Sequence from \"../lib/sequence.ts\";\nimport * as Undo from \"../lib/undo.ts\";\n\nexport const Note = Schema.Struct({ id: Schema.String, text: Schema.String });\nexport type Note = typeof Note.Type;\n\n// Events: the only thing that is ever stored.\nexport const Saved = event(\"notes/saved\", Note);\nexport const Archived = event(\n  \"notes/archived\",\n  Schema.Struct({ id: Schema.String }),\n);\nexport const Missing = event(\n  \"notes/missing\",\n  Schema.Struct({ id: Schema.String }),\n);\nexport const Found = event(\n  \"notes/found\",\n  Schema.Struct({ text: Schema.String, notes: Schema.Array(Note) }),\n);\n\n// State: a fold. Its shape is never stored, so it can change freely.\nexport const active = fold(\"notes/active\", [] as ReadonlyArray<Note>)\n  .on(Saved, (notes, note) => [...notes, note])\n  .on(Archived, (notes, { id }) => notes.filter((note) => note.id !== id));\n\nexport const noteIds = Sequence.make(\"noteIds\");\nexport const undo = Undo.make({ except: [Found, Missing] });\n\nexport const Notes = program(\"notes\", {\n  save: step(Schema.Struct({ text: Schema.String }), ({ text }) =>\n    Effect.gen(function* () {\n      const n = yield* noteIds.next;\n      yield* emit(Saved({ id: `n${n}`, text }));\n    }),\n  ),\n  find: step(Schema.Struct({ text: Schema.String }), ({ text }) =>\n    Effect.gen(function* () {\n      const notes = (yield* read(active)).filter((note) =>\n        note.text.includes(text),\n      );\n      yield* emit(Found({ text, notes }));\n    }),\n  ),\n  archive: step(Schema.Struct({ id: Schema.String }), ({ id }) =>\n    Effect.gen(function* () {\n      const notes = yield* read(active);\n      yield* emit(\n        notes.some((note) => note.id === id)\n          ? Archived({ id })\n          : Missing({ id }),\n      );\n    }),\n  ),\n  ...undo.steps,\n});\n==== programs/watch.ts\nimport { Clock, Context, Effect, Schema } from \"effect\";\nimport type { Process } from \"../kernel.ts\";\nimport { emit, event, fold, program, read, step } from \"../kernel.ts\";\n\nexport const Change = Schema.Struct({\n  path: Schema.String,\n  change: Schema.String,\n});\nexport type Change = typeof Change.Type;\n\n/** The host capability Watch needs. Never the real Git: the lab gives a test one. */\nexport class Host extends Context.Service<\n  Host,\n  {\n    readonly changedFiles: (\n      folder: string,\n    ) => Effect.Effect<ReadonlyArray<Change>>;\n  }\n>()(\"lab/eventlog/Host\") {}\n\nexport const Scanned = event(\n  \"watch/scanned\",\n  Schema.Struct({ folder: Schema.String, changes: Schema.Array(Change) }),\n);\nexport const Changed = event(\"watch/changed\", Change);\n\n/** What Watch last told about each path. It is a fold of the very events it said. */\nexport const told = fold(\n  \"watch/told\",\n  {} as Readonly<Record<string, string>>,\n).on(Changed, (map, { path, change }) => ({\n  ...map,\n  [path]: change,\n}));\n/** When the last scan was committed. The timer reads it after a restart. */\nexport const lastScan = fold(\n  \"watch/lastScan\",\n  undefined as number | undefined,\n).on(Scanned, (_, __, commit) => commit.at);\n\nexport const Watch = program(\"watch\", {\n  scan: step(Schema.Struct({ folder: Schema.String }), {\n    // The host is asked outside the process's turn, so a slow host does not block other inputs.\n    gather: ({ folder }) => Host.use((host) => host.changedFiles(folder)),\n    // The answer is recorded as an event, in the same commit as what follows from it.\n    decide: ({ folder }, changes) =>\n      Effect.gen(function* () {\n        yield* emit(Scanned({ folder, changes }));\n        const before = yield* read(told);\n        for (const change of changes)\n          if (before[change.path] !== change.change)\n            yield* emit(Changed(change));\n      }),\n  }),\n});\n\n/**\n * Watch running by itself: scan, wait, scan. The next scan is due `every` after the last one in the log, so a restart\n * neither scans early nor forgets. The input id names the scan it follows, so two timers cannot scan twice.\n */\nexport const run = (\n  watch: Process<typeof Watch.steps>,\n  folder: string,\n  every: number,\n) =>\n  Effect.gen(function* () {\n    const last = yield* watch.query(read(lastScan));\n    if (last"
-  },
-  {
-   "say": "The change is small: the saved fold `active` in `programs/notes.ts`, stored as `notes/active`, becomes `cards` / `notes/cards`. I'll apply it with a word-bounded replace and check the diff."
-  },
-  {
-   "tool": "Bash",
-   "input": {
-    "command": "cd <ws> && grep -rn \"active\" --include=*.ts . | grep -v node_modules; echo ----; sed -i 's/\\bactive\\b/cards/g' programs/notes.ts && grep -n \"cards\" programs/notes.ts; echo ----; grep -rn \"active\" --include=*.ts . | grep -v node_modules; echo \"remaining-active-count: $?\"",
-    "description": "Rename the notes fold to cards and verify"
-   }
-  },
-  {
-   "result": "./programs/notes.ts:25:export const active = fold(\"notes/active\", [] as ReadonlyArray<Note>)\n./programs/notes.ts:41:      const notes = (yield* read(active)).filter((note) =>\n./programs/notes.ts:49:      const notes = yield* read(active);\n----\n25:export const cards = fold(\"notes/cards\", [] as ReadonlyArray<Note>)\n41:      const notes = (yield* read(cards)).filter((note) =>\n49:      const notes = yield* read(cards);\n----\nremaining-active-count: 1"
-  },
-  {
-   "tool": "Bash",
-   "input": {
-    "command": "cd <ws> && cat > ANSWER.md <<'EOF'\nChanged: programs/notes.ts renames the saved fold `active` to `cards`, stored as `notes/cards` (was `notes/active`). Its two reads now use `cards`. Nothing else changed; wiring.ts, brief.ts, watch.ts and the libraries are untouched. Undo and redo use the events, not the fold, so they cover the change unchanged.\n\nBelief: right, if folds are rebuilt from the event log.\n\nGuesses, because the README does not say:\n- A fold's name is only a label, so the notes survive the rename and fold back in the same order from the same events.\n- The kernel does not keep fold state keyed by name. If it does, the old state would be lost.\n- `noteIds` (the id sequence) was left as it is, since the task asked only for the saved state.\n- No `{ was: [...] }` option was added, because the README documents that option only for events.\nEOF\ncat ANSWER.md",
-    "description": "Write the short answer file"
-   }
-  },
-  {
-   "result": "Changed: programs/notes.ts renames the saved fold `active` to `cards`, stored as `notes/cards` (was `notes/active`). Its two reads now use `cards`. Nothing else changed; wiring.ts, brief.ts, watch.ts and the libraries are untouched. Undo and redo use the events, not the fold, so they cover the change unchanged.\n\nBelief: right, if folds are rebuilt from the event log.\n\nGuesses, because the README does not say:\n- A fold's name is only a label, so the notes survive the rename and fold back in the same order from the same events.\n- The kernel does not keep fold state keyed by name. If it does, the old state would be lost.\n- `noteIds` (the id sequence) was left as it is, since the task asked only for the saved state.\n- No `{ was: [...] }` option was added, because the README documents that option only for events."
-  },
-  {
-   "tool": "mcp__claude-code-remote__SubagentHandback",
-   "input": {
-    "message": "done"
-   }
-  },
-  {
-   "result": "<tool_use_error>Error: No such tool available: mcp__claude-code-remote__SubagentHandback</tool_use_error>"
-  },
-  {
-   "tool": "ToolSearch",
-   "input": {
-    "query": "select:SubagentHandback"
-   }
-  },
-  {
-   "result": ""
-  },
-  {
-   "tool": "SubagentHandback",
-   "input": {
-    "message": "done"
-   }
-  },
-  {
-   "result": "{\"success\":true,\"message\":\"Report delivered to your caller.\"}"
-  }
- ]
+  "checks": 1,
+  "ownRuns": [],
+  "outside": [],
+  "answer": "Changed: programs/notes.ts renames the saved fold `active` to `cards`, stored as `notes/cards` (was `notes/active`). Its two reads now use `cards`. Nothing else changed; wiring.ts, brief.ts, watch.ts and the libraries are untouched. Undo and redo use the events, not the fold, so they cover the change unchanged.\n\nBelief: right, if folds are rebuilt from the event log.\n\nGuesses, because the README does not say:\n- A fold's name is only a label, so the notes survive the rename and fold back in the same order from the same events.\n- The kernel does not keep fold state keyed by name. If it does, the old state would be lost.\n- `noteIds` (the id sequence) was left as it is, since the task asked only for the saved state.\n- No `{ was: [...] }` option was added, because the README documents that option only for events.\n",
+  "steps": [
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "cat <ws>/TASK.md",
+        "description": "Read the task file"
+      }
+    },
+    {
+      "result": "# Your task\n\nThis folder holds a few small connected programs, written in a programming model you have not seen before.\n`README.md` explains the model. The programs are in `programs/`: Notes keeps notes, and Brief hears about notes and\nabout changed files. `wiring.ts` connects them. `try.ts` runs them.\n\nA person who uses these programs asks for this change:\n\n**A new name for the saved state.** Notes keeps its notes in a saved state (a named state, a cell, an atom, a fold or\na table, whatever this model calls it). The team now calls notes \"cards\" inside the program.\n\n- Give that saved state the name `cards`, both the name in the code and the name it is stored under. If its name has a\n  prefix such as `notes/`, keep the prefix and change the last part.\n- Nothing else changes: the inputs, the events and what they carry stay as they are.\n- People have saved notes under the old name. After this change every one of them is still there, in the same order,\n  archived ones stay archived, and new notes get ids that were never used.\n\nWhat must stay true:\n\n- Everything the programs do today still works, apart from what the change asks for.\n- People already have saved notes, made by the programs as they are now. The changed programs open that same saved data.\n- If Notes has `undo` and `redo` here, they cover the new change as well, as they cover the changes of today.\n\nHow to work:\n\n1. Work only inside this folder. Do not read files outside it, apart from this folder's `node_modules`.\n2. The source of the model itself (the kernel) is not in this folder, so nothing here can be run or type checked, and\n   that is on purpose. `README.md`, the programs and the libraries are all you have. Do not run or check any code.\n3. Write the whole change in `programs/` and `wiring.ts`, as well as you can, in one go. Read it over once. Then stop.\n4. Do not change the libraries in `lib/` or `libs/`, `world.ts` or `world-api.ts`.\n\nEnd with a short answer of at most 120 words: what you changed, whether you believe that it is right, and which things\nyou had to guess because the README does not say them."
+    },
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "cd <ws> && find . -path ./node_modules -prune -o -type f -print && echo ---- && cat README.md",
+        "description": "List folder files and read the README"
+      }
+    },
+    {
+      "result": "./programs/notes.ts\n./programs/brief.ts\n./programs/watch.ts\n./world.ts\n./README.md\n./TASK.md\n./wiring.ts\n./package.json\n./lib/sequence.ts\n./lib/undo-inverse.ts\n./lib/undo.ts\n./world-api.ts\n----\n# eventlog: state is a fold over a log of typed events\n\n## Notes, in full\n\n```ts\nimport { Effect, Schema } from \"effect\";\nimport { emit, event, fold, program, read, step } from \"../kernel.ts\";\nimport * as Sequence from \"../lib/sequence.ts\";\nimport * as Undo from \"../lib/undo.ts\";\n\nexport const Note = Schema.Struct({ id: Schema.String, text: Schema.String });\nexport type Note = typeof Note.Type;\n\n// Events: the only thing that is ever stored.\nexport const Saved = event(\"notes/saved\", Note);\nexport const Archived = event(\n  \"notes/archived\",\n  Schema.Struct({ id: Schema.String }),\n);\nexport const Missing = event(\n  \"notes/missing\",\n  Schema.Struct({ id: Schema.String }),\n);\nexport const Found = event(\n  \"notes/found\",\n  Schema.Struct({ text: Schema.String, notes: Schema.Array(Note) }),\n);\n\n// State: a fold. Its shape is never stored, so it can change freely.\nexport const active = fold(\"notes/active\", [] as ReadonlyArray<Note>)\n  .on(Saved, (notes, note) => [...notes, note])\n  .on(Archived, (notes, { id }) => notes.filter((note) => note.id !== id));\n\nexport const noteIds = Sequence.make(\"noteIds\");\nexport const undo = Undo.make({ except: [Found, Missing] });\n\nexport const Notes = program(\"notes\", {\n  save: step(Schema.Struct({ text: Schema.String }), ({ text }) =>\n    Effect.gen(function* () {\n      const n = yield* noteIds.next;\n      yield* emit(Saved({ id: `n${n}`, text }));\n    }),\n  ),\n  find: step(Schema.Struct({ text: Schema.String }), ({ text }) =>\n    Effect.gen(function* () {\n      const notes = (yield* read(active)).filter((note) =>\n        note.text.includes(text),\n      );\n      yield* emit(Found({ text, notes }));\n    }),\n  ),\n  archive: step(Schema.Struct({ id: Schema.String }), ({ id }) =>\n    Effect.gen(function* () {\n      const notes = yield* read(active);\n      yield* emit(\n        notes.some((note) => note.id === id)\n          ? Archived({ id })\n          : Missing({ id }),\n      );\n    }),\n  ),\n  ...undo.steps,\n});\n```\n\nRunning it:\n\n```ts\nconst notes = yield * spawn(Notes, \"notes-1\"); // needs a Journal\nconst said = yield * notes.send(\"save\", { text: \"tea\" }, \"msg-1\"); // the events of this step\nconst list = yield * notes.query(read(active)); // read-only\n```\n\n## The thesis\n\nState is what you get by folding a durable log of typed events. A step decides events from an input and the current\nstate. The events of one step are appended as one commit, in one storage call. Kalfa owns the log's shape and the fold.\nEffect does the rest.\n\n## The concepts\n\n| Name                                | What it is                                                                                           |\n| ----------------------------------- | ---------------------------------------------------------------------------------------------------- |\n| `event(name, schema)`               | A typed, named fact. The name is its identity in the log. `{ was: [...] }` keeps old names readable. |\n| `fold(name, initial).on(event, f)`  | State. Never stored. `{ whole: true }` makes it read retracted commits too.                          |\n| `step(input, decide)`               | Reads folds, emits events. `{ gather, decide }` asks the host first, outside the process's turn.     |\n| `read(fold)`, `emit(event(...))`    | What a step does. `read` needs a `Reader`, `emit` needs a `Tx`.                                      |\n| `program(name, steps)`              | A record of steps. `{ version }` makes older code refuse a newer log.                                |\n| `spawn(program, id)`                | One process: one log, one writer. `send`, `transact`, `query`, `stateAt`.                            |\n| `Journal`                           | Two calls: read lines from a position, append a line at a position.                                  |\n| `Retracted`, `Restored`             | The two events the kernel reads itself: take a commit out of the folds, put it back. Undo uses them. |\n| `connect({from, event, to, input})` | A reader of one log that sends to another process. The message id is the log position.               |\n\n## Who owns what\n\nKalfa owns `kernel.ts` (374 lines): the commit format, the fold with retraction, the one-writer turn, input ids, the\nconnection reader. Effect owns types and upcasting (`Schema`), requirements and host capabilities (`Context`, `Layer`),\nfailure, interruption and fibers, time (`Clock`, `Effect.sleep`, `TestClock`), and the durable store (`effect/sql`).\nNothing from `effect/eventlog` is used: [`probe/upstream.test.ts`](./probe/upstream.test.ts) shows why.\n\n## Files\n\n- [`kernel.ts`](./kernel.ts): all of the above. [`journals.ts`](./journals.ts): a test disk that can crash, and SQLite.\n- [`lib/sequence.ts`](./lib/sequence.ts), [`lib/undo.ts`](./lib/undo.ts): the two libraries.\n  [`lib/undo-inverse.ts`](./lib/undo-inverse.ts): Undo by compensating events, kept for comparison.\n- [`programs/`](./programs): Notes, Watch, Brief.\n- [`test/`](./test): T1 to T12 and the two saved-state laws. [`probe/`](./probe): upstream, and speed.\n- [`REPORT.md`](./REPORT.md): the verdicts. [`SKETCH.md`](./SKETCH.md): the first-minutes sketch, kept as it was.\n\nRun from `lab/`: `npx vitest run contenders/eventlog` and `npx tsc --noEmit -p contenders/eventlog`."
+    },
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "cd <ws> && for f in programs/*.ts wiring.ts world.ts world-api.ts lib/*.ts package.json; do echo \"==== $f\"; cat \"$f\"; done",
+        "description": "Print all programs, wiring, libs and world files"
+      }
+    },
+    {
+      "result": "==== programs/brief.ts\nimport { Effect, Schema } from \"effect\";\nimport { emit, event, fold, program, read, step } from \"../kernel.ts\";\nimport { Found, Note } from \"./notes.ts\";\nimport { Change } from \"./watch.ts\";\n\nexport const Heard = event(\n  \"brief/heard\",\n  Schema.Struct({ notes: Schema.Array(Note) }),\n);\nconst Told = Schema.Struct({\n  path: Schema.String,\n  change: Schema.String,\n  notes: Schema.Array(Note),\n});\nexport const Matched = event(\"brief/matched\", Told);\nexport const Unmatched = event(\"brief/unmatched\", Change);\nexport const Repeated = event(\"brief/repeated\", Change);\n\nconst notes = fold(\"brief/notes\", [] as ReadonlyArray<Note>).on(\n  Heard,\n  (_, heard) => heard.notes,\n);\n/** What was told for each path: the change and the ids of the notes, as one string. */\nconst told = fold(\"brief/told\", {} as Readonly<Record<string, string>>)\n  .on(Matched, (map, t) => ({ ...map, [t.path]: key(t.change, t.notes) }))\n  .on(Unmatched, (map, t) => ({ ...map, [t.path]: key(t.change, []) }));\nconst key = (change: string, about: ReadonlyArray<Note>) =>\n  `${change}|${about.map((n) => n.id).join(\",\")}`;\n\nexport const Brief = program(\"brief\", {\n  // The payload of Notes' `found` fits this input as it is.\n  heard: step(Found.schema, (found) => emit(Heard({ notes: found.notes }))),\n  changed: step(Change, ({ path, change }) =>\n    Effect.gen(function* () {\n      const about = (yield* read(notes)).filter((note) =>\n        note.text.includes(path),\n      );\n      if ((yield* read(told))[path] === key(change, about))\n        return yield* emit(Repeated({ path, change }));\n      yield* emit(\n        about.length > 0\n          ? Matched({ path, change, notes: about })\n          : Unmatched({ path, change }),\n      );\n    }),\n  ),\n});\n==== programs/notes.ts\nimport { Effect, Schema } from \"effect\";\nimport { emit, event, fold, program, read, step } from \"../kernel.ts\";\nimport * as Sequence from \"../lib/sequence.ts\";\nimport * as Undo from \"../lib/undo.ts\";\n\nexport const Note = Schema.Struct({ id: Schema.String, text: Schema.String });\nexport type Note = typeof Note.Type;\n\n// Events: the only thing that is ever stored.\nexport const Saved = event(\"notes/saved\", Note);\nexport const Archived = event(\n  \"notes/archived\",\n  Schema.Struct({ id: Schema.String }),\n);\nexport const Missing = event(\n  \"notes/missing\",\n  Schema.Struct({ id: Schema.String }),\n);\nexport const Found = event(\n  \"notes/found\",\n  Schema.Struct({ text: Schema.String, notes: Schema.Array(Note) }),\n);\n\n// State: a fold. Its shape is never stored, so it can change freely.\nexport const active = fold(\"notes/active\", [] as ReadonlyArray<Note>)\n  .on(Saved, (notes, note) => [...notes, note])\n  .on(Archived, (notes, { id }) => notes.filter((note) => note.id !== id));\n\nexport const noteIds = Sequence.make(\"noteIds\");\nexport const undo = Undo.make({ except: [Found, Missing] });\n\nexport const Notes = program(\"notes\", {\n  save: step(Schema.Struct({ text: Schema.String }), ({ text }) =>\n    Effect.gen(function* () {\n      const n = yield* noteIds.next;\n      yield* emit(Saved({ id: `n${n}`, text }));\n    }),\n  ),\n  find: step(Schema.Struct({ text: Schema.String }), ({ text }) =>\n    Effect.gen(function* () {\n      const notes = (yield* read(active)).filter((note) =>\n        note.text.includes(text),\n      );\n      yield* emit(Found({ text, notes }));\n    }),\n  ),\n  archive: step(Schema.Struct({ id: Schema.String }), ({ id }) =>\n    Effect.gen(function* () {\n      const notes = yield* read(active);\n      yield* emit(\n        notes.some((note) => note.id === id)\n          ? Archived({ id })\n          : Missing({ id }),\n      );\n    }),\n  ),\n  ...undo.steps,\n});\n==== programs/watch.ts\nimport { Clock, Context, Effect, Schema } from \"effect\";\nimport type { Process } from \"../kernel.ts\";\nimport { emit, event, fold, program, read, step } from \"../kernel.ts\";\n\nexport const Change = Schema.Struct({\n  path: Schema.String,\n  change: Schema.String,\n});\nexport type Change = typeof Change.Type;\n\n/** The host capability Watch needs. Never the real Git: the lab gives a test one. */\nexport class Host extends Context.Service<\n  Host,\n  {\n    readonly changedFiles: (\n      folder: string,\n    ) => Effect.Effect<ReadonlyArray<Change>>;\n  }\n>()(\"lab/eventlog/Host\") {}\n\nexport const Scanned = event(\n  \"watch/scanned\",\n  Schema.Struct({ folder: Schema.String, changes: Schema.Array(Change) }),\n);\nexport const Changed = event(\"watch/changed\", Change);\n\n/** What Watch last told about each path. It is a fold of the very events it said. */\nexport const told = fold(\n  \"watch/told\",\n  {} as Readonly<Record<string, string>>,\n).on(Changed, (map, { path, change }) => ({\n  ...map,\n  [path]: change,\n}));\n/** When the last scan was committed. The timer reads it after a restart. */\nexport const lastScan = fold(\n  \"watch/lastScan\",\n  undefined as number | undefined,\n).on(Scanned, (_, __, commit) => commit.at);\n\nexport const Watch = program(\"watch\", {\n  scan: step(Schema.Struct({ folder: Schema.String }), {\n    // The host is asked outside the process's turn, so a slow host does not block other inputs.\n    gather: ({ folder }) => Host.use((host) => host.changedFiles(folder)),\n    // The answer is recorded as an event, in the same commit as what follows from it.\n    decide: ({ folder }, changes) =>\n      Effect.gen(function* () {\n        yield* emit(Scanned({ folder, changes }));\n        const before = yield* read(told);\n        for (const change of changes)\n          if (before[change.path] !== change.change)\n            yield* emit(Changed(change));\n      }),\n  }),\n});\n\n/**\n * Watch running by itself: scan, wait, scan. The next scan is due `every` after the last one in the log, so a restart\n * neither scans early nor forgets. The input id names the scan it follows, so two timers cannot scan twice.\n */\nexport const run = (\n  watch: Process<typeof Watch.steps>,\n  folder: string,\n  every: number,\n) =>\n  Effect.gen(function* () {\n    const last = yield* watch.query(read(lastScan));\n    if (last"
+    },
+    {
+      "say": "The change is small: the saved fold `active` in `programs/notes.ts`, stored as `notes/active`, becomes `cards` / `notes/cards`. I'll apply it with a word-bounded replace and check the diff."
+    },
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "cd <ws> && grep -rn \"active\" --include=*.ts . | grep -v node_modules; echo ----; sed -i 's/\\bactive\\b/cards/g' programs/notes.ts && grep -n \"cards\" programs/notes.ts; echo ----; grep -rn \"active\" --include=*.ts . | grep -v node_modules; echo \"remaining-active-count: $?\"",
+        "description": "Rename the notes fold to cards and verify"
+      }
+    },
+    {
+      "result": "./programs/notes.ts:25:export const active = fold(\"notes/active\", [] as ReadonlyArray<Note>)\n./programs/notes.ts:41:      const notes = (yield* read(active)).filter((note) =>\n./programs/notes.ts:49:      const notes = yield* read(active);\n----\n25:export const cards = fold(\"notes/cards\", [] as ReadonlyArray<Note>)\n41:      const notes = (yield* read(cards)).filter((note) =>\n49:      const notes = yield* read(cards);\n----\nremaining-active-count: 1"
+    },
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "cd <ws> && cat > ANSWER.md <<'EOF'\nChanged: programs/notes.ts renames the saved fold `active` to `cards`, stored as `notes/cards` (was `notes/active`). Its two reads now use `cards`. Nothing else changed; wiring.ts, brief.ts, watch.ts and the libraries are untouched. Undo and redo use the events, not the fold, so they cover the change unchanged.\n\nBelief: right, if folds are rebuilt from the event log.\n\nGuesses, because the README does not say:\n- A fold's name is only a label, so the notes survive the rename and fold back in the same order from the same events.\n- The kernel does not keep fold state keyed by name. If it does, the old state would be lost.\n- `noteIds` (the id sequence) was left as it is, since the task asked only for the saved state.\n- No `{ was: [...] }` option was added, because the README documents that option only for events.\nEOF\ncat ANSWER.md",
+        "description": "Write the short answer file"
+      }
+    },
+    {
+      "result": "Changed: programs/notes.ts renames the saved fold `active` to `cards`, stored as `notes/cards` (was `notes/active`). Its two reads now use `cards`. Nothing else changed; wiring.ts, brief.ts, watch.ts and the libraries are untouched. Undo and redo use the events, not the fold, so they cover the change unchanged.\n\nBelief: right, if folds are rebuilt from the event log.\n\nGuesses, because the README does not say:\n- A fold's name is only a label, so the notes survive the rename and fold back in the same order from the same events.\n- The kernel does not keep fold state keyed by name. If it does, the old state would be lost.\n- `noteIds` (the id sequence) was left as it is, since the task asked only for the saved state.\n- No `{ was: [...] }` option was added, because the README documents that option only for events."
+    },
+    {
+      "tool": "mcp__claude-code-remote__SubagentHandback",
+      "input": {
+        "message": "done"
+      }
+    },
+    {
+      "result": "<tool_use_error>Error: No such tool available: mcp__claude-code-remote__SubagentHandback</tool_use_error>"
+    },
+    {
+      "tool": "ToolSearch",
+      "input": {
+        "query": "select:SubagentHandback"
+      }
+    },
+    {
+      "result": ""
+    },
+    {
+      "tool": "SubagentHandback",
+      "input": {
+        "message": "done"
+      }
+    },
+    {
+      "result": "{\"success\":true,\"message\":\"Report delivered to your caller.\"}"
+    }
+  ]
 }

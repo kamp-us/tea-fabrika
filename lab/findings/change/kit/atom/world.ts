@@ -1,8 +1,10 @@
+import { join } from "node:path";
+
 // Starts the programs over one SQLite file. You should not need to change this file.
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { Effect, Layer, Stream } from "effect";
 import { KeyValueStore } from "effect/persistence";
-import { join } from "node:path";
+
 import * as Process from "./kernel.ts";
 import { Brief } from "./programs/brief.ts";
 import { Notes } from "./programs/notes.ts";
@@ -13,7 +15,9 @@ const event = ({ _tag, ...data }: any): Event => ({ event: _tag, data });
 
 export const open = (folder: string): Promise<World> =>
   run(
-    KeyValueStore.layerSql().pipe(Layer.provide(SqliteClient.layer({ filename: join(folder, "db.sqlite") }))),
+    KeyValueStore.layerSql().pipe(
+      Layer.provide(SqliteClient.layer({ filename: join(folder, "db.sqlite") })),
+    ),
     Effect.gen(function* () {
       const notes = yield* Process.open(Notes, "notes");
       const brief = yield* Process.open(Brief, "brief");
@@ -28,8 +32,12 @@ export const open = (folder: string): Promise<World> =>
       yield* wire(notes, brief);
       return {
         send: (name, input, payload, id) =>
-          Effect.map(all[name]!.send(input, payload, { id }) as Effect.Effect<Process.StepResult<any>, unknown>, (done) =>
-            done.duplicate ? [] : done.events.map(event),
+          Effect.map(
+            all[name]!.send(input, payload, { id }) as Effect.Effect<
+              Process.StepResult<any>,
+              unknown
+            >,
+            (done) => (done.duplicate ? [] : done.events.map(event)),
           ).pipe(Effect.tap(Effect.sleep("5 millis"))),
         heard: { notes: () => heard["notes"]!, brief: () => heard["brief"]! },
         settle: Effect.sleep("150 millis"),

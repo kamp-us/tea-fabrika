@@ -1,5 +1,6 @@
 // The connections between the processes named "notes" and "brief".
 import { Effect } from "effect";
+
 import { Connection } from "./kernel/index.ts";
 import { Brief } from "./programs/brief.ts";
 import { Notes } from "./programs/notes.ts";

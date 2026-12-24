@@ -21,13 +21,13 @@ reports and sketches are not there. The subject is asked not to look outside. Tr
 
 Five, in `tasks/`. The words are the same for every model.
 
-| Task | What it probes |
-| --- | --- |
-| `tag` | a saved shape gains a field while old data exists |
-| `rename-note` | a new input and a new event. The easy one |
-| `receipt` | a second sequence, a changed event shape, and undo that must leave the count alone |
-| `rename-state` | a saved state gets a new name while old data exists |
-| `connect` | a new event, input and connection between two programs |
+| Task           | What it probes                                                                     |
+| -------------- | ---------------------------------------------------------------------------------- |
+| `tag`          | a saved shape gains a field while old data exists                                  |
+| `rename-note`  | a new input and a new event. The easy one                                          |
+| `receipt`      | a second sequence, a changed event shape, and undo that must leave the count alone |
+| `rename-state` | a saved state gets a new name while old data exists                                |
+| `connect`      | a new event, input and connection between two programs                             |
 
 Two demands are stated in every task and are easy to forget: old saved data must open, and undo must cover the change.
 
@@ -116,3 +116,4 @@ on their own. Smaller ones are said to be noise.
    closed book**: `rename-state`, `states` and `follow`, one for each model, in a folder without the kernel's source and
    without `./check`. The README, the programs and the libraries are all that teach the model, and there is one attempt
    and no feedback. A closed trial is A, C or D, never B, and is counted apart from the open ones. The total stays 117.
+9. After round 3: `table.mjs` shows open, closed and uncounted trials apart. No grade changed.

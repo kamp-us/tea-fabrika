@@ -1,1 +1,60 @@
-{"model":"ideal","task":"follow","types":true,"typeErrors":"","passes":false,"changedOutside":[],"checks":[{"check":"today: save, find, archive, missing, restart","ok":false,"kind":"error","message":"Schema validation failed","noise":""},{"check":"old data: kept, usable, survives a restart","ok":false,"kind":"error","message":"Schema validation failed","noise":""},{"check":"today: found reaches brief","ok":true,"kind":"","message":"","noise":""},{"check":"undo: takes back a save, redo puts it back","ok":true,"kind":"","message":"","noise":""},{"check":"follow: save and archive reach brief, after a restart too","ok":false,"kind":"wrong","message":"waited 5 seconds: Brief knows both saved notes\n+ actual - expected\n\n+ []\n- [\n-   1,\n-   2\n- ]","noise":""},{"check":"follow: undo and redo reach brief","ok":false,"kind":"wrong","message":"waited 5 seconds: saved\n+ actual - expected\n\n+ []\n- [\n-   1\n- ]","noise":""},{"check":"follow: many quick saves and archivings settle right","ok":false,"kind":"wrong","message":"waited 5 seconds: Brief settles\n+ actual - expected\n\n+ []\n- [\n-   1,\n-   4,\n-   7,\n-   10\n- ]","noise":""},{"check":"follow: a full find and old data still work","ok":false,"kind":"error","message":"Schema validation failed","noise":""}]}
+{
+  "model": "ideal",
+  "task": "follow",
+  "types": true,
+  "typeErrors": "",
+  "passes": false,
+  "changedOutside": [],
+  "checks": [
+    {
+      "check": "today: save, find, archive, missing, restart",
+      "ok": false,
+      "kind": "error",
+      "message": "Schema validation failed",
+      "noise": ""
+    },
+    {
+      "check": "old data: kept, usable, survives a restart",
+      "ok": false,
+      "kind": "error",
+      "message": "Schema validation failed",
+      "noise": ""
+    },
+    { "check": "today: found reaches brief", "ok": true, "kind": "", "message": "", "noise": "" },
+    {
+      "check": "undo: takes back a save, redo puts it back",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "follow: save and archive reach brief, after a restart too",
+      "ok": false,
+      "kind": "wrong",
+      "message": "waited 5 seconds: Brief knows both saved notes\n+ actual - expected\n\n+ []\n- [\n-   1,\n-   2\n- ]",
+      "noise": ""
+    },
+    {
+      "check": "follow: undo and redo reach brief",
+      "ok": false,
+      "kind": "wrong",
+      "message": "waited 5 seconds: saved\n+ actual - expected\n\n+ []\n- [\n-   1\n- ]",
+      "noise": ""
+    },
+    {
+      "check": "follow: many quick saves and archivings settle right",
+      "ok": false,
+      "kind": "wrong",
+      "message": "waited 5 seconds: Brief settles\n+ actual - expected\n\n+ []\n- [\n-   1,\n-   4,\n-   7,\n-   10\n- ]",
+      "noise": ""
+    },
+    {
+      "check": "follow: a full find and old data still work",
+      "ok": false,
+      "kind": "error",
+      "message": "Schema validation failed",
+      "noise": ""
+    }
+  ]
+}

@@ -1,17 +1,29 @@
 import { Effect, Schema } from "effect";
+
 import { Cell, Process, Program } from "../kernel/index.ts"; // the only Kalfa import
 import * as Sequence from "../lib/Sequence.ts";
 import * as Undo from "../lib/Undo.ts";
 
-export const Note = Schema.Struct({ id: Schema.Int, text: Schema.String, archived: Schema.Boolean });
+export const Note = Schema.Struct({
+  id: Schema.Int,
+  text: Schema.String,
+  archived: Schema.Boolean,
+});
 export const Saved = Schema.TaggedStruct("saved", { note: Note });
-export const Found = Schema.TaggedStruct("found", { text: Schema.String, notes: Schema.Array(Note) });
+export const Found = Schema.TaggedStruct("found", {
+  text: Schema.String,
+  notes: Schema.Array(Note),
+});
 export const Archived = Schema.TaggedStruct("archived", { note: Note });
 export const Missing = Schema.TaggedStruct("missing", { id: Schema.Int });
 
 // A durable state: a name, a schema, a first value. Its identity is the name and nothing else.
 const old = Cell.make("notes", { schema: Schema.Array(Note), initial: [] });
-export const notes = Cell.make("cards", { schema: Schema.Array(Note), initial: [], from: [Cell.source(old, (all) => all)] });
+export const notes = Cell.make("cards", {
+  schema: Schema.Array(Note),
+  initial: [],
+  from: [Cell.source(old, (all) => all)],
+});
 export const ids = Sequence.make("notes/ids"); // a library's state, named by the caller
 const undo = Undo.make("notes/undo", { except: [ids.cell] }); // an id handed out stays handed out
 

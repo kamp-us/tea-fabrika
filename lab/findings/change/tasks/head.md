@@ -5,4 +5,3 @@ This folder holds a few small connected programs, written in a programming model
 about changed files. `wiring.ts` connects them. `try.ts` runs them.
 
 A person who uses these programs asks for this change:
-

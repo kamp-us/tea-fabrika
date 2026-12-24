@@ -1,1 +1,54 @@
-{"model":"sql","task":"tag","types":true,"typeErrors":"","passes":true,"changedOutside":[],"checks":[{"check":"today: save, find, archive, missing, restart","ok":true,"kind":"","message":"","noise":""},{"check":"old data: kept, usable, survives a restart","ok":true,"kind":"","message":"","noise":""},{"check":"today: found reaches brief","ok":true,"kind":"","message":"","noise":""},{"check":"undo: takes back a save, redo puts it back","ok":true,"kind":"","message":"","noise":""},{"check":"tag: find by tag, on new notes and after a restart","ok":true,"kind":"","message":"","noise":""},{"check":"tag: old notes have no tag","ok":true,"kind":"","message":"","noise":""},{"check":"tag: undo and redo keep the tag","ok":true,"kind":"","message":"","noise":""},{"check":"tag: a full find with a tag set on some notes still reaches brief","ok":true,"kind":"","message":"","noise":""}]}
+{
+  "model": "sql",
+  "task": "tag",
+  "types": true,
+  "typeErrors": "",
+  "passes": true,
+  "changedOutside": [],
+  "checks": [
+    {
+      "check": "today: save, find, archive, missing, restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "old data: kept, usable, survives a restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    { "check": "today: found reaches brief", "ok": true, "kind": "", "message": "", "noise": "" },
+    {
+      "check": "undo: takes back a save, redo puts it back",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "tag: find by tag, on new notes and after a restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    { "check": "tag: old notes have no tag", "ok": true, "kind": "", "message": "", "noise": "" },
+    {
+      "check": "tag: undo and redo keep the tag",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "tag: a full find with a tag set on some notes still reaches brief",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    }
+  ]
+}
