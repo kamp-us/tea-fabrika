@@ -24,6 +24,7 @@ cd lab && npx vitest run conformance
 | C4 | A kill at storage call 1, 2, 3 or 4 inside a step, then the same input again, is the same run. | T2, T3 |
 | C5 | A hundred saves at once are a hundred notes with a hundred ids. Two Notes processes share nothing. | T4 |
 | C6 | A note id is never given twice, undo included. A fact to report, since the SPEC lets a model choose. | T8, T9 |
+| C7 | Two processes whose visible notes are the same, ids and texts, undo and redo differently, also after a reopen. So the saved record of the steps decides, not what can be seen. Three fixed cases in `twins`, each with no kill, a reopen right before the undo, and a kill after every operation. | T2, T9 |
 
 Every case comes from a seed, and a failure names its seed.
 
