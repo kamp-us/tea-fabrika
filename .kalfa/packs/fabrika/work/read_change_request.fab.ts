@@ -18,6 +18,8 @@
 // The rules come first, as in `deliver`: `step` does its outside work only through the ports it is given. The shell is below it.
 import { Program, State, Tool } from "@kalfa/program";
 
+import { CommitId as Commit } from "../checks.ts";
+
 const { Schema } = Program;
 const Positive = Program.PositiveInt;
 const Words = Program.NonBlankString;
@@ -89,7 +91,6 @@ const brief = Schema.Struct({
   links: Schema.Array(Link),
   plan: Schema.optionalKey(Recorded),
 });
-const Commit = Program.CommitId;
 /** The first seven characters of a commit: all of it that a room shows. */
 const short = (commit: string) => commit.slice(0, 7);
 const final = { final: true };

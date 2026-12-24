@@ -8,6 +8,8 @@ import { ConnectWait } from "@kalfa/transport";
 import { Context, Effect, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
+import { approve } from "./AccessFile.test-support.ts";
+import { type Applied, applyAccess } from "./AccessSetup.ts";
 import { assemble } from "./build-pack.ts";
 import { maxAge, wire as saved } from "./Defaults.test-support.ts";
 import { status } from "./Fabsh.test-support.ts";
@@ -139,6 +141,22 @@ const projectOf = Effect.fnUntraced(function* (draw: Parameters<typeof setup>[0]
   for (const change of [...pack.changes, ...services.changes]) yield* f.change(change);
   for (const change of closed.changes)
     yield* f.change(change.parent === "packs" ? { ...change, access: "own" } : change);
+  // The approved file: the one room here, and the row that the start line of `parts` needs.
+  const access = yield* applyAccess(f.ledger, {
+    file: approve(
+      [
+        "[access]",
+        'repository = "acme/shop"',
+        "roles = []",
+        `rooms = [{ id = "${f.room}", path = "${f.path}", follows = true }]`,
+        'relationships = [{ subject = "program:sample/parts", relation = "step_runner", object = "steps:sample/parts" }]',
+        'controls = { pause = "allow", resume = "allow", stop = "allow", kill = "allow" }',
+      ].join("\n"),
+    ),
+    project: f.project,
+    sender: f.host,
+    installed: pack.changes,
+  });
   yield* f.setup(closed.changes.find(({ entry }) => entry.name === "holder")!.parent);
   yield* f.grant("packs", "user", f.them);
   // Here the person who types may read, and start nothing.
@@ -171,34 +189,37 @@ const projectOf = Effect.fnUntraced(function* (draw: Parameters<typeof setup>[0]
   };
   const file = yield* fileOf;
   let ledger: Ledger["Service"];
-  const host = openWith(
-    {
-      ...f.installed,
-      file,
-      senders: [f.guest],
-      programs: [],
-      versions: new Map(),
-      startup: { installation, grants: () => true },
-    },
-    (active) => {
-      ledger = active.ledger;
-      // A project with scripts opens only when its installer gives them the tree.
-      const own = Context.make(Watch, { contract: watch, call: Effect.succeed });
-      const more = { contract: parted, call: Effect.succeed<number> };
-      return Effect.succeed(
-        own.pipe(
-          Context.add(Tree, tree),
-          Context.add(Parted, Object.assign({ more: { ...more } }, more)),
-        ),
-      );
-    },
-  );
+  const open = (applied?: { readonly access: Applied }) =>
+    openWith(
+      {
+        ...applied,
+        ...f.installed,
+        file,
+        senders: [f.guest],
+        programs: [],
+        versions: new Map(),
+        startup: { installation, grants: () => true },
+      },
+      (active) => {
+        ledger = active.ledger;
+        // A project with scripts opens only when its installer gives them the tree.
+        const own = Context.make(Watch, { contract: watch, call: Effect.succeed });
+        const more = { contract: parted, call: Effect.succeed<number> };
+        return Effect.succeed(
+          own.pipe(
+            Context.add(Tree, tree),
+            Context.add(Parted, Object.assign({ more: { ...more } }, more)),
+          ),
+        );
+      },
+    );
   const session = <A, E, R>(work: Effect.Effect<A, E, R>) =>
     Effect.scoped(work).pipe(
       Effect.provideService(Tree, tree),
       Effect.provideService(SendDoor, sendDoor),
     );
-  yield* session(host);
+  yield* session(open());
+  const host = open({ access });
   yield* seed(file, f.ledger);
   yield* loopback;
   const home = yield* scratch;

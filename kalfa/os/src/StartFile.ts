@@ -226,10 +226,7 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
     ),
   };
 });
-export type Installation = Effect.Success<ReturnType<typeof prepareStartup>> & {
-  /** Its start lines refuse a script. Goes with https://github.com/kamp-us/tea-fabrika/pull/4518, which begins such a script. */
-  readonly onlyAtPrompt?: true;
-};
+export type Installation = Effect.Success<ReturnType<typeof prepareStartup>>;
 /**
  * The declaration of the very script that the project's start file runs, by its room and name. Its version needs no look: the installation's
  * own pack inspected it.

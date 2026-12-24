@@ -236,7 +236,10 @@ export const worldOn = Effect.fnUntraced(function* <C extends readonly [CommitId
               .files({ project, jobOf: () => Effect.die("a session asks for no job") })
               .of(one.origin)
               .pipe(Effect.provideService(Ledger, ledger), Effect.provide(Digest.layerWebCrypto));
-            const commit = files._tag === "Some" ? files.value.commit : undefined;
+            const commit =
+              files._tag === "Some" && files.value._tag === "session"
+                ? files.value.commit
+                : undefined;
             if (!commit) return yield* Effect.die("a session without files");
             yield* disk.begin(one.origin, commit);
             session = { turns: [], open: true, cut: false };

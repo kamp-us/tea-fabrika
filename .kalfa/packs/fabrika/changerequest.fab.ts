@@ -3,9 +3,11 @@
 // reaches the host.
 //
 // The first half is the rules: what the writer saves, and how one message changes it. `step` does its outside work only through the
-// ports it is given, so the shell below hands it the real publish and events, and a law hands it recording ones. The pack imports
-// only `@kalfa/program`, so both halves live in this one entry.
+// ports it is given, so the shell below hands it the real publish and events, and a law hands it recording ones. A program
+// imports only `@kalfa/program` and the pack's own checks, so both halves live in this one entry.
 import { Program, State, Tool } from "@kalfa/program";
+
+import { CommitId, CommitIds } from "./checks.ts";
 
 const { Schema } = Program;
 const Positive = Program.PositiveInt;
@@ -18,7 +20,7 @@ const from = { job: Words, turn: Words };
  * The commits of one accepted edit, by id: all of it, or its last ones when the branch holds the ones before them already, as after a fix.
  * The host reads the files from the project's own repository, so a request holds none. An id says nothing about who may name it: the host checks that.
  */
-const named = Schema.Array(Program.CommitId);
+const named = Schema.Array(CommitId);
 
 /**
  * Opens the change request. With no commits it only opens it, on the commit the branch is at: one an earlier try left there, or one a person
@@ -26,7 +28,7 @@ const named = Schema.Array(Program.CommitId);
  */
 const Propose = Schema.Struct({
   ...from,
-  base: Program.CommitId,
+  base: CommitId,
   /** Left out, it is the first line with words of the first commit's message, which the host reads, or the branch's name when there are no commits. */
   title: Schema.optionalKey(Words),
   /** Left out, it is empty. */
@@ -38,9 +40,9 @@ const Propose = Schema.Struct({
 /** Adds commits to the open change request, on top of `parent`. */
 const Push = Schema.Struct({
   ...from,
-  parent: Program.CommitId,
+  parent: CommitId,
   /** Never empty. Its type is any list, so a caller may hand over one it made first. */
-  commits: Program.CommitIds,
+  commits: CommitIds,
 });
 
 /** The request a publish carries, in the shape it was sent in. */
@@ -84,15 +86,15 @@ const PushReceipt = Schema.Struct({
   repository: Words,
   change: Positive,
   patchSet: Positive,
-  commit: Program.CommitId,
+  commit: CommitId,
   ...asker,
 });
 export type PushReceipt = typeof PushReceipt.Type;
 
 const Moved = Schema.Struct({
   ...asker,
-  expected: Schema.NullOr(Program.CommitId),
-  found: Schema.NullOr(Program.CommitId),
+  expected: Schema.NullOr(CommitId),
+  found: Schema.NullOr(CommitId),
 });
 /** The first seven characters of a commit: all of it that a room shows. */
 const short = (commit: string) => commit.slice(0, 7);
@@ -120,7 +122,7 @@ const Pushed = Schema.Struct({
   repository: Words,
   change: Positive,
   patchSet: Positive,
-  commit: Program.CommitId,
+  commit: CommitId,
   /** Whose request made it. Null when no request of this writer did, as for a push by hand. */
   asker: Schema.NullOr(
     // Plain text, and not a `DeliveryId`: a script hands the event to a step that writes these fields itself, and a named type inside a
@@ -152,7 +154,7 @@ const events = {
   /** `head` is the last commit this writer knows of its own on the branch: one it put there, or the one it took the branch over at. After a move
    * the branch is at another one. */
   refused: Program.say(
-    Schema.Struct({ ...asker, why: Why, head: Schema.NullOr(Program.CommitId) }),
+    Schema.Struct({ ...asker, why: Why, head: Schema.NullOr(CommitId) }),
     ({ why }) => failed(reasons[why]),
   ),
   // The commit a request names may never have been on the branch, so the words say where it is and blame nobody.
@@ -181,17 +183,17 @@ export const isReceiptFor = (event: typeof Pushed.Type, want: PushReceipt): bool
 const Writer = Schema.Struct({
   change: Schema.NullOr(Positive),
   /** The commit the next write must build on: the last one this writer knows of its own on the branch. */
-  head: Schema.NullOr(Program.CommitId),
+  head: Schema.NullOr(CommitId),
   patchSets: Schema.Array(
     Schema.Struct({
       patchSet: Positive,
-      commit: Program.CommitId,
-      parent: Program.CommitId,
+      commit: CommitId,
+      parent: CommitId,
       ...asker,
     }),
   ),
   /** The publish in flight. It stays until its own answer comes, or until the next request learns from the host how it ended. */
-  unsettled: Schema.NullOr(Schema.Struct({ ...asker, parent: Program.CommitId })),
+  unsettled: Schema.NullOr(Schema.Struct({ ...asker, parent: CommitId })),
   /** The move that took this writer's own commit off the branch and so stopped it, with the exact commit found. */
   moved: Schema.NullOr(Moved),
 });
@@ -231,14 +233,14 @@ const Answer = Schema.TaggedUnion({
     repository: Words,
     change: Positive,
     patchSet: Positive,
-    commit: Program.CommitId,
+    commit: CommitId,
     account: Words,
   },
-  refused: { why: Why, head: Schema.NullOr(Program.CommitId) },
+  refused: { why: Why, head: Schema.NullOr(CommitId) },
   moved: {
-    expected: Schema.NullOr(Program.CommitId),
-    found: Schema.NullOr(Program.CommitId),
-    head: Schema.NullOr(Program.CommitId),
+    expected: Schema.NullOr(CommitId),
+    found: Schema.NullOr(CommitId),
+    head: Schema.NullOr(CommitId),
   },
 });
 export type Answer = typeof Answer.Type;
@@ -366,7 +368,7 @@ const Found = Schema.Struct({
   repository: Words,
   change: Positive,
   sets: Schema.Array(
-    Schema.Struct({ patchSet: Positive, commit: Program.CommitId, account: Schema.NullOr(Words) }),
+    Schema.Struct({ patchSet: Positive, commit: CommitId, account: Schema.NullOr(Words) }),
   ),
 });
 export type Found = typeof Found.Type;

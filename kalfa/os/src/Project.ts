@@ -163,14 +163,13 @@ export const prepare = Effect.fn("os.project.prepare")(
         ]
       : [];
     const direct = config ? [{ ...config.file, room: "etc", path: registration }] : [];
-    const started = yield* prepareStartup({
+    const installation = yield* prepareStartup({
       packs,
       changes: own,
       direct,
       restart,
       script: scriptsOf(packs, scripts),
     });
-    const installation = { ...started, onlyAtPrompt: true } as const;
     const installed = installation.entries.get(registration);
     if (config && !installed) return yield* mismatch();
     // The project tree lists what the project and its packs bring, so that a member can start it by name.

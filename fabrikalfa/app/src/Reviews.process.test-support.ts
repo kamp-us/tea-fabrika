@@ -61,6 +61,7 @@ import { briefs } from "./RoleBriefs.test-support.ts";
 import { history } from "./TicketHistory.ts";
 import { plan, request } from "./Tracker.test-support.ts";
 import { TicketAdmission, tracker } from "./Tracker.ts";
+import { orUnfit } from "./WorktreeGit.test-support.ts";
 
 /** Where a life ends: before the prompt is sent, right after it, or once a row of this kind is saved. `never` works until it is told to stop. */
 const Stop = Schema.Literals(["take", "send", "sent", "verdict", "looked", "never"]);
@@ -337,7 +338,8 @@ const run = Effect.fnUntraced(function* (
               .files({ project, jobOf: () => Effect.die("a session asks for no job") })
               .of(origin)
               .pipe(Effect.provideService(Ledger, ledger!));
-            if (files._tag === "None") return yield* Effect.die("a session without files");
+            if (files._tag === "None" || files.value._tag !== "session")
+              return yield* Effect.die("a session without files");
             yield* folders.make(origin);
             yield* folders.refill(files.value.commit, folders.home(origin));
             opened.add(key);
@@ -682,6 +684,7 @@ if (import.meta.main) {
       base,
       Schema.decodeUnknownSync(Life)(life),
     ).pipe(
+      orUnfit,
       Effect.tapCause((cause) =>
         Effect.sync(() => {
           writeFileSync(root + "/error", Cause.pretty(cause));

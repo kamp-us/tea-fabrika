@@ -35,6 +35,7 @@ import {
 import { refuses } from "./SendResult.ts";
 import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
+import { projectOf } from "./Writers.ts";
 
 /** What `ps` says of a held service where no page can approve a restart. The old name stays stopped for good. */
 export const noWayBack = "stop, then start it under a new name";
@@ -208,6 +209,8 @@ export function join(
   const { saved, message } = record;
   const { to: destination, decision, send } = saved;
   if (saved.project !== project || saved.home !== place || destination.room !== room) return;
+  // What a program sent by its own right is nobody's request.
+  if (Option.isSome(projectOf(row.metadata))) return;
   const { senders } = Option.getOrThrow(stamp(row.metadata.identity));
   const writers = readersOf(senders);
   if (!Equal.equals(writers, saved.senders)) {

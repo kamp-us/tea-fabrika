@@ -57,11 +57,21 @@ const joined = Effect.fnUntraced(function* <D extends Program.Declaration, S, R>
   const { release, ...turns } = yield* turnsOver(book, checked.callbacks, summons, over).pipe(
     Effect.provideService(Agents, checked.protect(agents)),
   );
-  const issue = Effect.fnUntraced(function* (origin: Origin, request: PrivateRequest) {
-    const prepared = yield* prepareIssue(origin, request);
-    yield* checked.verify({ ...origin, reference: null }, "accept", prepared);
+  const issued = Effect.fnUntraced(function* (
+    origin: Origin,
+    request: PrivateRequest,
+    mention?: string,
+  ) {
+    const prepared = yield* prepareIssue(origin, request, mention);
+    // The agent's own step issues a mention. After a restart that is before its process is up, so nothing here waits for that.
+    const as = mention === undefined ? undefined : "queued";
+    yield* checked.verify({ ...origin, reference: null }, "accept", prepared, as);
     return { reference: prepared.reference };
   }, Effect.withTracerEnabled(false));
+  const issue = (origin: Origin, request: PrivateRequest) => issued(origin, request);
+  /** Issues the prompt of a mention under the mention's own id. The same one again changes nothing. */
+  const mention: typeof turns.mention = (id, origin, text) =>
+    Effect.asVoid(issued(origin, { _tag: "prompt", text, mention: true }, id));
   /**
    * This job's home, with its session open or closed. With it closed, each `read` starts the container, tests it, reads and
    * stops it: a few seconds each. A session that closes during a `read` fails it with `Refused`: read again. `NoSession` until
@@ -104,5 +114,5 @@ const joined = Effect.fnUntraced(function* <D extends Program.Declaration, S, R>
   yield* checked.homes
     .goOn(checked.callbacks.failure)
     .pipe(Effect.withTracerEnabled(false), Effect.forkScoped);
-  return { ...turns, reopen, issue, home, finish, kept };
+  return { ...turns, reopen, issue, mention, home, finish, kept };
 });
