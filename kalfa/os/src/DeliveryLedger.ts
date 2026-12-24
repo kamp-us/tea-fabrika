@@ -138,7 +138,10 @@ type Owner = Pick<Row, "project" | "name" | "id">;
 const isBy = (row: Owner, { project, name, id }: Owner) =>
   row.project === project && row.name === name && row.id === id;
 const readRow = Schema.decodeUnknownResult(Row, strict);
-/** How the delivery that one message began has ended, or none while it can still end in another way. */
+/**
+ * How the delivery that one message began has ended, or none while it can still end in another way. None too when it ended after its job was
+ * over, in a way that only the saved rows know.
+ */
 export const endOf = (view: Pick<Transaction, "read" | "head">, at: Owner & Pick<Row, "request">) =>
   Result.gen(function* () {
     type Ended = End | { readonly _tag: "landed"; readonly commit: CommitId };
@@ -147,7 +150,8 @@ export const endOf = (view: Pick<Transaction, "read" | "head">, at: Owner & Pick
       if (type !== "leaving" && type !== "left" && type !== "landed") continue;
       const row = yield* readRow(body);
       if (!isBy(row, at) || row.request !== at.request) continue;
-      if (Row.guards.leaving(row)) leaving = Option.some(row.end);
+      if (Row.guards.leaving(row))
+        leaving = isQuiet(row.end) ? Option.none() : Option.some(row.end);
       else if (Row.guards.landed(row))
         return Option.some<Ended>({ _tag: "landed", commit: row.merged });
       else if (Row.guards.left(row)) return leaving;

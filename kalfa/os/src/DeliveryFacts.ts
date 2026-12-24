@@ -148,10 +148,13 @@ const queueOf = (tx: Reads, prefix?: Prefix) =>
 /** Where an entry stands, and the row that says so. */
 type Standing = Pick<Fact, "state" | "merged" | "account"> & { readonly at: Revision };
 const isOver = ({ state }: Standing) => !mayMerge(state);
-/** The one further on, and of two alike the one that was known first, so that a row which adds nothing changes nothing. */
+/**
+ * The one further on. Of two alike that may still merge the last sighting, so that it can be told which of two entries was seen last. Each
+ * delivery saves a sighting once, so a look that adds nothing changes nothing. Of two ends the first, so that what was said stays.
+ */
 const furthest = Order.combine(
   Order.mapInput(Order.Number, ({ state }: Standing) => -states.indexOf(state)),
-  Order.mapInput(Order.Number, ({ at }: Standing) => at),
+  Order.mapInput(Order.Number, (one: Standing) => (isOver(one) ? one.at : -one.at)),
 );
 
 /** What one delivery's own rows say of an entry. Nothing: they do not say that it is at the host. */
