@@ -18,3 +18,7 @@ subscription.
 | contender service | Fable 5.2 | 9.55 |
 | contender workflow | Fable 5.2 | 8.98 |
 | **Round 1, twelve workers** | | **120.67** |
+| second opinion atom | Opus 5.6 | 3.63 |
+| second opinion tx | Opus 5.6 | 4.57 |
+| second opinion eventlog | Opus 5.6 | 4.88 |
+| today's product on the bench | Opus 5.6 | 11.84 |
