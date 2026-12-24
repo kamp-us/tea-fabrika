@@ -38,7 +38,7 @@ export const Notes = Program.make("notes", {
   },
 });
 
-const active = Effect.map(notes.asEffect(), (all) => all.filter((note) => !note.archived)); // read-only: no `State.Write`
+const active = Effect.map(notes, (all) => all.filter((note) => !note.archived)); // read-only: no `State.Write`
 
 export const NotesLive = Program.implement(Notes, {
   around: undo.track, // every step of this program, whoever wrote the state, lands on the undo stack
