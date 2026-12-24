@@ -62,9 +62,9 @@ if (new RegExp(${JSON.stringify(SIGNAL)}).test(said) && !existsSync(${JSON.strin
 const gone = () => existsSync(${JSON.stringify(lost)}) && (console.error(require("node:fs").readFileSync(${JSON.stringify(lost)}, "utf8")), process.exit(255));
 gone();
 // A login shell there first reads the settings of the person. The stand-ins of these laws stay first in PATH, as they are no part of it.
-const settings = existsSync(${JSON.stringify(profile)}) ? require("node:fs").readFileSync(${JSON.stringify(profile)}, "utf8") : "";
+const theirs = existsSync(${JSON.stringify(profile)}) ? require("node:fs").readFileSync(${JSON.stringify(profile)}, "utf8") : "";
 const inside = said.replace(" PATH=/usr/bin:", () => ${JSON.stringify(` PATH=${quoted(bin)}:/usr/bin:`)});
-const child = spawn("/bin/bash", ["-c", settings + "\n" + inside], {
+const child = spawn("/bin/bash", ["-c", theirs + "\\n" + inside], {
   cwd: ${JSON.stringify(home)}, stdio: ["pipe", "pipe", "pipe"],
   env: { HOME: ${JSON.stringify(home)}, SHELL: ${JSON.stringify(join(bin, "login"))}, PATH: ${JSON.stringify(bin)} + ":/usr/bin:/bin:/usr/sbin:/sbin" },
 });
