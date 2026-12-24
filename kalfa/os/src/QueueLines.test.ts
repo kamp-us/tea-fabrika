@@ -218,7 +218,7 @@ const paths: readonly (readonly [readonly Move[], readonly Move[]])[] = [
   [["ask", "refuse"], ["end"]],
 ];
 
-// Plants: let a saved end show its last state; let a refused request keep its line; show no line for a request with no answer.
+// Plants: let a saved end show its last state; let a refused request keep its line in a question; let it read as an end after one; show no line for a request with no answer.
 it.effect.prop(
   "CW1 a line says that a change may still merge exactly while the saved rows leave a merge possible, to every reader, before a stop or a kill and after it",
   { ...draws, drawn: Arbitrary.array(Arbitrary.all([path, path]), { minLength: 3, maxLength: 5 }) },
@@ -233,6 +233,7 @@ it.effect.prop(
           const d = delivery(f, to);
           yield* d.found;
           let [open, queued, saw, leaving, over, tries] = [false, false, false, false, false, 0];
+          let wasAsked = false;
           /** One row, if a delivery can save it now. After the end no process asks any more. */
           const go = Effect.fnUntraced(function* (move: Move, isEnded: boolean) {
             const isOpen = !leaving && !over;
@@ -259,8 +260,11 @@ it.effect.prop(
               over = true;
             }
           });
-          /** By the rows alone: a request may be there or an entry is, and no last row is saved. */
-          const may = () => !over && (open || queued || saw);
+          /**
+           * By the rows alone: a request may be there or an entry is, and no last row is saved. A refusal says that this request made no entry. It does
+           * not say what became of the change, so for a person who was told of it nothing but the last row is an end.
+           */
+          const may = () => !over && (open || queued || saw || wasAsked);
           for (const move of first) yield* go(move, false);
           const label = `${action}: ${first.join(", ")} | ${then.join(", ")}`;
           const lines = yield* ask(f, to, action);
@@ -268,7 +272,7 @@ it.effect.prop(
           expect(hasLine(lines), label).toBe(may());
           // A delivery that is over says nothing in a question.
           if (over) expect(lines, label).toEqual([]);
-          const wasAsked = lines.length > 0;
+          wasAsked = lines.length > 0;
           const ended = yield* end(f, to, action);
           for (const move of ["look", ...then] as const) {
             yield* go(move, true);
@@ -280,11 +284,11 @@ it.effect.prop(
             // Exactly one line of each entry that the question named, to its end, and none of any other.
             expect(told, label).toHaveLength(wasAsked ? 1 : 0);
             expect(hasLine(told), `${label} at ${move}`).toBe(wasAsked && may());
-            seen.add(`${action}, ${over ? "over" : may() ? "may merge" : "refused"}`);
+            seen.add(`${action}, ${over ? "over" : may() ? "may merge" : "never told"}`);
           }
         }
       for (const action of actions)
-        for (const what of ["over", "may merge", "refused"])
+        for (const what of ["over", "may merge", "never told"])
           expect([...seen]).toContain(`${action}, ${what}`);
     }).pipe(Effect.scoped),
   { ...depth, timeout: 60_000 },
