@@ -1,0 +1,483 @@
+{
+ "children": {
+  "4130": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/3881#issuecomment-7937432685"
+  },
+  "4138": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4130#issuecomment-7937796389"
+  },
+  "4143": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4143",
+   "note": "only the ticket itself"
+  },
+  "4145": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4039#issuecomment-7938606328"
+  },
+  "4152": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4107#issuecomment-7939822263"
+  },
+  "4156": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/3831#issuecomment-7940212238"
+  },
+  "4174": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4145"
+  },
+  "4180": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4043"
+  },
+  "4181": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4181",
+   "note": "only the ticket itself"
+  },
+  "4183": {
+   "what": "transfer",
+   "from": 3824,
+   "criterion": "1: an accepted fix can reach its promise",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/3824#issuecomment-7944789235"
+  },
+  "4185": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/pull/4176#issuecomment-7944847969"
+  },
+  "4187": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4078#issuecomment-7944424671"
+  },
+  "4188": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4078#issuecomment-7944424671"
+  },
+  "4189": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4078#issuecomment-7944424671"
+  },
+  "4190": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4078#issuecomment-7944424671"
+  },
+  "4191": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4078#issuecomment-7944424671"
+  },
+  "4192": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4078#issuecomment-7944424671"
+  },
+  "4198": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/3520"
+  },
+  "4199": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4078#issuecomment-7944701374"
+  },
+  "4203": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4182"
+  },
+  "4204": {
+   "what": "new",
+   "criterion": "none: nobody had the installed product, 3859 only proves it",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/3859#issuecomment-7943918438"
+  },
+  "4205": {
+   "what": "new",
+   "criterion": "none: nobody had the installed product, 3859 only proves it",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/3859#issuecomment-7943918438"
+  },
+  "4206": {
+   "what": "new",
+   "criterion": "none: nobody had the installed product, 3859 only proves it",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/3859#issuecomment-7943918438"
+  },
+  "4207": {
+   "what": "new",
+   "criterion": "none: nobody had the installed product, 3859 only proves it",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/3859#issuecomment-7943918438"
+  },
+  "4208": {
+   "what": "new",
+   "criterion": "none: nobody had the installed product, 3859 only proves it",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/3859#issuecomment-7943918438"
+  },
+  "4209": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4209",
+   "note": "only the ticket itself"
+  },
+  "4215": {
+   "what": "new",
+   "criterion": "none: a decision replaced Mac accounts by containers",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/3516#issuecomment-7945568805"
+  },
+  "4216": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4199"
+  },
+  "4221": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4221",
+   "note": "only the ticket itself"
+  },
+  "4228": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/pull/4055"
+  },
+  "4237": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4190#issuecomment-7946115668"
+  },
+  "4238": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4190#issuecomment-7945479074"
+  },
+  "4244": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/pull/4230"
+  },
+  "4255": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4255",
+   "note": "only the ticket itself"
+  },
+  "4269": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/pull/4245#issuecomment-7949354388"
+  },
+  "4273": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/pull/4243#issuecomment-7948916335"
+  },
+  "4274": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/pull/4243#issuecomment-7948916335"
+  },
+  "4280": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4190"
+  },
+  "4297": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4255"
+  },
+  "4298": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4298",
+   "note": "only the ticket itself"
+  },
+  "4301": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/pull/4286"
+  },
+  "4303": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/3822#issuecomment-7952558453"
+  },
+  "4307": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/pull/4306"
+  },
+  "4309": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/3825"
+  },
+  "4314": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/pull/4286"
+  },
+  "4320": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/pull/4312"
+  },
+  "4324": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/3852"
+  },
+  "4325": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/pull/4306"
+  },
+  "4326": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/pull/4241"
+  },
+  "4335": {
+   "what": "transfer",
+   "from": 3825,
+   "criterion": "second pull request of its plan: show payer and spend on a waiting question",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/3825#issuecomment-7957012090"
+  },
+  "4338": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/pull/4066"
+  },
+  "4339": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/pull/4321"
+  },
+  "4343": {
+   "what": "new",
+   "from": 3831,
+   "criterion": "none: the plan of 3831 missed this promise of decision 3775, its review found it",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/3831#issuecomment-7958515536"
+  },
+  "4344": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/3825"
+  },
+  "4349": {
+   "what": "new",
+   "from": 3825,
+   "criterion": "none: the five criteria of 3825 are met without it, its review found the gap",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/pull/4342#issuecomment-7959535230"
+  },
+  "4371": {
+   "what": "new",
+   "from": 3831,
+   "criterion": "none: 3831 says none of its own criteria needs the installed project",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/3831#issuecomment-7963379961"
+  },
+  "4372": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4322"
+  },
+  "4374": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4368"
+  },
+  "4376": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/pull/4342"
+  },
+  "4377": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4374"
+  },
+  "4387": {
+   "what": "new",
+   "found": "2026-12-22T09:16:19Z",
+   "criterion": "none: no person can add an agent to a project",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4078#issuecomment-7945012113"
+  },
+  "4422": {
+   "what": "new",
+   "from": 4208,
+   "criterion": "4208 already asked for each session in its own container (2). The callers that do it were in no ticket",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4215#issuecomment-7969284747",
+   "decided": "Chief 2 decided: work that was in no ticket is a finding, even when the root asks for the outcome"
+  },
+  "4431": {
+   "what": "new",
+   "found": "2026-12-22T22:40:00Z",
+   "criterion": "none: the law was red in notes that give the state of about 22:40",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/3798#issuecomment-7973131012"
+  },
+  "4432": {
+   "what": "new",
+   "found": "2026-12-22T22:07:24Z",
+   "criterion": "none: the plan of 4371 found that nobody may use a process in /etc",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4371#issuecomment-7969508487"
+  },
+  "4434": {
+   "what": "transfer",
+   "from": 3838,
+   "criterion": "3, 4 and the stale answer in 5: ask a person about a moved branch",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/3838#issuecomment-7974224490"
+  },
+  "4437": {
+   "what": "new",
+   "criterion": "none: the walk through a typed land found no ticket for it",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4208#issuecomment-7974270873"
+  },
+  "4440": {
+   "what": "transfer",
+   "from": 4191,
+   "criterion": "cut 1 of its accepted plan: a summoned agent is found by name",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4191#issuecomment-7974374850"
+  },
+  "4441": {
+   "what": "new",
+   "criterion": "none: the walk through a typed land found no ticket for it",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4208#issuecomment-7974270873"
+  },
+  "4442": {
+   "what": "new",
+   "found": "2026-12-22T09:16:19Z",
+   "criterion": "none: no criterion says who loads a role's brief",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4078#issuecomment-7945012113"
+  },
+  "4443": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4443",
+   "note": "only the ticket itself"
+  },
+  "4444": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4444",
+   "note": "only the ticket itself"
+  },
+  "4446": {
+   "what": "new",
+   "found": "2026-12-23T01:07:19Z",
+   "criterion": "none: the plan of 3826, part 2, measured it",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/3826#issuecomment-7974414387"
+  },
+  "4456": {
+   "what": "new",
+   "from": 4349,
+   "criterion": "1 and 3 moved from 4349. 2 (the project's own computer may ask for a turn) sits under criterion 1 of 4349 in its plan, but is a rule first decided during the split",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4349#issuecomment-7974799532",
+   "decided": "Chief 2 decided: a rule first written during the split is a new requirement"
+  },
+  "4470": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4470",
+   "note": "only the ticket itself"
+  },
+  "4496": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/3826"
+  },
+  "4503": {
+   "what": "transfer",
+   "from": 4432,
+   "criterion": "5: a watch is canceled only by the job that asked for it",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4432#issuecomment-7975914286"
+  },
+  "4536": {
+   "what": "transfer",
+   "from": 4208,
+   "criterion": "3: one step starts the build host, the queue process and the project, in that order",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4208"
+  },
+  "4561": {
+   "what": "transfer",
+   "from": 4371,
+   "criterion": "1: on an installed project a member starts a script and the job runs with the project's setting",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4561"
+  },
+  "4493": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4493",
+   "note": "found in the review of 4479, filed 02:56 on 23 December; blocks 3859 since 09:34"
+  },
+  "4691": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4691",
+   "note": "a fault that 4634 brought to main on 23 December, linked to 3848 the same hour"
+  },
+  "4697": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4307#issuecomment-8002648556",
+   "note": "brought to main by 4524"
+  },
+  "4710": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4191#issuecomment-8005163731",
+   "note": "section 5: nobody owned the sign-in of a real agent"
+  },
+  "4720": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4710#issuecomment-8006767240",
+   "note": "section 3: nobody had said that the login sits beside the file tools"
+  },
+  "4730": {
+   "what": "new",
+   "criterion": "none",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4730",
+   "note": "a fault on main in 3826's code, found by law E1 of 3833 part 3; it stops the last criterion of 3833"
+  }
+ },
+ "closed": {
+  "3824": {
+   "what": "done",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/3824#issuecomment-7953874487"
+  },
+  "3825": {
+   "what": "done",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/3825#issuecomment-7965382216"
+  },
+  "4371": {
+   "what": "done",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4371",
+   "note": "criteria 4, 6, 7 and the saved half of 5 done by 4490; 1, 2, 3 and the running half of 5 moved to 4561, counted there since it was filed"
+  },
+  "4349": {
+   "what": "done",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/4349#issuecomment-7991042733",
+   "note": "the project's side built by 4481 and 4581; the call from the installed socket became a criterion of 4422, which was open and counted already"
+  },
+  "3838": {
+   "what": "done",
+   "evidence": "https://github.com/kamp-us/tea-fabrika/issues/3838#issuecomment-8000292881",
+   "note": "criteria 1 and 2 done by 4634 and its earlier parts; 3 to 5 moved to 4434, counted there since it was filed"
+  }
+ }
+}
