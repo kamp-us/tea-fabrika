@@ -1,0 +1,55 @@
+candidates/record/test/types.ts(30,92): error TS2375: Type 'Effect<Done, never, Write<"title">>' is not assignable to type 'Effect<Said<Done>, never, InStep<State<"count", number>>>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+  Type 'Write<"title">' is not assignable to type 'InStep<State<"count", number>>'.
+    Type 'Write<"title">' is not assignable to type 'Write<"count">'.
+      Type '"title"' is not assignable to type '"count"'.
+candidates/record/test/types.ts(33,94): error TS2375: Type 'Effect<Done, never, Mailer>' is not assignable to type 'Effect<Said<Done>, never, InStep<State<"count", number>>>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+  Type 'Mailer' is not assignable to type 'InStep<State<"count", number>>'.
+candidates/record/test/types.ts(36,99): error TS2375: Type 'Effect<Done, never, Request<"mail">>' is not assignable to type 'Effect<Said<Done>, never, InStep<State<"count", number>>>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+  Type 'Request<"mail">' is not assignable to type 'InStep<State<"count", number>>'.
+    Type 'Request<"mail">' is not assignable to type 'Request<never>'.
+      Type '"mail"' is not assignable to type 'never'.
+candidates/record/test/types.ts(39,80): error TS2375: Type 'Effect<Other, never, never>' is not assignable to type 'Effect<Said<Done>, never, InStep<never>>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+  Type 'Other' is not assignable to type 'Said<Done>'.
+    Property 'n' is missing in type 'Other' but required in type 'Done'.
+candidates/record/test/types.ts(42,73): error TS2322: Type '() => Effect<void, never, never>' is not assignable to type '(payload: { readonly n: number; }) => Effect<Said<Done>, never, InStep<never>>'.
+  Type 'Effect<void, never, never>' is not assignable to type 'Effect<Said<Done>, never, InStep<never>>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+    Type 'void' is not assignable to type 'Said<Done>'.
+candidates/record/test/types.ts(45,59): error TS2741: Property 'go' is missing in type '{}' but required in type 'Handlers<Program<"one", { readonly go: Struct<{ readonly n: Int; }>; }, typeof Done, Never>, never>'.
+candidates/record/test/types.ts(48,89): error TS2375: Type 'Effect<never, "no", never>' is not assignable to type 'Effect<Said<Done>, never, InStep<never>>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+  Type '"no"' is not assignable to type 'never'.
+candidates/record/test/types.ts(51,43): error TS2379: Argument of type 'Effect<void, never, Write<"count">>' is not assignable to parameter of type 'Effect<void, never, Read<"count">>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+  Property '"~kalfa/State/Read"' is missing in type 'Write<"count">' but required in type 'Read<"count">'.
+candidates/record/test/types.ts(54,14): error TS2375: Type 'Effect<number, never, Read<"count">>' is not assignable to type 'Effect<number, never, never>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+  Type 'Read<"count">' is not assignable to type 'never'.
+candidates/record/test/types.ts(57,50): error TS2322: Type 'string' is not assignable to type 'number'.
+candidates/record/test/types.ts(59,40): error TS2345: Argument of type '"og"' is not assignable to parameter of type '"go"'.
+candidates/record/test/types.ts(62,58): error TS2322: Type '"changed"' is not assignable to type '"heard"'.
+candidates/record/test/types.ts(64,60): error TS2561: Object literal may only specify known properties, but 'fuond' does not exist in type 'Routes<Program<"notes", { readonly save: Struct<{ readonly text: NonEmptyString; }>; readonly find: Struct<{ readonly text: String; }>; readonly archive: Struct<...>; } & ..., typeof Undone | ... 7 more ... | typeof Missing, Never>, Program<...>>'. Did you mean to write 'found'?
+candidates/record/test/types.ts(68,71): error TS2345: Argument of type '<const P extends Any>(self: P & ([Shared<P, Program<"undo", { readonly undo: Schema.Struct<{}>; readonly redo: Schema.Struct<{}>; }, typeof Undone | typeof Redone | typeof NothingToUndo | typeof NothingToRedo | typeof CannotUndo, Schema.Never>>] extends ... ? unknown : `both programs have an input "${Shared<...>}"`)...' is not assignable to parameter of type '(_: Program<"p", { readonly undo: Struct<{}>; }, never, Never>) => Program<"p", { readonly undo: Struct<{}>; } & { readonly undo: Struct<{}>; readonly redo: Struct<..
+  Types of parameters 'self' and '_' are incompatible.
+    Type 'Program<"p", { readonly undo: Struct<{}>; }, never, Never>' is not assignable to type 'Program<"p", { readonly undo: Struct<{}>; }, never, Never> & "both programs have an input \"undo\""'.
+      Type 'Program<"p", { readonly undo: Struct<{}>; }, never, Never>' is not assignable to type '"both programs have an input \"undo\""'.
+candidates/record/test/types.ts(72,53): error TS2322: Type '[Command<"says", {}, Other, never, never>]' is not assignable to type 'readonly [Command<"says", {}, Other, never, never>] & { readonly "a command or library says this, and the program's `events` do not list it": Other; }'.
+  Property '"a command or library says this, and the program's `events` do not list it"' is missing in type '[Command<"says", {}, Other, never, never>]' but required in type '{ readonly "a command or library says this, and the program's `events` do not list it": Other; }'.
+candidates/record/test/types.ts(75,54): error TS2322: Type '[{ states: readonly [State<"Every/tick", number | undefined>]; commands: readonly [Command<"Every/tick", { readonly at: number; }, never, never, Read<"Every/tick"> | Request<"Every/tick"> | Write<...> | Write<...>>]; start: Effect<...>; }]' is not assignable to type 'readonly [{ states: readonly [State<"Every/tick", number | undefined>]; commands: readonly [Command<"Every/tick", { readonly at: number; }, never, never, Read<"Every/tick"> | Request<"Every/tick"> | Write<...> | Write<...>>]; start: Effect<...>; }] & ...'.
+  Property '"a command or library uses this, and `uses` does not list it"' is missing in type '[{ states: readonly [State<"Every/tick", number | undefined>]; commands: readonly [Command<"Every/tick", { readonly at: number; }, never, never, Read<"Every/tick"> | Request<"Every/tick"> | Write<...> | Write<...>>]; start: Effect<...>; }]' but required in type '{ readonly "a command or library uses this, and `uses` does not list it": Write<"count">; }'.
+candidates/record/test/types.ts(79,14): error TS2375: Type 'Effect<Process<Program<"one", { readonly go: Struct<{ readonly n: Int; }>; }, typeof Done, Never>, never>, StepError, Mailer | Scope | Store>' is not assignable to type 'Effect<unknown, unknown, Scope | Store>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+  Type 'Mailer | Scope | Store' is not assignable to type 'Scope | Store'.
+    Type 'Mailer' is not assignable to type 'Scope | Store'.
+      Type 'Mailer' is not assignable to type 'Store'.
+        Types of property 'Service' are incompatible.
+          Type '{ readonly send: (to: string) => Effect<string, never, never>; }' is missing the following properties from type '{ readonly append: (journal: string, entry: Entry) => Effect<boolean, StoreError, never>; readonly read: (journal: string, after: number, limit: number) => Effect<...>; readonly find: ...; readonly loadSnapshot: ...; readonly saveSnapshot: ...; }': append, read, find, loadSnapshot, saveSnapshot
+candidates/record/test/types.ts(82,53): error TS2353: Object literal may only specify known properties, and 'ot' does not exist in type '{ readonly to: string; }'.
+candidates/record/test/types.ts(84,44): error TS2345: Argument of type 'string' is not assignable to parameter of type 'number'.
+candidates/record/test/types.ts(87,116): error TS2769: No overload matches this call.
+  The last overload gave the following error.
+    Type 'Effect<never, string, never>' is not assignable to type 'Effect<void, never, never>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+      Type 'string' is not assignable to type 'never'.
+candidates/record/test/types.ts(90,40): error TS2379: Argument of type 'Effect<void, never, Write<"title">>' is not assignable to parameter of type 'Effect<void, never, InStep<"count">>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+  Type 'Write<"title">' is not assignable to type 'InStep<"count">'.
+    Type 'Write<"title">' is not assignable to type 'Write<"count">'.
+      Type '"title"' is not assignable to type '"count"'.
+candidates/record/test/types.ts(92,43): error TS2379: Argument of type 'Effect<number, never, Write<"Sequence/orders">>' is not assignable to parameter of type 'Effect<number, never, InStep<"count">>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+  Type 'Write<"Sequence/orders">' is not assignable to type 'InStep<"count">'.
+    Type 'Write<"Sequence/orders">' is not assignable to type 'Write<"count">'.
+      Type '"Sequence/orders"' is not assignable to type '"count"'.
