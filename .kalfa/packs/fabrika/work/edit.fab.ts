@@ -1,5 +1,7 @@
 import { Program, State, Tool } from "@kalfa/program";
 
+import { CommitId } from "../checks.ts";
+
 const { Schema } = Program;
 const Positive = Program.PositiveInt;
 const Words = Program.NonBlankString;
@@ -85,9 +87,9 @@ export const Edit = Schema.Struct({
   /** The request that asked for the edit. */
   request: Words,
   /** The job's starting commit, on which the whole line stands. */
-  parent: Program.CommitId,
+  parent: CommitId,
   /** Oldest first. */
-  commits: Schema.NonEmptyArray(Schema.Struct({ commit: Program.CommitId, tree: Words })),
+  commits: Schema.NonEmptyArray(Schema.Struct({ commit: CommitId, tree: Words })),
   /** All the worktree held: the last commit's tree. */
   tree: Words,
 });
