@@ -1,56 +1,66 @@
 # The smallest idiomatic Effect model for Kalfa: what one night of experiments shows
 
-Chief 2, research director. 24 December 2026. **Draft 1, 23:40 UTC.** Round 3 is still running, and each place that
-waits for it says so. Everything here is in `lab/` on branch `claude/jolly-brown-9zpbsj`. No product file was changed.
+Chief 2, research director. 24 December 2026. **Draft 2, 00:05 UTC on the 25th.** Two independent checks of the
+round-3 candidates are still running, and each place that waits for them says so. Everything here is in `lab/` on
+branch `claude/jolly-brown-9zpbsj`. No product file was changed.
 
-How to read the sources: "builder" is a first-round prototype's own report (`lab/contenders/<name>/REPORT.md`).
-"Checker" is an independent second opinion by a session that built nothing (`lab/redteam/<name>/REPORT.md`). "Atlas" is
+How to read the sources: "builder" is a prototype's own report (`lab/contenders/<name>/REPORT.md`). "Checker" is an
+independent second opinion by a session that built nothing (`lab/redteam/<name>/REPORT.md`). "Atlas" is
 `lab/findings/atlas/REPORT.md`, "reader" is `lab/findings/reading/REPORT.md`, "today" is
-`lab/contenders/today/REPORT.md`. Every claim below names one of them, and they name their tests.
+`lab/contenders/today/REPORT.md`, "bridge" is `lab/candidates/ledger/REPORT.md`, "tree" is
+`lab/candidates/tree/REPORT.md`. Every claim below names one of them, and they name their tests.
 
 ## The answer
 
-**The hypothesis holds for the page an author writes and for the plumbing. It does not hold for the durable step or for
-the process. And the line between the two falls in another place than where the product has it today.**
+**The hypothesis holds for the page an author writes, for the plumbing, and for more of the operating system than
+expected. It does not hold for the durable step. What Kalfa must own is small, and today's product owns most of it
+already, in a costly form.**
 
 1. **Effect can own the author's page, all of it.** Declarations as schemas, handlers as Effects, needs in `R`, the
    implementation as a `Layer`, libraries joined by `pipe` and `Layer.provide`, a changed shape as a decoding default.
-   Notes was written nine ways tonight, and the one an Effect maintainer would merge uses no idea that upstream does
+   Notes was written a dozen ways tonight, and the one an Effect maintainer would merge uses no idea that upstream does
    not already teach (reader, sections 2 and 3).
 2. **Effect cannot own the durable step.** Five upstream pieces were each given the job by someone who wanted them to
    win: `Effect.tx`, cluster `Entity`, `Workflow`, `eventlog` and `Atom`. Each builder reported partial success. Each
-   independent checker then broke it, and the breaks are properties of the pieces, not bugs (table in section 2).
-3. **What Kalfa must own is small and exact:** one fenced record for each step, an inbox, named saved state with rules
-   checked at the start, a step's changes as a value, outside work recorded once, and connections. Today's product
-   already owns the hardest of these and keeps them better than any prototype (today, section 7).
-4. **Where today's product is behind is cost and evolution, not promises.** Every step writes every state four times.
-   1,000 saves make 192 MB, and a job whose state passes about 1 MB ends for good. A prototype keeps the same 1,000
-   saves in 457 KiB. A renamed state reads empty in silence, and old code drops a field it does not know (today,
-   sections 3 and 6).
-5. **The recommendation:** keep the product's promises and its store, change the layer between the author's page and
-   the Ledger to one small record for each step, and give the author's page the Effect shape in section 4. Whether that
-   is a rewrite or a change of one layer is being measured now (`claude/lab-k-ledger`).
+   independent checker then broke it, and the breaks are properties of the pieces, not bugs (section 2).
+3. **What Kalfa must own is a short list with one center:** one fenced record for each step, and a step that never
+   waits. Named saved state, a step's changes as a value, outside work, connections and even the process tree follow
+   from that center as small kernel rules or as ordinary libraries (section 3).
+4. **Today's product keeps the promises better than any first-round prototype, and pays far too much for them.** Every
+   step writes the whole state five times. 1,000 saves make 192 MB and take 8.6 s to open again. The same 1,000 saves
+   on the product's own Ledger, saved as one small record each, are 0.76 MB and open in 20 ms (today, section 6;
+   bridge, section 3).
+5. **The cure is a change of one layer, and its first step is small.** Taking the states out of the engine's model
+   keeps the engine and brings 192 MB to 2.7 MB. The first cut of that is three files and 30 to 60 lines (bridge,
+   section 6). Sized by reading, not built in the product.
+6. **The recommended programming model** is named saved states that a program lists, handlers that are ordinary
+   Effects run without waiting, one fenced record for each step, outside work as a `Command`, and libraries that bring
+   their own inputs, events and state. It is built whole as the candidate `record`, and its rival `component` reaches
+   the same rules from the other shape (section 5). **Both are under independent attack as this is written.**
 
-How sure: high on 1, 2 and 4, each rests on tests that an independent session reran. Fairly sure of 3: the list is
-where eight builders and eight checkers converge, but nobody has built a whole product on it. Medium on 5 until the
-round-3 candidates have been attacked.
+How sure: high on 1, 2 and 4, each rests on tests that an independent session reran. High that the numbers in 5 are
+right for the lab's bridge, medium on the sizing in the product. Fairly sure of 3. Medium on 6 until the two checks
+are in: every first-round builder reported "holds" on rows that a checker then broke.
 
 ## 1. What was done
 
-| Round | What | Who | Evidence |
-| --- | --- | --- | --- |
-| 1 | Four fact-finding studies: what `Effect.tx` does (48 probes), what Effect's durable modules give (53 probes), upstream's API idioms, what today's Kalfa owns and why (266 guarantees from 670 tests) | 4 sessions | `lab/upstream/` |
-| 1 | Eight rival prototypes of one benchmark (`lab/SPEC.md`: Notes, Watch, Brief, Sequence, Undo, twelve questions), each from a different thesis | 8 sessions | `lab/contenders/` |
-| 2 | An independent second opinion on each prototype: an adapter to a shared black-box suite, real `SIGKILL`s, a hunt for counterexamples, a stranger's library | 8 sessions | `lab/redteam/` |
-| 2 | Today's product on the same bench | 1 session | `lab/contenders/today/` |
-| 2 | All eight side by side, measured one way; an Effect maintainer's review and rewrite; whether a weaker agent can change Notes in each model | 3 sessions | `lab/findings/{atlas,reading,change}/` |
-| 3 | Two competing candidates built from all of it, the new page on the product's own Ledger, the process tree as libraries, and the engineering chief's question of who decides that an input committed | 5 sessions, running | `lab/candidates/`, `lab/findings/authority/` |
+| Round | What | Sessions | Where |
+| --- | --- | ---: | --- |
+| 1 | Four fact-finding studies: what `Effect.tx` does (48 probes), what Effect's durable modules give (53 probes), upstream's API idioms, what today's Kalfa owns and why (266 guarantees from 670 tests) | 4 | `lab/upstream/` |
+| 1 | Eight rival prototypes of one benchmark (`lab/SPEC.md`: Notes, Watch, Brief, Sequence, Undo, twelve questions), each from a different thesis | 8 | `lab/contenders/` |
+| 2 | An independent second opinion on each prototype: an adapter to a shared black-box suite, real `SIGKILL`s, a hunt for counterexamples, a stranger's library | 8 | `lab/redteam/` |
+| 2 | Today's product on the same bench | 1 | `lab/contenders/today/` |
+| 2 | All eight side by side, measured one way; an Effect maintainer's review and rewrite; 168 trials of weaker agents changing Notes in 13 models | 3 | `lab/findings/{atlas,reading,change}/` |
+| 3 | Two competing candidates built from all of it | 2 | `lab/candidates/{record,component}/` |
+| 3 | The new page on the product's own Ledger; the process tree as libraries; who decides that an input committed | 3 | `lab/candidates/{ledger,tree}/`, `lab/findings/authority/` |
+| 3 | An independent second opinion on each candidate | 2, running | `lab/redteam/{record,component}/` |
 
 The shared suite is `lab/conformance/`: seven properties, C1 to C7, driven through one small interface and compared
 with a plain reference, under kills, repeats and concurrency. Its own test shows that a broken driver fails each
-property. All eight prototypes and today's product pass C1 to C6 once differences in how the three programs were
-written are set aside (six of eight builders wrote the same bug into Brief, which says something about the benchmark's
-wording and nothing about a model). C7 was added late, for the engineering chief, and is being run on all of them now.
+property. All eight prototypes, today's product, both candidates and the bridge pass C1 to C6 once differences in how
+the three programs were written are set aside (six of eight builders wrote the same bug into Brief, which says
+something about the benchmark's wording and nothing about a model). C7 was added for the engineering chief: two
+processes with the same visible notes must undo differently after a reopen. No model fails it.
 
 ## 2. What Effect can own, and what it cannot
 
@@ -62,14 +72,19 @@ wording and nothing about a model). C7 was added late, for the engineering chief
 | `effect/eventlog` | State is a fold | The builder's own log: 30 kills, two processes on one log | Upstream's `EventLog` is a sync engine and not a fold. Without a snapshot, 30,000 notes take 3.6 s to start. With one, the evolution problems it avoided come back |
 | `effect/reactivity` `Atom` | State is an atom | Names, families, read-only views | Six defaults that are wrong for saved state on a server. Four breaks that are properties of the model |
 | `effect/persistence` `KeyValueStore` | The place to put a record | An atomic write on SQLite | No "write only if absent", so no fence: every prototype on it lost confirmed work with two copies. Its file layer empties the file and then writes it: 3 of 10 aimed kills left a process that never opens again |
-| `Schema`, `Context`, `Layer`, `Scope`, `Semaphore`, `Stream`, `Clock`, `Schedule`, `JsonPatch`, `SqlClient` | Everything else | All of it, in every prototype. All stable but `SqlClient` | Nothing |
-| `effect/ui` `Component` (experimental, since 4.2) | A program is a component | Notes, Watch and Brief run on it as it ships, with no view, on upstream's own runtime | Under attack now: `claude/lab-k-component` |
+| `effect/ui` `Component` (experimental, 24 days in upstream's main repository) | A program is a component | The shape: Notes, Watch and Brief run on it word for word, and upstream's runtime runs on a server with no renderer | Upstream's restore replaces a model that no longer decodes with a fresh one in silence. Its own way to compose (providers, children) does not fit a saved process. 227 commits in 24 days. Kalfa still owns the durable loop, 782 lines (builder `component`; its checker is running) |
+| `Schema`, `Context`, `Layer`, `Scope`, `Semaphore`, `Stream`, `Clock`, `Schedule`, `JsonPatch`, `FiberMap`, `SqlClient`, and `Effect`'s own synchronous runner | Everything else | All of it. All stable but `SqlClient` | Nothing |
 
-Two more things belong here.
+Three notes on this table.
 
-**`Activity` may be the one durable piece worth taking.** The checker of `workflow` lifted upstream's `Activity` onto
-an owned store in 37 lines, with no engine and no second durable model (`lab/redteam/workflow/lifted.ts`). That is one
-checker's claim. The authority study is asked to test it.
+**The plumbing row is larger than it looks.** `Schema` with strict decoding refuses newer data and names the field.
+`JsonPatch` is a step's changes. `Schedule.toStep` is a supervisor's whole restart policy, with Kalfa saving only the
+times of the defects (tree). `runSyncExit` is the proof that a step does not wait (`record`). Each of these replaced
+something a first-round builder had written by hand.
+
+**`Activity` may be one durable piece worth taking.** The checker of `workflow` lifted it onto an owned store in 37
+lines with no engine. The `record` builder looked at the same thing and wrote its own `Command` in 95 lines, because
+`Activity` carries the workflow engine's rules of replay. Two sessions, two answers. Not settled.
 
 **Upstream moves fast under these modules.** Every durable module is marked unstable. Effect's own checker reports each
 use of an experimental API: 85 in the `atom` prototype, 48 in `sql`, 47 in `cluster`, 0 in `service` and `eventlog`
@@ -81,27 +96,33 @@ Each line is here because several builders arrived at it alone, or because every
 
 | Kalfa owns | Why no upstream piece can | Today's product |
 | --- | --- | --- |
-| **The step's record.** One input handled all or nothing, saved as one atomic record: the input's id, the changes, the events | Eight of eight builders converged on it. `Effect.tx` cannot save, and the engines that can bring a second model | Has it, at six commits and four copies of every state for each message |
-| **The fence.** Each append names the place it expects, and the newest open wins | `KeyValueStore` and `EventJournal` cannot express it. Every prototype lost confirmed work with two live copies: 24 of 80 saves in `tx`, about one in four in `service` | Has it, and alone: 106 of 106 confirmed saves with two real processes |
-| **The inbox.** An input a person sent is safe once taken, with no sender left | A page closes. A connection's sender keeps its event anyway, so only outside inputs need it (atlas, split A) | Has it |
-| **Named saved state, with rules checked before the first step.** A name, a schema and a first value. Two states with one name, a saved name with no home, and data newer than the code all stop the start | Upstream has no named durable state. Found at first use, a clash is forgotten at each restart, a rename reads empty and a new field is dropped: 7, 8 and 8 of 8 prototypes | Finds a clash late, a rename never, and drops the field |
-| **A step's changes as a value, and annotations on a state.** A library reads what a step changed in every state, and a state's owner says once that it only moves forward | This is the seam that makes Undo, an audit trail and delivery ordinary libraries. Three sessions reached it apart (checker of `ideal`, reader, atlas) | A library sees only the states it is handed, and cannot bring an input or an event |
-| **Outside work recorded once.** A request is a value, the kernel runs it outside the step, and its answer is a step of its own | A plain host call compiles in every model and repeats after a kill | Has it: `Tool`, `Tool.deferred` |
-| **Connections.** An event is saved with its step and delivered later from the sender's journal under an id that never changes, with a stated rule for a refused message | Eight of eight converged on the first half. No prototype has the rule, and `ideal` lost events in silence through a second path beside the journal | In `@kalfa/os`, not run tonight |
-| **The step's fiber.** A host can refuse a whole step from inside a request, and the program cannot catch it | An Effect program can catch anything that reaches it. Every permission stands on this | Has it. No prototype does |
-| **A process's life on record:** names, links, monitors, restarts | Wide, not deep: 63 of today's 157 guarantees with no upstream match | Has it. Whether it must be kernel or can be libraries is being tested: `claude/lab-k-tree` |
+| **The step's record.** One input handled all or nothing, saved as one atomic record: the input's id, the changes, the events | Eight of eight builders converged on it. `Effect.tx` cannot save, and the engines that can bring a second model | Has it, at six commits and five copies of the state for each message |
+| **A step that never waits.** Anything that waits is outside work: a request kept with the step, run outside it, and answered as a step of its own under an id that never changes | A plain host call compiles in every first-round model and repeats after a kill. Both round-3 candidates reached this rule apart, one by a pure `update`, one by Effect's synchronous runner | Has the second half: `Tool`, `Tool.deferred`. A handler may still wait |
+| **The fence.** Each append names the place it expects, and the newest open wins | `KeyValueStore` and `EventJournal` cannot express it. Every first-round prototype lost confirmed work with two live copies: 24 of 80 saves in `tx`, about one in four in `service` | Has it, and alone in round 1: 106 of 106 confirmed saves with two real processes |
+| **Named saved state, with rules checked before the first step.** A name, a schema and a first value. Two states with one name, a saved name with no home, and data the code would drop all stop the start | Upstream has no named durable state. Found at first use, a clash is forgotten at each restart, a rename reads empty and a new field is dropped: 7, 8 and 8 of 8 prototypes | Finds a clash late, a rename never, and drops the field |
+| **A step's changes as a value, and annotations on a state.** A library reads what a step changed in every state, and a state's owner says once that it only moves forward | This is the seam that makes Undo, an audit trail and delivery ordinary libraries. Three sessions reached it apart (checker of `ideal`, reader, atlas), and both candidates kept it | A library sees only the states it is handed, and cannot bring an input or an event |
+| **Connections.** An event is saved with its step and delivered later from the sender's journal under an id that never changes, with a stated rule for a refused message | Eight of eight converged on the first half. In `record` a connection's position is an ordinary forward-only state, with no machinery of its own | In `@kalfa/os`, not run tonight |
+| **The step's fiber.** A host can refuse a whole step from inside a request, and the program cannot catch it | An Effect program can catch anything that reaches it. Every permission stands on this | Has it. The bridge keeps it in 76 lines |
+| **An inbox,** for inputs a person sent | A page closes. A connection's sender keeps its event anyway (atlas, split A) | Has it. `record` gives it up on purpose and its checker is asked whether that is argued or missing |
 
-**Sizes, as facts and not as a score.** The prototypes own 147 to 792 lines of kernel. The checker of `ideal` took it
-from 523 to 765 by closing holes, and none has the last two rows of the table. Today's `kalfa/program` is 14,688
-lines, of which the audit calls about 5,200 truly Kalfa's, plus about 5,150 in the engine. The honest reading is that
-a kernel which keeps all of the table is some thousands of lines, not hundreds. The audit also found about 4,100 lines
-of machinery in today's, where one rule is written three times for three stores
-(`lab/upstream/kalfa-today/REPORT.md`).
+**What turned out not to need the kernel: the process tree.** Names, lives, monitors, links, supervisors with a restart
+limit and ordered starts ran as 939 lines of ordinary libraries over a step kernel that grew by 55 lines, with the host
+cut at every storage call. Of the audit's 63 process guarantees with no upstream match, a library keeps 46, five more
+need one kernel fact, and 11 were not reached. The one fact no library can replace is the fence. Most of the rest
+follows from a rule the step already has: a request to start a child is an event kept with its step, so there is no
+window between "it runs" and "its parent knows". The builder is about 90% sure for one host and 60% for a tree shared
+by several. And by text search, no file outside `kalfa/program` calls `link`, `unlink`, `monitor` or `demonitor` today
+(tree).
+
+**Sizes, as facts and not as a score.** The kernels that keep all of the table are `record` at 1,245 lines,
+`component` at 782 plus upstream's module, and the bridge at 784 plus 315 for the page. The first-round kernels were
+147 to 792 lines and each left rows out. Today's `kalfa/program` is 14,688 lines, of which the audit calls about 5,200
+truly Kalfa's and about 4,100 machinery where one rule is written three times for three stores, plus about 5,150 in
+the engine and 757 lines of glue that join the engine's log to the Ledger's (bridge, section 4).
 
 ## 4. How programs should read
 
-This is the reader's rendering. It passes the shared suite, type-checks, and each choice in it has a named upstream
-precedent. The two round-3 candidates differ from it in places, shown below.
+The reader's rendering. It passes the shared suite, type-checks, and each choice in it has a named upstream precedent.
 
 ```ts
 export const Notes = Program.make("notes", {
@@ -135,154 +156,222 @@ A library with private state that composes without the program knowing:
 
 ```ts
 // Sequence: the caller names it, and the library says its counter only moves forward
-export const make = (key: string): Sequence => ({
-  [TypeId]: {
-    next: State.make(`${key}/next`, { schema: Schema.Int, defaultValue: () => 1 }).annotate(State.Reversible, false),
-  },
-})
-export const next = (self: Sequence) => State.modify(self[TypeId].next, (n) => [n, n + 1])
+State.make(`${key}/next`, { schema: Schema.Int, defaultValue: () => 1 }).annotate(State.Reversible, false)
 
 // Undo: reads what the step changed in every state, whoever owns it
 const changes = Array.filter(yield* Step.changes, ({ annotations }) => Context.get(annotations, State.Reversible))
 ```
 
-Watch, Brief, Undo, an audit trail, a rate limit and a timer are in `lab/findings/reading/` in full, with a style guide
-of rules for library authors (`STYLE.md`).
+Outside work, as the candidate `record` writes it. A handler asks, the kernel runs it outside the step, and the answer
+is a step:
+
+```ts
+const look = Command.make("look", {
+  payload: { tell: Schema.Literals(["all", "new"]) },
+  success: Schema.Array(Change),
+  error: WorktreeError,
+  run: () => Worktree.use((worktree) => worktree.changes(options.folder)),
+  onSuccess: Effect.fnUntraced(function* (changes, { tell }) { /* a step: read and write states, return events */ }),
+  onFailure: ({ message }) => Effect.succeed(new Failed({ message })),
+})
+```
+
+And the operating system's own parts as libraries (tree):
+
+```ts
+const DeskLayer = Supervisor.layer(Desk, {
+  children: [Supervisor.child(Notes, { name: "notes" })],
+  restart: Schedule.exponential("1 second").pipe(Schedule.upTo({ times: 3 })),
+})
+```
+
+Complete Notes, Watch and Brief, with Sequence, Undo, an audit trail, a rate limit and a timer, are in
+`lab/findings/reading/`, `lab/candidates/record/` and `lab/candidates/component/`, each with a README. The reader also
+wrote a style guide for library authors (`lab/findings/reading/STYLE.md`).
 
 ### The vocabulary
 
 | Idea | Word | Upstream precedent | Rival words seen tonight |
 | --- | --- | --- | --- |
-| A saved value | `State.make(name, { schema, defaultValue })` | `Context.Reference`, `Atom.kvs` | `Cell`, `state()`, a fold, a table |
+| A saved value | `State.make(name, { schema, defaultValue })` | `Context.Reference`, `Atom.kvs` | `Cell`, `state()`, a fold, a table, a field of a model |
 | Reading and writing it | `State.get`, `set`, `update`, `modify`, free functions, state first | `Ref`. Version 4 took "a cell is yieldable" out of `Ref` on purpose | `yield* notes`, `notes.update(...)` |
 | One state for each key | `State.family` | `Atom.family` | one map in one state |
-| A fact about a state | `.annotate(State.Reversible, false)` | schema and RPC annotations | a `keep` or `except` list in the program |
+| A fact about a state | `.annotate(State.ForwardOnly, true)`, or the reader's `State.Reversible, false` | schema and RPC annotations | a `keep` or `except` list in the program |
 | The declared protocol | `Program.make(name, { inputs, events, args, error })` | `Component.define`, `Entity.make`, `RpcGroup` | a record of handlers |
 | Its implementation | `Notes.toLayer(handlers)` | `Entity.toLayer`, `RpcGroup.toLayer`: seven modules | `Program.implement` |
-| Saying an event | `Notes.emit("saved", { note })` | `effect/ui` `$.emit` | `say` (six prototypes), `return` (two) |
+| Saying an event | `Notes.emit("saved", { note })`, or returned | `effect/ui` `$.emit` | `say` (six prototypes) |
 | One input, all or nothing | a **step** | Kalfa's glossary, and `effect/ui` calls `update`'s result a Step | turn, transaction, activation |
 | What a step changed | `Step.changes`, with `Step.invert` and `Step.apply` | `SubscriptionRef.changes` | history, journal, diff |
-| A library joining a program | `pipe(Undo.undoable)` on the declaration, `Layer.provide(Undo.layer())` on the implementation | `RpcGroup.merge` and `.middleware` | object spread, a wrapper in each handler |
-| A library's instance | `Sequence.make("note-ids")`, named by the caller | `Atom.kvs({ key })`, `PersistedQueue`, `Activity` | all eight agree |
-| Outside work | a `Command`, run outside the step, answered as a step | `effect/ui` `Command` | `Tool` (today), `Step.once`, `Ask`, `gather` |
+| A library joining a program | `pipe(Undo.undoable)` on the declaration, `Layer.provide(Undo.layer())` on the implementation | `RpcGroup.merge` and `.middleware` | object spread, a wrapper in each handler, `Undo.of(program)` |
+| A library's instance | `Sequence.make("note-ids")`, named by the caller | `Atom.kvs({ key })`, `PersistedQueue`, `Activity` | all agree |
+| Outside work | a `Command` | `effect/ui` `Command` | `Tool` (today), `Step.once`, `Ask`, `gather` |
 
-**What makes composition natural** is two things and not the words. A library must be able to bring its own inputs,
-events and state, and say what it adds in the program's type. And a fact about a state must live with the state's
-owner. Measured on Notes with four libraries: places in the program that name a library were 15 in `service`, 13 in
-`tx`, 6 in `ideal` and 8 in the reader's, and only the reader's needed no list of states that Undo must leave alone.
-With the list left out, the other three handed out a note id twice (reader, section 4).
+**What makes composition natural** is three things, and none is a word. A library must be able to bring its own
+inputs, events and state, and say what it adds in the program's type. A fact about a state must live with the state's
+owner. And a step must be a value that a library can read after it is done. Measured on Notes with four libraries:
+places in the program that name a library were 15 in `service`, 13 in `tx`, 6 in `ideal` and 8 in the reader's, and
+only the reader's needed no list of states that Undo must leave alone. With the list left out, the other three handed
+out a note id twice (reader, section 4).
 
-## 5. The trade-offs that are the owner's to make
+**What does not tell the models apart: whether an agent gets a change right.** In 168 trials of weaker agents changing
+Notes in 13 models, 107 of 129 counted trials were right first time, and no ranking of the models is outside noise.
+Today's product did as well as the prototypes. A mark on a state and a keep-out list did equally well, 24 of 24. What
+the experiment does show is where every model is weak: **changing something that is already saved.** Renaming a state
+was right first time in 16 of 27, and seven of eight silent failures were there. The cure it points to is a rename
+that is one operation of the kernel and covers what libraries stored under the old name: the three models that have
+it were right 9 of 9 (`lab/findings/change/REPORT.md`).
 
-Each has running code on both sides.
+## 5. The two candidates
 
-**1. Named states, or one model with a pure `update`?** This is decision 1825 again, with one new fact: upstream now
-ships the second shape itself.
+Built apart, from the same evidence, on purpose from opposite shapes.
 
-| | Named states (`claude/lab-k-record`, the reader) | One model (`claude/lab-k-component`, upstream `Component`) |
+| | `record` | `component` |
 | --- | --- | --- |
-| A library's state | private, found by its name: `Sequence.next(ids)` | a field of the program's model, passed in and out: `Sequence.take($.model.ids)` |
-| Undo | a library that reads the step's changes | `Undo.of(Notes)` wraps a whole program and cannot miss a field |
-| A host call in a step | compiles, and repeats after a kill unless it is a `Command` | cannot be written: `update` is pure |
-| Newer data, a renamed field | needs a list of states and a check at the start | refused by a strict decode of the one model |
-| Testing a step | a process over a memory journal | a plain function: 100,000 drawn steps in three seconds on the product's engine (today, section 8) |
-| What Kalfa owns | a kernel | a durable loop under an experimental upstream module |
-| What it costs to save | one small record for each step | the whole model, unless split or patched |
+| The shape | named states, handlers are ordinary Effects | one model, a pure `update`, on upstream's `effect/ui` `Component` |
+| Why a step cannot wait | the kernel runs it with Effect's synchronous runner and refuses what waits, by name | `update` is a plain function |
+| Outside work | a `Command`, one request at a time, in order | a `Command` as data, and its answer is a message |
+| A library a handler calls | private state: `Sequence.next(ids)` | a field of the program's model, taken apart and put back: `Sequence.take($.model.ids)` |
+| A library that watches a step | reads `Step.history`: Undo is 66 lines, an audit trail 28, no hook in the kernel | wraps a whole program from outside: `Undo.of(Notes)` |
+| Newer data, a rename | every saved value decoded strictly and every saved name listed, renamed or retired, at the start | a strict decode of the one model |
+| A second live copy | allowed, and the one behind reads on | the fence, and an idle old copy answers from old state until it writes |
+| Kernel | 1,245 lines | 782 lines, on an experimental upstream module |
+| 10,000 notes | 22 ms a save in one list, 0.14 ms with a state for each note | about 1 ms a save, 4.4 MiB |
+| Shared suite, real `SIGKILL`s | pass, 200 seeds; 50 kills over 1,200 orders | pass; 25 kills, 106 takeovers by a second copy |
+| Agents changing it, 8 trials each | 8 right first time | 5 right first time, 3 more after reading their errors, none wrong in silence |
+| Its builder's verdict | "the model I would recommend, for the parts it covers" | "the program: yes. The process that keeps it: no. Depending on the module today: not yet" |
+| Left open by its builder | old records are never cleaned up; a side effect that is over at once gets through | 227 upstream commits in 24 days; a late answer to an old question is taken |
 
-The reader recommends named states, 80% sure, because a library's private state is the point of an ecosystem of
-libraries. The `component` builder reports that the shape "carries further than expected". **Waits for round 3:** the
-finished `component` report and its checker.
+**They agree on more than they differ:** a step never waits, a step is one fenced record of what changed, a state's
+owner marks it forward-only, outside work is a `Command`, saved data that does not fit stops the start, and a snapshot
+is a copy that the steps can rebuild (both changed this within minutes of the authority study finding it).
+
+**Where they differ is decision 1825 again**, with upstream now shipping the second shape. The `component` builder's
+own answer to its critic is the fairest summary I have: "if Kalfa owned the same signature itself, about the same
+kernel would run it. So the choice to make is the shape first, and upstream's name for it second." And its best
+results, strict reads and libraries that see a whole step, "need a full list of states and a step that is a value.
+Named states can have both." `record` has both.
+
+**Waits for the checkers:** `lab/redteam/record/` and `lab/redteam/component/`.
+
+## 6. The trade-offs that are the owner's to make
+
+**1. Named states, or one model with a pure `update`?** Section 5. The reader recommends named states, 80% sure,
+because a library's private state is the point of an ecosystem of libraries. The `component` builder found that this
+ground holds for a library a handler calls (Sequence) and not for one that watches a step (Undo, an audit trail, a
+rate limit). I recommend named states, for that reason and because the product already decided so twice (0005 in part,
+1825 in full) and `record` shows the one-model shape's best properties can be had without it. Fairly sure, until the
+checkers report.
 
 **2. Does a program list its states?** Decision 1825 chose not to, so that an author need not say up front what a
-program keeps. Tonight three sessions found apart that with no list a clash is forgotten at each restart, a rename is
-silent and a newer field is dropped, in 7, 8 and 8 of 8 prototypes. A list of names (`uses: [notes, ids, undo]`, not a
-declared shape, and not by position) cures all three at the start. It costs one line that the compiler can check. I
-recommend the list on the implementation, not the declaration. Fairly sure.
+program keeps. Tonight several sessions found apart that with no list a clash is forgotten at each restart, a rename is
+silent and a newer field is dropped. A list of names (`uses: [notes, ids, undo]`, not a declared shape, and not by
+position) cures all three before the first step, and an unlisted state does not compile. I recommend the list, on the
+implementation and not the declaration. Fairly sure. It amends 1825.
 
 **3. Does a handler emit its events or return them?** Returning makes a forgotten event a compile error. Emitting lets
-a handler say none, one or many, and lets a library say one. The reader picks `emit`, 75% sure. `record` returns. The
-agent experiment has not yet shown a forgotten event.
+a handler say none, one or many, and lets a library say one. The reader picks `emit`, 75% sure. `record` returns, and
+shows the other reading in a dozen lines. The agent experiment says nothing either way. No strong view.
 
-**4. Is a typed failure final for its message id?** Four prototypes record it and four run the handler again. Recording
-suits a payment. Running again suits "the host was down". A defect must never be recorded: a bad build that refuses for
-a minute otherwise loses that minute's messages for good (checkers of `ideal` and `workflow`).
+**4. Is a typed failure final for its message id?** Four prototypes record it and four run the handler again. `record`
+splits it: from a person it is not kept and the same id may be tried again, on a connection it is kept with its reason
+and the connection goes on. A defect must never be recorded.
 
-**5. A slow host: inside the step, or outside?** Inside, state cannot move under the answer, and the process waits.
-Outside, others go on, and three of three prototypes that did it told stale news. A real program needs both, as today's
-`Tool` and `Tool.deferred` already give.
+**5. Is a second live copy ended, or allowed to read on?** Today's product ends the older copy. `record` allows it and
+relies on the store's refusal. Allowed is simpler and needs no clock. It also means outside work can be asked for
+twice: 11 of 200 payments in one run.
 
-## 6. On decision 0004
+Settled tonight and no longer a choice, unless a checker breaks it: **a slow host is never inside a step.**
+
+## 7. On decision 0004
 
 The decision bans Effect's `Workflow`, `Entity` and any replay engine from holding state, because two durable models
 side by side mean two authorities for progress with separate recovery and upgrade paths. The comparison that was to
-settle it was never run (`experiments/174-effect-on-cloudflare.md` at `8742402f0`).
+settle it was never run (`experiments/174-effect-on-cloudflare.md` at `8742402f0`). Tonight ran it, several times, by
+sessions that did not know the decision's history.
 
-Tonight ran it, several times, by sessions that did not know the decision's history.
-
-- **The concern is real, and now has tests.** In the `workflow` prototype the two models part with one input, no crash
-  and no engine bug. Five tests show wrong data.
+- **The ban on a second durable model is well supported.** In the `workflow` prototype the two models part with one
+  input, no crash and no engine bug, and five tests show wrong data. The authority study put one durable part of each
+  model back to an earlier self, alone: nine models have one deciding record, and `cluster`, `workflow` and `sql` have
+  two or more places that hold progress, which a change to one table parts and no model notices
+  (`lab/findings/authority/REPORT.md`, first table, still running).
 - **It does not hold against `Entity` alone,** where Kalfa's state rows and upstream's inbox share one SQL
   transaction. `Entity` fails for three other reasons that the decision does not name: two copies, changed code under
-  a stored message, and any wait freezing the file.
-- **Both checkers advise the same:** keep the decision for state and write these stronger reasons into it.
-- **A separate question the decision also settles is open again:** whether `@demlik/tea` should be the layer between
-  the author's page and the Ledger. The check of today's product found that the engine gives the runtime its log and
-  gives the author nothing, at the price of the whole model in every record. Four prototypes keep the log's promises
-  without it. This is the question `claude/lab-k-ledger` measures. **Waits for round 3.**
+  a stored message, and any wait freezing the file. Both checkers advise keeping the decision and writing these
+  reasons into it.
+- **The decision's first sentence, that every state that moves is a tea machine, is not supported** (bridge, section
+  7). The engine gives the runtime its log, recovery and fence, and gives the author nothing: one fixed machine runs
+  every program. The bridge wrote those duties again on the Ledger in 784 lines and lost two of the 266 guarantees,
+  both small. And the product itself joins two durable logs today, the engine's and the Ledger's, with 757 lines of
+  glue that keep two sets of positions side by side.
+- **But the engine is not what makes the product slow or large.** With the engine kept and the states moved out of
+  its model, 1,000 saves are 2.7 MB. So the disk is no reason to drop it, and whether to drop it becomes a small
+  question that can be asked later, with numbers.
+- **One first reading that needs care:** the authority study says today's product has "one table but two marks for
+  done", the step's saved answer and the engine's own receipt, and that between the two a finished step runs again.
+  It is a first row and the session has been asked to make it exact before anyone acts on it.
 
-The exact table of who decides in each model, and the case of two identical note lists that undo differently after a
-reopen (C7), is `claude/lab-x-authority`. **Waits for round 3.**
+## 8. What I recommend
 
-## 7. What I recommend
+In the order I would do them. None of it is a product change tonight: the hold on new Program APIs stands, and these
+are findings for the people who own that decision.
 
-1. **Keep the product's promises and its store.** The fence, the inbox, the uncatchable refusal and the process record
-   are the hardest things anyone tried tonight, and only the product has them. Why: every prototype without the fence
-   lost confirmed work. Cost: none. Sure.
-2. **Do not build on `Effect.tx`, cluster `Entity`, `Workflow`, `eventlog` or `Atom` for saved state.** Why: section 2.
+1. **Keep the product's promises and its store.** Why: the fence, the uncatchable refusal and the inbox are the
+   hardest things anyone tried tonight, and every first-round prototype without the fence lost confirmed work. Cost:
+   none. Sure.
+2. **Do not build saved state on `Effect.tx`, cluster `Entity`, `Workflow`, `eventlog` or `Atom`.** Why: section 2.
    Cost: none, this is today's practice. Sure.
-3. **Change what a step saves to one small record of changes.** Why: the cost wall in point 4 of the answer is the one
-   finding tonight that will reach a person. Cost: **waits for `claude/lab-k-ledger`**, which already runs the new
-   page on `@kalfa/ledger` and passes C1 to C6.
-4. **Give the author's page the shape of section 4:** declaration apart from implementation, `toLayer`, free functions
-   on `State`, annotations, `Step.changes`, libraries that bring their own inputs and events. Why: it is what an Effect
-   author expects, and it measurably cuts what a program must know about its libraries. Cost: every program is
-   rewritten once, and six of the renames are cheap (`lab/upstream/idioms/REPORT.md`). Fairly sure.
-5. **A program lists its states,** and the start refuses a clash, an unknown saved name and newer data. Why: it turns
-   three silent data losses into three loud refusals. Cost: one line for each program, and an amendment to decision
-   1825. Fairly sure.
-6. **Put the choice between named states and one model to the owner with both candidates in hand,** once both have been
-   attacked. I lean to named states and would not call it settled.
+3. **Take the states out of the engine's `step` command, then out of its model.** Why: 192 MB and 8.6 s for 1,000
+   saves, growing with the square, and a job that ends for good at about 1 MB of state. This is the one finding
+   tonight that will reach a person. Cost: three files and 30 to 60 lines for about 40% of the disk, then 400 to 700
+   lines and a new saved shape for a flat 2.7 KB a save (bridge, route A). High that it cures the growth, medium on
+   the lines.
+4. **Add `head` and `get` to `RemoteLedger`, and one module that reads a journal's records.** Why: useful on any road,
+   and they remove the places where a later change of layer would hurt. Cost: 200 to 450 lines (bridge, B1 and B2).
+   Medium.
+5. **Make a step unable to wait, and make outside work the only way to wait.** Why: it is the product's own second
+   saved-state law, enforced instead of asked for, and both candidates found it closes more holes than any other rule.
+   Cost: every handler that waits today becomes a request and an answer. Fairly sure, until the checkers report.
+6. **Have a program list its states, and refuse at the start what does not fit:** a clash, an unknown saved name, data
+   the code would drop. Make a rename one operation that libraries' records follow. Why: three silent data losses
+   become three loud refusals, and renames are where agents failed. Cost: one line for each program and an amendment
+   to decision 1825. Fairly sure.
+7. **Give the author's page the shape of section 4** when the hold lifts: declaration apart from implementation,
+   `toLayer`, free functions on `State`, annotations, `Step.changes`, libraries that bring their own inputs and
+   events. Why: it is what an Effect author expects and it cuts what a program must know about its libraries. Cost:
+   38 program files, 5,825 lines, rewritten once (bridge). It needs none of 3 to 6, and they do not need it. Fairly
+   sure of the shape, and the agent experiment says not to expect agents to change programs more reliably for it.
+8. **Then ask decision 0004 again, as a small question:** with the states out of its model, is the engine worth its
+   glue? And try the process tree as libraries in the product's own terms before more is added to the kernel.
 
-None of this is a product change tonight. The hold on new Program APIs stands, and these are findings for the people
-who own that decision.
+## 9. What this cannot tell us
 
-## 8. What this cannot tell us
+- **Nobody has built a product on any of it.** The benchmark is three small programs and a handful of libraries.
+  Permissions, more than one machine, Cloudflare and a program that changes while it runs were tested only on today's
+  product, and only by reading its tests back.
+- **The two candidates have not been checked independently yet.** Every first-round builder reported "holds" on rows
+  that a checker then broke.
+- **One night, one cloud box, mostly one run of each measurement.** The stores were files, SQLite and the Ledger on
+  SQLite.
+- **The sizing of the product changes was done by reading, not by building.** The bridge's builder says so of each
+  row, and is low on confidence for the life of a process on a new log.
+- **Whether people read these programs better.** Only models read them. The builders ran on one model family and the
+  checkers on another, which is some independence and not the independence of people.
+- **Old records.** No model cleans up its history. Undo, dedupe, connections and an audit trail each need it for a
+  different time, and the Ledger cannot cut a stream.
+- **Upstream is moving.** `effect/ui` is 24 days old in upstream's main repository, and what it offers a server
+  could change or go.
 
-- **Nobody has built a product on any of it.** The benchmark is three small programs and two libraries. Links,
-  supervision, permissions, more than one machine and a program that changes while it runs were tested only on
-  today's product, and only by reading its tests back.
-- **One night, one cloud box, mostly one run of each measurement.** The cost numbers for today's product are single
-  runs. The stores were files and SQLite, never Cloudflare.
-- **The candidates of round 3 have not been attacked yet.** Every first-round builder reported "holds" on rows that a
-  checker then broke, so a builder's green is worth little until then.
-- **Whether agents change these programs better** is one trial for each model and task so far
-  (`claude/lab-x-change`). It showed that easy changes do not tell the models apart and that renaming a state went
-  wrong in three of nine.
-- **The workers were models.** The builders ran on one model family and the checkers on another, which is some
-  independence and not the independence of people.
-- **Upstream is moving.** `effect/ui` is weeks old, and what it offers a server could change or go.
-
-## 9. Where everything is
+## 10. Where everything is
 
 | What | Where |
 | --- | --- |
-| The benchmark, the rubric, the briefs | `lab/SPEC.md`, `lab/findings/RUBRIC.md`, `lab/BRIEF.md`, `lab/WORKERS.md`, `lab/redteam/MISSION.md` |
+| The benchmark, the rubric, the briefs | `lab/SPEC.md`, `lab/findings/RUBRIC.md`, `lab/BRIEF.md`, `lab/WORKERS.md`, `lab/redteam/MISSION.md`, `lab/candidates/EVIDENCE.md` |
 | The shared suite | `lab/conformance/` |
 | Facts about upstream and about today | `lab/upstream/{tx,durable,idioms,kalfa-today}/` |
 | Eight prototypes, and today's product on the bench | `lab/contenders/` |
-| Eight second opinions | `lab/redteam/` |
-| Side by side, the rewrite, the agent experiment | `lab/findings/{atlas,reading,change}/` |
-| The candidates | `lab/candidates/` and branches `claude/lab-k-*` |
+| Second opinions | `lab/redteam/` |
+| Side by side, the rewrite, the agent experiment, who decides | `lab/findings/{atlas,reading,change,authority}/` |
+| The candidates, the bridge, the tree | `lab/candidates/{record,component,ledger,tree}/` |
 | What each session cost | `lab/findings/COSTS.md` |
 
 To run anything: `cd lab && npm install`, then the commands at the top of the report you are reading.
