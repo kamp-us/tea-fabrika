@@ -1352,23 +1352,42 @@ it.effect("C7 the first program's tries share one limit of time, however each of
   }),
 );
 
-it.effect("C7 an open runs at most 30 commands, however much it has to make", () =>
+it.effect("C7 an open runs at most 31 commands, however much it has to make", () =>
   Effect.gen(function* () {
-    const w = world();
-    const old = spec();
-    const s = { ...old, memory: "3G" };
-    const containers = yield* w.make();
-    yield* containers.make(old);
-    w.things.network.delete(s.name);
-    w.calls.length = 0;
-    let failed = false;
-    w.breakAt((step) => {
-      if (step !== "start" || failed) return undefined;
-      failed = true;
+    const most: number[] = [];
+    // Without a fault, with a container that got another image, with one that cannot start, and with both.
+    for (const [moves, fails] of [
+      [false, false],
+      [true, false],
+      [false, true],
+      [true, true],
+    ]) {
+      const w = world();
+      const old = spec();
+      const s = { ...old, memory: "3G" };
+      const containers = yield* w.make();
+      yield* containers.make(old);
       w.things.network.delete(s.name);
-      return { code: 1 };
-    });
-    yield* Effect.scoped(containers.open(s));
-    expect(w.calls).toHaveLength(30);
+      w.calls.length = 0;
+      let moved = !moves;
+      let failed = !fails;
+      w.breakAt((step, usual) => {
+        if (step === "create container" && !moved) {
+          moved = true;
+          w.moveImage(`sha256:${"cd".repeat(32)}`);
+          const reply = usual();
+          w.moveImage(DIGEST);
+          return reply;
+        }
+        if (step !== "start" || failed) return undefined;
+        failed = true;
+        w.things.network.delete(s.name);
+        return { code: 1 };
+      });
+      yield* Effect.exit(Effect.scoped(containers.open(s)));
+      expect([moved, failed]).toEqual([true, true]);
+      most.push(w.calls.length);
+    }
+    expect(Math.max(...most)).toBe(31);
   }),
 );
