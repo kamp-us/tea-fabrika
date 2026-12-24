@@ -340,7 +340,7 @@ it.effect.prop(
       (point) =>
         Effect.gen(function* () {
           const place = yield* scene();
-          const planner = "Plan. " + words.replaceAll(/\p{Cs}/gu, "");
+          const planner = "You are the planner of tea. " + words.replaceAll(/\p{Cs}/gu, "");
           place.law.briefs = roleBriefs(documents({ ...texts, planner }));
           const { at, job, brief } = yield* place.begin(point);
           at.planner.state.says = ended(planText());
@@ -354,6 +354,8 @@ it.effect.prop(
           yield* next.prepare(job, brief, letter);
           expect([point, yield* next.finish(letter)]).toMatchObject([point, { _tag: "ready" }]);
           expect([point, yield* next.counts]).toEqual([point, once]);
+          // B9: its session is told what it is, so the prompt is the task alone.
+          expect([point, (yield* next.prompts).join("").includes(planner)]).toEqual([point, false]);
           const { ticket, revision } = brief;
           const roleBrief = versionOf(planner);
           expect([point, yield* next.abouts]).toEqual([point, [{ ticket, revision, roleBrief }]]);

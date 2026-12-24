@@ -91,6 +91,15 @@ it("type: S7 finish says removed or why the home stays, and kept gives what fini
   >();
 });
 
+it("type: B1 every host says what a session is told, a text or none, and nobody can leave it out", () => {
+  type Given = Host<Program.Declaration, unknown>;
+  type Told = (origin: Origin) => Effect.Effect<string | null, NoSession | AgentsUnavailable>;
+  expectTypeOf<Told>().toExtend<Given["systemPrompt"]>();
+  expectTypeOf<ReturnType<Given["systemPrompt"]>>().toEqualTypeOf<ReturnType<Told>>();
+  expectTypeOf<Omit<Given, "systemPrompt">>().not.toExtend<Given>();
+  expectTypeOf<Turns["systemPrompt"]>().toEqualTypeOf<Given["systemPrompt"]>();
+});
+
 it("type: C5 a read of the last message is told a final no or look again, and nothing else", () => {
   type Said = Effect.Success<ReturnType<typeof make>>["said"];
   expectTypeOf<Effect.Error<ReturnType<Said>>>().toEqualTypeOf<NoSession | AgentsUnavailable>();

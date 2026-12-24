@@ -847,6 +847,9 @@ it.effect(
       expect(abouts).toEqual(
         [1, 2].map(() => JSON.stringify({ ticket: 1, revision: 2, roleBrief })),
       );
+      // B9: a session is told what it is, so each prompt is the task alone.
+      for (const { text } of world.turns.values())
+        for (const { builder } of [texts, later]) expect(text).not.toContain(builder.trim());
       // The outermost job is the one that the project's own start line gives, and never a step of it.
       const taken = (yield* world.held).filter(({ type }) => type === "role-briefs");
       expect(taken).toMatchObject([{ body: { job: world.outer } }]);

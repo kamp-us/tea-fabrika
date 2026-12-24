@@ -25,6 +25,8 @@ import type {
   NoSuchRequest,
   Session,
   SessionId,
+  SystemPromptDiffers,
+  SystemPromptUnsupported,
   TurnId,
   TurnIdReused,
   UnknownHarness,
@@ -40,6 +42,7 @@ const contract = (service: Agents["Service"], saved: Session) => {
     readonly folder: string;
     readonly servers: ReadonlyArray<McpServer>;
     readonly permissions: Rule;
+    readonly systemPrompt?: string;
     readonly model?: string;
     readonly effort?: string;
   };
@@ -58,6 +61,7 @@ const contract = (service: Agents["Service"], saved: Session) => {
     readonly remote: string;
     readonly permissions: Rule;
     readonly serversHash: string;
+    readonly systemPromptHash?: string;
     readonly id: SessionId;
     readonly harness: string;
     readonly folder: string;
@@ -87,15 +91,24 @@ const contract = (service: Agents["Service"], saved: Session) => {
   expectTypeOf(service.open).toEqualTypeOf<
     (
       value: Input,
-    ) => Effect.Effect<Session, UnknownHarness | SignedOut | NotOffered | HarnessFailed>
+    ) => Effect.Effect<
+      Session,
+      UnknownHarness | SystemPromptUnsupported | SignedOut | NotOffered | HarnessFailed
+    >
   >();
   expectTypeOf(service.reopen).toEqualTypeOf<
     (
       session: Session,
-      again: Pick<Input, "servers">,
+      again: Pick<Input, "servers" | "systemPrompt">,
     ) => Effect.Effect<
       Session,
-      CannotReopen | ServersDiffer | SignedOut | NotOffered | HarnessFailed
+      | CannotReopen
+      | ServersDiffer
+      | SystemPromptDiffers
+      | SystemPromptUnsupported
+      | SignedOut
+      | NotOffered
+      | HarnessFailed
     >
   >();
   // @ts-expect-error reopen needs the lent servers, even for an empty list
@@ -150,7 +163,10 @@ const contract = (service: Agents["Service"], saved: Session) => {
   >();
   expectTypeOf<typeof startSession>().toEqualTypeOf<
     (
-      opened: Pick<Session, "id" | "harness" | "folder" | "remote" | "permissions" | "serversHash">,
+      opened: Pick<
+        Session,
+        "id" | "harness" | "folder" | "remote" | "permissions" | "serversHash" | "systemPromptHash"
+      >,
     ) => Session
   >();
   expectTypeOf<typeof applyUpdate>().toEqualTypeOf<

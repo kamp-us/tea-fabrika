@@ -12,6 +12,8 @@ import type {
   ServersDiffer,
   Session,
   SignedOut,
+  SystemPromptDiffers,
+  SystemPromptUnsupported,
   TurnIdReused,
   UnknownHarness,
   Update,
@@ -23,14 +25,23 @@ it("type: H9 only the local adapter requires a transaction and no call leaks Led
   type History = Effect.Success<Local>;
   type Write = AgentsRefused | AgentsUnavailable;
   type Turn = Write | NoSession | SignedOut | HarnessFailed | UnknownTurn | TurnIdReused;
-  type Setup = SignedOut | NotOffered | HarnessFailed | AgentsUnavailable | NoSession;
+  type Setup =
+    | SystemPromptUnsupported
+    | SignedOut
+    | NotOffered
+    | HarnessFailed
+    | AgentsUnavailable
+    | NoSession;
   expectTypeOf<Parameters<typeof makeHistory>[0]>().toEqualTypeOf<Ledger["Service"]>();
   expectTypeOf<Effect.Services<Local>>().toEqualTypeOf<Agents | Scope.Scope>();
   expectTypeOf<ReturnType<History["open"]>>().toEqualTypeOf<
     Effect.Effect<Session, Setup | AgentsRefused | UnknownHarness>
   >();
   expectTypeOf<ReturnType<History["reopen"]>>().toEqualTypeOf<
-    Effect.Effect<Session, Setup | AgentsRefused | UnknownTurn | CannotReopen | ServersDiffer>
+    Effect.Effect<
+      Session,
+      Setup | AgentsRefused | UnknownTurn | CannotReopen | ServersDiffer | SystemPromptDiffers
+    >
   >();
   expectTypeOf<ReturnType<History["session"]>>().toEqualTypeOf<
     Effect.Effect<Session, NoSession | AgentsUnavailable>

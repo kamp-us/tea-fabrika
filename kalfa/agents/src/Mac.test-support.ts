@@ -20,6 +20,7 @@ import { ChildProcessSpawner } from "effect/process";
 import { computer, image } from "./Containers.test-support.ts";
 import { NoSession, type Permissions } from "./index.ts";
 import { memory, normal } from "./Ledger.test-support.ts";
+import type { AgentsUnavailable } from "./ledger.ts";
 import * as Mac from "./mac.ts";
 import { options, peer, type Wire } from "./Peer.test-support.ts";
 import {
@@ -188,6 +189,12 @@ export const fixture = Effect.fnUntraced(function* (
   const roles = ["builder", "planner", "reviewer"];
   /** How a harness answers a prompt when the law gives it no script of its own. */
   const answers = { prompt: (wire: Wire, _text: string): void => wire.respond(normal) };
+  /** What each session is told before its first prompt, and whether its harness says it takes that. */
+  const brief = {
+    of: (_: Origin): Effect.Effect<string | null, NoSession | AgentsUnavailable> =>
+      Effect.succeed(null),
+    taken: true,
+  };
   /** Known once the agent has started, which is before any prompt. */
   let start: Origin["start"];
   const jobs = Array.from({ length: count }, (_, i) => {
@@ -201,7 +208,9 @@ export const fixture = Effect.fnUntraced(function* (
           if (method === "initialize")
             return wire.respond({
               protocolVersion: 1,
-              agentCapabilities: { sessionCapabilities: { resume: {} } },
+              agentCapabilities: {
+                sessionCapabilities: { resume: {}, ...(brief.taken ? { systemPrompt: {} } : {}) },
+              },
             });
           if (method !== "session/prompt") return wire.respond({ sessionId: p.remote });
           wires.push(wire);
@@ -277,6 +286,7 @@ export const fixture = Effect.fnUntraced(function* (
     authorize: (o, a) =>
       a === "start" && !grants.start ? new NoSession() : Effect.succeed(o.work),
     look: (o) => (grants.look ? Effect.succeed(o.work) : new NoSession()),
+    systemPrompt: (o) => Effect.suspend(() => brief.of(o)),
     open: (o) => ({
       permissions: grants.permissions,
       declaration: target(opened?.name ?? o.work.role, opened?.input),
@@ -499,6 +509,7 @@ export const fixture = Effect.fnUntraced(function* (
     entered,
     parts,
     answers,
+    brief,
     life,
     p,
     prompt,
