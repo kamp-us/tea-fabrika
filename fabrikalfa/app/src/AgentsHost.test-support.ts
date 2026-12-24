@@ -65,7 +65,7 @@ export const world = Effect.fnUntraced(function* ({
   const files = sessionFiles((tx, { stream, id, ...entry }) =>
     Result.map(Result.mapError(tx.append(stream, id, entry), unavailable), () => undefined),
   )({ project, jobOf: () => Effect.succeed(job) });
-  const { turns, issue } = yield* agentsHost({ folder, project }, host, {
+  const { turns, issue, home } = yield* agentsHost({ folder, project }, host, {
     files,
     version: "1",
     failure: () => Effect.void,
@@ -87,5 +87,5 @@ export const world = Effect.fnUntraced(function* ({
   /** Runs with the project's own Ledger. */
   const on = <A, E, R>(run: Effect.Effect<A, E, R | Ledger>) =>
     Effect.provideService(run, Ledger, ledger);
-  return { folder, ledger, turns, issue, files, job, on, ask, up, open, recorded, offered };
+  return { folder, ledger, turns, issue, home, files, job, on, ask, up, open, recorded, offered };
 });

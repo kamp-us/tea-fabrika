@@ -98,8 +98,8 @@ const world = Effect.gen(function* () {
 
   const reviews = (): readonly Seen[] => JSON.parse(text("reviews") || "[]");
   const heard = () => rows<Heard>("heard");
-  const until = Effect.fnUntraced(function* (what: string, is: () => boolean) {
-    for (let left = 1600; left > 0; left--) {
+  const until = Effect.fnUntraced(function* (what: string, is: () => boolean, seconds = 40) {
+    for (let left = seconds * 40; left > 0; left--) {
       if (is()) return;
       if (text("broken")) break;
       yield* Effect.sleep("25 millis");
@@ -129,8 +129,12 @@ const world = Effect.gen(function* () {
     };
   });
   const lives = {} as Record<Side, Effect.Success<ReturnType<typeof start>>>;
-  const open = Effect.fnUntraced(function* (side: Side) {
+  /** Starts one side, without waiting for it. */
+  const begin = Effect.fnUntraced(function* (side: Side) {
     lives[side] = yield* start(side);
+  });
+  const open = Effect.fnUntraced(function* (side: Side) {
+    yield* begin(side);
     yield* lives[side].up;
     if (side === "project") expect(Number(text("opened"))).toBeLessThan(10_000);
   });
@@ -154,7 +158,9 @@ const world = Effect.gen(function* () {
     commits,
     text,
     until,
+    begin,
     open,
+    up: (side: Side) => Effect.suspend(() => lives[side].up),
     kill,
     reviews,
     heard,
@@ -311,7 +317,11 @@ for (const [when, point] of Object.entries(points))
           for (const side of killed) yield* w.kill(side);
           // A program that somebody asked for ends with whoever asked. The next life of the agents process ends it else.
           if (point === "hold-fill" && who === "the project")
-            yield* w.until("the end of the held program", () => w.holding().length === 0);
+            // Long before its own time is over.
+            yield* w.until("the end of the held program", () => w.holding().length === 0, 5);
+          // A container that dies takes its programs along.
+          if (point === "hold-fill" && who !== "the project")
+            for (const pid of w.holding()) process.kill(pid, "SIGKILL");
           // With both gone the project opens first, and finds no agents process there.
           for (const side of [...killed].reverse()) yield* w.open(side);
           yield* w.drop(point);
@@ -464,8 +474,13 @@ for (const [who, killed] of Object.entries(sides))
         yield* w.until("a yes", () => w.watched().at(-1) === "true");
         for (const _ of [1, 2]) {
           for (const side of killed) yield* w.kill(side);
-          // The project comes first, so it asks an agents process that is not there.
-          if (who !== "the agents process") yield* w.open("project");
+          const opens = who !== "the agents process";
+          // The project comes first, so it asks an agents process that is not there. No agent is up before it is open.
+          if (opens) {
+            yield* w.put("hold-open");
+            yield* w.begin("project");
+            yield* w.held("hold-open");
+          }
           const asked = [
             w.probe("home", reference),
             w.probe("read", reference, { command: ["cat"] }),
@@ -475,6 +490,13 @@ for (const [who, killed] of Object.entries(sides))
             expect(asked.map((told) => told())).toEqual([undefined, undefined]);
             expect(w.watched().at(-1)).toBe("again");
             yield* w.open("agents");
+          }
+          if (opens) {
+            yield* Effect.sleep("2 seconds");
+            expect(w.watched().at(-1)).toBe("again");
+            yield* w.drop("hold-open");
+            yield* w.up("project");
+            yield* w.drop("hold-open.at");
           }
           yield* w.until("both answers", () => asked.every((told) => told() !== undefined));
           expect(asked.map((told) => told())).toEqual([

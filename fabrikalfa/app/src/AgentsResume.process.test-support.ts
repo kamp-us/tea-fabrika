@@ -451,6 +451,8 @@ const projectSide = Effect.fnUntraced(function* (folder: string) {
           Effect.forever,
           Effect.forkScoped,
         );
+        // Everybody can be asked by now, and no agent is up before the project is open.
+        yield* hold("hold-open");
         return Context.make(ci.Observe, { contract: ci.observe, call: () => Effect.void }).pipe(
           Context.add(ci.Check, { contract: ci.check, call: check }),
           Context.add(Agent.Turns, turns),

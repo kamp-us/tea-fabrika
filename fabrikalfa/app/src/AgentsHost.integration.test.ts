@@ -8,15 +8,17 @@ import { EntryId, Ledger } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
 import { listen } from "@kalfa/os/socket";
 import { Process } from "@kalfa/program";
-import { Arbitrary, Effect, Exit, Fiber, Result, Schema } from "effect";
+import { Arbitrary, Duration, Effect, Exit, Fiber, Result, Schema, Stream } from "effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { SocketServer } from "effect/socket";
 
 import { sockets } from "./AgentsCalls.ts";
 import { world } from "./AgentsHost.test-support.ts";
+import { MOST } from "./AgentsHost.ts";
 import { every, noSessions, pass } from "./AgentsSocket.test-support.ts";
 import { serveAgents } from "./AgentsSocket.ts";
 import { project } from "./CI.test-support.ts";
+import { origin } from "./SessionFiles.test-support.ts";
 
 const layer = Memory.layer();
 const few = { arbitrary: { runs: 3 } };
@@ -205,4 +207,49 @@ it.live.prop(
       else expect(Result.isFailure(sent) && sent.failure._tag).toBe("AgentsUnavailable");
     }).pipe(Effect.scoped, Effect.provide(layer)),
   { arbitrary: { runs: 12 } },
+);
+
+// Plants: Effect's own lines, whose longest is 16 MB; look through a whole line at each part that comes; no limit of our own.
+it.live(
+  "H13 a program in a home gets and gives the most bytes there may be, whole. One more is refused, and nobody is asked for it",
+  () =>
+    Effect.gen(function* () {
+      const w = yield* world();
+      const limits: number[] = [];
+      const never = () => Effect.die("not asked");
+      const places = { folder: "/home/here", scratch: "/home/scratch" };
+      yield* serveAgents(
+        {
+          call: never,
+          retire: never,
+          issue: never,
+          resume: never,
+          ...noSessions,
+          home: () => Effect.succeed(places),
+          read: ({ stdin, limit }) =>
+            Effect.sync(() => {
+              limits.push(limit.bytes);
+              return { _tag: "printed", bytes: stdin! };
+            }),
+        },
+        () => Effect.void,
+      ).pipe(
+        Effect.provideServiceEffect(SocketServer.SocketServer, listen(w.folder, sockets.agents)),
+      );
+      const { read, ...at } = yield* w.home(origin);
+      expect(at).toEqual(places);
+      const limit = { bytes: MOST * 2, time: Duration.seconds(10) };
+      const given = new Uint8Array(MOST).map((_, i) => i * 7);
+      const got = yield* read(["cat"], limit, Stream.make(given));
+      // A matcher would print them.
+      expect(Buffer.compare(got, given)).toBe(0);
+      const more = Stream.make(given, Uint8Array.of(1));
+      const refused = yield* Effect.result(Effect.asVoid(read(["cat"], limit, more)));
+      expect(refused).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "ContainerRefused", reason: "failed" },
+      });
+      expect(limits).toEqual([MOST]);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  60_000,
 );

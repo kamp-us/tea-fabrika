@@ -39,6 +39,8 @@ import type { Home } from "./SessionFill.ts";
 
 const later = (what: string) =>
   new AgentsUnavailable({ reason: new Unreachable({ cause: Redacted.make(what) }) });
+/** The most bytes that one program in a home reads or prints. */
+export const MOST = 64 * 1024 * 1024;
 /** Nobody could read it, so nobody knows. That is never a no. */
 const unread = Effect.mapError(() => later("the project's rows"));
 
