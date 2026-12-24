@@ -123,7 +123,7 @@ id (V2, the reviewer's). It then saves a row for each try, and a reopening gives
 
 ## The fresh reviewer
 
-One subagent got the code and the patches, and none of my reasoning or results. It found, and I then ran again myself: E1 to E4, B1, V1 to V3, and
+One subagent got the code, the patches and the inventory, but no result and no reasoning beyond the comments in the code. It found, and I then ran again myself: E1 to E4, B1, V1 to V3, and
 the ticket laws above, on policy-out for the first time. It also found mistakes of mine, now mended: S11 saved random ids and turned C1 red, S4 did not look at the tool's key, an
 unused class, and a claim in `attacks.laws.ts` that was too strong. It could not change the number of tool uses in either real program.
 
