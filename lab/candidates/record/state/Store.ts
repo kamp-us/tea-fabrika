@@ -6,7 +6,7 @@
  * 2. `read` gives the records after a place, in order, with none left out. `find` gives the record with an id.
  * 3. A snapshot is a cache. It may be lost or old at any time, and nothing may be lost with it.
  *
- * `laws.ts` holds a store to these.
+ * `laws.ts` holds a store to these: run it against a new one.
  */
 import { Context, Effect, Layer, Schema } from "effect";
 

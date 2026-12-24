@@ -39,7 +39,16 @@ const canonical = (event: any): ReadonlyArray<Said> => {
   }
 };
 
-export const make = (options: { readonly side?: "before" | "after"; readonly snapshotEvery?: number; readonly remember?: number } = {}): Driver => ({
+export interface Options {
+  readonly side?: "before" | "after";
+  readonly snapshotEvery?: number;
+  readonly remember?: number;
+  /** Called for each kill that really fell inside a storage call. */
+  readonly fired?: () => void;
+  /** Faults put in on purpose, to see that the suite sees them. */
+  readonly fault?: "no message ids" | "a store that says kept and is not";
+}
+export const make = (options: Options = {}): Driver => ({
   name: `record${options.side === "after" ? ", killed after the call" : ""}${options.snapshotEvery === undefined ? "" : `, a snapshot every ${options.snapshotEvery}`}`,
   can: { undo: true, watch: true, brief: true, killAtStorageCall: true },
   start: async (dir: string, host: Host): Promise<Running> => {
@@ -57,6 +66,7 @@ export const make = (options: { readonly side?: "before" | "after"; readonly sna
         if (dead) return Effect.never; // a dead process makes no more calls and answers nobody
         armed -= 1;
         if (armed !== 0) return call;
+        options.fired?.();
         if (options.side !== "after") return Effect.suspend(() => (die(), Effect.never));
         return Effect.flatMap(call, () => (die(), Effect.never));
       });
@@ -64,7 +74,7 @@ export const make = (options: { readonly side?: "before" | "after"; readonly sna
       Store.Store,
       Effect.map(Store.Store, (real) =>
         Store.Store.of({
-          append: (...args) => guard(real.append(...args)),
+          append: (...args) => guard(options.fault === "a store that says kept and is not" && args[1].text.includes('"archive"') ? Effect.succeed(true) : real.append(...args)),
           read: (...args) => guard(real.read(...args)),
           find: (...args) => guard(real.find(...args)),
           loadSnapshot: (...args) => guard(real.loadSnapshot(...args)),
@@ -107,7 +117,7 @@ export const make = (options: { readonly side?: "before" | "after"; readonly sna
     await Effect.runPromise(Effect.repeat(Effect.andThen(Effect.yieldNow, ticked), { until: (done) => done }));
     return {
       send: (process, input) =>
-        alive(Effect.runPromise(Effect.asVoid(world.processes[process]!.send(input.tag, input.data, { id: input.id })))),
+        alive(Effect.runPromise(Effect.asVoid(world.processes[process]!.send(input.tag, input.data, options.fault === "no message ids" ? {} : { id: input.id })))),
       settle: () =>
         alive(
           (async () => {
