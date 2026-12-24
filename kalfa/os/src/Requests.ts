@@ -294,6 +294,7 @@ export function inJob<A>(
     executable,
     reader,
     room,
+    allowed,
   }: {
     readonly read: Read;
     readonly computer: Computer;
@@ -301,6 +302,8 @@ export function inJob<A>(
     readonly reader: () => ReturnType<typeof permission>;
     /** The room's flow, for a job that it started. */
     readonly room?: typeof to.Type | undefined;
+    /** Called once this reader is known to be allowed the job, by its own records. What fails later is said of a job they know. */
+    readonly allowed?: () => void;
   },
   use: (
     sources: Source[],
@@ -315,7 +318,10 @@ export function inJob<A>(
     throw failure("unavailable");
   if (!original.version) return;
   try {
-    return use(capture(reader(), job.name, job.id, executable).sources, { ...found, original });
+    const { name, id } = job;
+    const none = undefined;
+    const { sources } = capture(reader(), name, id, executable, none, none, none, allowed);
+    return use(sources, { ...found, original });
   } catch (cause) {
     if (cause instanceof Revoked) return "hidden";
     if (executable?.(effective(original))) throw cause;

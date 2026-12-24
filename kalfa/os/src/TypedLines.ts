@@ -38,7 +38,10 @@ const linesOf = (
 ) =>
   lines(tx, prefix, "", [sends], (state, next) => {
     for (const row of next(sends)) {
-      const { requester, to, source, post, decision } = readSaved(row.body);
+      const saved = Result.try(() => readSaved(row.body));
+      // A saved row never changes, so one that is damaged stays so. It is nobody's line, and holds back no other.
+      if (Result.isFailure(saved)) continue;
+      const { requester, to, source, post, decision } = saved.success;
       if (decision._tag !== "accepted" || source === undefined || post !== undefined) continue;
       if (to.room === undefined || to.name.startsWith("rooms/")) continue;
       const key = keyFor(requester, to.room);
@@ -100,28 +103,34 @@ export const typedLines = Effect.fnUntraced(function* (input: {
         // The build that wrote an old place showed no typed line, so only what this build took is news.
         const from = place ?? updated(tx);
         const reader = permission(tx, gate, senders, { ...computer, readers });
-        const jobs = new Map<Id, "hidden" | "open" | undefined>();
+        const jobs = new Map<Id, boolean>();
+        /** Whether this reader may know of the job. A step whose version is gone, or a hole in what the job said, hides no line that they typed to it. */
+        const shows = (job: Parameters<typeof inJob>[1]) => {
+          let known = false;
+          const allowed = () => {
+            known = true;
+          };
+          const scope = { read, computer, executable, reader: () => reader, allowed };
+          const seen = Result.try(() => inJob(tx, job, scope, () => "open" as const));
+          // Nothing may tell a hidden job from none, or from one whose own records are damaged.
+          return Result.isFailure(seen) ? known : seen.success !== "hidden";
+        };
         const found = [];
         for (const line of own.filter(({ position }) => position > from)) {
+          // What fails here is in rows that never change: a failed read ends the whole request. So the line is left out for good, alone.
           const next = Result.try(() => {
             const row = Option.getOrThrow(tx.get(sends, line.key));
             const joined = join(tx, row, computer, read.room);
             if (!joined?.target || !permitted(tx, joined.record, readers[0])) return;
             const job = joined.target;
             if (isStepOf(tx, job)) return;
-            if (!jobs.has(job.id))
-              jobs.set(
-                job.id,
-                inJob(tx, job, { read, computer, executable, reader: () => reader }, () => "open"),
-              );
-            // Nothing may tell a hidden job from none.
-            if (jobs.get(job.id) === "hidden") return;
+            const { id } = job;
+            if (!jobs.has(id)) jobs.set(id, shows(job));
+            if (!jobs.get(id)) return;
             const { record, senders: by } = joined;
             return { ...line, row, record, by, starter: readers[0].id };
           });
-          // A line that cannot be checked now waits, and so does every line after it.
-          if (Result.isFailure(next)) break;
-          if (next.success) found.push(next.success);
+          if (Result.isSuccess(next) && next.success) found.push(next.success);
         }
         return { found, told: own.findLast(({ position }) => position <= from)?.position ?? 0 };
       }),
@@ -134,7 +143,8 @@ export const typedLines = Effect.fnUntraced(function* (input: {
   const shown: JobRow[] = [];
   for (const { key, position, row, record, by, starter } of found.success.found) {
     const saved = yield* Effect.option(verify(record));
-    if (Option.isNone(saved)) break;
+    // The text or the sender is not the one that was saved with it. That lasts too.
+    if (Option.isNone(saved)) continue;
     told = position;
     shown.push({
       source: root,
