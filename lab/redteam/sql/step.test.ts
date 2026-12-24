@@ -160,3 +160,17 @@ it.live("T4 and T6 BREAK: two operating system processes on one file both run th
     if (process.env["SHOW"] !== undefined) process.stderr.write(`${reports.join("")}notes saved twice: ${twice.length} of 400, inputs marked failed: ${failed.length}\n`);
     expect(twice.length).toBeGreaterThan(0);
   }).pipe(Effect.scoped), 60_000);
+
+it.effect("T6 and Law 1 BREAK a little: a message that comes twice uses up a step number, and Undo's event shows it", () =>
+  Effect.gen(function* () {
+    const undoneStep = (repeat: boolean) =>
+      Effect.gen(function* () {
+        const p = yield* Process.open(Notes, { filename: file("numbers") });
+        yield* p.send({ id: "1", input: "save", payload: { text: "one" } });
+        if (repeat) yield* p.send({ id: "1", input: "save", payload: { text: "one" } });
+        yield* p.send({ id: "2", input: "save", payload: { text: "two" } });
+        return (yield* p.send({ id: "3", input: "undo", payload: {} }))[0]!.payload;
+      });
+    expect(yield* undoneStep(false)).toEqual({ step: 2 });
+    expect(yield* undoneStep(true)).toEqual({ step: 3 });
+  }).pipe(Effect.scoped));

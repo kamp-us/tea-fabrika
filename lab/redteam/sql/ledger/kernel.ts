@@ -7,7 +7,7 @@
  * - `remote`: one entry per step, appended with the revision the step read. All a `RemoteLedger` client can do.
  */
 import { EntryId, Ledger, type NewEntry, RemoteLedger, Revision, type Transaction } from "@kalfa/ledger";
-import { Context, Effect, Option, Result, Schema, Stream } from "effect";
+import { Context, Effect, Option, Result, Schema, Semaphore, Stream } from "effect";
 
 export interface Cell<A> {
   readonly name: string;
@@ -77,7 +77,10 @@ const open = (log: Log, handlers: Handlers): Process => {
   const decode = <A>(cell: Cell<A>, value: any) =>
     value === null ? Effect.succeed(cell.initial) : Schema.decodeUnknownEffect(cell.schema)(value);
 
-  const send: Process["send"] = (id, input, payload) =>
+  // One copy takes one input at a time, as the prototype does. Only another live copy can make a commit fail.
+  const turn = Semaphore.makeUnsafe(1);
+  const send: Process["send"] = (id, input, payload) => turn.withPermit(step(id, input, payload));
+  const step: Process["send"] = (id, input, payload) =>
     Effect.gen(function* () {
       const { steps, at } = yield* log.read;
       const seen = steps.find((step) => step.id === id);
@@ -107,7 +110,7 @@ const open = (log: Log, handlers: Handlers): Process => {
       // The log moved on: another copy, or another fiber, took a step. Nothing was kept, so run again on what is there now.
       if (!(yield* log.commit(id, { ...staged, ...(undoes === undefined ? {} : { undoes }) }, at))) {
         conflicts.count += 1;
-        return yield* send(id, input, payload);
+        return yield* step(id, input, payload);
       }
       return staged.said;
     });

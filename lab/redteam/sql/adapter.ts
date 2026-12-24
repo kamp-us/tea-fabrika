@@ -114,6 +114,8 @@ export interface Parts {
   readonly notes: any;
   readonly found: any;
   readonly brief: any;
+  /** Left out, the prototype's own Watch. */
+  readonly watch?: typeof Watch;
 }
 
 export const make = (name: string, parts: Parts): Driver & { readonly calls: (running: Running) => number } => {
@@ -142,7 +144,7 @@ export const make = (name: string, parts: Parts): Driver & { readonly calls: (ru
           Scope.provide(scope),
         ) as Effect.Effect<Process<string, any>, unknown>;
 
-      const TheWatch = Watch({ folder: "repo", every: "10 hours" });
+      const TheWatch = (parts.watch ?? Watch)({ folder: "repo", every: "10 hours" });
       const world: Record<string, Process<string, any>> = {
         "notes-a": await run(open(parts.notes, "notes-a")),
         "notes-b": await run(open(parts.notes, "notes-b")),

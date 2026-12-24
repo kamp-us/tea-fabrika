@@ -1,11 +1,12 @@
 // One live copy of a Notes process. Two of these run at once on one file and send the same messages under the same ids.
-// Usage: node copy.ts <file> <start time in ms> <how many messages> <name>
+// Usage: node copy.ts <file> <start time in ms> <how many messages> <name> [<folder of the prototype>]
 import { Effect } from "effect";
 
-import { Process } from "../../../contenders/sql/kernel.ts";
-import { Notes } from "../../../contenders/sql/programs/notes.ts";
-
 const [filename, start, many, name] = [process.argv[2]!, Number(process.argv[3]), Number(process.argv[4]), process.argv[5]!];
+// The prototype as it is, or a patched copy of it (see fixes.test.ts).
+const root = process.argv[6] ?? new URL("../../../contenders/sql", import.meta.url).pathname;
+const { Process } = (await import(`${root}/kernel.ts`)) as typeof import("../../../contenders/sql/kernel.ts");
+const { Notes } = (await import(`${root}/programs/notes.ts`)) as typeof import("../../../contenders/sql/programs/notes.ts");
 await Effect.runPromise(
   Effect.scoped(
     Effect.gen(function* () {
