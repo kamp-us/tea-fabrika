@@ -409,13 +409,16 @@ for (const who of [
             calls().find((call) => call === "reviewer.check c1"),
           );
           s.approves(1);
+          const named = isBoth || !isOwn ? "last" : "own";
+          yield* s.comes("the review of the last one", () =>
+            calls().find((call) => call === "reviewer.check " + named),
+          );
           const { name, data } = yield* s.ending;
           const main = s.bare("rev-parse", "main");
           expect([name, data]).toEqual(["landed", { commit: main }]);
           expect(s.bare("rev-list", "--parents", "-1", "main")).toBe(
             [main, s.base, last].join(" "),
           );
-          const named = isBoth || !isOwn ? "last" : "own";
           const expected = [
             "ci.check c1",
             "merger.observe c1",
