@@ -1,6 +1,8 @@
 # Sketch: start from the author's page, then find the kernel
 
-Written at minute 18, before any of it ran. It may not compile yet. `README.md` and `REPORT.md` will say what held.
+Written at minute 18, before any of it ran. `README.md` and `REPORT.md` say what held. Three things changed once it
+ran: Undo takes writes back with `Step.revert(write)` (write sets became JSON Patches, not before and after values), an
+input that lists events must return (`[]` to say nothing), and `Schema.TaggedError` is the upstream name.
 
 The page an Effect author would like to read has four ideas and no more: a **State** is a named, schema-carrying key
 (read like `Ref`), an **event** is a `Schema.TaggedClass`, an **input** is a payload schema plus a generator that
