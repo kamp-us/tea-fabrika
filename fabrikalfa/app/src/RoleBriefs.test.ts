@@ -1,9 +1,11 @@
 // Ticket 4442: what a job's agents are told to be. A job takes the briefs of all three roles at once, from the build that its first step ran on, and
 // keeps them. The Ledger and the repository are in memory. What the planner's and the builder's hosts make of it is in their own laws.
+import { inspect } from "node:util";
+
 import { expect, it } from "@effect/vitest";
 import type { Ledger } from "@kalfa/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Effect, Option, Result, Schema } from "effect";
+import { Arbitrary, Effect, Option, Result, Schema, Tracer } from "effect";
 
 import {
   breakText,
@@ -186,6 +188,47 @@ it.effect.prop(
       }),
     ),
   { arbitrary: { runs: runsFor({ fast: 3, full: 10 }) } },
+);
+
+// Plants: leave a name on the call, and trace what is under it.
+it.effect.prop(
+  "A3 a trace holds no word of a brief, neither as a job takes it nor as it looks again",
+  { x: Texts, role: Arbitrary.schema(Schema.Literals(roles)) },
+  ({ x, role }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const w = yield* world;
+        const secret = {
+          planner: "private-planner " + x.planner,
+          builder: "private-builder " + x.builder,
+          reviewer: "private-reviewer " + x.reviewer,
+        };
+        const spans: Tracer.NativeSpan[] = [];
+        const tracer = Tracer.make({
+          span: (options) => {
+            const span = new Tracer.NativeSpan(options);
+            spans.push(span);
+            return span;
+          },
+        });
+        for (const call of ["the first take", "a later look"]) {
+          const run = w.provide(w.at().brief(id(1), role, roleBriefs(documents(secret))));
+          // The caller has it, and its own span shows that this tracer hears the call.
+          const answer = Effect.map(run, (found) => void expect(found).toEqual(told(secret)[role]));
+          yield* answer.pipe(Effect.withSpan(call), Effect.withTracer(tracer));
+        }
+        expect(spans.map(({ name }) => name)).toEqual(
+          expect.arrayContaining(["the first take", "a later look"]),
+        );
+        const all = { depth: null, maxStringLength: null, maxArrayLength: null };
+        // Each by itself, so that only the one that holds it is named.
+        const holding = spans.filter((span) =>
+          inspect({ ...span, parent: undefined }, all).includes("private-"),
+        );
+        expect(holding.map(({ name }) => name)).toEqual([]);
+      }),
+    ),
+  depth,
 );
 
 const Broken = Arbitrary.schema(Schema.Literals(["gone", "does not fit", "does not read"]));
