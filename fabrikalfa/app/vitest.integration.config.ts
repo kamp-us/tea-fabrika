@@ -4,7 +4,7 @@
 // this app's built `kalfa` share one build (ticket 4387), and the others share one compiled pack (ticket 4359).
 // Turbo runs them as two tasks, so they need not wait for a whole free machine at the end of CI's leg (ticket 4682). The
 // first task runs the project `pack A-E`, and the second every project but that one, so a new project or file is in
-// exactly one of them. The letter made the halves about even by the file times of 24 December.
+// exactly one of them (scripts/integration-halves.integration.test.ts). The letter made the halves about even by the file times of 24 December.
 import { join } from "node:path";
 
 import { integration } from "@kalfa/quality/vitest";
