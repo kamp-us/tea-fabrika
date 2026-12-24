@@ -104,7 +104,10 @@ export const typedLines = Effect.fnUntraced(function* (input: {
         const from = place ?? updated(tx);
         const reader = permission(tx, gate, senders, { ...computer, readers });
         const jobs = new Map<Id, boolean>();
-        /** Whether this reader may know of the job. A step whose version is gone, or a hole in what the job said, hides no line that they typed to it. */
+        /**
+         * Whether this reader is known to be allowed the job, by its own records. What fails after that hides no line that they typed to it: a step
+         * whose version is gone, or a hole in what the job said.
+         */
         const shows = (job: Parameters<typeof inJob>[1]) => {
           let known = false;
           const allowed = () => {
@@ -113,7 +116,7 @@ export const typedLines = Effect.fnUntraced(function* (input: {
           const scope = { read, computer, executable, reader: () => reader, allowed };
           const seen = Result.try(() => inJob(tx, job, scope, () => "open" as const));
           // Nothing may tell a hidden job from none, or from one whose own records are damaged.
-          return Result.isFailure(seen) ? known : seen.success !== "hidden";
+          return known && (Result.isFailure(seen) || seen.success !== "hidden");
         };
         const found = [];
         for (const line of own.filter(({ position }) => position > from)) {

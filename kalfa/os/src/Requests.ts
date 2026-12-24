@@ -316,7 +316,11 @@ export function inJob<A>(
     throw failure("unavailable");
   if (room && (original.parent?.id !== room.id || original.parent.process !== room.name))
     throw failure("unavailable");
-  if (!original.version) return;
+  if (!original.version) {
+    // It has no folder of its own to ask about, so whoever may read its room may know of it.
+    allowed?.();
+    return;
+  }
   try {
     const { name, id } = job;
     const none = undefined;
