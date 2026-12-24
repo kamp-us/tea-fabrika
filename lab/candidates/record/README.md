@@ -84,6 +84,11 @@ yield* notes.query(State.get(...));                                 // reads. Co
 yield* Stream.runCollect(notes.events());                           // all it ever said. `follow()` goes on
 ```
 
+The host may have the last word: `Process.make(NotesImpl, { id: "notes", permit: ({ name, requests, events }) => ... })`. Return a
+reason, and the whole step is refused as `Denied`. The program cannot catch it.
+
+A handler's typed failure is as if the message was never sent: the same id may be tried again. A refusal that must stand is an event.
+
 A process has an `id`, and that id is where its data is. Another id is another process of the same program.
 
 ## States
@@ -203,7 +208,7 @@ export const next = (self) => State.modify(self.states[0], (n) => [n, n + 1]);
 ## Storage
 
 Kalfa needs five calls ([`state/Store.ts`](./state/Store.ts)): `append` one record **at a place it names, and answer `false`
-if the place or the id is taken**, `read`, `find` by id, and `loadSnapshot` and `saveSnapshot`. Everything rests on that
+if the place or the id is taken**, `read`, `find` by id, and `loadSnapshot` and `saveSnapshot`. The records alone decide what happened. A snapshot is a copy, checked against them. Everything rests on that
 `false`: it makes a repeated message one step, and two live copies of a process safe. [`state/laws.ts`](./state/laws.ts) checks a new store.
 There is one in memory and one on SQL. Upstream's `KeyValueStore` cannot be one, because it has no "write only if absent".
 
@@ -213,6 +218,7 @@ There is one in memory and one on SQL. Upstream's `KeyValueStore` cannot be one,
 | --- | --- |
 | your program's `error` | The handler refused. Nothing was kept |
 | `InvalidInput` | The payload does not fit the schema |
+| `Denied` | The host's `permit` refused the step. Nothing was kept |
 | `IdReused` | This message id was used for another message |
 | `StoreError` | The store is away. **You do not know if the step was kept**: send again with the same id |
 | `Refused` | This code does not fit the saved data. The message says what to write |
