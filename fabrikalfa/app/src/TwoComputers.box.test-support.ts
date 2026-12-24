@@ -17,7 +17,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 /** A path that `at` made. */
 export type InBox = string & { readonly InBox: true };
 /** What is at a path: whether it is a link, and its real path if it leads anywhere. */
-export type Look = (path: string) => Promise<{ readonly link: boolean; readonly real?: string }>;
+type Look = (path: string) => Promise<{ readonly link: boolean; readonly real?: string }>;
 
 /** The real place that a change at `path` would change, or an error if that is not inside the box. `through` is for a change that follows a last link. */
 export const insideOf = async (box: string, path: string, look: Look, through = false) => {

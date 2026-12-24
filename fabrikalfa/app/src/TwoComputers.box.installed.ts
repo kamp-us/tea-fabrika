@@ -424,8 +424,8 @@ it("S6: no name or address of the settings of ssh is told, however a run or its 
   const check = await pretended();
   const { run } = check;
   quiet(await said(check.step(async () => Promise.reject(new Error(words.join(" "))))));
-  // A program that still runs is told with its whole command, which holds a home.
-  const receiver = await check.start("a", "up");
+  // A program that still runs is told with its whole command, which holds a home and here also each name.
+  const receiver = await check.start("a", "up " + words.join(" "));
   expect(quiet(await said(clean(run)))).toContain("Programs of this run still run");
   await receiver.stop();
   // The stand-in then says what a real ssh says.
