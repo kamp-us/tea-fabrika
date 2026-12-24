@@ -4,7 +4,7 @@ import { Arbitrary, Effect, Fiber, Schema } from "effect";
 
 import { stepLine } from "./internal/Rows.ts";
 import { from, integer } from "./Line.test-support.ts";
-import { cellsOf, monitor } from "./Monitor.test-support.ts";
+import { cellsOf, type Drawing, monitor } from "./Monitor.test-support.ts";
 import { back, clear, key, notice, open, room, strip, type } from "./terminal.test-support.ts";
 import type { Row } from "./terminal.ts";
 
@@ -38,7 +38,6 @@ const pieces = [
   "\x1b[H",
   "\x1b[?7h",
 ] as const;
-type Drawing = "joined" | "apart";
 type Kind = Exclude<Row["_tag"], "pending" | "removed">;
 const text = Arbitrary.map(
   Arbitrary.array(Arbitrary.all({ piece: from(...pieces), times: integer(1, 24) }), {
@@ -399,6 +398,40 @@ it.effect.prop(
       expect(first).toMatch(/^21:19/u);
       expect(rest).toHaveLength(wordsOf(only).split("\n").length - 1);
       for (const line of rest) expect(line).toMatch(barred);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: show the first lines whatever is marked; break the text before the caret by itself.
+it.effect.prop(
+  "ML11 a marked text in look-back always shows the end that moves",
+  {
+    parts: Arbitrary.array(from("a ", "word ", "\n", "\n\n", "averylongword", "界", "\t"), {
+      minLength: 12,
+      maxLength: 30,
+    }),
+    columns: integer(8, 40),
+    height: integer(3, 6),
+    left: boolean,
+  },
+  ({ parts, columns, height, left }) =>
+    Effect.gen(function* () {
+      const s = yield* show([row("only", "talk", "short", parts.join(""))], "joined", {
+        size: { columns, rows: height },
+      });
+      const press = Effect.fnUntraced(function* (name: string, shift: boolean) {
+        yield* s.send({ ...key(name), key: { ...key(name).key, shift } });
+        yield* s.next;
+      });
+      yield* s.send(back);
+      yield* s.next;
+      yield* press("up", false);
+      if (left) for (let i = 0; i < 30; i++) yield* press("right", false);
+      for (let i = 0; i < 30; i++) {
+        yield* press(left ? "left" : "right", true);
+        s.sync();
+        expect(s.screen.view().slice(1, -1).join("")).toContain(left ? "[" : "]");
+      }
     }).pipe(Effect.scoped),
   depth,
 );
