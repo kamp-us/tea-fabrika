@@ -8,8 +8,11 @@ import type { Reads, Writes } from "./Step.ts";
 /** An event is any schema whose values carry a `_tag`, such as a `Schema.TaggedClass`. */
 export type Event = Schema.Codec<{ readonly _tag: string }, any>;
 
-/** What a handler returns: one event, several, or nothing. */
-export type Said<Says extends Event> = Says["Type"] | ReadonlyArray<Says["Type"]> | void;
+/**
+ * What a handler returns: one event or a list of them. An input with an empty `says` returns nothing. An input that
+ * says events must return: to say nothing this time, return `[]`. So a forgotten `return` does not compile.
+ */
+export type Said<Says extends Event> = [Says] extends [never] ? void : Says["Type"] | ReadonlyArray<Says["Type"]>;
 
 export interface Input<Payload extends Schema.Codec<any, any>, Says extends Event, E, R> {
   readonly payload: Payload;

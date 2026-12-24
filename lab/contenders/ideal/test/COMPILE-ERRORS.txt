@@ -1,0 +1,37 @@
+types.ts(14,19): error TS2379: Argument of type 'Effect<Process<{ readonly scan: Input<Struct<{}>, typeof Scanned, WorktreeError, Worktree>; readonly poll: Input<Struct<{}>, typeof Changed, WorktreeError, Reads | ... 1 more ... | Writes>; }>, JournalError | NewerData, Worktree>' is not assignable to parameter of type 'Effect<Process<{ readonly scan: Input<Struct<{}>, typeof Scanned, WorktreeError, Worktree>; readonly poll: Input<Struct<{}>, typeof Changed, WorktreeError, Reads | ... 1 more ... | Writes>; }>, JournalError | NewerData, never>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+  Type 'Worktree' is not assignable to type 'never'.
+types.ts(23,22): error TS2379: Argument of type 'Effect<void, never, Writes>' is not assignable to parameter of type 'Effect<void, never, Reads>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+  Type 'Writes' is not assignable to type 'Reads'.
+    Types of property 'Service' are incompatible.
+      Type '{ readonly set: (state: AnyState, value: unknown) => Effect<void, never, never>; readonly restore: (state: string, encoded: Json | undefined) => Effect<void, never, never>; readonly once: ...; }' is missing the following properties from type '{ readonly get: (state: AnyState) => Effect<unknown, never, never>; readonly history: Effect<readonly Commit[], never, never>; }': get, history
+types.ts(24,9): error TS2375: Type 'Effect<void, never, Reads | Writes>' is not assignable to type 'Effect<void, never, Reads>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+  Type 'Reads | Writes' is not assignable to type 'Reads'.
+    Type 'Writes' is not assignable to type 'Reads'.
+      Types of property 'Service' are incompatible.
+        Type '{ readonly set: (state: AnyState, value: unknown) => Effect<void, never, never>; readonly restore: (state: string, encoded: Json | undefined) => Effect<void, never, never>; readonly once: ...; }' is missing the following properties from type '{ readonly get: (state: AnyState) => Effect<unknown, never, never>; readonly history: Effect<readonly Commit[], never, never>; }': get, history
+types.ts(28,9): error TS2375: Type 'Effect<readonly Scanned[], WorktreeError | StepError, never>' is not assignable to type 'Effect<readonly Scanned[], StepError, never>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+  Type 'WorktreeError | StepError' is not assignable to type 'StepError' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+    Type 'WorktreeError' is not assignable to type 'StepError' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+      Type 'WorktreeError' is missing the following properties from type 'StateError': state, reason
+types.ts(31,28): error TS2561: Object literal may only specify known properties, but 'txt' does not exist in type '{ readonly text: string; }'. Did you mean to write 'text'?
+types.ts(32,21): error TS2551: Property 'sav' does not exist on type '{ readonly undo: (payload: {}, options?: { readonly id?: string; } | undefined) => Effect<readonly (NothingToUndo | Undone)[], StepError, never>; readonly redo: ...; readonly save: ...; readonly find: ...; readonly archive: ...; }'. Did you mean 'save'?
+types.ts(36,42): error TS2322: Type '"changed"' is not assignable to type '"heard"'.
+types.ts(37,42): error TS2561: Object literal may only specify known properties, but 'fond' does not exist in type 'Routes<Process<{ readonly undo: Input<Struct<{}>, typeof Undone | typeof NothingToUndo, never, Reads | Writes>; readonly redo: Input<Struct<{}>, typeof Redone | typeof NothingToRedo, never, Reads | Writes>; readonly save: Input<...>; readonly find: Input<...>; readonly archive: Input<...>; }>, Process<...>>'. Did you mean to write 'found'?
+types.ts(40,74): error TS2339: Property 'push' does not exist on type 'readonly Note[]'.
+types.ts(47,3): error TS2345: Argument of type '({ text }: { readonly text: string; }) => Generator<never, Found, never>' is not assignable to parameter of type '(payload: { readonly text: string; }) => Generator<never, readonly Saved[] | Saved, never>'.
+  Type 'Generator<never, Found, never>' is not assignable to type 'Generator<never, readonly Saved[] | Saved, never>'.
+    The types returned by 'next(...)' are incompatible between these types.
+      Type 'IteratorResult<never, Found>' is not assignable to type 'IteratorResult<never, readonly Saved[] | Saved>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+        Type 'IteratorReturnResult<Found>' is not assignable to type 'IteratorResult<never, readonly Saved[] | Saved>'.
+          Type 'IteratorReturnResult<Found>' is not assignable to type 'IteratorReturnResult<readonly Saved[] | Saved>'.
+            Type 'Found' is not assignable to type 'readonly Saved[] | Saved'.
+              Property 'note' is missing in type 'Found' but required in type 'Saved'.
+types.ts(55,3): error TS2345: Argument of type '({ text }: { readonly text: string; }) => Generator<Effect<void, never, Reads | Writes>, void, any>' is not assignable to parameter of type '(payload: { readonly text: string; }) => Generator<Effect<void, never, Reads | Writes>, readonly Saved[] | Saved, never>'.
+  Type 'Generator<Effect<void, never, Reads | Writes>, void, any>' is not assignable to type 'Generator<Effect<void, never, Reads | Writes>, readonly Saved[] | Saved, never>'.
+    The types returned by 'next(...)' are incompatible between these types.
+      Type 'IteratorResult<Effect<void, never, Reads | Writes>, void>' is not assignable to type 'IteratorResult<Effect<void, never, Reads | Writes>, readonly Saved[] | Saved>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+        Type 'IteratorReturnResult<void>' is not assignable to type 'IteratorResult<Effect<void, never, Reads | Writes>, readonly Saved[] | Saved>'.
+          Type 'IteratorReturnResult<void>' is not assignable to type 'IteratorReturnResult<readonly Saved[] | Saved>'.
+            Type 'void' is not assignable to type 'readonly Saved[] | Saved'.
+types.ts(62,32): error TS2741: Property 'color' is missing in type '{ id: number; text: string; archived: false; }' but required in type '{ readonly id: number; readonly text: string; readonly archived: boolean; readonly color: string; }'.
+types.ts(65,49): error TS2345: Argument of type 'string' is not assignable to parameter of type 'readonly Note[]'.
