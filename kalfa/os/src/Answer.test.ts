@@ -2,7 +2,12 @@ import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 
 import { answers } from "./Answer.test-support.ts";
+import { connect } from "./Connection.ts";
+import { projectHost } from "./Gateway.ts";
 import { delivery } from "./node.test-support.ts";
+import { laptop } from "./Project.test-support.ts";
+import { place, wire } from "./Routing.test-support.ts";
+import { routing } from "./Routing.ts";
 import { enter, screen, type } from "./Terminal.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
@@ -105,6 +110,52 @@ it.effect.prop(
       yield* press("public> ", enter);
       expect(calls).toEqual(["rename the flag"]);
       expect((yield* f.latest(to)).questions).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+/** A laptop cannot answer a script's question until part 2 of ticket 3845. This law then changes with it. */
+// Plant: leave out that a joined computer reads the notices.
+it.effect.prop(
+  "A3 the notice of a line that met a question names no key, and on a laptop it says that no answer works there",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* answers(draw);
+      const { noor, to } = f;
+      const computer = { project: f.project, place: f.computer };
+      const host = yield* projectHost(f.ledger, computer, f.root, f.rooms.programs, {
+        rooms: f.rooms,
+        options: {},
+      });
+      const { home, ledger } = yield* laptop(f.member);
+      const prepared = yield* home.prepare(f.project, f.member, f.other);
+      const binding = yield* host.register(prepared);
+      const link = yield* connect(yield* wire(host), prepared, yield* home.signer(prepared));
+      const { remote } = routing({
+        ledger,
+        computer: { project: f.project, place },
+        root: binding.issuer,
+        binding,
+        programs: [],
+        senders: [binding.sender],
+      });
+      const prompt = yield* noor.run(noor.p.fabsh({ remote: remote(link) }).prompt("/public"));
+      yield* f.report(to, 1, "failed", "c4");
+      expect((yield* noor.run(prompt.line('@t7 fix --notes "rename the flag"')))._tag).toBe(
+        "accepted",
+      );
+      yield* f.quiet;
+      const { notices } = yield* noor.run(prompt.display);
+      const waits = "@t7 fix waits for an answer.";
+      const heard = (yield* noor.run(notices))
+        .map(({ text }) => text)
+        .filter((t) => t.startsWith(waits));
+      expect(heard).toEqual([waits + " This computer cannot answer it yet. Nothing was sent."]);
+      expect((yield* noor.told).filter((t) => t.startsWith(waits))).toEqual([
+        waits + " Nothing was sent.",
+      ]);
+      expect(f.calls).toEqual([]);
     }).pipe(Effect.scoped),
   depth,
 );

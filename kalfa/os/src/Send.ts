@@ -1098,8 +1098,10 @@ export function commands(
       tell: (id) => tell(room, id, ask, last?.behind),
     });
   };
+  /** What this person sent from the room came to. `joined` when a prompt on a joined computer reads it. */
   const notices = Effect.fnUntraced(function* (
     pin: Read,
+    joined = false,
   ): Effect.fn.Return<readonly Notice[], SendFailed, SendDoor> {
     const original = reader(ledger, project, home, senders);
     yield* original.resume(pin).pipe(Effect.mapError(() => failure("denied")));
@@ -1126,7 +1128,8 @@ export function commands(
           const jobs = controlsHere.consequences(tx, prefix);
           const readable = Result.isSuccess(gate.check(pin.room, "read"));
           for (const { key, send, job, ...told } of readable ? own : [])
-            if ("text" in told) show("send:" + key, actor.id, told.text, []);
+            if ("text" in told)
+              show("send:" + key, actor.id, (joined && told.joined) || told.text, []);
             else
               show(
                 "send:" + key,

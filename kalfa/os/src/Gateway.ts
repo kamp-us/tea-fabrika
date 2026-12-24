@@ -450,7 +450,7 @@ export const projectHost = Effect.fnUntraced(function* (
         );
         if (op._tag === "readNotices") {
           const items = yield* privateReads
-            .notices(op.pin)
+            .notices(op.pin, true)
             .pipe(Effect.provideService(SendDoor, door));
           return { _tag: "notices", items };
         }
