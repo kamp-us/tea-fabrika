@@ -1,0 +1,1142 @@
+diff --git a/.kalfa/packs/fabrika/answers.test.ts b/.kalfa/packs/fabrika/answers.test.ts
+index 0b2314e..8c08269 100644
+--- a/.kalfa/packs/fabrika/answers.test.ts
++++ b/.kalfa/packs/fabrika/answers.test.ts
+@@ -2,7 +2,7 @@
+ import { expect, it } from "@effect/vitest";
+ import { Journal, Program } from "@kalfa/program";
+ import { runsFor } from "@kalfa/quality/vitest";
+-import { Arbitrary, Duration, Effect, Result, Schema, Stream } from "effect";
++import { Arbitrary, Effect, Result, Schema, Stream } from "effect";
+ 
+ const modules = import.meta.glob(["./*.fab.ts", "./*/*.fab.ts"]);
+ const count = runsFor({ fast: 3, full: 12 });
+@@ -35,7 +35,7 @@ it.effect("AN2 only a program that answers once uses `Program.ask`", () =>
+     for (const [path, load] of Object.entries(modules)) {
+       const { declaration } = yield* Effect.promise(load);
+       const text = yield* Effect.promise(texts[path]!);
+-      if (!text.includes("Program.ask")) continue;
++      if (!text.includes("new Program.Refused")) continue;
+       asking.push(declaration.name);
+       expect(new Set(finalsOf(declaration)), path).toEqual(new Set([true]));
+     }
+@@ -43,6 +43,7 @@ it.effect("AN2 only a program that answers once uses `Program.ask`", () =>
+       "assign_ticket",
+       "drop_criterion",
+       "file_ticket",
++      "read_change_request",
+       "read_ticket",
+       "record_evidence",
+       "reopen_criterion",
+@@ -94,10 +95,9 @@ for (const [path, load] of Object.entries(modules))
+                     }),
+                 } as never,
+               ),
+-              Effect.provideService(Program.AskWait, Duration.zero),
+               Effect.provide(Journal.layerMemory),
+             );
+-            // Only a program that is over leaves the second message alone.
++            // only a program that is over leaves the second message alone.
+             expect(calls, input + " " + JSON.stringify(value)).toHaveLength(1);
+           }
+       }
+diff --git a/.kalfa/packs/fabrika/tickets/assign_ticket.fab.ts b/.kalfa/packs/fabrika/tickets/assign_ticket.fab.ts
+index 98a77f7..95fc1a5 100644
+--- a/.kalfa/packs/fabrika/tickets/assign_ticket.fab.ts
++++ b/.kalfa/packs/fabrika/tickets/assign_ticket.fab.ts
+@@ -131,7 +131,7 @@ export const assign = {
+     ...results,
+     landing: { answer: landing },
+     unavailable: {},
+-    failed: Program.refusal,
++    failed: { ...Program.refusal, waited: Schema.optionalKey(Schema.Finite) },
+   }),
+ } as const;
+ export class AssignTicket extends Program.Service<AssignTicket, Program.Provider<typeof assign>>()(
+@@ -144,7 +144,14 @@ const call = Tool.make(assign.operation, {
+   execute: (input) =>
+     Program.gen(function* () {
+       const provider = yield* AssignTicket;
+-      return yield* Program.ask(() => provider.call(input));
++      const result = yield* provider.call(input);
++      if (result._tag === "unavailable")
++        return yield* new Program.Refused({ reason: "unavailable" });
++      if (result._tag === "failed") {
++        const { _tag: _, ...why } = result;
++        return yield* new Program.Refused(why);
++      }
++      return result;
+     }),
+ });
+ const Result = Schema.TaggedUnion({ ...results, landing: { answer: landing } });
+diff --git a/.kalfa/packs/fabrika/tickets/drop_criterion.fab.ts b/.kalfa/packs/fabrika/tickets/drop_criterion.fab.ts
+index 65b876f..40949b9 100644
+--- a/.kalfa/packs/fabrika/tickets/drop_criterion.fab.ts
++++ b/.kalfa/packs/fabrika/tickets/drop_criterion.fab.ts
+@@ -74,7 +74,10 @@ export const drop = {
+     id: Program.DeliveryId,
+     metadata: Program.Metadata,
+   }),
+-  answer: Schema.TaggedUnion({ ...results, failed: Program.refusal }),
++  answer: Schema.TaggedUnion({
++    ...results,
++    failed: { ...Program.refusal, waited: Schema.optionalKey(Schema.Finite) },
++  }),
+ } as const;
+ export class DropCriterion extends Program.Service<DropCriterion, Program.Provider<typeof drop>>()(
+   "@kalfa/fabrika/tickets/DropCriterion",
+@@ -98,7 +101,11 @@ export const implementation = Program.implement(declaration, {
+       Program.gen(function* () {
+         const { id, metadata } = yield* Program.Step;
+         const host = yield* DropCriterion;
+-        const result = yield* Program.ask(() => host.call({ args, id, metadata }));
++        const result = yield* host.call({ args, id, metadata });
++        if (result._tag === "failed") {
++          const { _tag: _, ...why } = result;
++          return yield* new Program.Refused(why);
++        }
+         yield* latest.set(result);
+         yield* Answer.match(result, {
+           closed: ({ close }) => Program.emit(declaration, "closed", { close }),
+diff --git a/.kalfa/packs/fabrika/tickets/file_ticket.fab.ts b/.kalfa/packs/fabrika/tickets/file_ticket.fab.ts
+index e0c03d0..feb96e7 100644
+--- a/.kalfa/packs/fabrika/tickets/file_ticket.fab.ts
++++ b/.kalfa/packs/fabrika/tickets/file_ticket.fab.ts
+@@ -46,7 +46,10 @@ export const file = {
+     id: Program.DeliveryId,
+     metadata: Program.Metadata,
+   }),
+-  answer: Schema.TaggedUnion({ ...results, failed: Program.refusal }),
++  answer: Schema.TaggedUnion({
++    ...results,
++    failed: { ...Program.refusal, waited: Schema.optionalKey(Schema.Finite) },
++  }),
+ } as const;
+ export class FileTicket extends Program.Service<FileTicket, Program.Provider<typeof file>>()(
+   "@kalfa/fabrika/tickets/FileTicket",
+@@ -70,7 +73,11 @@ export const implementation = Program.implement(declaration, {
+       Program.gen(function* () {
+         const { id, metadata } = yield* Program.Step;
+         const host = yield* FileTicket;
+-        const result = yield* Program.ask(() => host.call({ args, id, metadata }));
++        const result = yield* host.call({ args, id, metadata });
++        if (result._tag === "failed") {
++          const { _tag: _, ...why } = result;
++          return yield* new Program.Refused(why);
++        }
+         yield* latest.set(result);
+         yield* Result.match(result, {
+           filed: ({ ticket, revision }) => Program.emit(declaration, "filed", { ticket, revision }),
+diff --git a/.kalfa/packs/fabrika/tickets/read_ticket.fab.ts b/.kalfa/packs/fabrika/tickets/read_ticket.fab.ts
+index 67e062b..a1cd43e 100644
+--- a/.kalfa/packs/fabrika/tickets/read_ticket.fab.ts
++++ b/.kalfa/packs/fabrika/tickets/read_ticket.fab.ts
+@@ -105,7 +105,10 @@ export const read = {
+     id: Program.DeliveryId,
+     metadata: Program.Metadata,
+   }),
+-  answer: Schema.TaggedUnion({ ...results, failed: Program.refusal }),
++  answer: Schema.TaggedUnion({
++    ...results,
++    failed: { ...Program.refusal, waited: Schema.optionalKey(Schema.Finite) },
++  }),
+ } as const;
+ export class ReadTicket extends Program.Service<ReadTicket, Program.Provider<typeof read>>()(
+   "@kalfa/fabrika/tickets/ReadTicket",
+@@ -129,7 +132,11 @@ export const implementation = Program.implement(declaration, {
+       Program.gen(function* () {
+         const { id, metadata } = yield* Program.Step;
+         const host = yield* ReadTicket;
+-        const result = yield* Program.ask(() => host.call({ args, id, metadata }));
++        const result = yield* host.call({ args, id, metadata });
++        if (result._tag === "failed") {
++          const { _tag: _, ...why } = result;
++          return yield* new Program.Refused(why);
++        }
+         yield* latest.set(result);
+         yield* Result.match(result, {
+           found: ({ brief }) => Program.emit(declaration, "found", { brief }),
+diff --git a/.kalfa/packs/fabrika/tickets/record_evidence.fab.ts b/.kalfa/packs/fabrika/tickets/record_evidence.fab.ts
+index 075f07e..b3b53af 100644
+--- a/.kalfa/packs/fabrika/tickets/record_evidence.fab.ts
++++ b/.kalfa/packs/fabrika/tickets/record_evidence.fab.ts
+@@ -76,7 +76,10 @@ export const record = {
+     metadata: Program.Metadata,
+     evidence: Evidence,
+   }),
+-  answer: Schema.TaggedUnion({ ...results, failed: Program.refusal }),
++  answer: Schema.TaggedUnion({
++    ...results,
++    failed: { ...Program.refusal, waited: Schema.optionalKey(Schema.Finite) },
++  }),
+ } as const;
+ export class RecordEvidence extends Program.Service<
+   RecordEvidence,
+@@ -104,7 +107,11 @@ export const implementation = Program.implement(declaration, {
+       Program.gen(function* () {
+         const { id, metadata } = yield* Program.Step;
+         const host = yield* RecordEvidence;
+-        const result = yield* Program.ask(() => host.call({ args, id, metadata, evidence }));
++        const result = yield* host.call({ args, id, metadata, evidence });
++        if (result._tag === "failed") {
++          const { _tag: _, ...why } = result;
++          return yield* new Program.Refused(why);
++        }
+         yield* latest.set(result);
+         yield* Answer.match(result, {
+           closed: ({ close }) => Program.emit(declaration, "closed", { close }),
+diff --git a/.kalfa/packs/fabrika/tickets/reopen_criterion.fab.ts b/.kalfa/packs/fabrika/tickets/reopen_criterion.fab.ts
+index e5757bb..e62dbcb 100644
+--- a/.kalfa/packs/fabrika/tickets/reopen_criterion.fab.ts
++++ b/.kalfa/packs/fabrika/tickets/reopen_criterion.fab.ts
+@@ -40,7 +40,10 @@ export const reopen = {
+     id: Program.DeliveryId,
+     metadata: Program.Metadata,
+   }),
+-  answer: Schema.TaggedUnion({ ...results, failed: Program.refusal }),
++  answer: Schema.TaggedUnion({
++    ...results,
++    failed: { ...Program.refusal, waited: Schema.optionalKey(Schema.Finite) },
++  }),
+ } as const;
+ export class ReopenCriterion extends Program.Service<
+   ReopenCriterion,
+@@ -65,7 +68,11 @@ export const implementation = Program.implement(declaration, {
+       Program.gen(function* () {
+         const { id, metadata } = yield* Program.Step;
+         const host = yield* ReopenCriterion;
+-        const result = yield* Program.ask(() => host.call({ args, id, metadata }));
++        const result = yield* host.call({ args, id, metadata });
++        if (result._tag === "failed") {
++          const { _tag: _, ...why } = result;
++          return yield* new Program.Refused(why);
++        }
+         yield* latest.set(result);
+         yield* Answer.match(result, {
+           reopened: ({ ticket, revision, opening }) =>
+diff --git a/fabrikalfa/app/src/AskAgain.ts b/fabrikalfa/app/src/AskAgain.ts
+new file mode 100644
+index 0000000..e4eb7ec
+--- /dev/null
++++ b/fabrikalfa/app/src/AskAgain.ts
+@@ -0,0 +1,43 @@
++/** How long a ticket host asks again while the project's record cannot be read. It is the host's own rule: no program and no runner knows it. */
++import { ProcessLedger } from "@kalfa/program/ledger";
++import { Clock, Duration, Effect, Random } from "effect";
++
++type Reason = "denied" | "invalid" | "unavailable";
++interface Failed {
++  readonly _tag: "failed";
++  readonly reason: Reason;
++  /** The milliseconds it was asked for, when it was still unavailable at the limit. */
++  readonly waited?: number;
++}
++type Busy = { readonly _tag: "unavailable" };
++type Final<A> = Exclude<A, Busy | { readonly _tag: "failed" }> | Failed;
++
++/**
++ * A provider's call that asks again while the answer is `unavailable`, in either form, up to the limit. The last try comes at the limit
++ * itself. Each try gets the same input. Whoever the step acts for is checked before each try after the first, and a paused job waits there.
++ */
++export const askAgain =
++  <I, A extends { readonly _tag: string }>(
++    call: (input: I) => Effect.Effect<A>,
++    limit: Duration.Duration,
++  ) =>
++  (input: I): Effect.Effect<Final<A>> =>
++    Effect.gen(function* () {
++      const wait = Duration.toMillis(limit);
++      const end = (yield* Clock.currentTimeMillis) + wait;
++      for (let delay = 100; ; delay = Math.min(delay * 1.5, 5000)) {
++        const answer: { readonly _tag: string; readonly reason?: Reason } = yield* call(input);
++        const reason =
++          answer._tag === "unavailable"
++            ? "unavailable"
++            : answer._tag === "failed"
++              ? answer.reason
++              : undefined;
++        if (reason !== "unavailable") return answer as Final<A>;
++        const left = end - (yield* Clock.currentTimeMillis);
++        if (left <= 0) return { _tag: "failed", reason, ...(wait > 0 ? { waited: wait } : {}) };
++        const jittered = Math.round(delay * (yield* Random.nextBetween(0.8, 1.2)));
++        yield* Effect.sleep(Math.min(jittered, left));
++        if (!(yield* ProcessLedger.mayRetry)) return { _tag: "failed", reason: "denied" };
++      }
++    });
+diff --git a/fabrikalfa/app/src/ProviderPause.test.ts b/fabrikalfa/app/src/ProviderPause.test.ts
+index 8511668..a906a78 100644
+--- a/fabrikalfa/app/src/ProviderPause.test.ts
++++ b/fabrikalfa/app/src/ProviderPause.test.ts
+@@ -6,9 +6,10 @@ import { RemoteLedger } from "@kalfa/ledger";
+ import { Process, Program } from "@kalfa/program";
+ import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
+ import { runsFor } from "@kalfa/quality/vitest";
+-import { Deferred, Effect, Layer, Result, Schema } from "effect";
++import { Deferred, Duration, Effect, Layer, Result, Schema } from "effect";
+ import { TestClock } from "effect/testing";
+ 
++import { askAgain } from "./AskAgain.ts";
+ import { empty, member, setup } from "./Work.test-support.ts";
+ 
+ const take = Result.getOrThrow(
+@@ -74,10 +75,17 @@ it.effect.prop(
+         }),
+         Effect.provideService(assign.AssignTicket, {
+           contract: assign.assign,
+-          call: ({ id }) =>
+-            Effect.succeed(
+-              record(id) ? pending : ({ _tag: "changed", ticket: 1, revision: 1 } as const),
+-            ),
++          call: askAgain<
++            typeof assign.assign.input.Type,
++            | { readonly _tag: "unavailable" }
++            | { readonly _tag: "changed"; readonly ticket: 1; readonly revision: 1 }
++          >(
++            ({ id }) =>
++              Effect.succeed(
++                record(id) ? pending : ({ _tag: "changed", ticket: 1, revision: 1 } as const),
++              ),
++            Duration.minutes(1),
++          ),
+         }),
+         Effect.provideService(unassign.UnassignTicket, {
+           contract: unassign.unassign,
+diff --git a/fabrikalfa/app/src/TicketStart.test-support.ts b/fabrikalfa/app/src/TicketStart.test-support.ts
+index 3188d0d..8a00be2 100644
+--- a/fabrikalfa/app/src/TicketStart.test-support.ts
++++ b/fabrikalfa/app/src/TicketStart.test-support.ts
+@@ -11,6 +11,7 @@ import { Program } from "@kalfa/program";
+ import { ProcessLedger } from "@kalfa/program/ledger";
+ import { Context, Duration, Effect, Schema, type Scope, Stream } from "effect";
+ 
++import { askAgain } from "./AskAgain.ts";
+ import {
+   computer,
+   database,
+@@ -86,15 +87,17 @@ export const scene = Effect.fnUntraced(function* (
+     return own.pipe(
+       Context.add(ReadTicket, {
+         ...reading,
+-        call: (input) =>
+-          refusal
+-            ? Effect.succeed({ _tag: "failed", reason: refusal } as const)
+-            : reading.call(input),
++        // How long it is asked is not this law's either.
++        call: askAgain(
++          (input: Parameters<typeof reading.call>[0]): ReturnType<typeof reading.call> =>
++            refusal
++              ? Effect.succeed({ _tag: "failed", reason: refusal } as const)
++              : reading.call(input),
++          Duration.seconds(1),
++        ),
+       }),
+       // A script takes its sources from what the host gives.
+       Context.add(Tree, tree),
+-      // How long it is asked is not this law's either.
+-      Context.add(Program.AskWait, Duration.seconds(1)),
+       Context.add(Reserve, Reserve.of({ contract: reserve, call })),
+     );
+   });
+diff --git a/fabrikalfa/app/src/Tickets.ts b/fabrikalfa/app/src/Tickets.ts
+index 5ae2a05..62b1e4b 100644
+--- a/fabrikalfa/app/src/Tickets.ts
++++ b/fabrikalfa/app/src/Tickets.ts
+@@ -8,6 +8,7 @@ import { check, CheckPlan } from "@kalfa/fabrika/work/check_plan";
+ import { reserve, Reserve } from "@kalfa/fabrika/work/reserve";
+ import { child, EntryId, EntryName, Ledger } from "@kalfa/ledger";
+ import { SendDoor, SendFailed } from "@kalfa/os";
++import { AskWait } from "@kalfa/os/bindings";
+ import type { ProjectHosts, ProjectPlace, ProjectRefused } from "@kalfa/os/command";
+ import type { PayingHost, ProjectHost } from "@kalfa/os/node";
+ import type { ProgramVersion } from "@kalfa/os/version";
+@@ -15,6 +16,7 @@ import { Program } from "@kalfa/program";
+ import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
+ import { Context, Effect, Redacted, Result, Schema } from "effect";
+ 
++import { askAgain } from "./AskAgain.ts";
+ import { mergesOf } from "./Merges.ts";
+ import { PlanSource } from "./Plans.ts";
+ import { type Brief, strict, TicketFailure } from "./TicketHistory.ts";
+@@ -127,6 +129,7 @@ export const ticketHosts = (
+   return {
+     admissions: [{ tag: TicketAdmission, admission: tickets.admission }],
+     install: Effect.fnUntraced(function* (place, host) {
++      const limit = yield* AskWait;
+       /** One program's requests, each answered for the people behind it. A crash says nothing about the request, so the job asks again. */
+       const answering = Effect.fnUntraced(function* <B>(path: string, no: (reason: Reason) => B) {
+         // First of all, so a kalfa without the program says so before it reads anything.
+@@ -148,27 +151,33 @@ export const ticketHosts = (
+       const files = yield* answering("tickets/file_ticket", failed);
+       const filing = FileTicket.of({
+         contract: file,
+-        call: ({ args, id }) =>
+-          files(id, ({ bound, delivery }) =>
+-            tickets
+-              .bind({ ...bound, _tag: "file_ticket", args })
+-              .pipe(Effect.flatMap(({ filing }) => filing.call({ args, ...delivery }))),
+-          ),
++        call: askAgain(
++          ({ args, id }) =>
++            files(id, ({ bound, delivery }) =>
++              tickets
++                .bind({ ...bound, _tag: "file_ticket", args })
++                .pipe(Effect.flatMap(({ filing }) => filing.call({ args, ...delivery }))),
++            ),
++          limit,
++        ),
+       });
+       const reads = yield* answering("tickets/read_ticket", failed);
+       const reading = ReadTicket.of({
+         contract: read,
+-        call: ({ args, id }) =>
+-          reads(id, ({ bound, delivery }) =>
+-            tickets
+-              .bind({ ...bound, _tag: "read_ticket", args })
+-              .pipe(Effect.flatMap(({ reading }) => reading.call({ args, ...delivery }))),
+-          ),
++        call: askAgain(
++          ({ args, id }) =>
++            reads(id, ({ bound, delivery }) =>
++              tickets
++                .bind({ ...bound, _tag: "read_ticket", args })
++                .pipe(Effect.flatMap(({ reading }) => reading.call({ args, ...delivery }))),
++            ),
++          limit,
++        ),
+       });
+       const assigns = yield* answering("tickets/assign_ticket", unless(failed("denied")));
+       const assigning = AssignTicket.of({
+         contract: assign,
+-        call: ({ change, id }) => {
++        call: askAgain(({ change, id }) => {
+           const { _tag, ...data } = change;
+           return assigns(
+             id,
+@@ -183,7 +192,7 @@ export const ticketHosts = (
+             }),
+             { _tag, data },
+           );
+-        },
++        }, limit),
+       });
+       const takes = yield* answering(
+         "work/reserve",
+@@ -246,16 +255,19 @@ export const ticketHosts = (
+       const records = yield* answering("tickets/record_evidence", failed);
+       const recording = RecordEvidence.of({
+         contract: record,
+-        call: ({ args, evidence, id }) =>
+-          records(
+-            id,
+-            ({ bound, delivery }) =>
+-              tickets.bindEvidence({ ...bound, _tag: "record_evidence", args, evidence }).pipe(
+-                Effect.provideContext(merges),
+-                Effect.flatMap((bound) => bound.call({ args, evidence, ...delivery })),
+-              ),
+-            { _tag: "record", data: { evidence } },
+-          ),
++        call: askAgain(
++          ({ args, evidence, id }) =>
++            records(
++              id,
++              ({ bound, delivery }) =>
++                tickets.bindEvidence({ ...bound, _tag: "record_evidence", args, evidence }).pipe(
++                  Effect.provideContext(merges),
++                  Effect.flatMap((bound) => bound.call({ args, evidence, ...delivery })),
++                ),
++              { _tag: "record", data: { evidence } },
++            ),
++          limit,
++        ),
+       });
+       return Context.make(FileTicket, filing).pipe(
+         Context.add(ReadTicket, reading),
+diff --git a/fabrikalfa/app/src/Tracker.test-support.ts b/fabrikalfa/app/src/Tracker.test-support.ts
+index 88ec75c..0f1354e 100644
+--- a/fabrikalfa/app/src/Tracker.test-support.ts
++++ b/fabrikalfa/app/src/Tracker.test-support.ts
+@@ -74,8 +74,8 @@ const startFile = Result.getOrThrow(
+ const startRead = Result.getOrThrow(
+   Program.bind({ declaration: read.declaration, implementation: read.implementation }),
+ );
+-/** Ask a provider once. How long it is asked again is a law of the program package. */
+-export const once = Effect.provideService(Program.AskWait, Duration.zero);
++/** These laws call Tracker with no host around it, so nothing asks again here. */
++export const once = <A, E, R>(self: Effect.Effect<A, E, R>) => self;
+ export const world = Effect.fnUntraced(function* (many = true) {
+   const human = yield* author;
+   const senders: readonly [Sender, ...Sender[]] = many
+diff --git a/fabrikalfa/app/src/Work.test-support.ts b/fabrikalfa/app/src/Work.test-support.ts
+index b99657f..9f66ba3 100644
+--- a/fabrikalfa/app/src/Work.test-support.ts
++++ b/fabrikalfa/app/src/Work.test-support.ts
+@@ -5,8 +5,9 @@ import * as unassign from "@kalfa/fabrika/tickets/unassign_ticket";
+ import { EntryId, type Ledger, Revision } from "@kalfa/ledger";
+ import { Journal, Process, Program } from "@kalfa/program";
+ import { ProcessLedger } from "@kalfa/program/ledger";
+-import { Effect, Option, Result, Schema, Stream } from "effect";
++import { Duration, Effect, Option, Result, Schema, Stream } from "effect";
+ 
++import { askAgain } from "./AskAgain.ts";
+ import { key, memory, request, world } from "./Tracker.test-support.ts";
+ 
+ type Brief = typeof brief.Type;
+@@ -194,7 +195,10 @@ export const operations = (
+     return yield* (recover ? Stream.empty : Stream.make(message)).pipe(
+       give(),
+       Stream.runCollect,
+-      Effect.provideService(assign.AssignTicket, assigning),
++      Effect.provideService(assign.AssignTicket, {
++        ...assigning,
++        call: askAgain(assigning.call, Duration.minutes(1)),
++      }),
+     );
+   });
+   const land = (local: string, job: Job, brief: Brief) =>
+diff --git a/kalfa/os/src/Asking.test-support.ts b/kalfa/os/src/Asking.test-support.ts
+new file mode 100644
+index 0000000..1f7feb6
+--- /dev/null
++++ b/kalfa/os/src/Asking.test-support.ts
+@@ -0,0 +1,60 @@
++/** How long a ticket host asks again while the project's record cannot be read. It is the host's own rule: no program and no runner knows it. */
++import { Program } from "@kalfa/program";
++import { ProcessLedger } from "@kalfa/program/ledger";
++import { Clock, Context, Duration, Effect, Random } from "effect";
++
++type Reason = "denied" | "invalid" | "unavailable";
++interface Failed {
++  readonly _tag: "failed";
++  readonly reason: Reason;
++  /** The milliseconds it was asked for, when it was still unavailable at the limit. */
++  readonly waited?: number;
++}
++type Busy = { readonly _tag: "unavailable" };
++type Final<A> = Exclude<A, Busy | { readonly _tag: "failed" }> | Failed;
++
++/**
++ * A provider's call that asks again while the answer is `unavailable`, in either form, up to the limit. The last try comes at the limit
++ * itself. Each try gets the same input. Whoever the step acts for is checked before each try after the first, and a paused job waits there.
++ */
++export const askAgain =
++  <I, A extends { readonly _tag: string }>(
++    call: (input: I) => Effect.Effect<A>,
++    limit: Duration.Duration,
++  ) =>
++  (input: I): Effect.Effect<Final<A>> =>
++    Effect.gen(function* () {
++      const wait = Duration.toMillis(limit);
++      const end = (yield* Clock.currentTimeMillis) + wait;
++      for (let delay = 100; ; delay = Math.min(delay * 1.5, 5000)) {
++        const answer: { readonly _tag: string; readonly reason?: Reason } = yield* call(input);
++        const reason =
++          answer._tag === "unavailable"
++            ? "unavailable"
++            : answer._tag === "failed"
++              ? answer.reason
++              : undefined;
++        if (reason !== "unavailable") return answer as Final<A>;
++        const left = end - (yield* Clock.currentTimeMillis);
++        if (left <= 0) return { _tag: "failed", reason, ...(wait > 0 ? { waited: wait } : {}) };
++        const jittered = Math.round(delay * (yield* Random.nextBetween(0.8, 1.2)));
++        yield* Effect.sleep(Math.min(jittered, left));
++        if (!(yield* ProcessLedger.mayRetry)) return { _tag: "failed", reason: "denied" };
++      }
++    });
++
++/** How long the laws' stand-in host asks. */
++export const AskWait = Context.Reference<Duration.Duration>("test/AskWait", {
++  defaultValue: () => Duration.minutes(1),
++});
++type NotNow = Busy | { readonly _tag: "failed"; readonly reason: Reason };
++/** The two halves together: a host that asks again, and a program that ends by hand on what is left. */
++export const ask = <A extends { readonly _tag: string }>(
++  request: () => Effect.Effect<A>,
++): Effect.Effect<Exclude<A, NotNow>, Program.Refused> =>
++  Effect.gen(function* () {
++    const answer: { readonly _tag: string } = yield* askAgain(request, yield* AskWait)(undefined);
++    if (answer._tag !== "failed") return answer as Exclude<A, NotNow>;
++    const { _tag: _, ...why } = answer as Failed;
++    return yield* new Program.Refused(why);
++  });
+diff --git a/kalfa/os/src/Bindings.test.ts b/kalfa/os/src/Bindings.test.ts
+index 43abb64..c06a484 100644
+--- a/kalfa/os/src/Bindings.test.ts
++++ b/kalfa/os/src/Bindings.test.ts
+@@ -21,6 +21,7 @@ import { TestClock } from "effect/testing";
+ 
+ import { inputs, slots, world } from "./Bindings.test-support.ts";
+ import {
++  AskWait,
+   BindingSettings,
+   BindingWait,
+   type Borrowed,
+@@ -556,7 +557,7 @@ it.effect.prop(
+   { seconds: pick(600) },
+   ({ seconds }) =>
+     Effect.gen(function* () {
+-      expect(Duration.toSeconds(yield* Program.AskWait)).toBe(seconds === 0 ? 60 : seconds);
++      expect(Duration.toSeconds(yield* AskWait)).toBe(seconds === 0 ? 60 : seconds);
+       expect(Duration.toMinutes(yield* BindingWait)).toBe(15);
+     }).pipe(
+       Effect.provide(
+diff --git a/kalfa/os/src/Bindings.ts b/kalfa/os/src/Bindings.ts
+index 40a6bd4..d8c26a4 100644
+--- a/kalfa/os/src/Bindings.ts
++++ b/kalfa/os/src/Bindings.ts
+@@ -407,13 +407,18 @@ export const BindingWait = Context.Reference<Duration.Duration>("@kalfa/os/Bindi
+   defaultValue: () => duration(Option.getOrThrow(wait.default)),
+ });
+ 
++/** How long a host asks its own unavailable service again for a step: the `scripts.ask-wait` setting, whose default this is. */
++export const AskWait = Context.Reference<Duration.Duration>("@kalfa/os/AskWait", {
++  defaultValue: () => duration(Option.getOrThrow(ask.default)),
++});
++
+ /** The `scripts.binding-wait` and `scripts.ask-wait` settings: their group, and the layer that gives them to `BindingWait` and `AskWait`. */
+ export const BindingSettings = {
+   group,
+   layer: Layer.effectContext(
+     Effect.map(group, (values) =>
+       Context.make(BindingWait, duration(values.bindingWait)).pipe(
+-        Context.add(Program.AskWait, duration(values.askWait)),
++        Context.add(AskWait, duration(values.askWait)),
+       ),
+     ),
+   ),
+diff --git a/kalfa/os/src/OpenFirst.integration.test.ts b/kalfa/os/src/OpenFirst.integration.test.ts
+index aea5df1..9b57084 100644
+--- a/kalfa/os/src/OpenFirst.integration.test.ts
++++ b/kalfa/os/src/OpenFirst.integration.test.ts
+@@ -10,6 +10,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
+ import { runsFor } from "@kalfa/quality/vitest";
+ import { Arbitrary, Context, Effect, Option, Schedule, Schema, Stream } from "effect";
+ 
++import { ask } from "./Asking.test-support.ts";
+ import { status } from "./Fabsh.test-support.ts";
+ import { SendDoor } from "./index.ts";
+ import { dispatch, host as project, personalDoor, receiver, start } from "./MiniReceiver.ts";
+@@ -82,7 +83,7 @@ for (const by of ["ask", "retryWhile", "deferred"] as const)
+             Program.inputs(Schema.Union([Schema.Int, later.answer]), function* (input) {
+               if (typeof input !== "number") return;
+               if (by === "deferred") yield* later(input);
+-              else if (by === "ask") yield* Program.ask(() => host.call);
++              else if (by === "ask") yield* ask(() => host.call);
+               else yield* Program.retryWhile(() => host.call, busy);
+               done.push(input);
+             }),
+diff --git a/kalfa/os/src/Requests.test-support.ts b/kalfa/os/src/Requests.test-support.ts
+index 69086ee..bcd12a6 100644
+--- a/kalfa/os/src/Requests.test-support.ts
++++ b/kalfa/os/src/Requests.test-support.ts
+@@ -4,6 +4,7 @@ import { Process, Program, State } from "@kalfa/program";
+ import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
+ import { Clock, Context, Duration, Effect, Layer, Option, Result, Schema } from "effect";
+ 
++import { ask } from "./Asking.test-support.ts";
+ import { connect } from "./Connection.ts";
+ import { at as before } from "./Follow.test-support.ts";
+ import { projectHost } from "./Gateway.ts";
+@@ -144,8 +145,7 @@ export const waiting = Effect.fnUntraced(function* (draw: Parameters<typeof lab>
+         inputs: {
+           told: (now) => Now.set(now),
+           answer: () => Program.emit(declaration, "answered", {}),
+-          refuse: () =>
+-            Program.ask(() => Effect.succeed({ _tag: "failed", reason: "denied" } as const)),
++          refuse: () => ask(() => Effect.succeed({ _tag: "failed", reason: "denied" } as const)),
+           crash: () => Effect.die(new Error(sentinel)),
+         },
+         outputs: () =>
+diff --git a/kalfa/os/src/RoomFlow.test-support.ts b/kalfa/os/src/RoomFlow.test-support.ts
+index 83eaf3f..2861ed1 100644
+--- a/kalfa/os/src/RoomFlow.test-support.ts
++++ b/kalfa/os/src/RoomFlow.test-support.ts
+@@ -15,6 +15,7 @@ import {
+   Stream,
+ } from "effect";
+ 
++import { ask } from "./Asking.test-support.ts";
+ import { RoomPublication } from "./ExportRows.ts";
+ import { none, bare } from "./Given.test-support.ts";
+ import { type Fabsh, SendDoor } from "./index.ts";
+@@ -125,8 +126,7 @@ export const programFor = Effect.fnUntraced(function* (
+         }),
+       finish: () => runtime.Process.finish,
+       crash: () => Effect.die("crashed"),
+-      refuse: () =>
+-        runtime.Program.ask(() => Effect.succeed({ _tag: "failed", reason: "denied" } as const)),
++      refuse: () => ask(() => Effect.succeed({ _tag: "failed", reason: "denied" } as const)),
+       verify: (_, { args }) =>
+         Effect.gen(function* () {
+           yield* runtime.Program.emit(declaration, "progress", {});
+diff --git a/kalfa/program/src/Asking.test-support.ts b/kalfa/program/src/Asking.test-support.ts
+new file mode 100644
+index 0000000..d0fcd09
+--- /dev/null
++++ b/kalfa/program/src/Asking.test-support.ts
+@@ -0,0 +1,61 @@
++/** How long a ticket host asks again while the project's record cannot be read. It is the host's own rule: no program and no runner knows it. */
++import { Clock, Context, Duration, Effect, Random } from "effect";
++
++import { Program } from "./index.ts";
++import { ProcessLedger } from "./ledger.ts";
++
++type Reason = "denied" | "invalid" | "unavailable";
++interface Failed {
++  readonly _tag: "failed";
++  readonly reason: Reason;
++  /** The milliseconds it was asked for, when it was still unavailable at the limit. */
++  readonly waited?: number;
++}
++type Busy = { readonly _tag: "unavailable" };
++type Final<A> = Exclude<A, Busy | { readonly _tag: "failed" }> | Failed;
++
++/**
++ * A provider's call that asks again while the answer is `unavailable`, in either form, up to the limit. The last try comes at the limit
++ * itself. Each try gets the same input. Whoever the step acts for is checked before each try after the first, and a paused job waits there.
++ */
++export const askAgain =
++  <I, A extends { readonly _tag: string }>(
++    call: (input: I) => Effect.Effect<A>,
++    limit: Duration.Duration,
++  ) =>
++  (input: I): Effect.Effect<Final<A>> =>
++    Effect.gen(function* () {
++      const wait = Duration.toMillis(limit);
++      const end = (yield* Clock.currentTimeMillis) + wait;
++      for (let delay = 100; ; delay = Math.min(delay * 1.5, 5000)) {
++        const answer: { readonly _tag: string; readonly reason?: Reason } = yield* call(input);
++        const reason =
++          answer._tag === "unavailable"
++            ? "unavailable"
++            : answer._tag === "failed"
++              ? answer.reason
++              : undefined;
++        if (reason !== "unavailable") return answer as Final<A>;
++        const left = end - (yield* Clock.currentTimeMillis);
++        if (left <= 0) return { _tag: "failed", reason, ...(wait > 0 ? { waited: wait } : {}) };
++        const jittered = Math.round(delay * (yield* Random.nextBetween(0.8, 1.2)));
++        yield* Effect.sleep(Math.min(jittered, left));
++        if (!(yield* ProcessLedger.mayRetry)) return { _tag: "failed", reason: "denied" };
++      }
++    });
++
++/** How long the laws' stand-in host asks. */
++export const AskWait = Context.Reference<Duration.Duration>("test/AskWait", {
++  defaultValue: () => Duration.minutes(1),
++});
++type NotNow = Busy | { readonly _tag: "failed"; readonly reason: Reason };
++/** The two halves together: a host that asks again, and a program that ends by hand on what is left. */
++export const ask = <A extends { readonly _tag: string }>(
++  request: () => Effect.Effect<A>,
++): Effect.Effect<Exclude<A, NotNow>, Program.Refused> =>
++  Effect.gen(function* () {
++    const answer: { readonly _tag: string } = yield* askAgain(request, yield* AskWait)(undefined);
++    if (answer._tag !== "failed") return answer as Exclude<A, NotNow>;
++    const { _tag: _, ...why } = answer as Failed;
++    return yield* new Program.Refused(why);
++  });
+diff --git a/kalfa/program/src/Package.test.ts b/kalfa/program/src/Package.test.ts
+index fc5caf9..b2baf18 100644
+--- a/kalfa/program/src/Package.test.ts
++++ b/kalfa/program/src/Package.test.ts
+@@ -82,7 +82,6 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
+     "Program has its declaration, callable, delivery, room words and time names",
+   ).toEqual([
+     "ActorName",
+-    "AskWait",
+     "Clock",
+     "CommitId",
+     "CommitIds",
+@@ -101,7 +100,6 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
+     "Schema",
+     "Service",
+     "Step",
+-    "ask",
+     "bind",
+     "binding",
+     "deliver",
+diff --git a/kalfa/program/src/ProcessLedger.fault.test.ts b/kalfa/program/src/ProcessLedger.fault.test.ts
+index 308b351..397c748 100644
+--- a/kalfa/program/src/ProcessLedger.fault.test.ts
++++ b/kalfa/program/src/ProcessLedger.fault.test.ts
+@@ -26,6 +26,7 @@ import {
+ } from "effect";
+ import { TestClock } from "effect/testing";
+ 
++import { ask as askHost } from "./Asking.test-support.ts";
+ import { check } from "./InboxLedger.test-support.ts";
+ import { Process, Program, State, Tool } from "./index.ts";
+ import type { Guard } from "./internal/guard.ts";
+@@ -421,7 +422,7 @@ for (const [at, trouble] of [
+         const program = Program.make("asks").pipe(
+           Program.inputs(Schema.Int, () =>
+             at === "a later try by `Program.ask`"
+-              ? Program.ask(() =>
++              ? askHost(() =>
+                   Effect.sync(() => {
+                     tries += 1;
+                     return { _tag: "unavailable" as const };
+diff --git a/kalfa/program/src/ProcessLedger.given.test.ts b/kalfa/program/src/ProcessLedger.given.test.ts
+index 2fb6f20..5813e38 100644
+--- a/kalfa/program/src/ProcessLedger.given.test.ts
++++ b/kalfa/program/src/ProcessLedger.given.test.ts
+@@ -124,7 +124,6 @@ interface Look {
+   readonly at: "init" | "step" | "output";
+   readonly keys: readonly string[];
+   readonly values: readonly unknown[];
+-  readonly wait: number;
+   readonly word?: unknown;
+   readonly recipient: unknown;
+   readonly build: unknown;
+@@ -146,7 +145,6 @@ const world = (
+   const looked = (who: string, at: Look["at"], word?: unknown) =>
+     Effect.contextWith((context: Context.Context<never>) =>
+       Effect.gen(function* () {
+-        const wait = yield* Program.AskWait;
+         const recipient = yield* ProcessLedger.Recipient;
+         const build = yield* ProcessLedger.writerBuild;
+         const { mapUnsafe } = context;
+@@ -155,7 +153,6 @@ const world = (
+           at,
+           keys: [...mapUnsafe.keys()].sort(),
+           values: keys.flatMap((key) => mapUnsafe.get(tags[key].key) ?? []),
+-          wait: Duration.toMillis(wait),
+           word,
+           recipient,
+           build,
+@@ -365,7 +362,6 @@ it.effect.prop(
+   { one: held, two: held, kid: held, opener: held, caller: held },
+   ({ one, two, kid, opener, caller }) =>
+     Effect.gen(function* () {
+-      const settings = (wait: number) => Context.make(Program.AskWait, Duration.millis(wait));
+       const answers = (w: ReturnType<typeof world>) => (program: object) =>
+         program === w.programs.one
+           ? from("one", one)
+@@ -376,8 +372,8 @@ it.effect.prop(
+       const w = world();
+       const { stage, builds } = yield* everyWay(
+         w,
+-        Context.merge(from("opener", opener), settings(7)),
+-        Context.merge(from("caller", caller), settings(9)),
++        from("opener", opener),
++        from("caller", caller),
+         answers(w),
+       );
+       // A host stamps each row with the build that wrote it.
+@@ -385,25 +381,17 @@ it.effect.prop(
+       // The same work where nobody holds anything of their own shows the runtime's parts.
+       const none = { a: false, b: false, c: false, d: false };
+       const bare = world();
+-      yield* everyWay(bare, settings(7), Context.empty(), () => Context.empty());
++      yield* everyWay(bare, Context.empty(), Context.empty(), () => Context.empty());
+       const parts = (at: Look["at"]) => bare.looks.find((look) => look.at === at)!.keys;
+-      for (const key of [
+-        Journal.key,
+-        Supervisor.key,
+-        Process.key,
+-        Clock.Clock.key,
+-        Program.AskWait.key,
+-      ])
++      for (const key of [Journal.key, Supervisor.key, Process.key, Clock.Clock.key])
+         expect(parts("step")).toContain(key);
+       expect(from("one", none).mapUnsafe.size).toBe(0);
+-      for (const { who, at, keys: found, values, wait } of w.looks) {
++      for (const { who, at, keys: found, values } of w.looks) {
+         const own = drawn[who as keyof typeof drawn];
+         expect(values, who + " " + at).toEqual(said(who, own));
+         expect(found, who + " " + at).toEqual(
+           [...parts(at), ...keys.filter((key) => own[key]).map((key) => tags[key].key)].sort(),
+         );
+-        // A setting is as it was when the registry opened.
+-        expect(wait).toBe(7);
+       }
+       expect(new Set(w.ends.map(({ who, at }) => who + " " + at))).toEqual(
+         new Set(w.looks.map((look) => look.who + " " + look.at)),
+@@ -603,7 +591,6 @@ it.effect.prop(
+             Context.make(Process, service),
+             Context.make(Journal, yield* Journal),
+             Context.make(Supervisor, yield* Supervisor),
+-            Context.make(Program.AskWait, Duration.millis(1)),
+             Context.make(ProcessLedger.Recipient, id),
+             Context.make(Writer, "1"),
+             Context.make(EndOwner, () => Effect.void),
+@@ -631,7 +618,6 @@ it.effect.prop(
+             Process,
+             Journal,
+             Supervisor,
+-            Program.AskWait,
+             ProcessLedger.Recipient,
+             Writer,
+             EndOwner,
+diff --git a/kalfa/program/src/ProcessLedger.openFirst.test.ts b/kalfa/program/src/ProcessLedger.openFirst.test.ts
+index 60a11a3..9f11e8c 100644
+--- a/kalfa/program/src/ProcessLedger.openFirst.test.ts
++++ b/kalfa/program/src/ProcessLedger.openFirst.test.ts
+@@ -20,6 +20,7 @@ import {
+ } from "effect";
+ import { TestClock } from "effect/testing";
+ 
++import { ask } from "./Asking.test-support.ts";
+ import { Program, State, Tool } from "./index.ts";
+ import type { Guard } from "./internal/guard.ts";
+ import { ProcessLedger } from "./ledger.ts";
+@@ -102,7 +103,7 @@ const desk = ({ by, host, at }: Wait, supervised = false) => {
+   });
+   const asks = (from: string) =>
+     (by === "ask"
+-      ? Program.ask(() => answered(from))
++      ? ask(() => answered(from))
+       : Program.retryWhile(() => answered(from), isBusy)
+     ).pipe(
+       Effect.tapError((error) => Effect.sync(() => refused.push(error))),
+diff --git a/kalfa/program/src/ProcessLedger.ts b/kalfa/program/src/ProcessLedger.ts
+index 72b8f37..2f59114 100644
+--- a/kalfa/program/src/ProcessLedger.ts
++++ b/kalfa/program/src/ProcessLedger.ts
+@@ -321,6 +321,8 @@ export const acting = Effect.contextWith((context: Context.Context<never>) =>
+   }),
+ );
+ export { deny } from "./internal/guard.ts";
++/** For a host that asks again by itself: whether the sender this step acts for may still ask. It waits while the job is paused. */
++export { mayRetry } from "./internal/tool.ts";
+ /**
+  * End the process that started the running one, for this reason, as a defect of it: a script, from inside a call of its step. A stop, a kill
+  * or an end that came first keeps its own reason. With no reason, only wait for the end that is already coming. The caller never goes on.
+diff --git a/kalfa/program/src/Program.ts b/kalfa/program/src/Program.ts
+index f2914e4..3d3ab13 100644
+--- a/kalfa/program/src/Program.ts
++++ b/kalfa/program/src/Program.ts
+@@ -150,7 +150,7 @@ export const retryWhile = <A, B extends A>(
+ 
+ export { Clock, DateTime, Duration } from "effect";
+ export { emit } from "./internal/step.ts";
+-export { ask, AskWait, Refused } from "./internal/refused.ts";
++export { Refused } from "./internal/refused.ts";
+ export { refusal } from "./internal/schemas.ts";
+ export { Service } from "effect/Context";
+ export { Follow, FollowReply, FollowRequest } from "./internal/observation.ts";
+diff --git a/kalfa/program/src/Refused.test.ts b/kalfa/program/src/Refused.test.ts
+index cfeb393..f3815a3 100644
+--- a/kalfa/program/src/Refused.test.ts
++++ b/kalfa/program/src/Refused.test.ts
+@@ -3,6 +3,7 @@ import { expect, expectTypeOf, it } from "@effect/vitest";
+ import { Context, Duration, Effect, Exit, Fiber, Result, Schema } from "effect";
+ import { TestClock } from "effect/testing";
+ 
++import { ask, AskWait } from "./Asking.test-support.ts";
+ import { Program, State, Tool } from "./index.ts";
+ import { Guard } from "./internal/guard.ts";
+ import { memoryText } from "./internal/journal.ts";
+@@ -170,7 +171,7 @@ it.effect.prop(
+         end === "found" ? { _tag: "found", n: 1 } : { _tag: "failed", reason: end };
+       const at: number[] = [];
+       const start = yield* Effect.clockWith((clock) => clock.currentTimeMillis);
+-      const asked = yield* Program.ask(() =>
++      const asked = yield* ask(() =>
+         Effect.clockWith((clock) => clock.currentTimeMillis).pipe(
+           Effect.map((now): Asked => {
+             at.push(now - start);
+@@ -178,7 +179,7 @@ it.effect.prop(
+           }),
+         ),
+       ).pipe(
+-        Effect.provideService(Program.AskWait, Duration.seconds(limit)),
++        Effect.provideService(AskWait, Duration.seconds(limit)),
+         Effect.result,
+         Effect.forkChild,
+       );
+@@ -201,12 +202,10 @@ it.effect.prop(
+ 
+ it.effect("RF4 with no wait a provider is asked once, and the limit is one minute by default", () =>
+   Effect.gen(function* () {
+-    expect(Duration.toSeconds(yield* Program.AskWait)).toBe(60);
++    expect(Duration.toSeconds(yield* AskWait)).toBe(60);
+     let calls = 0;
+-    const once = Program.ask(() => Effect.sync((): Asked => (calls++, { _tag: "unavailable" })));
+-    const failed = yield* Effect.flip(
+-      once.pipe(Effect.provideService(Program.AskWait, Duration.zero)),
+-    );
++    const once = ask(() => Effect.sync((): Asked => (calls++, { _tag: "unavailable" })));
++    const failed = yield* Effect.flip(once.pipe(Effect.provideService(AskWait, Duration.zero)));
+     expect(failed.reason).toBe("unavailable");
+     expect(calls).toBe(1);
+   }),
+@@ -220,7 +219,7 @@ it.effect.prop(
+     Effect.gen(function* () {
+       let calls = 0;
+       let checks = 0;
+-      const asked = yield* Program.ask(() =>
++      const asked = yield* ask(() =>
+         Effect.sync((): Asked => (calls++, { _tag: "failed", reason: "unavailable" })),
+       ).pipe(
+         Effect.provideService(Guard, {
+@@ -255,9 +254,9 @@ it.effect.prop(
+         success: Schema.Null,
+         error: Program.Refused,
+         execute: () =>
+-          Program.ask(() => Effect.sync((): Asked => (calls++, { _tag: "failed", reason }))).pipe(
++          ask(() => Effect.sync((): Asked => (calls++, { _tag: "failed", reason }))).pipe(
+             Effect.as(null),
+-            Effect.provideService(Program.AskWait, Duration.zero),
++            Effect.provideService(AskWait, Duration.zero),
+           ),
+       });
+       const program = made("once", (value) => lookUp(value) as Fail);
+@@ -281,8 +280,8 @@ it.effect.prop(
+   ({ n, reason }) =>
+     Effect.gen(function* () {
+       const opened = yield* placeIn(memoryText(), "journal/asker");
+-      const refused = Program.ask(() => Effect.succeed<Asked>({ _tag: "failed", reason })).pipe(
+-        Effect.provideService(Program.AskWait, Duration.zero),
++      const refused = ask(() => Effect.succeed<Asked>({ _tag: "failed", reason })).pipe(
++        Effect.provideService(AskWait, Duration.zero),
+       );
+       const caught = made("once", () =>
+         Effect.asVoid(Effect.catchTag(refused, "Refused", () => Effect.void)),
+@@ -301,7 +300,7 @@ it.effect.prop(
+ 
+ it("RF5 type: a refusal left in the answer does not fit the program's results, and `ask` takes it out", () => {
+   class Host extends Context.Service<Host, { readonly call: Effect.Effect<Asked> }>()("test/H") {}
+-  const asked = Effect.flatMap(Host, (host) => Program.ask(() => host.call));
++  const asked = Effect.flatMap(Host, (host) => ask(() => host.call));
+   expectTypeOf(asked).toEqualTypeOf<
+     Effect.Effect<{ readonly _tag: "found"; readonly n: number }, Program.Refused, Host>
+   >();
+diff --git a/kalfa/program/src/cloudflare/Registered.supervision.test.ts b/kalfa/program/src/cloudflare/Registered.supervision.test.ts
+index 8671cab..e94ae25 100644
+--- a/kalfa/program/src/cloudflare/Registered.supervision.test.ts
++++ b/kalfa/program/src/cloudflare/Registered.supervision.test.ts
+@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest";
+ import { EntryId, RemoteLedger } from "@kalfa/ledger";
+ import { Arbitrary, Clock, Effect, Layer, Result, Schedule, Schema } from "effect";
+ 
++import { ask } from "../Asking.test-support.ts";
+ import { admittingLedger } from "../InboxLedger.test-support.ts";
+ import { Journal, Process, Program, State, Tool } from "../index.ts";
+ import { JournalLedger } from "../ledger.ts";
+@@ -90,7 +91,7 @@ const world = Effect.fnUntraced(function* (
+           Effect.gen(function* () {
+             calls.push((yield* Program.Step).id);
+             if (control.die) return yield* Effect.die(new RangeError("crash"));
+-            yield* Program.ask(() =>
++            yield* ask(() =>
+               Effect.succeed<{ _tag: "found" } | { _tag: "failed"; reason: "denied" }>({
+                 _tag: "failed",
+                 reason: "denied",
+diff --git a/kalfa/program/src/internal/given.ts b/kalfa/program/src/internal/given.ts
+index 99ffd36..b68a7fb 100644
+--- a/kalfa/program/src/internal/given.ts
++++ b/kalfa/program/src/internal/given.ts
+@@ -5,7 +5,6 @@ import * as Tracer from "effect/Tracer";
+ import { Journal } from "../Journal.ts";
+ import { Supervisor } from "../Supervisor.ts";
+ import { Guard } from "./guard.ts";
+-import { AskWait } from "./refused.ts";
+ import type { Installation } from "./registry.ts";
+ import { EndOwner, Recipient, Writer } from "./self.ts";
+ import { withoutStep } from "./step.ts";
+@@ -20,7 +19,6 @@ export const runtimeOf: (opened: Services) => Services = Context.pick(
+   Journal,
+   Supervisor,
+   Scope.Scope,
+-  AskWait,
+   Clock.Clock,
+   Console.Console,
+   ErrorReporter.CurrentErrorReporters,
+@@ -68,7 +66,6 @@ export const startsFrom = (
+  */
+ export const readsWith = (installation: Installation, runtime: Services, program: object) =>
+   Context.omit(
+-    AskWait,
+     EndOwner,
+     Guard,
+     Journal,
+diff --git a/kalfa/program/src/internal/machine.ts b/kalfa/program/src/internal/machine.ts
+index 68925c7..f062873 100644
+--- a/kalfa/program/src/internal/machine.ts
++++ b/kalfa/program/src/internal/machine.ts
+@@ -156,7 +156,7 @@ const Ended = Schema.Struct({
+   timers: Schema.optionalKey(Changes),
+   finish: Schema.optionalKey(Schema.Literal(true)),
+   replayed: Schema.optionalKey(Schema.Literal(true)),
+-  /** `Program.ask` was refused and ended the program. The reason is for whoever asked, and never an event. */
++  /** `Program.Refused` ended the program. The reason is for whoever asked, and never an event. */
+   refused: Schema.optionalKey(Private),
+ });
+ 
+diff --git a/kalfa/program/src/internal/process.ts b/kalfa/program/src/internal/process.ts
+index 9123dcd..d6ada76 100644
+--- a/kalfa/program/src/internal/process.ts
++++ b/kalfa/program/src/internal/process.ts
+@@ -437,7 +437,7 @@ export const bootLife = (
+               const heard = ErrorReporter.report(exit.cause).pipe(
+                 Effect.provideService(Step, delivery),
+               );
+-              // `Program.ask` asks for this ending, in a program that has one answer to give. The end and the reason are one record, and none
++              // `Program.Refused` asks for this ending, in a program that has one answer to give. The end and the reason are one record, and none
+               // of the step's writes, timers or events is in it. Any other typed error leaves the process open.
+               const refusal = refusalIn(exit.cause);
+               if (Option.isSome(refusal) && !names.flow && answersOnce(parts.declaration))
+diff --git a/kalfa/program/src/internal/refused.ts b/kalfa/program/src/internal/refused.ts
+index cc8a649..a022d8d 100644
+--- a/kalfa/program/src/internal/refused.ts
++++ b/kalfa/program/src/internal/refused.ts
+@@ -1,11 +1,10 @@
+-import { Cause, Clock, Context, Duration, Effect, Option, Random, Schema } from "effect";
++import { Cause, Option, Schema } from "effect";
+ 
+-import { Private, type Reason, refusal } from "./schemas.ts";
+-import { mayRetry } from "./tool.ts";
++import { Private, refusal } from "./schemas.ts";
+ 
+ /**
+- * The ending `ask` asks for when a provider refuses. The runner ends a program that answers once on it: others read only that it ended, and
+- * the reason goes to whoever asked. Every other typed error leaves its process open.
++ * The ending a program asks for when its provider refuses. The runner ends a program that answers once on it: others read only that it ended,
++ * and the reason goes to whoever asked. Every other typed error leaves its process open.
+  */
+ export class Refused extends Schema.TaggedError<Refused>()("Refused", {
+   ...refusal,
+@@ -19,41 +18,3 @@ export const refusalIn = (cause: Cause.Cause<unknown>): Option.Option<Private> =
+     Option.filter(Cause.findErrorOption(cause), (error) => error instanceof Refused),
+     ({ reason, waited }) => ({ reason, ...(waited === undefined ? {} : { waited }) }),
+   );
+-
+-/** How long `ask` asks an unavailable provider again: one minute. */
+-export const AskWait = Context.Reference<Duration.Duration>("@kalfa/program/AskWait", {
+-  defaultValue: () => Duration.minutes(1),
+-});
+-
+-type NotNow =
+-  | { readonly _tag: "unavailable" }
+-  | { readonly _tag: "failed"; readonly reason: Reason };
+-const isNotNow = Schema.is(
+-  Schema.Union([Schema.TaggedStruct("unavailable", {}), Schema.TaggedStruct("failed", refusal)]),
+-);
+-
+-/**
+- * Asks a provider for its answer, and again while it is `unavailable`, for as long as `AskWait` says. The last try comes at the limit itself.
+- * Each try is the same request, with the same delivery id. Access is checked before each one after the first. A refusal, and a provider that is
+- * still unavailable at the limit, fail with `Refused`, so what comes out is one of the program's own results.
+- *
+- * @category combinators
+- */
+-export const ask = <A extends { readonly _tag: string }, E, R>(
+-  request: () => Effect.Effect<A, E, R>,
+-): Effect.Effect<Exclude<A, NotNow>, E | Refused, R> =>
+-  Effect.gen(function* () {
+-    const limit = Duration.toMillis(yield* AskWait);
+-    const end = (yield* Clock.currentTimeMillis) + limit;
+-    for (let delay = 100; ; delay = Math.min(delay * 1.5, 5000)) {
+-      const answer = yield* request();
+-      if (!isNotNow(answer)) return answer as Exclude<A, NotNow>;
+-      const reason = answer._tag === "failed" ? answer.reason : answer._tag;
+-      const left = end - (yield* Clock.currentTimeMillis);
+-      if (reason !== "unavailable") return yield* new Refused({ reason });
+-      if (left <= 0) return yield* new Refused({ reason, ...(limit > 0 ? { waited: limit } : {}) });
+-      const jittered = Math.round(delay * (yield* Random.nextBetween(0.8, 1.2)));
+-      yield* Effect.sleep(Math.min(jittered, left));
+-      if (!(yield* mayRetry)) return yield* new Refused({ reason: "denied" });
+-    }
+-  });

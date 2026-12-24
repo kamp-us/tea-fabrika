@@ -1,6 +1,7 @@
 # Ask probe, step 1: who asks, and what is promised
 
-Read at main `05b32921d219677aef36429b48c27d032dfe6cfe`. No product file is changed on this branch.
+Read at main `05b32921d219677aef36429b48c27d032dfe6cfe`. No product file is changed on this branch. Corrected after the prototype ran: the first
+version missed the OS as a reader of the reason, the laws of the openings, and G24 and G25.
 
 ## Callers
 
@@ -12,7 +13,9 @@ Read at main `05b32921d219677aef36429b48c27d032dfe6cfe`. No product file is chan
 | `Program.AskWait` | `kalfa/os/src/Bindings.ts` gives it the `scripts.ask-wait` setting. No app opens that layer yet (4009) |
 | `Program.refusal`, a field of a contract | the six above, and `pending_updates` |
 
-All paths are under `.kalfa/packs/fabrika/`. `unassign_ticket`, `reserve`, `check_plan` and `verify_landing` use `Program.retryWhile`
+All program paths are under `.kalfa/packs/fabrika/`. The laws also use `ask` in made-up programs: in `kalfa/program/src` the tests `Refused`,
+`ProcessLedger.openFirst`, `ProcessLedger.fault`, `ProcessLedger.given` and `cloudflare/Registered.supervision`, and in `kalfa/os/src` the
+test `OpenFirst.integration` and the supports `Requests` and `RoomFlow`. `unassign_ticket`, `reserve`, `check_plan` and `verify_landing` use `Program.retryWhile`
 instead, which has no end (4327).
 
 ## What the runner knows of it today
@@ -25,6 +28,7 @@ instead, which has no end (4327).
 | `cloudflare/internal/runner.ts` | writes such an end to the output stream as refused |
 | `internal/given.ts` | hands `AskWait` from the host to each process, and hides it from a reader of outputs |
 | `internal/tool.ts`, `mayRetry` | asks the host's guard whether the sender may still ask, and waits while the job is paused. `ask` and `retryWhile` use it. It is not public |
+| `kalfa/os/src/SendResult.ts`, outside the runner | reads `reason` and `waited` by name, and turns them into the sentence the sender reads. `SendExport.ts` uses it too |
 
 ## The guarantees
 
@@ -48,13 +52,15 @@ instead, which has no end (4327).
 | G14 | A program that catches the refusal goes on with its writes | RF7 |
 | G15 | Types: a refusal left in the answer does not fit the program's results | RF5 |
 | G16 | Only a program that answers once uses `ask`, and each such program ends on every answer of its contract | AN2, AN1 |
-| G17 | A program with an event that is not final, with none, or a script goes on after a refusal | RF1. A script: E29 |
+| G17 | A program with an event that is not final, with none, or a script goes on after a refusal | RF1, S7 (`ProcessLedger.publications`). A script whose own step fails this way: no law |
 | G18 | The refusal is still reported once to Effect's `ErrorReporter` | RF1 |
 | G19 | On Cloudflare a refused step cut before its output was written is told as refused, never as an answer | C8 (`Registered.recovery`), A15 |
 | G20 | A provider that acted before its reply was saved is asked again with the same delivery id, so it can answer from its record | R4 and R5 in the app. In `kalfa/program`: no law |
-| G21 | A restart of the process starts the minute again | written in the docs, no law |
+| G21 | A restart of the process starts the minute again | O3 (`ProcessLedger.openFirst`): after up to three closings the minute is whole again |
 | G22 | An old journal, with no `refused` field, reads as before | written in 4331, no law |
 | G23 | A hidden ticket and a missing one read the same | R5. It is the provider's, and `ask` has no part in it |
+| G24 | A project opens without waiting for a long ask. The ask gives up after that opening, once, in an init too. A stop ends it | O3, O4, OF1 |
+| G25 | When the host cannot check a later try, that is the host's trouble: no end is saved | DE10 (`ProcessLedger.fault`) |
 
 ## First check
 

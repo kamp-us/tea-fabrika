@@ -1,0 +1,770 @@
+diff --git a/.kalfa/packs/fabrika/answers.test.ts b/.kalfa/packs/fabrika/answers.test.ts
+index 8c08269..e92e49c 100644
+--- a/.kalfa/packs/fabrika/answers.test.ts
++++ b/.kalfa/packs/fabrika/answers.test.ts
+@@ -35,7 +35,7 @@ it.effect("AN2 only a program that answers once uses `Program.ask`", () =>
+     for (const [path, load] of Object.entries(modules)) {
+       const { declaration } = yield* Effect.promise(load);
+       const text = yield* Effect.promise(texts[path]!);
+-      if (!text.includes("new Program.Refused")) continue;
++      if (!text.includes("new Refused(")) continue;
+       asking.push(declaration.name);
+       expect(new Set(finalsOf(declaration)), path).toEqual(new Set([true]));
+     }
+diff --git a/.kalfa/packs/fabrika/tickets/assign_ticket.fab.ts b/.kalfa/packs/fabrika/tickets/assign_ticket.fab.ts
+index 95fc1a5..3050ab6 100644
+--- a/.kalfa/packs/fabrika/tickets/assign_ticket.fab.ts
++++ b/.kalfa/packs/fabrika/tickets/assign_ticket.fab.ts
+@@ -1,6 +1,12 @@
+ import { Program, State, Tool } from "@kalfa/program";
+ 
+ const { Schema } = Program;
++/** Why a provider gave no answer. As an error it ends the program, and only whoever asked reads it. */
++const refusal = {
++  reason: Schema.Literals(["denied", "invalid", "unavailable"]),
++  waited: Schema.optionalKey(Schema.Finite),
++};
++class Refused extends Schema.TaggedError<Refused>()("Refused", refusal, { final: true }) {}
+ const Positive = Program.PositiveInt;
+ const Words = Program.NonBlankString;
+ const target = { ticket: Positive, criterion: Positive, opening: Positive };
+@@ -131,7 +137,7 @@ export const assign = {
+     ...results,
+     landing: { answer: landing },
+     unavailable: {},
+-    failed: { ...Program.refusal, waited: Schema.optionalKey(Schema.Finite) },
++    failed: refusal,
+   }),
+ } as const;
+ export class AssignTicket extends Program.Service<AssignTicket, Program.Provider<typeof assign>>()(
+@@ -140,16 +146,15 @@ export class AssignTicket extends Program.Service<AssignTicket, Program.Provider
+ const call = Tool.make(assign.operation, {
+   parameters: assign.input,
+   success: Schema.TaggedUnion({ ...results, landing: { answer: landing } }),
+-  error: Program.Refused,
++  error: Refused,
+   execute: (input) =>
+     Program.gen(function* () {
+       const provider = yield* AssignTicket;
+       const result = yield* provider.call(input);
+-      if (result._tag === "unavailable")
+-        return yield* new Program.Refused({ reason: "unavailable" });
++      if (result._tag === "unavailable") return yield* new Refused({ reason: "unavailable" });
+       if (result._tag === "failed") {
+         const { _tag: _, ...why } = result;
+-        return yield* new Program.Refused(why);
++        return yield* new Refused(why);
+       }
+       return result;
+     }),
+diff --git a/.kalfa/packs/fabrika/tickets/drop_criterion.fab.ts b/.kalfa/packs/fabrika/tickets/drop_criterion.fab.ts
+index 40949b9..8aec3ea 100644
+--- a/.kalfa/packs/fabrika/tickets/drop_criterion.fab.ts
++++ b/.kalfa/packs/fabrika/tickets/drop_criterion.fab.ts
+@@ -1,6 +1,12 @@
+ import { Program, State } from "@kalfa/program";
+ 
+ const { Schema } = Program;
++/** Why a provider gave no answer. As an error it ends the program, and only whoever asked reads it. */
++const refusal = {
++  reason: Schema.Literals(["denied", "invalid", "unavailable"]),
++  waited: Schema.optionalKey(Schema.Finite),
++};
++class Refused extends Schema.TaggedError<Refused>()("Refused", refusal, { final: true }) {}
+ const Positive = Schema.Int.check(Schema.isGreaterThan(0));
+ const Words = Schema.String.check(Schema.isPattern(/\S/u));
+ const target = { ticket: Positive, criterion: Positive, opening: Positive };
+@@ -76,7 +82,7 @@ export const drop = {
+   }),
+   answer: Schema.TaggedUnion({
+     ...results,
+-    failed: { ...Program.refusal, waited: Schema.optionalKey(Schema.Finite) },
++    failed: refusal,
+   }),
+ } as const;
+ export class DropCriterion extends Program.Service<DropCriterion, Program.Provider<typeof drop>>()(
+@@ -104,7 +110,7 @@ export const implementation = Program.implement(declaration, {
+         const result = yield* host.call({ args, id, metadata });
+         if (result._tag === "failed") {
+           const { _tag: _, ...why } = result;
+-          return yield* new Program.Refused(why);
++          return yield* new Refused(why);
+         }
+         yield* latest.set(result);
+         yield* Answer.match(result, {
+diff --git a/.kalfa/packs/fabrika/tickets/file_ticket.fab.ts b/.kalfa/packs/fabrika/tickets/file_ticket.fab.ts
+index feb96e7..73b4a93 100644
+--- a/.kalfa/packs/fabrika/tickets/file_ticket.fab.ts
++++ b/.kalfa/packs/fabrika/tickets/file_ticket.fab.ts
+@@ -1,6 +1,12 @@
+ import { Program, State } from "@kalfa/program";
+ 
+ const { Schema } = Program;
++/** Why a provider gave no answer. As an error it ends the program, and only whoever asked reads it. */
++const refusal = {
++  reason: Schema.Literals(["denied", "invalid", "unavailable"]),
++  waited: Schema.optionalKey(Schema.Finite),
++};
++class Refused extends Schema.TaggedError<Refused>()("Refused", refusal, { final: true }) {}
+ const Words = Schema.String.check(Schema.isPattern(/\S/u));
+ const Criteria = Schema.Array(Words);
+ const json = Schema.fromJsonString(Criteria);
+@@ -48,7 +54,7 @@ export const file = {
+   }),
+   answer: Schema.TaggedUnion({
+     ...results,
+-    failed: { ...Program.refusal, waited: Schema.optionalKey(Schema.Finite) },
++    failed: refusal,
+   }),
+ } as const;
+ export class FileTicket extends Program.Service<FileTicket, Program.Provider<typeof file>>()(
+@@ -76,7 +82,7 @@ export const implementation = Program.implement(declaration, {
+         const result = yield* host.call({ args, id, metadata });
+         if (result._tag === "failed") {
+           const { _tag: _, ...why } = result;
+-          return yield* new Program.Refused(why);
++          return yield* new Refused(why);
+         }
+         yield* latest.set(result);
+         yield* Result.match(result, {
+diff --git a/.kalfa/packs/fabrika/tickets/pending_updates.fab.ts b/.kalfa/packs/fabrika/tickets/pending_updates.fab.ts
+index 3b452db..391a73e 100644
+--- a/.kalfa/packs/fabrika/tickets/pending_updates.fab.ts
++++ b/.kalfa/packs/fabrika/tickets/pending_updates.fab.ts
+@@ -6,6 +6,12 @@
+ import { Process, Program, State } from "@kalfa/program";
+ 
+ const { Schema } = Program;
++/** Why a provider gave no answer. As an error it ends the program, and only whoever asked reads it. */
++const refusal = {
++  reason: Schema.Literals(["denied", "invalid", "unavailable"]),
++  waited: Schema.optionalKey(Schema.Finite),
++};
++class Refused extends Schema.TaggedError<Refused>()("Refused", refusal, { final: true }) {}
+ const Positive = Program.PositiveInt;
+ const Id = Schema.NonEmptyString;
+ // `sync_log` declares the same `Link` and `Update`, as a program imports no other file.
+@@ -38,7 +44,7 @@ export const pending = {
+   }),
+   answer: Schema.TaggedUnion({
+     due: { updates: Schema.Array(Update), held: Schema.Array(Held) },
+-    failed: Program.refusal,
++    failed: refusal,
+   }),
+ } as const;
+ /** Answers only when a change is due, however long that takes, so waiting saves nothing. */
+diff --git a/.kalfa/packs/fabrika/tickets/read_ticket.fab.ts b/.kalfa/packs/fabrika/tickets/read_ticket.fab.ts
+index a1cd43e..047bd12 100644
+--- a/.kalfa/packs/fabrika/tickets/read_ticket.fab.ts
++++ b/.kalfa/packs/fabrika/tickets/read_ticket.fab.ts
+@@ -1,6 +1,12 @@
+ import { Program, State } from "@kalfa/program";
+ 
+ const { Schema } = Program;
++/** Why a provider gave no answer. As an error it ends the program, and only whoever asked reads it. */
++const refusal = {
++  reason: Schema.Literals(["denied", "invalid", "unavailable"]),
++  waited: Schema.optionalKey(Schema.Finite),
++};
++class Refused extends Schema.TaggedError<Refused>()("Refused", refusal, { final: true }) {}
+ export const Positive = Program.PositiveInt;
+ const Words = Program.NonBlankString;
+ const target = { ticket: Positive, criterion: Positive, opening: Positive };
+@@ -107,7 +113,7 @@ export const read = {
+   }),
+   answer: Schema.TaggedUnion({
+     ...results,
+-    failed: { ...Program.refusal, waited: Schema.optionalKey(Schema.Finite) },
++    failed: refusal,
+   }),
+ } as const;
+ export class ReadTicket extends Program.Service<ReadTicket, Program.Provider<typeof read>>()(
+@@ -135,7 +141,7 @@ export const implementation = Program.implement(declaration, {
+         const result = yield* host.call({ args, id, metadata });
+         if (result._tag === "failed") {
+           const { _tag: _, ...why } = result;
+-          return yield* new Program.Refused(why);
++          return yield* new Refused(why);
+         }
+         yield* latest.set(result);
+         yield* Result.match(result, {
+diff --git a/.kalfa/packs/fabrika/tickets/record_evidence.fab.ts b/.kalfa/packs/fabrika/tickets/record_evidence.fab.ts
+index b3b53af..6852764 100644
+--- a/.kalfa/packs/fabrika/tickets/record_evidence.fab.ts
++++ b/.kalfa/packs/fabrika/tickets/record_evidence.fab.ts
+@@ -1,6 +1,12 @@
+ import { Program, State } from "@kalfa/program";
+ 
+ const { Schema } = Program;
++/** Why a provider gave no answer. As an error it ends the program, and only whoever asked reads it. */
++const refusal = {
++  reason: Schema.Literals(["denied", "invalid", "unavailable"]),
++  waited: Schema.optionalKey(Schema.Finite),
++};
++class Refused extends Schema.TaggedError<Refused>()("Refused", refusal, { final: true }) {}
+ // The shared ones: a script may hand a checked value on only where both programs hold the same check.
+ const Positive = Program.PositiveInt;
+ const Words = Program.NonBlankString;
+@@ -78,7 +84,7 @@ export const record = {
+   }),
+   answer: Schema.TaggedUnion({
+     ...results,
+-    failed: { ...Program.refusal, waited: Schema.optionalKey(Schema.Finite) },
++    failed: refusal,
+   }),
+ } as const;
+ export class RecordEvidence extends Program.Service<
+@@ -110,7 +116,7 @@ export const implementation = Program.implement(declaration, {
+         const result = yield* host.call({ args, id, metadata, evidence });
+         if (result._tag === "failed") {
+           const { _tag: _, ...why } = result;
+-          return yield* new Program.Refused(why);
++          return yield* new Refused(why);
+         }
+         yield* latest.set(result);
+         yield* Answer.match(result, {
+diff --git a/.kalfa/packs/fabrika/tickets/reopen_criterion.fab.ts b/.kalfa/packs/fabrika/tickets/reopen_criterion.fab.ts
+index e62dbcb..1526186 100644
+--- a/.kalfa/packs/fabrika/tickets/reopen_criterion.fab.ts
++++ b/.kalfa/packs/fabrika/tickets/reopen_criterion.fab.ts
+@@ -1,6 +1,12 @@
+ import { Program, State } from "@kalfa/program";
+ 
+ const { Schema } = Program;
++/** Why a provider gave no answer. As an error it ends the program, and only whoever asked reads it. */
++const refusal = {
++  reason: Schema.Literals(["denied", "invalid", "unavailable"]),
++  waited: Schema.optionalKey(Schema.Finite),
++};
++class Refused extends Schema.TaggedError<Refused>()("Refused", refusal, { final: true }) {}
+ const Positive = Schema.Int.check(Schema.isGreaterThan(0));
+ const Words = Schema.String.check(Schema.isPattern(/\S/u));
+ const target = { ticket: Positive, criterion: Positive, opening: Positive };
+@@ -42,7 +48,7 @@ export const reopen = {
+   }),
+   answer: Schema.TaggedUnion({
+     ...results,
+-    failed: { ...Program.refusal, waited: Schema.optionalKey(Schema.Finite) },
++    failed: refusal,
+   }),
+ } as const;
+ export class ReopenCriterion extends Program.Service<
+@@ -71,7 +77,7 @@ export const implementation = Program.implement(declaration, {
+         const result = yield* host.call({ args, id, metadata });
+         if (result._tag === "failed") {
+           const { _tag: _, ...why } = result;
+-          return yield* new Program.Refused(why);
++          return yield* new Refused(why);
+         }
+         yield* latest.set(result);
+         yield* Answer.match(result, {
+diff --git a/.kalfa/packs/fabrika/work/read_change_request.fab.ts b/.kalfa/packs/fabrika/work/read_change_request.fab.ts
+index 3abe2db..a40f25d 100644
+--- a/.kalfa/packs/fabrika/work/read_change_request.fab.ts
++++ b/.kalfa/packs/fabrika/work/read_change_request.fab.ts
+@@ -19,6 +19,12 @@
+ import { Program, State, Tool } from "@kalfa/program";
+ 
+ const { Schema } = Program;
++/** Why a provider gave no answer. As an error it ends the program, and only whoever asked reads it. */
++const refusal = {
++  reason: Schema.Literals(["denied", "invalid", "unavailable"]),
++  waited: Schema.optionalKey(Schema.Finite),
++};
++class Refused extends Schema.TaggedError<Refused>()("Refused", refusal, { final: true }) {}
+ const Positive = Program.PositiveInt;
+ const Words = Program.NonBlankString;
+ const target = { ticket: Positive, criterion: Positive, opening: Positive };
+@@ -201,7 +207,7 @@ export const step = <R>(
+   { follow, emit }: Ports<R>,
+   questions: ReadonlyArray<Question>,
+   msg: Msg,
+-): Program.Effect<ReadonlyArray<Question>, Program.Refused, R> =>
++): Program.Effect<ReadonlyArray<Question>, Refused, R> =>
+   Program.gen(function* () {
+     if (msg._tag === "Asked") {
+       const question = { id: msg.id, brief: msg.brief, seen: null };
+@@ -214,10 +220,10 @@ export const step = <R>(
+     const next = { ...asked, seen: look };
+     // The answer comes under the sender who asked, so its event leaves under that sender too.
+     yield* Look.match(look, {
+-      waiting: (): Program.Effect<void, Program.Refused, R> => follow(next),
++      waiting: (): Program.Effect<void, Refused, R> => follow(next),
+       refused: ({ reason }) =>
+         Program.gen(function* () {
+-          return yield* new Program.Refused({ reason });
++          return yield* new Refused({ reason });
+         }),
+       absent: () => emit("absent", { brief: asked.brief }),
+       open: ({ commit }) => emit("open", { commit }),
+diff --git a/fabrikalfa/app/src/ChangeReads.test-support.ts b/fabrikalfa/app/src/ChangeReads.test-support.ts
+index efa99cb..282701b 100644
+--- a/fabrikalfa/app/src/ChangeReads.test-support.ts
++++ b/fabrikalfa/app/src/ChangeReads.test-support.ts
+@@ -25,6 +25,12 @@ import { repository, scene } from "./Merges.test-support.ts";
+ import { key, project, request } from "./Tracker.test-support.ts";
+ import { fact } from "./Work.test-support.ts";
+ 
++class Refused extends Schema.TaggedError<Refused>()(
++  "Refused",
++  { reason: Schema.String },
++  { final: true },
++) {}
++
+ type Id = typeof Process.Id.Type;
+ const text = (value: string) => new TextEncoder().encode(value);
+ /** What a waiting row keeps of its message, worked out here by hand: a digest of the whole send, with the keys of every object in order. */
+@@ -58,7 +64,7 @@ const failing = Result.getOrThrow(
+           propose: () =>
+             Program.gen(function* () {
+               yield* (yield* changerequest.Publish).call({} as never);
+-              return yield* new Program.Refused({ reason: "denied" });
++              return yield* new Refused({ reason: "denied" });
+             }),
+           push: () => Effect.void,
+           "@published": () => Effect.void,
+diff --git a/fabrikalfa/app/src/TicketStart.test-support.ts b/fabrikalfa/app/src/TicketStart.test-support.ts
+index 8a00be2..c615a9a 100644
+--- a/fabrikalfa/app/src/TicketStart.test-support.ts
++++ b/fabrikalfa/app/src/TicketStart.test-support.ts
+@@ -32,7 +32,7 @@ export const scene = Effect.fnUntraced(function* (
+   path: string,
+   pack: Effect.Success<ReturnType<typeof buildPacks>>,
+   /** What `read_ticket` hears instead of Tracker's answer. */
+-  refusal?: Program.Refused["reason"],
++  refusal?: "denied" | "invalid" | "unavailable",
+   /** What answers `reserve`. Who gets the work is not every law's: a free slot is enough to see that the brief came through. */
+   reserving: (
+     host: Node.PayingHost,
+diff --git a/kalfa/os/src/Asking.test-support.ts b/kalfa/os/src/Asking.test-support.ts
+index 1f7feb6..8206af8 100644
+--- a/kalfa/os/src/Asking.test-support.ts
++++ b/kalfa/os/src/Asking.test-support.ts
+@@ -1,7 +1,16 @@
+ /** How long a ticket host asks again while the project's record cannot be read. It is the host's own rule: no program and no runner knows it. */
+-import { Program } from "@kalfa/program";
+ import { ProcessLedger } from "@kalfa/program/ledger";
+-import { Clock, Context, Duration, Effect, Random } from "effect";
++import { Clock, Context, Duration, Effect, Random, Schema } from "effect";
++
++/** The refusal as a pack declares it: an error of its own that ends its program. */
++export class Refused extends Schema.TaggedError<Refused>()(
++  "Refused",
++  {
++    reason: Schema.Literals(["denied", "invalid", "unavailable"]),
++    waited: Schema.optionalKey(Schema.Finite),
++  },
++  { final: true },
++) {}
+ 
+ type Reason = "denied" | "invalid" | "unavailable";
+ interface Failed {
+@@ -51,10 +60,10 @@ type NotNow = Busy | { readonly _tag: "failed"; readonly reason: Reason };
+ /** The two halves together: a host that asks again, and a program that ends by hand on what is left. */
+ export const ask = <A extends { readonly _tag: string }>(
+   request: () => Effect.Effect<A>,
+-): Effect.Effect<Exclude<A, NotNow>, Program.Refused> =>
++): Effect.Effect<Exclude<A, NotNow>, Refused> =>
+   Effect.gen(function* () {
+     const answer: { readonly _tag: string } = yield* askAgain(request, yield* AskWait)(undefined);
+     if (answer._tag !== "failed") return answer as Exclude<A, NotNow>;
+     const { _tag: _, ...why } = answer as Failed;
+-    return yield* new Program.Refused(why);
++    return yield* new Refused(why);
+   });
+diff --git a/kalfa/os/src/HostWake.test.ts b/kalfa/os/src/HostWake.test.ts
+index 5627131..0fc1f17 100644
+--- a/kalfa/os/src/HostWake.test.ts
++++ b/kalfa/os/src/HostWake.test.ts
+@@ -7,6 +7,7 @@ import { runsFor } from "@kalfa/quality/vitest";
+ import { Arbitrary, Context, Deferred, Effect, Equal, Layer, Schema } from "effect";
+ import { TestClock } from "effect/testing";
+ 
++import { Refused } from "./Asking.test-support.ts";
+ import { status } from "./Fabsh.test-support.ts";
+ import { none } from "./Given.test-support.ts";
+ import { Script, SendDoor, Tree } from "./index.ts";
+@@ -72,7 +73,7 @@ const lab = Effect.fnUntraced(function* (draw: Draw) {
+         Effect.gen(function* () {
+           ran.push((yield* Program.Step).id);
+           yield* pause;
+-          if (ending === "refuses") return yield* new Program.Refused({ reason: "denied" });
++          if (ending === "refuses") return yield* new Refused({ reason: "denied" });
+           yield* look(1);
+         }),
+     },
+diff --git a/kalfa/os/src/ScriptRefusal.test.ts b/kalfa/os/src/ScriptRefusal.test.ts
+index fcc51ae..481e992 100644
+--- a/kalfa/os/src/ScriptRefusal.test.ts
++++ b/kalfa/os/src/ScriptRefusal.test.ts
+@@ -6,6 +6,7 @@ import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/l
+ import { Context, Effect, Layer, Option, Result, Schema } from "effect";
+ import { TestClock } from "effect/testing";
+ 
++import { Refused } from "./Asking.test-support.ts";
+ import { Script, Tree } from "./index.ts";
+ import { delivery, started } from "./node.test-support.ts";
+ import { build, native, root, script, version } from "./Pack.test-support.ts";
+@@ -40,7 +41,7 @@ it.effect.prop(
+         needs: [],
+       });
+       const implementation = Program.implement(declaration, {
+-        inputs: { "@wake": () => Effect.fail(new Program.Refused({ reason })) },
++        inputs: { "@wake": () => Effect.fail(new Refused({ reason })) },
+       });
+       const lines = (step: string, more: string) =>
+         `from . use ${step}\noutputs done {}\n        failed {}\n${handled ? "        gone {}\n" : ""}${step} as step\n` +
+diff --git a/kalfa/os/src/SendExport.test-support.ts b/kalfa/os/src/SendExport.test-support.ts
+index b36f128..ab369af 100644
+--- a/kalfa/os/src/SendExport.test-support.ts
++++ b/kalfa/os/src/SendExport.test-support.ts
+@@ -19,6 +19,7 @@ import {
+ } from "effect";
+ import { TestClock } from "effect/testing";
+ 
++import { Refused } from "./Asking.test-support.ts";
+ import { job, line } from "./Confirmation.test-support.ts";
+ import { bare } from "./Given.test-support.ts";
+ import { SendDoor, Tree } from "./index.ts";
+@@ -147,7 +148,7 @@ const askerProgram = Program.implement(asks, {
+       Effect.gen(function* () {
+         if (how === "answer") return yield* Program.emit(asks, "found", {});
+         if (how === "other") return yield* Effect.fail(secret);
+-        return yield* new Program.Refused({ reason: how, ...(waited ? { waited } : {}) });
++        return yield* new Refused({ reason: how, ...(waited ? { waited } : {}) });
+       }),
+   },
+ });
+diff --git a/kalfa/os/src/SendResult.ts b/kalfa/os/src/SendResult.ts
+index 88eb7af..a91c9bd 100644
+--- a/kalfa/os/src/SendResult.ts
++++ b/kalfa/os/src/SendResult.ts
+@@ -26,6 +26,8 @@ const Refusal = Schema.Struct({
+   reason: Schema.Literals(["denied", "invalid", "unavailable"]),
+   waited: Schema.optionalKey(Schema.Finite),
+ });
++/** The runner keeps any value a program ended itself with. This host has words for this one shape, and says "was refused." for any other. */
++const readRefusal = Schema.decodeUnknownOption(Refusal);
+ export const SendResult = Schema.TaggedUnion({
+   untouched: { risks },
+   interrupted: { risks },
+@@ -148,12 +150,10 @@ export function settle(
+   admitted: boolean,
+ ) {
+   if (answered) return { _tag: "answered", position: answered } as const;
+-  if (refused)
+-    return {
+-      _tag: "refused",
+-      position: refused,
+-      ...(refusal ? { refusal } : {}),
+-    } as const;
++  if (refused) {
++    const why = Option.getOrUndefined(readRefusal(refusal));
++    return { _tag: "refused", position: refused, ...(why ? { refusal: why } : {}) } as const;
++  }
+   if (ending)
+     return { _tag: admitted || taken ? "interrupted" : "untouched", position: ending } as const;
+ }
+diff --git a/kalfa/program/src/Asking.test-support.ts b/kalfa/program/src/Asking.test-support.ts
+index d0fcd09..7d12ff1 100644
+--- a/kalfa/program/src/Asking.test-support.ts
++++ b/kalfa/program/src/Asking.test-support.ts
+@@ -1,9 +1,18 @@
+ /** How long a ticket host asks again while the project's record cannot be read. It is the host's own rule: no program and no runner knows it. */
+-import { Clock, Context, Duration, Effect, Random } from "effect";
++import { Clock, Context, Duration, Effect, Random, Schema } from "effect";
+ 
+-import { Program } from "./index.ts";
+ import { ProcessLedger } from "./ledger.ts";
+ 
++/** The refusal as a pack declares it: an error of its own that ends its program. */
++export class Refused extends Schema.TaggedError<Refused>()(
++  "Refused",
++  {
++    reason: Schema.Literals(["denied", "invalid", "unavailable"]),
++    waited: Schema.optionalKey(Schema.Finite),
++  },
++  { final: true },
++) {}
++
+ type Reason = "denied" | "invalid" | "unavailable";
+ interface Failed {
+   readonly _tag: "failed";
+@@ -52,10 +61,10 @@ type NotNow = Busy | { readonly _tag: "failed"; readonly reason: Reason };
+ /** The two halves together: a host that asks again, and a program that ends by hand on what is left. */
+ export const ask = <A extends { readonly _tag: string }>(
+   request: () => Effect.Effect<A>,
+-): Effect.Effect<Exclude<A, NotNow>, Program.Refused> =>
++): Effect.Effect<Exclude<A, NotNow>, Refused> =>
+   Effect.gen(function* () {
+     const answer: { readonly _tag: string } = yield* askAgain(request, yield* AskWait)(undefined);
+     if (answer._tag !== "failed") return answer as Exclude<A, NotNow>;
+     const { _tag: _, ...why } = answer as Failed;
+-    return yield* new Program.Refused(why);
++    return yield* new Refused(why);
+   });
+diff --git a/kalfa/program/src/Package.test.ts b/kalfa/program/src/Package.test.ts
+index b2baf18..7d36159 100644
+--- a/kalfa/program/src/Package.test.ts
++++ b/kalfa/program/src/Package.test.ts
+@@ -95,7 +95,6 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
+     "Metadata",
+     "NonBlankString",
+     "PositiveInt",
+-    "Refused",
+     "RoomWords",
+     "Schema",
+     "Service",
+@@ -113,7 +112,6 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
+     "inspect",
+     "make",
+     "outputs",
+-    "refusal",
+     "retryWhile",
+     "say",
+     "sayWait",
+diff --git a/kalfa/program/src/ProcessLedger.publications.test.ts b/kalfa/program/src/ProcessLedger.publications.test.ts
+index 19ccf1d..540591b 100644
+--- a/kalfa/program/src/ProcessLedger.publications.test.ts
++++ b/kalfa/program/src/ProcessLedger.publications.test.ts
+@@ -3,6 +3,7 @@ import { type Entry, EntryId, Ledger, Position, RemoteLedger } from "@kalfa/ledg
+ import * as Memory from "@kalfa/ledger/memory";
+ import { Arbitrary, Deferred, Effect, Option, Result, Schema } from "effect";
+ 
++import { Refused } from "./Asking.test-support.ts";
+ import { Process, Program } from "./index.ts";
+ import { between, pick, SEED } from "./laws/support.test-support.ts";
+ import { InboxLedger, ProcessLedger } from "./ledger.ts";
+@@ -792,7 +793,7 @@ it.effect("S7 the end of a refused step counts only for a program that answers o
+           events,
+         });
+         const implementation = Program.implement(declaration, {
+-          inputs: { go: () => Effect.fail(new Program.Refused({ reason: "denied" })) },
++          inputs: { go: () => Effect.fail(new Refused({ reason: "denied" })) },
+         });
+         return Result.getOrThrow(Program.bind({ declaration, implementation }));
+       };
+diff --git a/kalfa/program/src/Program.ts b/kalfa/program/src/Program.ts
+index 3d3ab13..80a660e 100644
+--- a/kalfa/program/src/Program.ts
++++ b/kalfa/program/src/Program.ts
+@@ -150,8 +150,6 @@ export const retryWhile = <A, B extends A>(
+ 
+ export { Clock, DateTime, Duration } from "effect";
+ export { emit } from "./internal/step.ts";
+-export { Refused } from "./internal/refused.ts";
+-export { refusal } from "./internal/schemas.ts";
+ export { Service } from "effect/Context";
+ export { Follow, FollowReply, FollowRequest } from "./internal/observation.ts";
+ export { type Effect, gen } from "effect/Effect";
+diff --git a/kalfa/program/src/Refused.test.ts b/kalfa/program/src/Refused.test.ts
+index f3815a3..d6d4bb5 100644
+--- a/kalfa/program/src/Refused.test.ts
++++ b/kalfa/program/src/Refused.test.ts
+@@ -3,7 +3,7 @@ import { expect, expectTypeOf, it } from "@effect/vitest";
+ import { Context, Duration, Effect, Exit, Fiber, Result, Schema } from "effect";
+ import { TestClock } from "effect/testing";
+ 
+-import { ask, AskWait } from "./Asking.test-support.ts";
++import { ask, AskWait, Refused } from "./Asking.test-support.ts";
+ import { Program, State, Tool } from "./index.ts";
+ import { Guard } from "./internal/guard.ts";
+ import { memoryText } from "./internal/journal.ts";
+@@ -85,9 +85,9 @@ it.effect.prop(
+       const memory = memoryText();
+       const opened = yield* placeIn(memory, "journal/asker");
+       const failure = {
+-        denied: Effect.fail(new Program.Refused({ reason: "denied" })),
+-        invalid: Effect.fail(new Program.Refused({ reason: "invalid" })),
+-        unavailable: Effect.fail(new Program.Refused({ reason: "unavailable" })),
++        denied: Effect.fail(new Refused({ reason: "denied" })),
++        invalid: Effect.fail(new Refused({ reason: "invalid" })),
++        unavailable: Effect.fail(new Refused({ reason: "unavailable" })),
+         other: Effect.fail(new Other({ secret: "secret" })),
+         mine: Effect.fail(new Mine({ reason: "denied", note: "secret" })),
+         defect: Effect.die("no"),
+@@ -128,7 +128,7 @@ it.effect.prop(
+     Effect.gen(function* () {
+       const memory = memoryText();
+       const opened = yield* placeIn(memory, "journal/asker");
+-      const program = made("once", () => Effect.fail(new Program.Refused({ reason })));
++      const program = made("once", () => Effect.fail(new Refused({ reason })));
+       yield* live(program(), stopped(opened, "step_ok", after), [go(n)]);
+       expect(yield* answers(memory, "journal/asker")).toHaveLength(after ? 1 : 0);
+       const next = yield* live(program(), opened, [go(n)]);
+@@ -188,7 +188,7 @@ it.effect.prop(
+       const spent = at.at(-1)!;
+       expect(spent).toBeLessThanOrEqual(limit * 1000);
+       if (Result.isSuccess(result)) expect(result.success).toEqual({ _tag: "found", n: 1 });
+-      else expect(result.failure).toBeInstanceOf(Program.Refused);
++      else expect(result.failure).toBeInstanceOf(Refused);
+       const reason = Result.isFailure(result) ? result.failure.reason : "found";
+       if (seconds > limit) expect(reason).toBe("unavailable");
+       // The last try is at the limit itself, so an answer that is there by then is never missed.
+@@ -252,7 +252,7 @@ it.effect.prop(
+       const lookUp = Tool.make("look_up", {
+         parameters: Schema.Int,
+         success: Schema.Null,
+-        error: Program.Refused,
++        error: Refused,
+         execute: () =>
+           ask(() => Effect.sync((): Asked => (calls++, { _tag: "failed", reason }))).pipe(
+             Effect.as(null),
+@@ -302,7 +302,7 @@ it("RF5 type: a refusal left in the answer does not fit the program's results, a
+   class Host extends Context.Service<Host, { readonly call: Effect.Effect<Asked> }>()("test/H") {}
+   const asked = Effect.flatMap(Host, (host) => ask(() => host.call));
+   expectTypeOf(asked).toEqualTypeOf<
+-    Effect.Effect<{ readonly _tag: "found"; readonly n: number }, Program.Refused, Host>
++    Effect.Effect<{ readonly _tag: "found"; readonly n: number }, Refused, Host>
+   >();
+   const bareCall = Effect.flatMap(Host, (host) => host.call);
+   const take = (_asked: Effect.Effect<{ readonly _tag: "found" }, unknown, Host>) => undefined;
+diff --git a/kalfa/program/src/cloudflare/Registered.family.test-support.ts b/kalfa/program/src/cloudflare/Registered.family.test-support.ts
+index 9c503ce..060182c 100644
+--- a/kalfa/program/src/cloudflare/Registered.family.test-support.ts
++++ b/kalfa/program/src/cloudflare/Registered.family.test-support.ts
+@@ -2,6 +2,7 @@ import { expect } from "@effect/vitest";
+ import { EntryId, RemoteLedger } from "@kalfa/ledger";
+ import { type Arbitrary, Clock, Effect, Layer, Result, Schema } from "effect";
+ 
++import { Refused } from "../Asking.test-support.ts";
+ import { admittingLedger } from "../InboxLedger.test-support.ts";
+ import { type Journal, Process, Program, type State, type Supervisor, Tool } from "../index.ts";
+ import { ProcessLedger } from "../ledger.ts";
+@@ -106,7 +107,7 @@ export const family = Effect.fnUntraced(function* (
+     Program.bind({
+       declaration: only,
+       implementation: Program.implement(only, {
+-        inputs: { go: () => Effect.fail(new Program.Refused({ reason: "denied" })) },
++        inputs: { go: () => Effect.fail(new Refused({ reason: "denied" })) },
+         outputs: () => Effect.succeed({ seed: draw.seed }),
+       }),
+     }),
+diff --git a/kalfa/program/src/internal/ledgerPublications.ts b/kalfa/program/src/internal/ledgerPublications.ts
+index 87bea1d..337c807 100644
+--- a/kalfa/program/src/internal/ledgerPublications.ts
++++ b/kalfa/program/src/internal/ledgerPublications.ts
+@@ -441,7 +441,7 @@ export function deliveryResults(tx: Pick<Transaction, "read">, name: Name, id: I
+           takenAt: taking?.position,
+           answered: refusal ? undefined : saved?.position,
+           refused: refusal ? saved?.position : rejected.find(shown)?.position,
+-          refusal: refusal && { program: start.program, ...refusal },
++          refusal: refusal && { ...refusal, program: start.program },
+           exited: !!exit,
+           ending: exit?.position ?? settled,
+         };
+diff --git a/kalfa/program/src/internal/machine.ts b/kalfa/program/src/internal/machine.ts
+index f062873..8c84cd9 100644
+--- a/kalfa/program/src/internal/machine.ts
++++ b/kalfa/program/src/internal/machine.ts
+@@ -3,7 +3,7 @@ import { Effect, Schema } from "effect";
+ 
+ import { DeliveryId, Metadata } from "../Step.ts";
+ import { Ticket } from "./deferred.ts";
+-import { Private, refusedEnd } from "./schemas.ts";
++import { refusedEnd } from "./schemas.ts";
+ import { Publication } from "./step.ts";
+ import { applied, Changes, KeptRef, Link, Timer } from "./timers.ts";
+ import { Key } from "./tool.ts";
+@@ -156,8 +156,8 @@ const Ended = Schema.Struct({
+   timers: Schema.optionalKey(Changes),
+   finish: Schema.optionalKey(Schema.Literal(true)),
+   replayed: Schema.optionalKey(Schema.Literal(true)),
+-  /** `Program.Refused` ended the program. The reason is for whoever asked, and never an event. */
+-  refused: Schema.optionalKey(Private),
++  /** A final typed error ended the program. Its value is for whoever asked, and never an event. */
++  refused: Schema.optionalKey(Schema.JsonObject),
+ });
+ 
+ export type Ended = typeof Ended.Type;
+diff --git a/kalfa/program/src/internal/process.ts b/kalfa/program/src/internal/process.ts
+index d6ada76..9896cb2 100644
+--- a/kalfa/program/src/internal/process.ts
++++ b/kalfa/program/src/internal/process.ts
+@@ -39,7 +39,7 @@ import {
+   type Requested,
+ } from "./machine.ts";
+ import { type Args, given, messagesOf, type Parts } from "./parts.ts";
+-import { refusalIn } from "./refused.ts";
++import { endingIn } from "./refused.ts";
+ import { Pid, refusedEnd } from "./schemas.ts";
+ import { type Hooks, rawHooks, type Self, SelfKey } from "./self.ts";
+ import type { Replacement } from "./serviceChange.ts";
+@@ -437,9 +437,9 @@ export const bootLife = (
+               const heard = ErrorReporter.report(exit.cause).pipe(
+                 Effect.provideService(Step, delivery),
+               );
+-              // `Program.Refused` asks for this ending, in a program that has one answer to give. The end and the reason are one record, and none
++              // A final typed error asks for this ending, in a program that has one answer to give. The end and the reason are one record, and none
+               // of the step's writes, timers or events is in it. Any other typed error leaves the process open.
+-              const refusal = refusalIn(exit.cause);
++              const refusal = endingIn(exit.cause);
+               if (Option.isSome(refusal) && !names.flow && answersOnce(parts.declaration))
+                 return Effect.as(heard, {
+                   writes: {},
+diff --git a/kalfa/program/src/internal/refused.ts b/kalfa/program/src/internal/refused.ts
+index a022d8d..bd9339a 100644
+--- a/kalfa/program/src/internal/refused.ts
++++ b/kalfa/program/src/internal/refused.ts
+@@ -1,20 +1,21 @@
+ import { Cause, Option, Schema } from "effect";
+ 
+-import { Private, refusal } from "./schemas.ts";
++import { isFinal } from "./declaration.ts";
++
++const isJson = Schema.is(Schema.JsonObject);
+ 
+ /**
+- * The ending a program asks for when its provider refuses. The runner ends a program that answers once on it: others read only that it ended,
+- * and the reason goes to whoever asked. Every other typed error leaves its process open.
++ * What a program that ends itself on a typed error keeps for whoever asked, as the journal saves it. An error class asks for this ending the way
++ * an event does: annotated `final: true`. The runner knows no such class by name, and it reads nothing of the value. Every other typed error is none.
+  */
+-export class Refused extends Schema.TaggedError<Refused>()("Refused", {
+-  ...refusal,
+-  waited: Private.fields.waited,
+-}) {}
+-
+-/** The refusal a step ended with, as the journal keeps it for whoever asked. None for any other typed error,
+- * a program's own that is also named `Refused` included. */
+-export const refusalIn = (cause: Cause.Cause<unknown>): Option.Option<Private> =>
+-  Option.map(
+-    Option.filter(Cause.findErrorOption(cause), (error) => error instanceof Refused),
+-    ({ reason, waited }) => ({ reason, ...(waited === undefined ? {} : { waited }) }),
+-  );
++export const endingIn = (cause: Cause.Cause<unknown>): Option.Option<Schema.JsonObject> =>
++  Option.flatMap(Cause.findErrorOption(cause), (error) => {
++    const made = (error as { readonly constructor?: unknown } | null | undefined)?.constructor;
++    if (!Schema.isSchema(made) || !isFinal(made as never)) return Option.none();
++    const saved = Schema.encodeUnknownSync(Schema.toCodecJson(made as Schema.Codec<unknown>))(
++      error,
++    );
++    if (!isJson(saved)) return Option.none();
++    const { _tag: _, ...value } = saved as Readonly<Record<string, Schema.Json>>;
++    return Option.some(value);
++  });
+diff --git a/kalfa/program/src/internal/schemas.ts b/kalfa/program/src/internal/schemas.ts
+index 23851ba..3223896 100644
+--- a/kalfa/program/src/internal/schemas.ts
++++ b/kalfa/program/src/internal/schemas.ts
+@@ -182,20 +182,5 @@ export class SendConflict extends Schema.TaggedError<SendConflict>()("SendConfli
+ export const SendError = Schema.Union([NoProcess, SendConflict]);
+ export type SendError = typeof SendError.Type;
+ 
+-/** Why a provider gave no answer. `denied` never says whether what was asked for exists. */
+-export const Reason = Schema.Literals(["denied", "invalid", "unavailable"]);
+-export type Reason = typeof Reason.Type;
+-
+-/** The `failed` case of a provider's answer, as a contract declares it: `failed: Program.refusal`. */
+-export const refusal = { reason: Reason };
+-
+ /** The one ending a refused step leaves where others read it. It is the same for every reason. */
+ export const refusedEnd = { _tag: "ended", reason: { _tag: "defect", class: "Refused" } } as const;
+-
+-/** What the journal keeps for whoever asked. */
+-export const Private = Schema.Struct({
+-  reason: Reason,
+-  /** The milliseconds `ask` tried for, when the provider was still unavailable at its limit. */
+-  waited: Schema.optionalKey(Schema.Finite),
+-});
+-export type Private = typeof Private.Type;
