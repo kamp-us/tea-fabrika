@@ -1689,7 +1689,8 @@ it.effect.prop(
           text,
         }),
       });
-      yield* s.see(">  " + text);
+      // The project tells the line as well, under its sender's own name. The caller's row comes last, so it is the one selected.
+      yield* s.see("person   >  " + text);
       yield* s.send(key("pageup"), select, type("c"), type("r"));
       expect(yield* s.see("> " + text)).toContain("changed");
       expect(s.output.join("").split("\x1b]52;c;")).toHaveLength(2);
