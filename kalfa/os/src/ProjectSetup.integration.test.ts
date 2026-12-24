@@ -230,6 +230,19 @@ const stopping = (at: number, after: boolean, source: Ledger["Service"]) => {
 /** The first setup's own commit, which is not the next one's. */
 const earlier = (f: Effect.Success<typeof lab>) =>
   Effect.map(f.approval, (approved) => ({ ...approved, revision: commitOf(9) }));
+/** One finished setup, made by the real `configure`. `copyTo` gives another lab its own copy of the whole home, so no cut can change it. */
+const finished = Effect.fnUntraced(function* (files: Files) {
+  const made = yield* lab;
+  yield* made.put(files);
+  const approved = yield* earlier(made);
+  yield* configure(made.home, made.folder, made.ledger, approved);
+  const saved = yield* Stream.runCollect(made.ledger.read("os/setup", Revision.make(0)));
+  const copyTo = Effect.fnUntraced(function* (f: Effect.Success<typeof lab>) {
+    yield* Effect.promise(() => fs.cp(made.home, f.home, { recursive: true }));
+    for (const { id, type, body } of saved) yield* f.ledger.append("os/setup", id, { type, body });
+  });
+  return { approved, copyTo };
+});
 // Each draw cuts the setup at every write it makes. Four laws share that work: the first setup or a later one, cut before
 // or after the write.
 for (const replacing of [false, true])
@@ -242,16 +255,15 @@ for (const replacing of [false, true])
         function* ({ first, next }) {
           const outcomes = new Set<string>();
           const besides = new Set<string>();
+          // Every cut of a later setup starts on the same first one, so a draw makes it once.
+          const made = replacing ? yield* finished(first) : undefined;
           for (let at = 0, done = false; !done; at++)
             yield* Effect.gen(function* () {
               step("cut " + at);
               const f = yield* lab;
               const old = replacing ? first : undefined;
-              if (old) {
-                yield* f.put(old);
-                yield* configure(f.home, f.folder, f.ledger, yield* earlier(f));
-              }
-              const before = old && (yield* earlier(f));
+              if (made) yield* made.copyTo(f);
+              const before = made?.approved;
               const files: Files = {
                 ...next,
                 owner: first.owner,
@@ -325,6 +337,7 @@ for (const replacing of [false, true])
           ]);
           expect([...besides].toSorted()).toEqual(["refused", "whole"]);
         },
+        Effect.scoped,
         Effect.provide(NodeServices.layer),
         watch,
       ),
