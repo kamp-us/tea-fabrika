@@ -7,7 +7,7 @@ import { Clock, Duration, Effect, Fiber, Schema, Stream } from "effect";
 import { ChildProcess } from "effect/process";
 
 import samples from "./fixtures/container-1.8.0.json" with { type: "json" };
-import { type Guest, Refused } from "./index.ts";
+import { type Guest, Job, Refused } from "./index.ts";
 import * as Answers from "./internal/answers.ts";
 import {
   bytes,
@@ -455,15 +455,20 @@ it.effect("C3 the check's two lines are read apart, whatever the tool prints aro
     yield* containers.make(s);
     const guest = yield* containers.open(s);
     const read = guest.read(["job"], { bytes: 100, time: Duration.seconds(1) });
-    const command = `exec: printf '${GONE.trim()}'\n`;
+    w.calls.length = 0;
+    yield* read;
+    // The check itself, as the tool was given it. It holds both of our lines.
+    const command = w.calls[0]!.args.find((arg) => arg.includes(GONE.trim()))!;
+    expect(command).toContain(THERE.trim());
     for (const [err, reason] of [
       // The program ran, and then said our line.
       [`half a line ${THERE}${GONE}`, "failed"],
-      [`${command}${THERE}${GONE}`, "failed"],
-      [`${command}half a line ${THERE}${GONE}`, "failed"],
+      [`exec: ${command}\n${THERE}${GONE}`, "failed"],
+      [`exec: ${command}\nhalf a line ${THERE}${GONE}`, "failed"],
       // The check found no rules.
       [`a whole line\n${GONE}`, "rules"],
-      [`${command}${GONE}`, "rules"],
+      // It found none here either, but the tool said our "there" with the command, and that is no proof.
+      [`exec: ${command}\n${GONE}`, "failed"],
     ] as const) {
       w.breakAt((step) => (step === "program" ? { code: 97, by: "tool", err } : undefined));
       expect((yield* Effect.flip(read)).reason, err).toBe(reason);
@@ -598,7 +603,9 @@ it.effect.prop(
         if (!there.volume && (there.container || call === "open")) {
           expect(answer).toMatchObject({ _tag: "Failure" });
           expect((yield* refusal(containers[call](s))).reason).toBe("lost");
-          expect(w.steps().every((step) => step.startsWith("list"))).toBe(true);
+          // Two calls, and each looked once for the image, which tells a lost volume from a wrong data folder.
+          expect(w.steps().filter((step) => !step.startsWith("list"))).toEqual(["image", "image"]);
+          expect(ids()).toEqual(before);
           continue;
         }
         expect(answer).toMatchObject({ _tag: "Success" });
@@ -789,6 +796,55 @@ it.effect(
     }),
 );
 
+const OTHER = `sha256:${"cd".repeat(32)}`;
+/** What `image inspect` finds when a removal asks for today's image, and whether that is the image. */
+const IMAGES: ReadonlyArray<
+  readonly [name: string, today: string, reply: (usual: () => Reply) => Reply, there: boolean]
+> = [
+  ["there", DIGEST, (usual) => usual(), true],
+  // The three were made with the old image, and that one is not here any more.
+  ["built anew", OTHER, (usual) => ({ code: 0, out: out(usual()).replace(DIGEST, OTHER) }), true],
+  ["gone", DIGEST, () => ({ code: 1 }), false],
+  ["of another digest", OTHER, (usual) => usual(), false],
+  ["no JSON", DIGEST, () => ({ code: 0, out: "image" }), false],
+  ["never told", DIGEST, () => "hang", false],
+];
+const SETS = [0, 1, 2, 3, 4, 5, 6, 7].map((set) => KINDS.filter((_, at) => set & (1 << at)));
+it.effect.each(
+  SETS.flatMap((left) =>
+    IMAGES.map(([image, today, reply, there]) => ({
+      left,
+      name: left.join(", ") || "nothing",
+      image,
+      today,
+      reply,
+      there,
+    })),
+  ),
+)(
+  "C5 remove is unsure only where it finds none of the three and not the image: $name left, the image $image",
+  ({ left, today, reply, there }) =>
+    Effect.gen(function* () {
+      const w = world();
+      const s = spec();
+      const containers = yield* w.make();
+      yield* containers.make(s);
+      for (const kind of KINDS) if (!left.includes(kind)) w.things[kind].delete(s.name);
+      w.breakAt((step, usual) => (step === "image" ? reply(usual) : undefined));
+      const remove = inTime(containers.remove({ ...s, image: `test/agent:1@${today}` }));
+      w.calls.length = 0;
+      expect(yield* remove).toBe(left.length > 0 || there ? "gone" : "unsure");
+      // What was there says that this is the right folder, so nobody asks for the image.
+      expect(w.steps().slice(3)).toEqual(
+        left.length > 0 ? left.map((kind) => `delete ${kind}`) : ["image"],
+      );
+      for (const kind of KINDS) expect(w.things[kind].size, kind).toBe(0);
+      // Now nothing is left, whatever was there before.
+      expect(yield* remove).toBe(there ? "gone" : "unsure");
+      expect(w.children()).toBe(0);
+    }),
+);
+
 const LABELS = {
   key: Schema.Union([
     Schema.Literals(["job", "a.b/c-d", "a_b", "a..b", "a.-b", "a-", "-a", "a=b", "", "A"]),
@@ -968,6 +1024,46 @@ it.effect("C4 every program of the agent's user starts behind the filter", () =>
   }).pipe(Effect.scoped),
 );
 
+const Limit = Schema.Int.check(Schema.isBetween({ minimum: 128, maximum: 2 ** 22 }));
+it.effect.prop(
+  "C4 every program of the agent's user has its spec's limit on processes, and a new one makes no new container",
+  { first: Limit, second: Limit },
+  ({ first, second }) =>
+    Effect.gen(function* () {
+      const w = world();
+      const s = spec({ processes: first });
+      const containers = yield* w.make();
+      yield* containers.make(s);
+      for (const processes of [first, second]) {
+        w.calls.length = 0;
+        const now = { ...s, processes };
+        yield* containers.make(now);
+        yield* Effect.gen(function* () {
+          const guest = yield* containers.open(now);
+          yield* guest.read(["job"], { bytes: 100, time: Duration.seconds(1) });
+          yield* guest.spawner.exitCode(ChildProcess.make("job"));
+        }).pipe(Effect.scoped);
+        const { start } = yield* containers.keep(now, () => Effect.void);
+        w.breakAt((step) => (step === "program" ? { code: 0, out: "started\n" } : undefined));
+        yield* containers.kept(now, start).run(Job.make({ command: ["job"], bytes: 5 }));
+        w.breakAt(undefined);
+        const starts = w.calls.filter(({ args }) => args.includes("/usr/bin/setpriv"));
+        expect(new Set(starts.map(({ step }) => step))).toEqual(
+          new Set(["home", "rights", "reach", "unload", "refused", "program"]),
+        );
+        for (const { step, args } of starts) {
+          // Set by root right before the change of user, soft and hard, so that user cannot raise it.
+          const user = args.indexOf("/usr/bin/setpriv");
+          expect(args.slice(user - 2, user), step).toEqual([
+            "/usr/bin/prlimit",
+            `--nproc=${processes}:${processes}`,
+          ]);
+        }
+        expect(w.steps().filter((step) => /^(create|delete)/.test(step))).toEqual([]);
+      }
+    }),
+);
+
 const AWKWARD = ["--ssh", "/srv/a:/b", "-v", "a=b", "$(id)", "'\";", "", "--publish=1:1", "ü ş"];
 const words = Schema.Union([Schema.Literals(AWKWARD), Schema.String]);
 const SECRET = "s3cret-from-stdin";
@@ -985,7 +1081,9 @@ it.effect.prop(
         { ...base, image: value },
         { ...base, memory: value },
         { ...base, size: value },
+        { ...base, tmp: value },
         { ...base, cpus },
+        { ...base, processes: cpus },
       ]) {
         const w = world();
         const containers = yield* w.make();
@@ -1018,7 +1116,8 @@ it.effect.prop(
             }
             if (before === "--volume") return expect(arg).toBe(`${s.name}:/session`);
             if (arg.startsWith("-")) return expect(FLAGS).toContain(arg);
-            if (arg.startsWith("/")) return expect(["/tmp", "/usr/bin/sleep"]).toContain(arg);
+            if (arg.startsWith("/"))
+              return expect(["/tmp:size=256M", "/usr/bin/sleep"]).toContain(arg);
           });
           expect(args.join(" ")).not.toContain(SECRET);
         }
@@ -1026,6 +1125,57 @@ it.effect.prop(
       }
     }),
 );
+const Size = Schema.Struct({
+  unit: Schema.Literals(["M", "G"]),
+  count: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5000 })),
+});
+it.effect.prop(
+  "C6 a spec takes a /tmp that is below the memory, and refuses any other before a command runs",
+  { tmp: Size, memory: Size, same: Schema.Boolean },
+  ({ tmp, memory, same }) =>
+    Effect.gen(function* () {
+      const mega = ({ unit, count }: typeof Size.Type) => (unit === "G" ? 1024 : 1) * count;
+      const text = ({ unit, count }: typeof Size.Type) => `${count}${unit}`;
+      const twice = same ? ({ unit: "M", count: mega(memory) } as const) : tmp;
+      const s = { ...spec(), tmp: text(twice), memory: text(memory) };
+      const fits = mega(twice) < mega(memory);
+      expect(Schema.is(Spec)(s)).toBe(fits);
+      const w = world();
+      const made = yield* Effect.exit((yield* w.make()).make(s));
+      expect(made._tag).toBe(fits ? "Success" : "Failure");
+      if (!fits) expect(w.calls).toEqual([]);
+    }),
+);
+it("C6 vector: 256M of /tmp, which a spec has unless it says other, needs more memory than that", () => {
+  const { tmp: _, ...rest } = spec();
+  expect(() => Spec.make({ ...rest, memory: "256M" })).toThrow();
+  expect(Spec.make({ ...rest, memory: "257M" }).tmp).toBe("256M");
+});
+it.effect.prop(
+  "C6 a spec takes 128 processes or more, and refuses any other number before a command runs",
+  {
+    processes: Schema.Union([
+      Schema.Literals([-1, 0, 1, 127, 128, 129, 200.5]),
+      Schema.Number,
+      Schema.Int,
+      Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 300 })),
+    ]),
+  },
+  ({ processes }) =>
+    Effect.gen(function* () {
+      const s = { ...spec(), processes };
+      const fits = Number.isSafeInteger(processes) && processes >= 128;
+      expect(Schema.is(Spec)(s)).toBe(fits);
+      const w = world();
+      const made = yield* Effect.exit((yield* w.make()).make(s));
+      expect(made._tag).toBe(fits ? "Success" : "Failure");
+      if (!fits) expect(w.calls).toEqual([]);
+    }),
+);
+it("C6 vector: a spec that names no number of processes has a limit that the tool's smallest machine can hold", () => {
+  // A machine of 256M gives up at about 1,500 by itself, and then its service hangs for every other container.
+  expect(spec().processes).toBeLessThan(1500);
+});
 const FLAGS = [
   "--all",
   "--force",

@@ -57,6 +57,8 @@ words are ours. The client names no operation: each entry point declares the Git
   input to the flow. Conversation carries questions and answers between Tracker and chat. When a question has picks,
   the first valid pick settles it everywhere, whether made in chat, in Tracker's window, on the issue or in fabsh.
   Other chat text is talk.
+- **Asker has two meanings.** In [Code hosting](../../kalfa/codehost/GLOSSARY.md) it is who may cancel a watch. In
+  [fabrikalfa](../../fabrikalfa/GLOSSARY.md) it is the name a bearer token stands for.
 - **Ticket vs issue.** Tracker keeps each ticket's history on the
   [project's Ledger](../decisions/0031-tickets-live-on-our-ledger.md). Only Ledger members can file or edit a ticket.
   From the first run, Tracker's GitHub provider shows the ticket as an issue and brings edits back for Tracker to check.
@@ -83,7 +85,7 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Child ticket vs child process:** a child (Tracker) is a ticket that is part of a parent; a child (Program) is a
   process linked to the one that started it.
 - **Note vs note:** a note (Tracker) is a person's text on a pick; a note (Transport) is the value kept with one
-  connection.
+  connection; a build note (CI) says why a running build does not go on.
 - **Program's deferred tool uses Dispatch.** A program sees only a tool whose answer comes later; Dispatch hands the
   work to hands and sends the answer back.
 - **Delivery uses Code hosting,** and **Code hosting uses Source control.**
@@ -165,7 +167,8 @@ words are ours. The client names no operation: each entry point declares the Git
   still shows merged (decision 1833).
 - **Approve vs approval:** approving is a Code hosting review; Delivery's approval is read from one or handed in by a
   caller such as Pipeline. Delivery's approver setting says whose yes counts, and its carry rule alone says how long
-  it covers. An agent's verdict is a Code hosting check on the commit it read, never a review.
+  it covers. An agent's verdict is a Code hosting check on the commit it read, never a review. That check is named
+  `review`, so no CI job may have the name.
 - **Approval vs passkey proof:** an approval is Delivery's word, a yes on one patch set. A passkey signing one message
   gives Identity's passkey proof. Decisions 1857 and 1911 say a passkey approves a message in the everyday sense; that
   is a passkey proof, never an approval, and Identity's grant is not one either. Kalfa OS's _approval page_ and its
@@ -182,8 +185,8 @@ words are ours. The client names no operation: each entry point declares the Git
   key it asks the host with is `@kalfa/github`'s (decisions 1796, 2655).
 - **Access grant vs grant:** an access grant is Code hosting's short-lived host credential; a grant is Identity's
   signed entry that lets one new key in. Say "access grant" in full; a bare "grant" is Identity's.
-- **Verdict** means two things: in Delivery, whether a change candidate passed its checks; in CI, a build's passed
-  or failed, which Delivery's is read from.
+- **Verdict** means three things: in Delivery, whether a change candidate passed its checks; in CI, a build's passed
+  or failed, which Delivery's is read from; in Pipeline, what an agent answered after it read one commit.
 - **Identity, Permissions and Configuration are asked by many.** Any context may ask who is acting,
   what they may do, or read a setting, and none owns the question's words.
 - **Permissions checks a subject, never a sender.** It imports nothing from Identity: the app turns a sender into a

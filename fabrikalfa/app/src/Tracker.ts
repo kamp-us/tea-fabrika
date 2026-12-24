@@ -15,9 +15,10 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Array, Context, Effect, Equal, Redacted, Result, Schema } from "effect";
 
 import { edits } from "./Criteria.ts";
-import { planRows, prefix as planPrefix, rowsFor, type Turned } from "./PlanRows.ts";
+import { planRows, planTurns, prefix as planPrefix, rowsFor, type Turned } from "./PlanRows.ts";
 import { comparePlan, PlanSource, sameBrief } from "./Plans.ts";
 import { ownerOf, reservations, writable } from "./Reservations.ts";
+import { prefix as reviewPrefix, reviewRows } from "./ReviewRows.ts";
 import { prefix as sessionPrefix, sessionFiles } from "./SessionFiles.ts";
 import {
   type Checked,
@@ -190,7 +191,14 @@ const session = Effect.gen(function* () {
 });
 
 /** The streams that only this installation may write. The slash ends a prefix, so none covers another. */
-const guarded = ["tracker/", "tracker-sync/", "reservations/", planPrefix, sessionPrefix];
+const guarded = [
+  "tracker/",
+  "tracker-sync/",
+  "reservations/",
+  planPrefix,
+  reviewPrefix,
+  sessionPrefix,
+];
 
 /** One installation owns its admission and the local, synchronous write path together. */
 export function tracker() {
@@ -689,5 +697,7 @@ export function tracker() {
     release,
     sync,
     files,
+    turns: planTurns(append),
+    reviews: reviewRows(append),
   };
 }

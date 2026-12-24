@@ -21,11 +21,13 @@ import {
 } from "effect";
 
 import { Approval } from "./AccessFile.ts";
+import { roomAgents } from "./AgentLine.ts";
 import { restart, terminal, trust } from "./ApprovalWords.ts";
 import { limit } from "./Authority.ts";
 import { Computer } from "./Computer.ts";
 import { Woken } from "./Connection.ts";
 import { settings } from "./HostSettings.ts";
+import { interpreter } from "./InstalledBindings.ts";
 import {
   credential,
   file,
@@ -67,7 +69,15 @@ import {
   strict,
 } from "./ProjectFile.ts";
 import * as words from "./ProjectLines.ts";
-import { configure, configured, type ProjectPlace, settingsRefused } from "./ProjectSetup.ts";
+import type { ProjectCancel, ProjectProcess } from "./ProjectProcess.ts";
+import {
+  approved,
+  configure,
+  configured,
+  missingBranches,
+  type ProjectPlace,
+  settingsRefused,
+} from "./ProjectSetup.ts";
 import { dial } from "./ProjectTLS.ts";
 import { removing } from "./RemovalCommand.ts";
 import { restartLine } from "./RestartPrompt.ts";
@@ -90,9 +100,9 @@ const receipt = (answer?: typeof Decision.Type) =>
       : say("refused")
     : say("waiting");
 const local = Schema.decodeUnknownEffect(Program.DeliveryId);
-const operator = Effect.fnUntraced(function* <E>(
+/** Answers each line a person types, until they type `stop` or their end closes. */
+const typed = Effect.fnUntraced(function* <E>(
   action: (line: string) => Effect.Effect<void, E, Scope.Scope>,
-  leave: Effect.Effect<void> = Effect.void,
 ) {
   const lines = yield* Effect.acquireRelease(
     Effect.sync(() => createInterface({ input: process.stdin, terminal: false })),
@@ -106,6 +116,12 @@ const operator = Effect.fnUntraced(function* <E>(
     Stream.takeWhile((line) => line !== "stop"),
     Stream.runForEach((line) => action(line).pipe(Effect.catch(() => say("refused")))),
   );
+});
+const operator = Effect.fnUntraced(function* <E>(
+  action: (line: string) => Effect.Effect<void, E, Scope.Scope>,
+  leave: Effect.Effect<void> = Effect.void,
+) {
+  yield* typed(action);
   yield* leave;
   yield* say("stopped");
 });
@@ -126,7 +142,7 @@ const bootstrap = Effect.fnUntraced(function* (importing: boolean) {
 }, Effect.scoped);
 /** Loads the project's programs, then makes its rooms and rights what the approved file says. Nothing has started yet. */
 const prepared = Effect.fnUntraced(function* (
-  { approved, place }: NonNullable<Effect.Success<ReturnType<typeof configured>>>,
+  { approved, place: saved, source }: NonNullable<Effect.Success<ReturnType<typeof configured>>>,
   sender: Effect.Success<ReturnType<typeof bootstrap>>["sender"],
   computer: typeof Computer.cases.project.Type,
   programs?: ProjectPrograms<ProjectPlace>,
@@ -134,22 +150,38 @@ const prepared = Effect.fnUntraced(function* (
   if (!programs?.packs.length) return yield* new ProjectRefused({ reason: lines.noPrograms });
   const loaded = yield* prepareProject(programs, {
     restart: ProcessLedger.restartAfter((yield* settings).restartAfter),
+    scripts: {
+      interpreter: yield* interpreter,
+      project: computer.project,
+      computer: computer.place,
+    },
   });
+  for (const [program, why] of loaded.installation.unloaded)
+    yield* say("unloaded", { program, reason: words.unloaded(why) });
+  const place = { ...saved, project: computer.project, computer: computer.place };
+  // Before the rooms: a fault in these settings changes nothing.
+  const answers = yield* loaded.answers(place);
   // A prompt lists `help` and `deps` only when the project tree has them.
   const installed = [...loaded.changes, ...bin.changes];
-  const access = yield* setUp({ file, computer, sender, approved, installed }).pipe(
-    Effect.catchTag("SettingsError", (error) => Effect.fail(settingsRefused(error))),
-  );
+  const access = yield* setUp({
+    file,
+    computer,
+    sender,
+    approved,
+    installed,
+    faulty: loaded.faulty,
+  }).pipe(Effect.catchTag("SettingsError", (error) => Effect.fail(settingsRefused(error))));
   for (const room of access.changed) yield* say("room", { ...room });
   if (access.waiting.length) yield* say("waiting", { people: access.waiting });
   for (const row of access.idle) yield* say("idle", { ...row });
   if (access.changed.length && access.others) yield* say("untouched", { rooms: access.others });
   for (const program of access.outdated) yield* say("outdated", { program });
-  return {
-    place: { ...place, project: computer.project, computer: computer.place },
-    prepared: loaded,
-    access,
-  };
+  for (const branch of yield* missingBranches(place).pipe(Effect.provide(NodeServices.layer)))
+    yield* say("missing", {
+      branch,
+      say: lines.noBranch(branch, place.repository, approved.revision, place.git),
+    });
+  return { place, prepared: loaded, access, source, answers };
 });
 const serve = Effect.fnUntraced(function* (
   importing: boolean,
@@ -158,8 +190,11 @@ const serve = Effect.fnUntraced(function* (
   const { sender, computer, first, second, options, setup } = yield* bootstrap(importing);
   const start = setup && (yield* prepared(setup, sender, computer, programs));
   const { gateway, records: ledger, startup } = yield* host(computer, sender, folder, start);
-  if (setup && startup)
-    for (const { actual, name, ...report } of yield* startup.deploySource(setup.source))
+  if (start && startup)
+    for (const { actual, name, ...report } of yield* startup.deploySource(
+      start.source,
+      start.answers,
+    ))
       yield* say("program", {
         ...(name ? { name } : {}),
         ...report,
@@ -364,10 +399,17 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
   const name = (yield* history(ledger)).saved?.file.name;
   if (!name) return yield* storage();
   const restarts = yield* restartLines(ledger, p);
+  const agents = roomAgents({
+    project: p.project,
+    author: p.author,
+    device: credential(ledger, p.human, false, "os/device"),
+    ask: restarts.exchange,
+  });
   yield* listen(
     folder,
     prompts({
       restarts: restarts.rooms,
+      agents,
       line: () => project,
       wakes,
       scope: yield* Effect.scope,
@@ -486,8 +528,54 @@ const configureProject = Effect.fnUntraced(function* (approval: Approval) {
     Effect.provide(NodeServices.layer),
   );
 });
+/** Runs a process of the app's own beside the project, on the approved files alone. */
+const serveBeside = Effect.fnUntraced(function* (process: ProjectProcess) {
+  const { run, stopped } = yield* process.open(yield* approved(folder));
+  yield* approved(folder);
+  // Only once `run` has ended, so it tells what is left.
+  const left = Effect.flatMap(stopped, (words) =>
+    say("stopped", words === undefined ? {} : { say: words }),
+  );
+  yield* Effect.raceFirst(
+    run({ ready: say("ready", { role: process.role }), line: say }),
+    typed(invalid),
+  ).pipe(Effect.onInterrupt(() => left));
+  yield* left;
+});
+/** The processes an app runs beside the project, and what a person can end of theirs, by the words a person types for them. */
+interface Beside {
+  readonly serves: Readonly<Record<string, ProjectProcess>>;
+  readonly cancels: Readonly<Record<string, ProjectCancel>>;
+}
+const ofKey = <A>(all: Readonly<Record<string, A>>, key: string | undefined) =>
+  key !== undefined && Object.hasOwn(all, key) ? all[key] : undefined;
+/** What the app's own words ask for, or none when the line is not about them. */
+const beside = ({ serves, cancels }: Beside, [first, verb, key, ...rest]: readonly string[]) => {
+  const asks = verb === "cancel" || (verb === "serve" && key && !key.endsWith(".json"));
+  const all = [Object.keys(serves), Object.keys(cancels)] as const;
+  if (first !== words.computer || !asks || !all.flat().length) return undefined;
+  const process = verb === "serve" && !rest.length ? ofKey(serves, key) : undefined;
+  if (process) return serveBeside(process);
+  const [id, ...more] = rest;
+  const cancel = verb === "cancel" && !more.length ? ofKey(cancels, key) : undefined;
+  if (cancel && id)
+    return Effect.gen(function* () {
+      const { state, ...line } = yield* cancel(yield* approved(folder), id);
+      yield* say(state, line);
+    });
+  return new ProjectRefused({ reason: words.besideUsage(...all) });
+};
 const readApproval = Schema.decodeUnknownOption(Approval);
-export const runMini = (args: readonly string[], programs?: ProjectPrograms<ProjectPlace>) => {
+/**
+ * Runs one command. `serves` are the app's own processes beside the project, by the word after `project serve`, and `cancels` what a person ends by
+ * an id, by the word after `project cancel`.
+ */
+export const runMini = (
+  args: readonly string[],
+  programs?: ProjectPrograms<ProjectPlace>,
+  serves: Beside["serves"] = {},
+  cancels: Beside["cancels"] = {},
+) => {
   const personal = !existsSync(folder) && existsSync(localHome());
   if (args[0] === "up" && personal) return connect(args.slice(1));
   const page = args[0] === "trust" ? trust : terminal;
@@ -524,6 +612,8 @@ export const runMini = (args: readonly string[], programs?: ProjectPrograms<Proj
       line === "project serve invitation.json answer.json members.json"
     )
       return yield* serve(!!host, programs);
+    const own = beside({ serves, cancels }, args);
+    if (own) return yield* own.pipe(Effect.provide(NodeServices.layer));
     const service = restartLine(line);
     if (service) return yield* restartCommand(service);
     if (line === "passkey" || line === "passkey check") return yield* passkeyCommand(!!action);

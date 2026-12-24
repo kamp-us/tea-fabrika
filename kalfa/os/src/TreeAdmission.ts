@@ -1,39 +1,51 @@
-import { type KeyId, type ProjectId } from "@kalfa/identity";
+import { type KeyId, type Project, type ProjectId } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
-import { type Access, type Directory } from "@kalfa/kernel";
-import { type LedgerAdmission } from "@kalfa/ledger";
+import { type Directory } from "@kalfa/kernel";
+import { type Entry, type LedgerAdmission } from "@kalfa/ledger";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Context, Effect, Layer, Result, Schema } from "effect";
 
-import { allows, type Grants, model } from "./Access.ts";
+import {
+  agentRef,
+  agentRights,
+  allows,
+  type Grants,
+  model,
+  ownerOf,
+  type Right,
+} from "./Access.ts";
 import { Approved } from "./AccessFile.ts";
+import { agentRoom } from "./Read.ts";
 import {
   accessStream,
   apply,
   author,
   changes,
   layout,
+  members as membership,
   rows,
   settled,
   stream,
   strict,
   take,
+  wasSaved,
 } from "./TreeLedger.ts";
 
 class Admission extends Context.Service<Admission, LedgerAdmission.LedgerAdmission>()(
   "@kalfa/os/TreeAdmission",
 ) {}
 
-const access = new Map<string, Access>([
+/** The right that a row gives, which its writer needs too. A `user` row lets its holder start jobs, so it is `run`. */
+const access = new Map<string, Right>([
   ["agentReader", "read"],
   ["agentWriter", "write"],
-  ["agentUser", "use"],
+  ["agentUser", "run"],
   ["reader", "read"],
   ["writer", "write"],
-  ["user", "use"],
+  ["user", "run"],
   ["readRole", "read"],
   ["writeRole", "write"],
-  ["useRole", "use"],
+  ["useRole", "run"],
 ]);
 const decode = Schema.decodeUnknownOption(Permissions.Change, strict);
 type Human = `human:${string}`;
@@ -94,10 +106,38 @@ function allowed(
     // otherwise that person could keep the role's owner from changing it.
     if (!lender || (person !== undefined && !lender.has(caller))) return false;
   }
-  // The installer may seed an explicit policy only until the First owner closes setup.
+  // The installer may seed an explicit policy only until the First owner closes setup. After that it has only `welcomes`, but in
+  // the rooms of the project's first person, whom its key acts for.
   return owner === undefined
     ? installer
     : owner.has(caller) && allows(view, grants, caller, room, action);
+}
+
+/**
+ * The one thing the project's own key may still save in a room that has its owner: that a summoned agent may read, write and
+ * use the room at `/users/<its person>/agents/<its name>`. Its person's own key signed the join, and that person has to own
+ * the room and have the same right. Each grant is saved once for each agent, so one that its person took away stays away. In the
+ * rooms of the project's first person the rule above lets the key in as well, and there `AgentRoom.ts` alone keeps it away.
+ */
+function welcomes(
+  { view, grants }: { readonly view: Directory; readonly grants: Grants },
+  project: Project,
+  saved: readonly Entry[],
+  { type, body }: Permissions.Change,
+) {
+  const right = agentRights.find(([relation]) => relation === body.relation)?.[1];
+  const agent = project.agents.find((one) => agentRef(one.id) === body.subject);
+  if (type !== "Write" || !right || agent?._tag !== "summoned") return false;
+  const person: Human = `human:${agent.human}`;
+  const room = agentRoom(view, agent.human, agent.name);
+  return (
+    room !== undefined &&
+    body.object === "room:" + room &&
+    project.agentsFor(agent.human).includes(agent) &&
+    ownerOf(grants, room) === person &&
+    allows(view, grants, person, room, right) &&
+    !wasSaved(saved, body)
+  );
 }
 
 /** The name of the person's folder that a room is in. */
@@ -157,10 +197,11 @@ export function treeAdmissions(project: ProjectId, key: KeyId | undefined) {
         if (entry.stream === stream)
           return installer && Result.isSuccess(apply(state.view, entry)) ? Result.void : no;
         const change = decode({ type: entry.type, body: entry.body });
-        return change._tag === "Some" &&
-          allowed(state.view, state.grants, change.value, `human:${sender.actsFor}`, installer)
-          ? Result.void
-          : no;
+        if (change._tag === "None") return no;
+        if (allowed(state.view, state.grants, change.value, `human:${sender.actsFor}`, installer))
+          return Result.void;
+        const now = installer ? Result.getOrUndefined(membership(tx))?.project : undefined;
+        return now && welcomes(state, now, saved.success, change.value) ? Result.void : no;
       },
     }),
   );

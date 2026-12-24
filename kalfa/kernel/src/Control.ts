@@ -19,7 +19,8 @@ export const ControlRequest = Schema.Struct({
 export type ControlRequest = typeof ControlRequest.Type;
 
 export const PauseTarget = Schema.Struct({
-  name: Process.Name,
+  /** What a person typed: the name of a step in its room, or of a process. A step can have a name that no process can. */
+  name: Schema.NonEmptyString,
   to: Schema.Struct({ name: Process.Name, id: Process.Id, room: RoomId, computer: Process.Place }),
 });
 const pauseFields = { ...PauseTarget.fields, local: Program.DeliveryId };
@@ -36,6 +37,13 @@ export const JobRequest = Schema.TaggedStruct("job", {
   choice: JobChoice,
 });
 export type JobRequest = typeof JobRequest.Type;
+/** One typed input. When a question waits at that input, `question` says which one it answers, and what its person had read. */
+export const AnswerRequest = Schema.TaggedStruct("answer", {
+  ...pauseFields,
+  input: Schema.Struct({ _tag: Schema.NonEmptyString, data: Schema.Json }),
+  question: Schema.optionalKey(Schema.NonEmptyString),
+});
+export type AnswerRequest = typeof AnswerRequest.Type;
 export const ProcessControl = Schema.Union([ControlRequest, PauseRequest, JobRequest]);
 export type ProcessControl = typeof ProcessControl.Type;
 

@@ -16,6 +16,7 @@ import {
 } from "effect";
 
 import { RoomPublication } from "./ExportRows.ts";
+import { none, bare } from "./Given.test-support.ts";
 import { type Fabsh, SendDoor } from "./index.ts";
 import { delivery, started } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
@@ -65,7 +66,12 @@ export const programFor = Effect.fnUntraced(function* (
   once = false,
   /** Only events that end it, as a ticket program has. A refusal then ends it. */
   answersOnce = false,
+  /** It has first work of its own, so its job says `running`. Any other says nothing until it is asked. */
+  wakes = false,
 ) {
+  const wake = {
+    "@wake": Schema.Record(Schema.String, Schema.Never).annotate({ actions: [] }),
+  };
   const starts: number[] = [];
   const inputs: unknown[] = [];
   const outputs: number[] = [];
@@ -83,6 +89,7 @@ export const programFor = Effect.fnUntraced(function* (
   const declaration = runtime.Program.make("ci", {
     args: { ticket: Schema.NumberFromString },
     inputs: {
+      ...(wakes ? wake : ({} as typeof wake)),
       pause: Schema.Struct({}).annotate({ actions: [] }),
       finish: Schema.Struct({}).annotate({ actions: [] }),
       verify: Schema.Struct({}).annotate({ actions: [] }),
@@ -110,6 +117,7 @@ export const programFor = Effect.fnUntraced(function* (
         yield* init;
       }),
     inputs: {
+      ...(wakes ? { "@wake": () => Effect.void } : ({} as { "@wake": () => Effect.Effect<void> })),
       pause: () =>
         Effect.gen(function* () {
           inputs.push("ordinary pause");
@@ -150,6 +158,7 @@ export const programFor = Effect.fnUntraced(function* (
           };
           const words = spoken[data.commit];
           if (words) yield* runtime.Program.emit(declaration, "published", words);
+          if (data.commit === "later") yield* runtime.Process.startTimer(0);
           if (data.commit === "tell")
             for (const one of telling)
               if (one === "no words") yield* runtime.Program.emit(declaration, "progress", {});
@@ -157,6 +166,14 @@ export const programFor = Effect.fnUntraced(function* (
               else yield* runtime.Program.emit(declaration, "told", one);
         }),
     },
+    // What it was asked to say `later`: an answer that no message gives.
+    timeout: (_, { args }) =>
+      runtime.Program.emit(declaration, "published", {
+        _tag: "answer",
+        at: args.ticket,
+        question: "q1",
+        text: "Yes",
+      }),
   });
   const bound = Result.getOrThrow(
     runtime.Program.bind({ declaration, implementation }, { name: registration }),
@@ -243,7 +260,7 @@ const install = Effect.fnUntraced(function* <
     });
     const caller = yield* connect(chain);
     const registry = yield* rooms
-      .recover(caller.p.sendFrom, caller.p.scripts)
+      .recover(caller.p.sendFrom, caller.p.scripts, none)
       .pipe(
         Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
         Effect.provideService(RemoteLedger, runner),
@@ -277,7 +294,13 @@ export const setup = Effect.fnUntraced(function* (
     mayStop,
     once,
     answersOnce,
-  }: { mayStop?: Parameters<typeof fixture>[2]; once?: boolean; answersOnce?: boolean } = {},
+    wakes,
+  }: {
+    mayStop?: Parameters<typeof fixture>[2];
+    once?: boolean;
+    answersOnce?: boolean;
+    wakes?: boolean;
+  } = {},
 ) {
   const testProgram = yield* programFor(
     init,
@@ -285,6 +308,7 @@ export const setup = Effect.fnUntraced(function* (
     folder === undefined ? undefined : "/public/" + folder + "/ci",
     once,
     answersOnce,
+    wakes,
   );
   const f = yield* fixture(draw, [testProgram.program, flow.program], mayStop);
   const agent = yield* f.summon;
@@ -355,8 +379,9 @@ export const builds = (
     missing: other({ programs: [], versions: new Map() }),
     waiting: {
       ...rooms,
-      executable: (start: ProcessLedger.Starting) =>
+      executable: bare((start: ProcessLedger.Starting) =>
         start.id === job ? undefined : rooms.executable(start),
+      ),
     },
     "room updated": other({ flow: { ...shared, version: version(1) } }),
   };

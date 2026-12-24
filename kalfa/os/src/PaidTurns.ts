@@ -6,7 +6,7 @@ import { EntryId, Ledger, type Revision, type Transaction } from "@kalfa/ledger"
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { type Array, Clock, Effect, Equal, Redacted, Result, Schema } from "effect";
+import { type Array, Clock, Effect, Equal, Option, Redacted, Result, Schema } from "effect";
 
 import { barred, standing } from "./BranchWrites.ts";
 import { ownerOf } from "./JobOwner.ts";
@@ -493,4 +493,7 @@ const Raise = Schema.Struct({
   unpriced: Schema.Natural,
   amount: Schema.Finite.check(Schema.isGreaterThan(0)),
 });
-export const PaidTurns = { make, outside, facts };
+/** What a turn was asked for with, by its reference: who is behind it and who pays come from here, and never from whoever asks. */
+const asked = (tx: Pick<Transaction, "read" | "head">, reference: string) =>
+  Result.map(book(tx), ({ all }) => Option.fromUndefinedOr(all.get(reference)?.asked));
+export const PaidTurns = { make, outside, facts, asked };

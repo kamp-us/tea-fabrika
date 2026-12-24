@@ -169,7 +169,13 @@ it.effect.prop(
             yield* launch;
             return yield* host!.queue(
               [title, version, first, saved],
-              { entry: w.entry, repository: w.repository, relationships: [w.row], ci: [] },
+              {
+                entry: w.entry,
+                repository: w.repository,
+                relationships: [w.row],
+                ci: [],
+                within: () => Result.succeed(false),
+              },
               ask,
             );
           }),

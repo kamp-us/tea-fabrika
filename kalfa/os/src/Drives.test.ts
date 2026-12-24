@@ -763,7 +763,7 @@ it.effect.prop(
         const failure = Option.getOrThrow(Result.getFailure(read));
         expect(failure).toMatchObject({
           fault: expect.stringContaining(
-            "This row is not a right that a program can have: to push branches or queue changes of the file's repository, or to start its own steps.",
+            "This row is not a right that a program can have: to push branches, queue changes or publish a check of the file's repository, or to start its own steps.",
           ),
           place: { _tag: "repo", line: 6 },
         });

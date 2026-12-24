@@ -96,6 +96,7 @@ const answer = (
 };
 const close = (tab: Tab) => Effect.andThen(tab.end, Fiber.join(tab.fiber));
 
+// Plant: never read the lines of a script that lends a step of its own.
 it.effect.prop(
   "F9 the prompt prints the checked limit once for each script start",
   draws,
@@ -112,13 +113,14 @@ it.effect.prop(
         "task as " + name,
         "repeat as twice",
         "unlimited as next",
+        "lender as lent",
       );
-      yield* f.decided(5);
+      yield* f.decided(6);
       yield* tab.send(type("draft"));
       // An empty external update carries no start. The prompt must read its own.
       yield* tab.wake();
       if (draw.order) {
-        yield* printed(tab, 5);
+        yield* printed(tab, 6);
         yield* draft(tab);
       }
       yield* tab.wake();
@@ -129,8 +131,36 @@ it.effect.prop(
         known(name, f.count),
         known("twice", f.repeated),
         unknown("next"),
+        known("lent", 2),
       ]);
       expect(f.calls).toEqual([]);
+    }).pipe(Effect.scoped),
+  slow,
+);
+
+// Plants: read the total from the loaded script, or leave the lines of the scripts it calls out of it; print a total for a script that was given a process.
+it.effect.prop(
+  "F9 the prompt prints the whole limit of a script whose own step fills a role that had no program when the called script loaded, and no limit once somebody else's process fills it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* startsHost(draw);
+      const tab = yield* screen(f, f.p.fabsh(f.options), "/public", draw.order);
+      yield* submit(
+        tab,
+        f.use,
+        "lends as both",
+        "from /packs/sample/private use worker",
+        "worker as mine",
+      );
+      yield* f.decided(2);
+      yield* submit(tab, "passes with { from: @mine } as given", "once as last");
+      yield* f.decided(4);
+      yield* tab.wake();
+      // The last start comes after the one without a limit, so a line for that one would be there too.
+      yield* printed(tab, 2);
+      yield* close(tab);
+      expect(startLines(tab.log)).toEqual([known("both", f.lent), known("last", 1)]);
     }).pipe(Effect.scoped),
   slow,
 );

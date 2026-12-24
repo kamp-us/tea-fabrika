@@ -22,6 +22,7 @@ import { delivery, started } from "./node.test-support.ts";
 import { build, native, root, script, version } from "./Pack.test-support.ts";
 import { lab, read, wrap } from "./Send.test-support.ts";
 import { commands, ScriptHost } from "./Send.ts";
+import { closing } from "./Still.test-support.ts";
 
 const input = Schema.Struct({ head: Schema.String, count: Schema.Int }).annotate({ actions: [] });
 const commit = Schema.Struct({ commit: Schema.String });
@@ -145,6 +146,7 @@ const applied = Schema.Struct({ record: Schema.Struct({ sourceId: Schema.String 
 const written = Schema.Struct({
   counts: Schema.Array(Schema.JsonObject),
   questions: Schema.optionalKey(Schema.Array(Schema.JsonObject)),
+  held: Schema.optionalKey(Schema.Array(Schema.JsonObject)),
   choice: Schema.optionalKey(
     Schema.Struct({
       trigger: Schema.JsonObject,
@@ -215,6 +217,19 @@ export const observeOn =
         yield* ledger.wait(name, after);
       }
     });
+/** Waits until the answer to one delivery is saved and applied, and gives the whole journal. */
+export const appliedOn = (ledger: Ledger["Service"], name: string, key: string) =>
+  observeOn(ledger)(name, read(ledger, name), (history) => {
+    const found = history.find(
+      ({ body }) => Schema.is(success)(body) && body.record.msg.cmd.id === key,
+    );
+    if (!found || !Schema.is(success)(found.body)) return false;
+    const source = found.body.record.id;
+    return history.some(
+      ({ body, type }) =>
+        type === "applied" && Schema.is(applied)(body) && body.record.sourceId === source,
+    );
+  });
 export const published = (rows: readonly Entry[]) => {
   const confirmed = new Set(
     rows.flatMap((r) =>
@@ -336,18 +351,7 @@ export const setup = Effect.fnUntraced(function* (
     observe(ProcessLedger.streamOf(name), registry.whereis(name), Option.isSome).pipe(
       Effect.map(Option.getOrThrow),
     );
-  const appliedAnswer = (name: string, key: string) =>
-    observe(name, read(ledger, name), (history) => {
-      const found = history.find(
-        ({ body }) => Schema.is(success)(body) && body.record.msg.cmd.id === key,
-      );
-      if (!found || !Schema.is(success)(found.body)) return false;
-      const source = found.body.record.id;
-      return history.some(
-        ({ body, type }) =>
-          type === "applied" && Schema.is(applied)(body) && body.record.sourceId === source,
-      );
-    });
+  const appliedAnswer = (name: string, key: string) => appliedOn(ledger, name, key);
   const room = "public";
   const launch = Effect.fnUntraced(function* (key: string) {
     const name = Process.Name.make("task" + key);
@@ -396,6 +400,6 @@ export const setup = Effect.fnUntraced(function* (
     appliedAnswer,
     unblock: Deferred.succeed(controls.resume, undefined),
     paused: Deferred.await(controls.arrived),
-    reopen: Effect.andThen(Scope.close(scope, Exit.void), open),
+    reopen: Effect.andThen(closing(Scope.close(scope, Exit.void)), open),
   };
 });

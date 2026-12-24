@@ -9,16 +9,17 @@ import * as Git from "@kalfa/git/memory";
 import * as Ref from "@kalfa/git/Ref";
 import { Repository } from "@kalfa/git/Repository";
 import { Path } from "@kalfa/git/Tree";
+import { EntryId } from "@kalfa/ledger";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
 import { Script, SendDoor, SendFailed, Tree } from "@kalfa/os";
-import { ProcessLedger } from "@kalfa/program/ledger";
+import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Context, Duration, Effect, FileSystem, Layer, Result, Schema } from "effect";
 import { Digest } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
-import { gitSettings } from "./Changes.test-support.ts";
-import { database } from "./CI.test-support.ts";
+import { gitSettings, repository } from "./Changes.test-support.ts";
+import { database, project, read } from "./CI.test-support.ts";
 import { hostAt, type Mode, Seen } from "./Delivery.process.test-support.ts";
 import {
   deliveryHost,
@@ -65,11 +66,17 @@ const scene = Effect.fnUntraced(function* (others: readonly File[] = []) {
   const git = Context.get(yield* Layer.build(Git.layer(store, gitSettings)), Repository);
   let sends = 0;
   let loses = false;
-  const host = yield* deliveryHost(git, fromNodeSqlite(yield* database(":memory:")), (request) =>
-    Effect.suspend(() => {
-      sends++;
-      return loses ? Effect.andThen(request, lost) : request;
-    }),
+  let withdrawing: Parameters<typeof deliveryHost>[4];
+  const host = yield* deliveryHost(
+    git,
+    fromNodeSqlite(yield* database(":memory:")),
+    (request) =>
+      Effect.suspend(() => {
+        sends++;
+        return loses ? Effect.andThen(request, lost) : request;
+      }),
+    undefined,
+    (request) => Effect.suspend(() => withdrawing?.(request) ?? request),
   );
   yield* host.setRule(".github/**");
   const pack = yield* packWith(others);
@@ -80,6 +87,10 @@ const scene = Effect.fnUntraced(function* (others: readonly File[] = []) {
     pack,
     /** How many requests to queue left the app. */
     sends: () => sends,
+    /** What becomes of each later request to take an entry out. */
+    onWithdraw: (does: typeof withdrawing) => {
+      withdrawing = does;
+    },
     /** From now on each reply to a request is lost, after the host did what was asked. */
     loseReplies: () => {
       loses = true;
@@ -411,6 +422,135 @@ it.effect.prop(
   depth,
 );
 
+// Plants: tell the replacement before the entry is out; start again with nothing saved; look at the process no more after the project closed.
+it.effect.prop(
+  "RP8 scenario: a person pushes while the change is queued, the project closes before or after the entry is out, and `replaced` is told once under its asker",
+  { after: flag },
+  ({ after }) =>
+    live(
+      Effect.gen(function* () {
+        const f = yield* scene();
+        const { change, c1, push, undo } = yield* f.change({ [workflow]: "on: push\n" });
+        yield* f.approve(change, c1);
+        let reached = false;
+        // The project closes here: the withdrawal never left, or its reply never came.
+        f.onWithdraw((request) =>
+          Effect.gen(function* () {
+            if (after) yield* request;
+            reached = true;
+            return yield* Effect.never;
+          }),
+        );
+        const { target, c2 } = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const app = yield* f.open("caller");
+            const { to, target } = yield* app.start("deliver as merger");
+            yield* ask(app, to, "d1", c1);
+            yield* app.shows(target, queued(c1));
+            const c2 = yield* push;
+            yield* Effect.repeat(Effect.sleep("5 millis"), { until: () => reached }).pipe(
+              Effect.timeout("8 seconds"),
+            );
+            expect(yield* app.rows).toEqual(["found", "asked", "answered", "leaving"]);
+            expect(yield* app.shown(target)).toEqual({ commit: c1, look: queued(c1) });
+            expect(yield* app.saidOf(target, 0, "replaced")).toEqual([]);
+            return { target, c2 };
+          }),
+        );
+        f.onWithdraw(undefined);
+        // The push is undone while nobody looks. The end was saved, so it stands.
+        yield* undo(c2);
+        if (after) expect(yield* f.merge).toBeUndefined();
+        const app = yield* f.open("caller");
+        yield* app.saidOf(target, 1, "replaced");
+        yield* Effect.sleep(Duration.times(poll, 8));
+        expect(yield* app.saidOf(target, 1, "replaced")).toEqual([
+          { data: { commit: c2 }, identity: { _tag: "stamped", senders: [f.caller] } },
+        ]);
+        expect(yield* app.shown(target)).toEqual({
+          commit: c1,
+          look: { _tag: "replaced", commit: c2 },
+        });
+        expect(yield* f.merge).toBeUndefined();
+        expect(yield* f.headOf(main)).not.toBe(c1);
+        expect(yield* app.landings(target, 0)).toEqual([]);
+        expect(f.sends()).toBe(1);
+      }),
+    ),
+  depth,
+);
+
+// Plant: give a delivery no way to know its own job.
+it.effect(
+  "RP8 scenario: a push of the delivery's own job ends it with no event, and the entry is out",
+  () =>
+    live(
+      Effect.gen(function* () {
+        const f = yield* scene();
+        const { change, c1, name, push } = yield* f.change({ [workflow]: "on: push\n" });
+        yield* f.approve(change, c1);
+        const app = yield* f.open("caller");
+        const { to, target } = yield* app.start("deliver as merger");
+        yield* ask(app, to, "d1", c1);
+        yield* app.shows(target, queued(c1));
+        // The rows a publish of this job leaves. Here the job is the process itself, which sits inside itself.
+        const { to: inbox, target: other } = yield* app.start("deliver as writer");
+        yield* ask(app, inbox, "w1", "f".repeat(40), "observe");
+        yield* app.shows(other, waiting({ _tag: "commit" }));
+        const writer = { name: inbox.name, id: inbox.id };
+        // The request of the push is that saved message again, sent by this job.
+        const stream = InboxLedger.streamOf(inbox.name);
+        const [saved] = yield* read(app.ledger, stream);
+        const sent = Schema.decodeUnknownSync(ProcessLedger.Addressed)(saved?.body);
+        const append = (to: string, id: string, type: string, body: Schema.JsonObject) =>
+          app.ledger.append(to, EntryId.make(id), { type, body, metadata: saved!.metadata });
+        yield* append(stream, "own", "addressed", {
+          ...sent,
+          send: { issuer: target.id, local: "own" },
+        });
+        const at = { project, repository, branch: name, ...writer, request: "own" };
+        yield* append("os/branch-outcomes", "asked", "asked", {
+          _tag: "asked",
+          ...at,
+          content: "content",
+          program: "/packs/fabrika/changerequest",
+          version: "v",
+          job: target.id,
+          turn: "turn",
+          senders: [],
+          target: main,
+          title: null,
+          branchIs: "held",
+          parent: c1,
+          edit: null,
+          commits: [],
+        });
+        const c2 = yield* push;
+        yield* looked(app);
+        expect(yield* app.rows).not.toContain("leaving");
+        yield* append("os/branch-outcomes", "answered", "answered", {
+          _tag: "answered",
+          ...at,
+          content: "content",
+          answer: {
+            _tag: "pushed",
+            change: change.number,
+            patchSet: 2,
+            commit: c2,
+            account: "bot",
+          },
+          cause: null,
+        });
+        yield* app.shows(target, { _tag: "own", commit: c2 });
+        yield* Effect.sleep(Duration.times(poll, 8));
+        for (const event of ["landed", "replaced", "withdrawn", "failed"])
+          expect(yield* app.saidOf(target, 0, event), event).toEqual([]);
+        expect(yield* f.merge).toBeUndefined();
+        expect(yield* app.rows).toEqual(["found", "asked", "answered", "leaving", "left"]);
+      }),
+    ),
+);
+
 // Plants: leave the app's own settings off the list, or the project's file.
 it.effect.prop(
   "R2 a change to the app's own settings or to the project's file waits until the host's rule asks a listed person for it, and that person says yes",
@@ -593,7 +733,7 @@ it.effect(
   () =>
     live(
       Effect.gen(function* () {
-        const probed = probe();
+        const probed = probe([{ service: deliver.Follow, contract: deliver.follow }]);
         const f = yield* scene([
           probed.file,
           {
@@ -604,7 +744,7 @@ it.effect(
         // The host's services are there to be found, under names this law would see.
         const names = [...f.local.mapUnsafe.keys()].filter((name) => name.startsWith("@kalfa/"));
         expect(names.filter((name) => hidden.test(name))).toEqual(names);
-        expect(names).toHaveLength(9);
+        expect(names).toHaveLength(10);
         const plan = yield* Script.prepare(f.pack, "/packs/fabrika", "wrap").pipe(
           Effect.provideService(Tree, f.tree),
         );

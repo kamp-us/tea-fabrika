@@ -427,6 +427,38 @@ it.effect.prop(
   depth,
 );
 
+// Plants: print the text as one row; show it as a refusal.
+it.effect.prop(
+  "T7 an answer of several lines prints one row for each, says every line again when asked again, and wears no refusal",
+  { name: identifier, count: integer(1, 5) },
+  ({ name, count }) =>
+    Effect.gen(function* () {
+      const said = Array.from({ length: count }, (_, i) => `disconnect @${name + i}: a -> @b.c`);
+      const text = ["Connected here:", ...said].join("\n");
+      let turn = 0;
+      const s = yield* open(() => Effect.succeed({ _tag: "canceled", id: "list" + turn++, text }), {
+        canColor: true,
+        size: large,
+      });
+      for (const last of ["one", "two"]) {
+        const from = s.output.length;
+        yield* s.send(type("disconnect"), enter);
+        yield* s.until(said.at(-1)!);
+        yield* s.show(notice(last));
+        yield* s.until(last);
+        const printed = s.output.slice(from).join("");
+        const rows = cells(printed, 100).lines.map(strip);
+        expect(rows.flatMap((row) => /to you\s+·\s+(.*?)\s*$/u.exec(row)?.[1] ?? [])).toEqual([
+          "Connected here:",
+          ...said,
+        ]);
+        expect(printed).not.toContain("38;2;255;149;146");
+        expect(printed).not.toContain("u000a");
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 it.effect.prop(
   "T9 end, write failure and interruption release every reader and discard drafts",
   { name: identifier },
@@ -497,6 +529,41 @@ it.effect.prop(
       expect(sent).toEqual([name, "again"]);
       expect(s.output.join("").match(/to you/gu)).toHaveLength(2);
       expect(s.output.join("")).not.toContain("tail");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "T10 a line answered to its person alone is shown as it was typed, with its answer right under it, each time and in its turn",
+  { name: identifier, said: Arbitrary.array(identifier, { minLength: 0, maxLength: 3 }) },
+  ({ name, said }) =>
+    Effect.gen(function* () {
+      const line = "stop @" + name;
+      const [first, ...rest] = said;
+      const s = yield* open(
+        (source) =>
+          Effect.succeed(
+            source === line
+              ? { _tag: "local", ...(first ? { said: [first, ...rest] as const } : {}) }
+              : {
+                  _tag: "refused",
+                  fault: {
+                    code: "no",
+                    explanation: "Not taken.",
+                    related: [],
+                    range: { start: 0, end: 0 },
+                  },
+                },
+          ),
+        { canPrompt: false },
+      );
+      for (const source of [line, "refused", line]) yield* s.send(type(source), enter);
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+      const rows = strip(s.output.join("")).match(/(?<= [>·] {2}).*/gu);
+      // With no answer it is a local line of another kind, such as an empty one, and shows nothing as before.
+      const own = first ? [line, ...said] : [];
+      expect(rows).toEqual([...own, "refused", "Not taken.", ...own]);
     }).pipe(Effect.scoped),
   depth,
 );

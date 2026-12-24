@@ -91,7 +91,10 @@ export const declaration = Program.make("record_evidence", {
   outputs: { answer },
   startup: { actions: [] },
   inputs: {
-    record: Schema.Struct({ evidence: Evidence }).annotate({ actions: ["record_evidence"] }),
+    record: Schema.Struct({ evidence: Evidence }).annotate({
+      actions: ["record_evidence"],
+      description: "Record evidence on a ticket.",
+    }),
   },
   needs: [{ service: RecordEvidence, contract: record }],
 });

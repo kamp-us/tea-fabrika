@@ -1,4 +1,4 @@
-// L9, Q7, Q9's killed merge and Q10 to Q14, the local host with real Git and a real SQLite file in separate processes. Only real Git proves
+// L9, Q7, Q9's killed merge, Q10 to Q14 and R5, the local host with real Git and a real SQLite file in separate processes. Only real Git proves
 // its lease across processes and follows a rename in a merge, only a real file proves the reopen and only a killed process proves what is on
 // disk, so no stand-in will do. They run in CI's integration leg alone.
 import { execFileSync } from "node:child_process";
@@ -24,7 +24,16 @@ import type * as RefRule from "../RefRule.ts";
 import * as Review from "../Review.ts";
 import { Write } from "../Write.ts";
 import * as Local from "./index.ts";
-import { Answer, hostAt, REPOSITORY, Seen, SOURCE } from "./process.test-support.ts";
+import { bot as hostBot, newRequest } from "./LocalHost.test-support.ts";
+import {
+  Adding,
+  Answer,
+  hostAt,
+  type Kill,
+  REPOSITORY,
+  Seen,
+  SOURCE,
+} from "./process.test-support.ts";
 
 const encoder = new TextEncoder();
 const path = (value: string) => Schema.decodeUnknownSync(Path)(value);
@@ -161,6 +170,7 @@ it.live(
               reviewer: new HostAccount({ id: AccountId.make(2), name: "ada" }),
               commit: CommitId.make(first.made),
             }),
+            newRequest(),
           ),
         );
         yield* Check.postCheck(REPOSITORY, CommitId.make(first.made), {
@@ -333,7 +343,7 @@ const queuedChange = Effect.gen(function* () {
       state: "Passed",
     });
     yield* Local.Reviews.use((reviews) =>
-      reviews.add(id, new Review.Approve({ reviewer: ada, commit: c1 })),
+      reviews.add(id, new Review.Approve({ reviewer: ada, commit: c1 }), newRequest()),
     );
     yield* CodeHost.QueueWriter.use((writer) =>
       writer.write(
@@ -401,12 +411,57 @@ it.live(
         expect(yield* mergeOnce, "judged again").toEqual(Option.none());
         expect(git("rev-parse", "refs/heads/main"), "nothing moves").toBe(base);
         expect(Option.getOrThrow(yield* read)._tag).toBe("Open");
-        yield* reviews.add(id, new Review.Approve({ reviewer: ada, commit: c1 }));
+        yield* reviews.add(id, new Review.Approve({ reviewer: ada, commit: c1 }), newRequest());
         const merged = Option.getOrThrow(yield* mergeOnce);
         expect(git("rev-parse", "refs/heads/main"), "approved again").toBe(merged.mergedAs);
         expect(yield* mergeOnce, "once").toEqual(Option.none());
       }).pipe(Effect.provide(hostAt(root)));
       expect(git("rev-list", "--count", `${base}..refs/heads/main`), "c1 and m1").toBe("2");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+// QW1. Plant: take an entry on its way out at once.
+it.live(
+  "QW1 scenario: a withdrawal after the queue process was killed as it moves the target stays pending, and is settled by what its Git move then does: it lands and the change is merged as it, or the target has moved on, Git refuses it and the entry is out",
+  () =>
+    Effect.gen(function* () {
+      for (const lands of [true, false]) {
+        const { root, git, base, id, c1, killed, read, mergeOnce } = yield* queuedChange;
+        yield* killed("before");
+        const db = new DatabaseSync(`${root}/host.sqlite`, { readOnly: true });
+        const as = CommitId.make(
+          String(db.prepare("SELECT row ->> '$.as' AS made FROM queue_entries").get()?.["made"]),
+        );
+        db.close();
+        const withdraw = CodeHost.WithdrawWriter.use((writer) =>
+          writer.write(
+            Write.withdraw({ request: "out-1", change: id, commit: c1, entry: "ask-1" }),
+          ),
+        );
+        /** The move the killed process had started, by Git itself. */
+        const late = () => git("update-ref", "refs/heads/main", as, base);
+        yield* Effect.gen(function* () {
+          expect(yield* withdraw, "nobody knows yet").toEqual({ _tag: "Pending" });
+
+          if (lands) {
+            late();
+            expect(yield* withdraw, "too late").toEqual({ _tag: "Merged", as });
+            expect(Option.getOrThrow(yield* mergeOnce).mergedAs).toBe(as);
+          } else {
+            const pushed = git("commit-tree", `${base}^{tree}`, "-p", base, "-m", "pushed");
+            git("update-ref", "refs/heads/main", pushed);
+            expect(yield* mergeOnce, "settled").toEqual(Option.none());
+            const out = { _tag: "Out", account: Option.some(hostBot) };
+            expect(yield* withdraw).toEqual(out);
+            expect(late, "Git refuses the move").toThrow();
+            expect(yield* mergeOnce).toEqual(Option.none());
+            expect(yield* withdraw).toEqual(out);
+            expect(git("rev-parse", "refs/heads/main"), "nothing merged").toBe(pushed);
+          }
+
+          expect(Option.getOrThrow(yield* read)._tag).toBe(lands ? "Merged" : "Open");
+        }).pipe(Effect.provide(hostAt(root)));
+      }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
@@ -514,7 +569,9 @@ const openChange = Effect.fnUntraced(function* (from: Files, to: Files) {
       }),
     );
     const approve = (reviewer: HostAccount) =>
-      Local.Reviews.use((reviews) => reviews.add(id, new Review.Approve({ reviewer, commit })));
+      Local.Reviews.use((reviews) =>
+        reviews.add(id, new Review.Approve({ reviewer, commit }), newRequest()),
+      );
     const queue = Effect.result(
       CodeHost.QueueWriter.use((writer) =>
         writer.write(
@@ -922,4 +979,200 @@ it.live(
       }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   60_000,
+);
+
+// ---------------------------------------------------------------------------------------------------------
+// One review for one request, over processes
+// ---------------------------------------------------------------------------------------------------------
+
+const encodeAdding = Schema.encodeSync(Schema.fromJsonString(Schema.toCodecJson(Adding)));
+
+// R5 (A3). Plant: insert at every add; look at the saved request only before the write; save the request and its review in two transactions.
+it.live(
+  "R5 (A3) scenario: with a real file in separate processes, a host killed as it writes a review leaves nothing and one killed once it is saved, or before its reply, leaves one, and a retry from another process then succeeds with one review and one request, after a dismissal, a push and the end too; and two processes at once under one request, or with one answer under two, leave one review each time",
+  () =>
+    Effect.gen(function* () {
+      const at = yield* openChange({ [DRAFT]: OLD }, { [DRAFT]: EDITED });
+      const on = Effect.provide(hostAt(at.root));
+      const inFile = <A>(use: (db: DatabaseSync) => A) =>
+        Effect.sync(() => {
+          const db = new DatabaseSync(`${at.root}/host.sqlite`, { timeout: 5000 });
+
+          try {
+            return use(db);
+          } finally {
+            db.close();
+          }
+        });
+      const { number } = at.id;
+      const rowsOf = (query: string) => (reviewer: HostAccount) =>
+        inFile((db) =>
+          db
+            .prepare(query)
+            .all(reviewer.id)
+            .map((each) => each["found"]),
+        );
+      const reviewsBy = rowsOf(
+        "SELECT row ->> '$.review._tag' AS found FROM reviews WHERE row ->> '$.review.reviewer.id' = ?",
+      );
+      const requestsBy = rowsOf(
+        "SELECT request AS found FROM review_requests WHERE row ->> '$.review.reviewer.id' = ?",
+      );
+      const account = (id: number) =>
+        new HostAccount({ id: AccountId.make(id), name: `person ${id}`, kind: "person" });
+      const start = (name: string, asks: (typeof Adding.Type)["asks"], kill: typeof Kill.Type) =>
+        ChildProcess.make(
+          process.execPath,
+          [
+            `${import.meta.dirname}/process.test-support.ts`,
+            "add",
+            at.root,
+            encodeAdding({ name, number, asks, kill }),
+          ],
+          { stdin: "ignore", stdout: "ignore", stderr: "inherit" },
+        );
+      const saidBy = (name: string) =>
+        Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.String)))(
+          readFileSync(`${at.root}/said-${name}`, "utf8"),
+        );
+
+      // Killed around its write, then asked again by another process.
+      for (const [index, [kill, isSaved]] of (
+        [
+          ["reply", true],
+          ["after", true],
+          ["within", false],
+          ["before", false],
+        ] as const
+      ).entries()) {
+        const reviewer = account(100 + index);
+        const ask = {
+          request: `killed ${kill}`,
+          review: new Review.Approve({ reviewer, commit: at.commit }),
+        };
+        writeFileSync(`${at.root}/go-${kill}`, "");
+        const ended = yield* Effect.exit((yield* start(kill, [ask], kill)).exitCode);
+        expect(Exit.isSuccess(ended) && ended.value === 0, `${kill}: it was killed`).toBe(false);
+        expect(existsSync(`${at.root}/said-${kill}`), `${kill}: it never answered`).toBe(false);
+        expect(yield* reviewsBy(reviewer), `${kill}: what is on disk`).toEqual(
+          isSaved ? ["Approve"] : [],
+        );
+
+        writeFileSync(`${at.root}/go-${kill}-again`, "");
+        expect(yield* (yield* start(`${kill}-again`, [ask], "no")).exitCode).toBe(0);
+        expect(saidBy(`${kill}-again`), `${kill}: the retry succeeds`).toEqual(["answered"]);
+        expect(yield* reviewsBy(reviewer), `${kill}: one review`).toEqual(["Approve"]);
+        expect(yield* requestsBy(reviewer), `${kill}: for one request`).toEqual([ask.request]);
+      }
+
+      // Two processes at once, many times over: each pair has an account of its own.
+      const ROUNDS = 12;
+      const approval = (reviewer: HostAccount) =>
+        new Review.Approve({ reviewer, commit: at.commit });
+      const refusal = (reviewer: HostAccount) =>
+        new Review.AskForChanges({ reviewer, commit: at.commit });
+      const races = [
+        {
+          name: "one ask",
+          one: (n: number) => ({ request: `same ${n}`, review: approval(account(1_000 + n)) }),
+          two: (n: number) => ({ request: `same ${n}`, review: approval(account(1_000 + n)) }),
+          account: 1_000,
+          words: ["answered", "answered"],
+          requests: 1,
+        },
+        {
+          name: "another ask under one request",
+          one: (n: number) => ({ request: `other ${n}`, review: approval(account(2_000 + n)) }),
+          two: (n: number) => ({ request: `other ${n}`, review: refusal(account(2_000 + n)) }),
+          account: 2_000,
+          words: ["HostRefused", "answered"],
+          requests: 1,
+        },
+        {
+          name: "one answer, two requests",
+          one: (n: number) => ({ request: `left ${n}`, review: approval(account(3_000 + n)) }),
+          two: (n: number) => ({ request: `right ${n}`, review: approval(account(3_000 + n)) }),
+          account: 3_000,
+          words: ["answered", "answered"],
+          requests: 2,
+        },
+      ] as const;
+      const rounds = Array.from({ length: ROUNDS }, (_, n) => n);
+
+      for (const [index, race] of races.entries()) {
+        const [left, right] = [`race-${index}-one`, `race-${index}-two`];
+        const both = [
+          yield* start(
+            left,
+            rounds.map((n) => race.one(n)),
+            "no",
+          ),
+          yield* start(
+            right,
+            rounds.map((n) => race.two(n)),
+            "no",
+          ),
+        ];
+
+        while (![left, right].every((name) => existsSync(`${at.root}/ready-${name}`))) {
+          yield* Effect.sleep("20 millis");
+        }
+
+        for (const name of [left, right]) {
+          writeFileSync(`${at.root}/go-${name}`, "");
+        }
+
+        for (const each of both) {
+          expect(yield* each.exitCode).toBe(0);
+        }
+
+        const [ones, twos] = [saidBy(left), saidBy(right)];
+
+        for (const n of rounds) {
+          const label = `${race.name}, round ${n + 1}`;
+          expect([ones[n], twos[n]].toSorted(), label).toEqual(race.words);
+          const by = account(race.account + n);
+          expect(yield* reviewsBy(by), `${label}: one review, the answered one's`).toEqual([
+            ones[n] === "answered" ? "Approve" : "AskForChanges",
+          ]);
+          expect((yield* requestsBy(by)).length, `${label}: its requests`).toBe(race.requests);
+        }
+      }
+
+      // Taken back, pushed over and ended: a late retry succeeds each time and brings nothing back.
+      const reviewer = account(100);
+      const late = Local.Reviews.use((reviews) =>
+        reviews.add(at.id, approval(reviewer), "killed reply"),
+      );
+      const now = reviewsBy(reviewer);
+      yield* Local.Reviews.use((reviews) => reviews.dismiss(at.id, reviewer.id)).pipe(on);
+      yield* late.pipe(on);
+      expect(yield* now, "a late retry after a dismissal").toEqual([]);
+      at.push(SOURCE, { [DRAFT]: OLD, "more.md": OTHER }, at.commit);
+      yield* late.pipe(on);
+      expect(yield* now, "and after a push").toEqual([]);
+      yield* inFile((db) =>
+        db
+          .prepare("UPDATE changes SET row = json_set(row, '$._tag', 'Closed') WHERE number = ?")
+          .run(number),
+      );
+      yield* late.pipe(on);
+      expect(yield* now, "and after the end").toEqual([]);
+      const saved = Option.getOrThrow(
+        yield* Local.Reviews.use((reviews) => reviews.saved("killed reply")).pipe(on),
+      );
+      expect(saved.change, "what it saved is still read").toEqual(at.id);
+      expect(saved.review).toEqual(approval(reviewer));
+      expect(
+        yield* Local.Reviews.use((reviews) =>
+          reviews.add(at.id, approval(reviewer), "a new one"),
+        ).pipe(
+          Effect.flip,
+          Effect.map((error) => error._tag),
+          on,
+        ),
+        "a new request on the ended change",
+      ).toBe("ChangeRequestEnded");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  120_000,
 );

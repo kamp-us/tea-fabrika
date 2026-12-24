@@ -37,7 +37,7 @@ const number = Arbitrary.schema(
 export const draws = { id: number, word: number, order: Arbitrary.schema(Schema.Boolean) };
 export const depth = { arbitrary: { runs: runsFor({ fast: 3, full: 6 }) } };
 
-const key = Effect.fnUntraced(function* (name: string) {
+export const key = Effect.fnUntraced(function* (name: string) {
   const label = Sheet.Label.make(name);
   const sheet = yield* Sheet.make(label);
   return Result.getOrThrow(Sheet.signer(sheet.words, label));
@@ -167,6 +167,7 @@ const treeFixture = Effect.fnUntraced(function* (
     members,
     submit,
     key,
+    login,
     project,
     computer,
     owner,
@@ -231,6 +232,8 @@ const treeFixture = Effect.fnUntraced(function* (
       leave: (agent: AgentId) => submit(Change.Left.make({ project, agent }), other),
       neighbor: login(yield* key("neighbor"), other),
       revoke: submit(Change.Revoked.make({ project, key: guest.key }), other),
+      /** Every device of the guest goes out, so only the recovery sheet is left. */
+      evict: submit(Change.Revoked.make({ project, key: other.key })),
     };
   });
   return { base, enroll };

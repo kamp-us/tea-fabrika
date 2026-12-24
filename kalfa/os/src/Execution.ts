@@ -35,9 +35,12 @@ import {
 import { signalId, writer } from "./ControlAdmission.ts";
 import { endings, pending } from "./Ending.ts";
 import { indexChild } from "./Job.ts";
-import { pauses, registration, waiting } from "./Pause.ts";
+import { ownerOf, Unowned } from "./JobOwner.ts";
+import type { Summons } from "./MentionAccess.ts";
+import { pauses, registration, roomName, waiting } from "./Pause.ts";
 import { access } from "./Read.ts";
 import { scriptStart } from "./Script.ts";
+import { Origin } from "./ScriptDecision.ts";
 import { endsWait } from "./ScriptRunner.ts";
 import type { Launch } from "./ScriptRunner.ts";
 import {
@@ -52,6 +55,8 @@ import {
   type SendFailed,
   stamp,
 } from "./Send.ts";
+import { refuses } from "./SendResult.ts";
+import { AgentClaim } from "./Start.ts";
 import type { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
 import { projectOf } from "./Writers.ts";
@@ -164,6 +169,7 @@ export function guardFor(
   doors = standaloneDoors(),
   operations: ReadonlyMap<string, "stop" | "kill"> = new Map(),
   starts?: Starts,
+  summon?: Summons,
 ) {
   const scope = { project: computer.project, computer: computer.place };
   const byProject = (metadata: Program.Metadata) =>
@@ -175,7 +181,20 @@ export function guardFor(
       ? { wake: wake(ledger, tx.head(pauses).revision) }
       : standing === "may";
   };
-  /** Whether the sender may use the job's room, or `at`, another one, for the job. */
+  /** Whether the start file started the outermost job this process works for. Saved starts that cannot say mean no. */
+  function ofStartFile(tx: Transaction, job: Job) {
+    try {
+      return ownerOf(tx, { ...scope, root }, job).person === null;
+    } catch (cause) {
+      if (cause instanceof Unowned) return false;
+      throw cause;
+    }
+  }
+  /**
+   * Whether the sender may use the job's room, or `at`, another one, for the job. Work in the job's own room is the job
+   * going on, so it takes the right to start there, unless the project's start file started the outermost job. Another
+   * room the job calls into takes `use`.
+   */
   function allowed(tx: Transaction, job: Job, metadata: Program.Metadata, at?: string) {
     const { holder } = registration(tx, job);
     if (!holder?.room || holder.id !== job.id) return false;
@@ -198,7 +217,13 @@ export function guardFor(
       if (metadata.delegated !== undefined && metadata.delegated !== true) return false;
       if (!door) return doors.wait();
     }
-    const current: Result.Result<RoomDoor["Service"], TreeRefused | SendFailed> =
+    // A standalone host has no project's rooms, and its door says only who may use one.
+    const current: Result.Result<
+      RoomDoor["Service"] & {
+        readonly run?: (room: string) => Result.Result<void, TreeRefused>;
+      },
+      TreeRefused | SendFailed
+    > =
       standalone && door
         ? authenticate(tx, door, computer, senders)
         : Result.map(access(tx, computer.project, senders), ({ gate }) => gate);
@@ -207,10 +232,17 @@ export function guardFor(
       if (standalone) return doors.wait();
       return false;
     }
-    const permission = current.success.check(at ?? holder.room, "use");
-    if (Result.isFailure(permission) && permission.failure.reason === "unavailable")
-      throw permission.failure;
-    return Result.isSuccess(permission);
+    const room = at ?? holder.room;
+    const permission = current.success.check(room, "use");
+    if (Result.isFailure(permission)) {
+      if (permission.failure.reason === "unavailable") throw permission.failure;
+      return false;
+    }
+    const { run } = current.success;
+    if (room !== holder.room || !run || Result.isSuccess(run(room))) return true;
+    // A room's own flow only ever works to start something.
+    const flow = holder.role === "flow" && job.name === roomName(room);
+    return !flow && ofStartFile(tx, job);
   }
   const forJob: ProcessLedger.InstallationGuard["forJob"] = (job, parked, program) => {
     // Whether an installed script runner runs here: the program itself, as the host runs it. A name in a record or a message says nothing.
@@ -374,11 +406,11 @@ export function guardFor(
         )
           throw new Error("invalid input receipt");
         const refused = Option.getOrUndefined(tx.get(refusals, receipt));
-        const body = { send, to, entry: key, revision: mail.revision, reason: "denied" };
+        const fact = { send, to, entry: key, revision: mail.revision };
         if (refused) {
           if (
             refused.type !== "refused" ||
-            !Equal.equals(refused.body, body) ||
+            !refuses(refused.body, fact) ||
             !Equal.equals(refused.metadata.writer, { _tag: "runner" })
           )
             throw new Error("invalid refusal");
@@ -392,14 +424,19 @@ export function guardFor(
           Result.getOrThrow(
             tx.append("os/takes", receipt, {
               type: "taken",
-              body: { send, to, entry: key, revision: mail.revision },
+              body: fact,
             }),
           );
         if (permit !== false) return permit;
         // A crash can leave the take without its run. It stays the only record, so the sender hears "interrupted". Nobody hears of a wake-up,
-        // and only a refusal lets the job's host send the next one.
-        if (Option.isSome(tx.get("os/takes", receipt)) && !isWakeUp(record)) return false;
-        Result.getOrThrow(tx.append(refusals, receipt, { type: "refused", body }));
+        // and only a refusal lets the job's host send the next one. A script saved nothing of an answer yet, and only a refusal opens its question.
+        const { origin } = current.metadata;
+        const answers = Schema.is(Origin)(origin) && origin.by === "answer";
+        if (Option.isSome(tx.get("os/takes", receipt)) && !isWakeUp(record) && !answers)
+          return false;
+        Result.getOrThrow(
+          tx.append(refusals, receipt, { type: "refused", body: { ...fact, reason: "denied" } }),
+        );
         return false;
       });
     });
@@ -513,32 +550,35 @@ export function guardFor(
     expected,
     metadata,
   ) =>
-    ledger
-      .transaction<
-        Result.Result<Placed | "denied" | { _tag: "waiting"; wake: Effect.Effect<void> }, Refusal>
-      >((tx) => {
-        const actual = tx.head(stream).revision;
-        if (actual !== expected) return Result.fail(new RevisionConflict({ expected, actual }));
-        const after = waiting(tx, job, scope, root);
-        if (after === false) return Result.succeed("denied");
-        if (after !== undefined)
-          return Result.succeed({ _tag: "waiting", wake: wake(ledger, after) });
-        const child = Schema.decodeUnknownSync(ProcessLedger.Starting, strict)(entry.body);
-        const permit =
-          metadata &&
-          (byProject(metadata)
-            ? !!starts && byLine(tx, ({ begins }) => begins(tx, job, child))
-            : allowed(tx, job, metadata));
-        if (!permit) return Result.succeed("denied");
-        if (permit !== true) return Result.succeed({ _tag: "waiting", wake: permit.wake });
-        const placed = tx.append(stream, key, {
-          ...entry,
-          metadata: { ...entry.metadata, initiator: metadata },
-        });
-        if (Result.isSuccess(placed)) indexChild(tx, child, placed.success.position);
-        return placed;
-      })
-      .pipe(Effect.flatMap(Effect.fromResult));
+    Effect.flatMap(AgentClaim, (claimed) =>
+      ledger
+        .transaction<
+          Result.Result<Placed | "denied" | { _tag: "waiting"; wake: Effect.Effect<void> }, Refusal>
+        >((tx) => {
+          const actual = tx.head(stream).revision;
+          if (actual !== expected) return Result.fail(new RevisionConflict({ expected, actual }));
+          const after = waiting(tx, job, scope, root);
+          if (after === false) return Result.succeed("denied");
+          if (after !== undefined)
+            return Result.succeed({ _tag: "waiting", wake: wake(ledger, after) });
+          const child = Schema.decodeUnknownSync(ProcessLedger.Starting, strict)(entry.body);
+          const permit =
+            metadata &&
+            (byProject(metadata)
+              ? !!starts && byLine(tx, ({ begins }) => begins(tx, job, child))
+              : allowed(tx, job, metadata));
+          if (!permit) return Result.succeed("denied");
+          if (permit !== true) return Result.succeed({ _tag: "waiting", wake: permit.wake });
+          const start = { ...entry, metadata: { ...entry.metadata, initiator: metadata } };
+          const placed =
+            summon && claimed === stream
+              ? summon(tx, stream, key, start)
+              : tx.append(stream, key, start);
+          if (Result.isSuccess(placed)) indexChild(tx, child, placed.success.position);
+          return placed;
+        })
+        .pipe(Effect.flatMap(Effect.fromResult)),
+    );
   /** Whether the job may go on: false once it is over, and while it is held what to wait for. */
   const held = (tx: Transaction, job: Job) => waiting(tx, job, scope, root);
   const consume: NonNullable<ProcessLedger.InstallationGuard["consume"]> = (finish) =>

@@ -1,12 +1,12 @@
 import { isName, read } from "@kalfa/fabsh";
 import { Directory, Entry } from "@kalfa/kernel";
 import { Program } from "@kalfa/program";
-import { Effect, FileSystem, Path, Predicate, Redacted, Schema } from "effect";
+import { Effect, FileSystem, Path, Predicate, Redacted, Result, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
 import { type BuildError, failure } from "./BuildError.ts";
 import { transfer } from "./BuiltProof.ts";
-import { type Checked, mismatch, mount, PackRefused } from "./Pack.ts";
+import { type Checked, faultIn, mismatch, mount, PackRefused, type Unread } from "./Pack.ts";
 import { TreeChange } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
 
@@ -22,24 +22,33 @@ type File =
 const invalid = (cause?: unknown) =>
   new PackRefused({ reason: "invalid", cause: Redacted.make(cause) });
 const input = (cause: unknown) => failure("input", cause);
+/** What a script that cannot be read does to its pack. A host that tells people which scripts it leaves out asks for "leave out". */
+type OnUnread = "refuse" | "leave out";
 
 const script = Effect.fnUntraced(function* (
   path: string,
   bytes: Uint8Array,
+  unread: OnUnread,
 ): Effect.fn.Return<Checked, PackRefused, Digest.Digest> {
-  const source = yield* Effect.try({
-    try: () => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
-    catch: invalid,
-  });
   const digest = yield* Digest.Digest;
-  const version = ProgramVersion.make(
-    yield* digest.digestHex(
-      Digest.sha256,
-      new TextEncoder().encode("kalfa/os/script/1\0" + source),
-    ),
+  // The bytes themselves, so a file that is no text has a version too. For text this is the version it always had.
+  const prefix = new TextEncoder().encode("kalfa/os/script/1\0");
+  const named = new Uint8Array(prefix.length + bytes.length);
+  named.set(prefix);
+  named.set(bytes, prefix.length);
+  const version = ProgramVersion.make(yield* digest.digestHex(Digest.sha256, named));
+  const without = (why: Unread, cause: unknown) =>
+    unread === "refuse"
+      ? Effect.fail(invalid(cause))
+      : Effect.succeed<Checked>({ path, version, detail: { _tag: "unreadable", why } });
+  const text = Result.try(() =>
+    new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
   );
+  if (Result.isFailure(text)) return yield* without({ _tag: "text" }, text.failure);
+  const { success: source } = text;
   const reading = read(source, "script", { path, revision: version });
-  if (reading.faults.length) return yield* invalid(reading.faults);
+  const [fault] = reading.faults;
+  if (fault) return yield* without(faultIn(source, fault), reading.faults);
   return { path, version, detail: { _tag: "script", reading } };
 });
 
@@ -94,7 +103,11 @@ const valid = (part: string) => Schema.is(Entry.fields.name)(part) && isName(par
 const suffix = /\.fab(?:\.ts)?$/u;
 
 /** Fold the entire installation before returning any changes to the installer. */
-export const assemble = Effect.fnUntraced(function* (pack: string, files: ReadonlyArray<File>) {
+export const assemble = Effect.fnUntraced(function* (
+  pack: string,
+  files: ReadonlyArray<File>,
+  unread: OnUnread = "refuse",
+) {
   const digest = yield* Digest.Digest;
   const directory = new Directory();
   const changes: Array<typeof TreeChange.cases.added.Type> = [];
@@ -140,7 +153,7 @@ export const assemble = Effect.fnUntraced(function* (pack: string, files: Readon
       "load" in file
         ? yield* native(path, name, file)
         : "bytes" in file
-          ? yield* script(path, file.bytes)
+          ? yield* script(path, file.bytes, unread)
           : undefined;
     if (!checked) return yield* invalid();
     yield* add(room, { kind: "program", id: checked.version, name });
@@ -158,25 +171,36 @@ const skipped = new Set([
   "tests",
   "__tests__",
 ]);
-type Compile = (
+interface Compiled {
+  readonly inputs: ReadonlyMap<string, string>;
+}
+type Compile<A extends Compiled> = (
   entry: string,
-) => Effect.Effect<
-  Omit<Native, "path"> & { readonly inputs: ReadonlyMap<string, string> },
-  BuildError,
-  FileSystem.FileSystem | Path.Path | Digest.Digest
->;
+) => Effect.Effect<A, BuildError, FileSystem.FileSystem | Path.Path | Digest.Digest>;
 
 // Node caches the entry and its imports by URL for the lifetime of the host.
 // Reserve all inputs together before loading. A changed graph needs a fresh host.
 const imported = new Map<string, string>();
+export const reserve = Effect.fnUntraced(function* ({ inputs }: Compiled) {
+  for (const [url, hash] of inputs) {
+    const previous = imported.get(url);
+    if (previous !== undefined && previous !== hash)
+      return yield* input(new Error("Native module changed since import"));
+  }
+  for (const [url, hash] of inputs) imported.set(url, hash);
+});
 
 /** Walk just this reviewed package, with no glob that can swallow a failed directory read. */
-export const readFiles = Effect.fnUntraced(function* (source: URL, compile: Compile) {
+export const readFiles = Effect.fnUntraced(function* <A extends Compiled>(
+  source: URL,
+  compile: Compile<A>,
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const root = path.resolve(yield* path.fromFileUrl(source).pipe(Effect.mapError(input)));
   const pending = [root];
-  const entries: File[] = [];
+  const entries: Array<{ readonly path: string } & (A | { readonly bytes: Uint8Array })> = [];
+  const documents: Array<{ readonly path: string; readonly bytes: Uint8Array }> = [];
   for (const directory of pending) {
     const stat = yield* fs.lstat(directory).pipe(Effect.mapError(input));
     if (stat.type !== "Directory") return yield* invalid();
@@ -192,26 +216,22 @@ export const readFiles = Effect.fnUntraced(function* (source: URL, compile: Comp
         continue;
       }
       if (info.type === "SymbolicLink") return yield* invalid();
-      if (!suffix.test(child.name)) continue;
+      const isDocument = child.name.endsWith(".md");
+      if (!isDocument && !suffix.test(child.name)) continue;
       if (info.type !== "File") return yield* invalid();
       const relative = path.relative(root, file).split(path.sep).join("/");
       if (child.name.endsWith(".fab.ts")) {
-        const { inputs, version, load } = yield* compile(file);
-        for (const [url, hash] of inputs) {
-          const previous = imported.get(url);
-          if (previous !== undefined && previous !== hash)
-            return yield* input(new Error("Native module changed since import"));
-        }
-        for (const [url, hash] of inputs) imported.set(url, hash);
-        entries.push({ path: relative, version, load });
+        const compiled = yield* compile(file);
+        yield* reserve(compiled);
+        entries.push({ ...compiled, path: relative });
       } else
-        entries.push({
+        (isDocument ? documents : entries).push({
           path: relative,
           bytes: yield* fs.readFile(file).pipe(Effect.mapError(input)),
         });
     }
   }
-  return { name: path.basename(root), files: entries };
+  return { name: path.basename(root), files: entries, documents };
 });
-export const readPack = (source: URL, compile: Compile) =>
+export const readPack = (source: URL, compile: Compile<Omit<Native, "path"> & Compiled>) =>
   Effect.flatMap(readFiles(source, compile), ({ name, files }) => assemble(name, files));

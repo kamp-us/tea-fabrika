@@ -1,25 +1,24 @@
 /**
- * The local host's SQLite store: its five tables, the rows they hold as Effect Schema JSON, and the one transaction each write takes.
+ * The local host's SQLite store: its six tables, the rows they hold as Effect Schema JSON, and the one transaction each write takes.
  *
  * **Details**
  *
  * A change request's row is the change request without `newest`, which Git's patch set refs hold. A review row holds its change request's
- * id, a check row its repository and commit, a rule row its repository and target branch, and an entry row its request and change request, so
- * every row is checked against its key when read: a row that does not decode, holds a field it should not, or names another key is
- * `HostUnreadable`, never absence. The tables are made in an untouched file. A file from before the host held rules and a queue has the first
- * three alone and gains the other two; any other used file that lacks one is `HostUnreadable`. An app's own tables beside them are its
- * business. A throw of the database is
- * `HostUnavailable`: nothing was written.
+ * id, a check row its repository and commit, a rule row its repository and target branch, an entry row its request and change request, and a
+ * review request's row its request, so every row is checked against its key when read: a row that does not decode, holds a field it should
+ * not, or names another key is `HostUnreadable`, never absence. The tables are made in an untouched file. A file from before the host held
+ * rules and a queue, or from before it held review requests, gains what it lacks; any other used file that lacks one is `HostUnreadable`. An
+ * app's own tables beside them are its business. A throw of the database is `HostUnavailable`: nothing was written.
  */
 import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
-import { Effect, Option, Redacted, Result, Schema } from "effect";
+import { Array as Arr, Effect, Option, Redacted, Result, Schema } from "effect";
 
 import * as Author from "../Author.ts";
 import * as ChangeRequest from "../ChangeRequest.ts";
 import * as Check from "../Check.ts";
 import { AlreadyOpen, HostUnavailable, HostUnreadable } from "../Errors.ts";
-import type { HostAccount } from "../HostAccount.ts";
+import { HostAccount } from "../HostAccount.ts";
 import * as RefRule from "../RefRule.ts";
 import { RepositoryPath } from "../RepositoryPath.ts";
 import * as Review from "../Review.ts";
@@ -76,6 +75,15 @@ export const changeOf = (row: Row, newest: CommitId): ChangeRequest.ChangeReques
 
 const ReviewRow = Schema.Struct({ id: ChangeRequest.ChangeRequestId, review: Review.Review });
 
+/** What a request to add a review asked for, kept for good: taking the review back leaves it. */
+const ReviewRequestRow = Schema.Struct({
+  request: Schema.String,
+  change: ChangeRequest.ChangeRequestId,
+  review: Review.Review,
+});
+
+export type ReviewRequestRow = typeof ReviewRequestRow.Type;
+
 const CheckRow = Schema.Struct({
   repository: RepositoryPath,
   commit: CommitId,
@@ -90,19 +98,42 @@ const RuleRow = Schema.Struct({
 
 const entryFields = { entry: ChangeRequest.QueueEntry, terms: RefRule.Terms };
 
+/** Who asked for an entry to be taken out, and under which request. */
+const takerFields = { request: Schema.NonEmptyString, account: HostAccount };
+
 /**
- * Schema for a stored queue entry with the terms its ask came with: waiting; on its way, with the merge commit made of it and the target
- * commit that one is on; or merged, kept so the host still knows which commit it merged and answers the same request the same.
+ * Schema for a stored queue entry. Three kinds hold the terms its ask came with: waiting; on its way, with the merge commit made of it and
+ * the target commit that one is on, and with who asked to take it out meanwhile; or merged, kept so the host still knows which commit it
+ * merged and answers the same request the same. One that was taken out is kept so its request makes no entry again. It names who did it, or
+ * nulls when nobody knows.
  *
  * @category models
  */
 export const EntryRow = Schema.Union([
   Schema.TaggedStruct("Queued", entryFields),
-  Schema.TaggedStruct("Merging", { ...entryFields, as: CommitId, onto: CommitId }),
+  Schema.TaggedStruct("Merging", {
+    ...entryFields,
+    as: CommitId,
+    onto: CommitId,
+    leaving: Schema.optionalKey(Schema.Struct(takerFields)),
+    /** Another turn took this merge up on the same target, so no turn can say alone that it will not land. */
+    again: Schema.optionalKey(Schema.Boolean),
+  }),
   Schema.TaggedStruct("Merged", { ...entryFields, as: CommitId }),
+  Schema.TaggedStruct("Withdrawn", {
+    entry: ChangeRequest.QueueEntry,
+    request: Schema.NullOr(takerFields.request),
+    account: Schema.NullOr(takerFields.account),
+  }),
 ]);
 
 export type EntryRow = typeof EntryRow.Type;
+
+/** An entry still in the queue: neither merged nor taken out. */
+export type WaitingRow = Extract<EntryRow, { readonly _tag: "Queued" | "Merging" }>;
+
+export const isWaiting = (row: EntryRow): row is WaitingRow =>
+  row._tag === "Queued" || row._tag === "Merging";
 
 /** A stored row is not a row of its key: a throw inside a transaction that rolls it back and reads as `HostUnreadable`. */
 class Unreadable extends Error {}
@@ -121,6 +152,7 @@ const json = <S extends Schema.Codec<unknown, unknown>>(schema: S) => {
 
 const changeRows = json(Row);
 const reviewRows = json(ReviewRow);
+const reviewRequestRows = json(ReviewRequestRow);
 const checkRows = json(CheckRow);
 const ruleRows = json(RuleRow);
 const entryRows = json(EntryRow);
@@ -173,65 +205,70 @@ const sql = <A>(body: () => A): Effect.Effect<A, HostUnavailable | HostUnreadabl
         : new HostUnavailable({ cause: Redacted.make(thrown) }),
   }).pipe(Effect.withSpan("codehost.local.store"));
 
-/** The tables every host file has, and the two a file from before the queue lacks, each list in order. */
-const FIRST = ["changes", "checks", "reviews"];
-const QUEUE = ["queue_entries", "ref_rules"];
+/**
+ * The host's tables with what makes them, by the version of the host that brought them, oldest first: how many of these a file holds says how
+ * old it is.
+ */
+const VERSIONS = [
+  {
+    tables: ["changes", "checks", "reviews"],
+    statements: [
+      "CREATE TABLE changes(repository TEXT NOT NULL, number INTEGER NOT NULL, row TEXT NOT NULL, PRIMARY KEY(repository, number)) STRICT",
+      "CREATE TABLE reviews(position INTEGER PRIMARY KEY, repository TEXT NOT NULL, number INTEGER NOT NULL, row TEXT NOT NULL) STRICT",
+      "CREATE INDEX reviews_by_change ON reviews(repository, number)",
+      "CREATE TABLE checks(position INTEGER PRIMARY KEY, repository TEXT NOT NULL, revision TEXT NOT NULL, name TEXT NOT NULL, row TEXT NOT NULL, UNIQUE(repository, revision, name)) STRICT",
+    ],
+  },
+  {
+    tables: ["queue_entries", "ref_rules"],
+    statements: [
+      "CREATE TABLE ref_rules(repository TEXT NOT NULL, branch TEXT NOT NULL, row TEXT NOT NULL, PRIMARY KEY(repository, branch)) STRICT",
+      "CREATE TABLE queue_entries(position INTEGER PRIMARY KEY, request TEXT NOT NULL UNIQUE, repository TEXT NOT NULL, number INTEGER NOT NULL, row TEXT NOT NULL) STRICT",
+      "CREATE INDEX entries_by_repository ON queue_entries(repository)",
+    ],
+  },
+  {
+    // Beside `reviews` and not in it: `dismiss` takes a review's row away, and an older host refuses a review row with a new field.
+    tables: ["review_requests"],
+    statements: [
+      "CREATE TABLE review_requests(request TEXT NOT NULL PRIMARY KEY, row TEXT NOT NULL) STRICT",
+    ],
+  },
+];
+const TABLES = VERSIONS.flatMap((each) => each.tables);
 
 /**
- * Opens the store in a database: it makes the tables in an untouched file, adds the queue's two to a file that holds the first three alone,
- * and checks that any other used file holds all five.
+ * Opens the store in a database: it makes the tables in an untouched file, adds what later versions brought to a file an older one made, and
+ * checks that any other used file holds them all.
  *
  * @category constructors
  */
 export const open = (database: Database) => {
   const { run, transaction } = database;
 
-  const addQueue = () => {
-    run(
-      "CREATE TABLE ref_rules(repository TEXT NOT NULL, branch TEXT NOT NULL, row TEXT NOT NULL, PRIMARY KEY(repository, branch)) STRICT",
-      [],
-    );
-    run(
-      "CREATE TABLE queue_entries(position INTEGER PRIMARY KEY, request TEXT NOT NULL UNIQUE, repository TEXT NOT NULL, number INTEGER NOT NULL, row TEXT NOT NULL) STRICT",
-      [],
-    );
-    run("CREATE INDEX entries_by_repository ON queue_entries(repository)", []);
-  };
-
   const ready = sql(() =>
     transaction(() => {
       // SQLite counts every schema change, a drop included, so only an untouched file is made a host's store.
-      if (run("PRAGMA schema_version", [])[0]?.["schema_version"] !== 0) {
-        const held = run(
-          `SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN (${[...FIRST, ...QUEUE].map(() => "?").join()})`,
-          [...FIRST, ...QUEUE],
-        ).map((each) => each["name"]);
+      const isUsed = run("PRAGMA schema_version", [])[0]?.["schema_version"] !== 0;
+      const held = new Set(
+        run(
+          `SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN (${TABLES.map(() => "?").join()})`,
+          TABLES,
+        ).map((each) => each["name"]),
+      );
+      const whole = Arr.takeWhile(VERSIONS, (each) => each.tables.every((name) => held.has(name)));
 
-        if (FIRST.some((name) => !held.includes(name)) || held.length === FIRST.length + 1) {
-          throw new Unreadable();
-        }
-
-        if (held.length === FIRST.length) {
-          addQueue();
-        }
-
-        return;
+      // A file an older host made holds whole versions, from the first on, and nothing of a later one.
+      if (
+        (isUsed && whole.length === 0) ||
+        held.size !== whole.flatMap((each) => each.tables).length
+      ) {
+        throw new Unreadable();
       }
 
-      run(
-        "CREATE TABLE changes(repository TEXT NOT NULL, number INTEGER NOT NULL, row TEXT NOT NULL, PRIMARY KEY(repository, number)) STRICT",
-        [],
-      );
-      run(
-        "CREATE TABLE reviews(position INTEGER PRIMARY KEY, repository TEXT NOT NULL, number INTEGER NOT NULL, row TEXT NOT NULL) STRICT",
-        [],
-      );
-      run("CREATE INDEX reviews_by_change ON reviews(repository, number)", []);
-      run(
-        "CREATE TABLE checks(position INTEGER PRIMARY KEY, repository TEXT NOT NULL, revision TEXT NOT NULL, name TEXT NOT NULL, row TEXT NOT NULL, UNIQUE(repository, revision, name)) STRICT",
-        [],
-      );
-      addQueue();
+      for (const statement of VERSIONS.slice(whole.length).flatMap((each) => each.statements)) {
+        run(statement, []);
+      }
     }),
   );
 
@@ -267,6 +304,22 @@ export const open = (database: Database) => {
 
         return { position: readNumber(stored["position"]), review: row.review };
       }),
+    /** What a request to add a review asked for, on any change request, or none. */
+    reviewRequest: (request: string) =>
+      Option.map(
+        Option.fromNullishOr(
+          run("SELECT row FROM review_requests WHERE request = ?", [request])[0],
+        ),
+        (stored) => {
+          const row = reviewRequestRows.decode(stored["row"]);
+
+          if (row.request !== request) {
+            throw new Unreadable();
+          }
+
+          return row;
+        },
+      ),
     /** The checks of a repository's commit, one of each name, the one set last at the end. */
     checks: (repository: RepositoryPath, commit: CommitId) =>
       run("SELECT name, row FROM checks WHERE repository = ? AND revision = ? ORDER BY position", [
@@ -314,7 +367,7 @@ export const open = (database: Database) => {
         ),
         entryAt,
       ),
-    /** Every entry of a repository, merged ones too, oldest first. */
+    /** Every entry of a repository, merged and taken out ones too, oldest first. */
     entries: (repository: RepositoryPath) =>
       run(
         "SELECT request, repository, number, row FROM queue_entries WHERE repository = ? ORDER BY position",
@@ -326,6 +379,19 @@ export const open = (database: Database) => {
         changeRows.encode(row),
         row.id.repository,
         row.id.number,
+      ]),
+    /** Adds a review of a change request, as its newest. */
+    addReview: (id: ChangeRequest.ChangeRequestId, review: Review.Review) =>
+      run("INSERT INTO reviews(repository, number, row) VALUES(?, ?, ?)", [
+        id.repository,
+        id.number,
+        reviewRows.encode({ id, review }),
+      ]),
+    /** Keeps what a request to add a review asked for. */
+    addReviewRequest: (row: ReviewRequestRow) =>
+      run("INSERT INTO review_requests(request, row) VALUES(?, ?)", [
+        row.request,
+        reviewRequestRows.encode(row),
       ]),
     /** Adds an entry, or puts a new state of the one its request made, in its place in the queue. */
     putEntry: (row: EntryRow) =>
@@ -373,17 +439,8 @@ export const open = (database: Database) => {
     /** The reviews of a change request, in the order they were added. */
     reviews: (id: ChangeRequest.ChangeRequestId) =>
       sql(() => rows.reviews(id).map((each) => each.review)),
-    /** Adds a review of a change request. */
-    addReview: (id: ChangeRequest.ChangeRequestId, review: Review.Review) =>
-      sql(() =>
-        transaction(() => {
-          run("INSERT INTO reviews(repository, number, row) VALUES(?, ?, ?)", [
-            id.repository,
-            id.number,
-            reviewRows.encode({ id, review }),
-          ]);
-        }),
-      ),
+    /** What a request to add a review asked for, on any change request, or none. */
+    reviewRequest: (request: string) => sql(() => rows.reviewRequest(request)),
     /** Takes back every review an account gave on a change request, and says whether there was one. */
     dismiss: (id: ChangeRequest.ChangeRequestId, reviewer: HostAccount["id"]) =>
       sql(() =>
@@ -414,7 +471,7 @@ export const open = (database: Database) => {
           ]);
         }),
       ),
-    /** Every entry of a repository, merged ones too, oldest first. */
+    /** Every entry of a repository, merged and taken out ones too, oldest first. */
     entries: (repository: RepositoryPath) => sql(() => rows.entries(repository)),
     /** Sets the check of its name on a repository's commit: the one there before goes, and this one is the last set. */
     putCheck: (repository: RepositoryPath, commit: CommitId, check: Check.Check) =>

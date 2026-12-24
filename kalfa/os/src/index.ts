@@ -155,7 +155,7 @@ export { Pack, PackRefused, type Inspection } from "./Pack.ts";
 
 export { waiting as waitingOnPause } from "./Pause.ts";
 export { roomStarter } from "./RoomFlow.ts";
-export { acceptedOn, answering, Asker, askers, SendFailed } from "./Send.ts";
+export { acceptedOn, answering, Asker, askers, SendFailed, sentTo, standingOf } from "./Send.ts";
 export type { Fabsh } from "./Fabsh.ts";
 export type { ControlRules } from "./Access.ts";
 export type { ControlAuthority } from "./ControlAdmission.ts";
@@ -169,9 +169,14 @@ export const Script = {
 export { BranchSettings, ciPaths } from "./BranchSettings.ts";
 export { BranchHosts, CleanupHosts } from "./BranchHosts.ts";
 export { BranchWrites, BranchRefused } from "./BranchWrites.ts";
-export { ChangeHosts } from "./ChangeHosts.ts";
+export { type AcceptedEdit, AcceptedEdits } from "./AcceptedEdits.ts";
+export { ChangeHosts, type PatchSet } from "./ChangeHosts.ts";
+export { MayCheck, mayCheck } from "./CheckRight.ts";
+export { judgeSets } from "./OutsideSets.ts";
 export { Publications } from "./Publications.ts";
 export { QueueHosts } from "./QueueHosts.ts";
 export { Deliveries, type Look } from "./Deliveries.ts";
+export { AgentRooms } from "./AgentRoom.ts";
 export { PaidTurns, type TurnHosts, TurnRefused } from "./PaidTurns.ts";
+export { Ask as TurnAsk, Report as TurnReport } from "./TurnRows.ts";
 export { TurnSettings } from "./TurnSettings.ts";

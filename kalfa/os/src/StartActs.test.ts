@@ -58,6 +58,42 @@ it.effect.each(table)("vector: a start-file process does $act in its own step", 
   }).pipe(Effect.scoped),
 );
 
+// Plants: give a timer's event the metadata of its own step, which is empty; or name whoever deployed the file.
+it.effect(
+  "scenario: an event on a timer that a start-file process set in its init names the project and no person, also after the host opens again",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* lab(fixed);
+      const [program] = f.installation.programs;
+      const events = Effect.fnUntraced(function* ({ id }: Job) {
+        const source = { name: job, id, owner: f.root, program: program!, version: version(1) };
+        const { read } = yield* f.ledger.transaction((tx) => ({
+          read: ProcessLedger.publications(tx, source),
+        }));
+        return Option.getOrThrow(yield* read).events.map(({ event, metadata }) => [
+          event,
+          metadata.identity,
+        ]);
+      });
+      const told = [[{ _tag: "event", name: "told", data: 1 }, stamp(f.project).identity]];
+      const start = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const one = (yield* f.deploy(yield* f.open, "first", { job: "emit" })).get(job)!;
+          yield* TestClock.adjust("1 second");
+          yield* f.logged(1);
+          yield* quiet;
+          expect(yield* events(one)).toEqual(told);
+          return one;
+        }),
+      );
+      yield* f.open;
+      yield* TestClock.adjust("2 seconds");
+      yield* quiet;
+      expect(yield* events(start)).toEqual(told);
+      expect(f.log).toEqual(["timer emit: done"]);
+    }).pipe(Effect.scoped),
+);
+
 it.effect("scenario: a request a crash cut short is handed off again, with nobody behind it", () =>
   Effect.gen(function* () {
     const f = yield* lab(fixed);

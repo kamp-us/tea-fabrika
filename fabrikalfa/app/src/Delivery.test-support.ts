@@ -1,4 +1,6 @@
 // What the delivery laws share: the real `deliver` program on a real project runner, over the local host's own queue, rules and reviews.
+import { randomUUID } from "node:crypto";
+
 import {
   ChangeRequest,
   Check,
@@ -50,7 +52,7 @@ export const seeder = new Commit.Signature({
 const account = (id: number, name: string, kind: "person" | "bot") =>
   new HostAccount.HostAccount({ id: HostAccount.AccountId.make(id), name, kind });
 /** The person who asks for each delivery here, and the one the host's rule lists. */
-const starter = account(1, "ada", "person");
+export const starter = account(1, "ada", "person");
 export const robot = account(2, "robot", "bot");
 const ci = Check.CheckName.make("ci");
 const need = (...paths: [string, ...string[]]): RefRule.Need => ({
@@ -71,17 +73,22 @@ const row = {
 
 export const lost = new Errors.WriteMayHaveApplied({ cause: Redacted.make("private") });
 type Sent = Effect.Effect<ChangeRequest.QueueEntry, Errors.QueueError>;
+type Taken = Effect.Effect<ChangeRequest.Withdrawal, Errors.WithdrawError>;
 
 /** The local host over one repository and one SQLite database, with each request to queue handed to `send` first. */
 export const deliveryHost = Effect.fnUntraced(function* (
   git: Repository["Service"],
   db: Local.Database,
   send: (request: Sent) => Sent = (request) => request,
+  /** Every name the host serves this repository by. */
+  names: readonly (typeof repository)[] = [repository],
+  /** Gets each request to take an entry out. */
+  take: (request: Taken) => Taken = (request) => request,
 ) {
   const local = yield* Layer.build(
     Local.layer({
       database: db,
-      repositories: new Map([[repository, git]]),
+      repositories: new Map(names.map((name) => [name, git])),
       writer: account(7, "bot", "bot"),
       settings: { most: Settings.Most.make(100), pollInterval: "1 second" },
     }),
@@ -90,6 +97,7 @@ export const deliveryHost = Effect.fnUntraced(function* (
   const rules = Context.get(local, Local.RefRules);
   const queue = Context.get(local, Local.Queue);
   const writer = Context.get(local, CodeHost.QueueWriter);
+  const withdrawer = Context.get(local, CodeHost.WithdrawWriter);
   const hosts = QueueHosts.local(repository, git, {
     host: Context.get(local, CodeHost.CodeHost),
     patchSets: Context.get(local, Local.PatchSets),
@@ -97,6 +105,9 @@ export const deliveryHost = Effect.fnUntraced(function* (
     rules,
     writer: Effect.succeed(
       CodeHost.QueueWriter.of({ write: (write) => send(writer.write(write)) }),
+    ),
+    withdrawer: Effect.succeed(
+      CodeHost.WithdrawWriter.of({ write: (write) => take(withdrawer.write(write)) }),
     ),
   });
   const headOf = (name: Ref.BranchName) =>
@@ -137,7 +148,21 @@ export const deliveryHost = Effect.fnUntraced(function* (
     yield* Check.postCheck(repository, c1, { name: ci, state: "Passed" }).pipe(
       Effect.provideContext(local),
     );
-    return { change: id, c1 };
+    /** A push to the change's branch, as a person does it. */
+    const push = Effect.gen(function* () {
+      const next = yield* git.writeCommit({
+        tree,
+        parents: [c1],
+        author: seeder,
+        message: message + ", again",
+      });
+      yield* git.moveRef({ ref: Ref.toRef(name), from: Option.some(c1), to: next.id });
+      return next.id;
+    });
+    /** Puts the branch back on the first commit. */
+    const undo = (from: CommitId) =>
+      git.moveRef({ ref: Ref.toRef(name), from: Option.some(from), to: c1 });
+    return { change: id, c1, name, push, undo };
   });
   return {
     local,
@@ -148,7 +173,7 @@ export const deliveryHost = Effect.fnUntraced(function* (
     setRule: (...paths: [string, ...string[]]) =>
       rules.set(repository, main, { checks: [ci], needs: [need(...paths)] }),
     approve: (change: ChangeRequest.ChangeRequestId, commit: CommitId, reviewer = starter) =>
-      reviews.add(change, new Review.Approve({ reviewer, commit })),
+      reviews.add(change, new Review.Approve({ reviewer, commit }), randomUUID()),
     /** The host's own merge of the next entry: the merge commit, or none. */
     merge: Effect.map(queue.merge(repository), (made) => Option.getOrUndefined(made)?.mergedAs),
     /** How many entries the host keeps, waiting or merged. */
@@ -286,7 +311,7 @@ export const prepare = Effect.fnUntraced(function* (
                   questions.push(question);
                   return follow.call(question);
                 }),
-            });
+            }).pipe(Context.add(Tree, tree));
           },
         );
       },
@@ -314,12 +339,12 @@ export const prepare = Effect.fnUntraced(function* (
       device,
     });
     const { view } = publicationsOf(ledger, program, version);
-    /** Each `landed` this process told, with its sender, once there are `count` of them. An exit is published too, and is left out. */
-    const landings = (target: typeof Target.Type, count: number) =>
+    /** Each event of this name that the process told, with its sender, once there are `count` of them. An exit is published too, and is left out. */
+    const saidOf = (target: typeof Target.Type, count: number, name: string) =>
       view(target).pipe(
         Effect.map((seen) =>
           (seen?.events ?? []).flatMap(({ event, metadata }) =>
-            event._tag === "event" && event.name === "landed"
+            event._tag === "event" && event.name === name
               ? [{ data: event.data, identity: metadata.identity }]
               : [],
           ),
@@ -328,9 +353,10 @@ export const prepare = Effect.fnUntraced(function* (
         Effect.repeat({ until: (found) => found.length >= count }),
         Effect.timeoutOrElse({
           duration: "8 seconds",
-          orElse: () => Effect.die(`fewer than ${count} landings came`),
+          orElse: () => Effect.die(`fewer than ${count} of ${name} came`),
         }),
       );
+    const landings = (target: typeof Target.Type, count: number) => saidOf(target, count, "landed");
     /** Each look this process was answered with, as its inbox holds them. */
     const told = ({ name }: typeof Target.Type) =>
       Effect.map(read(ledger, InboxLedger.streamOf(name)), (rows) =>
@@ -349,6 +375,7 @@ export const prepare = Effect.fnUntraced(function* (
       runner,
       ledger,
       landings,
+      saidOf,
       told,
       shown,
       /** Waits until the program shows this look. */

@@ -3,11 +3,14 @@ import { Build, BuildHost, Errors, Fact, Settings, Slots } from "@kalfa/ci";
 import * as Local from "@kalfa/ci/local";
 import * as ci from "@kalfa/fabrika/ci";
 import { CommitId } from "@kalfa/git/CommitId";
+import { Ledger, StorageFailed, EntryId } from "@kalfa/ledger";
+import * as Memory from "@kalfa/ledger/memory";
 import { Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
-import { DateTime, Equal, Option, Result, Schema } from "effect";
+import { DateTime, Effect, Equal, Option, Redacted, Result, Schema } from "effect";
 
-import { judge, select, shorten } from "./Verdict.ts";
+import { buildRepository, buildsOf, type Standing, values } from "./Builds.test-support.ts";
+import { judge, provenBuild, select, shorten } from "./Verdict.ts";
 
 const normal = Build.PriorityClass.make("normal");
 const bytesOf = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
@@ -119,6 +122,56 @@ const between = (minimum: number, maximum: number) =>
   Schema.Int.check(Schema.isBetween({ minimum, maximum }));
 const exited = (code: number) => ({ _tag: "Exited", code }) as const;
 const at = DateTime.makeUnsafe(1);
+
+// Plant: take a build with a note for one that contradicts CI's record.
+it.prop(
+  "R5 a note on a running build changes no verdict, wherever CI's record of the build stands",
+  { commit: CommitId, reason: Local.Trouble },
+  ({ commit, reason }) => {
+    const build = Build.buildFor(Build.RequestId.make("one"));
+    const lint = Build.JobName.make("lint");
+    const base = { build, commit, class: normal };
+    const report = Build.Report.make({ [lint]: "passed" });
+    const running = {
+      request: { build, commit, jobs: [lint] },
+      outcomes: {},
+      state: new BuildHost.HostRunning({ build, at }),
+    };
+    const judged = (evidence: object, of: Build.Build) =>
+      judge({
+        build: of,
+        evidence: decode(evidence),
+        jobs: [{ name: lint, counts: true }],
+        bytes: 1000,
+      });
+    const waits = (note: object) => ({ ...running, note });
+    const dead = {
+      ...running,
+      actual: commit,
+      outcomes: { [lint]: { _tag: "Signaled", signal: "SIGKILL" } },
+    };
+    for (const [noted, plain] of [
+      [waits({ _tag: "NotStarted", job: lint, reason }), running],
+      [waits({ _tag: "NoAnswer", job: lint, reason }), running],
+      [waits({ _tag: "NoCommand", job: lint }), running],
+      [waits({ _tag: "ResultLost", job: lint }), running],
+      [{ ...dead, note: { _tag: "Killed", job: lint, signal: "SIGKILL" } }, dead],
+    ] as const)
+      for (const [of, expected] of [
+        [new Build.Waiting(base), { _tag: "Pending" }],
+        [new Build.Running(base), { _tag: "Pending" }],
+        [new Build.Passed({ ...base, jobs: report }), { _tag: "Unreadable", reason: "disagrees" }],
+        [
+          new Build.Canceled({ ...base, canceler: "person" }),
+          { _tag: "Unreadable", reason: "disagrees" },
+        ],
+      ] as const) {
+        expect(judged(noted, of)).toEqual(expected);
+        expect(judged(plain, of)).toEqual(expected);
+      }
+  },
+  { arbitrary: { runs: runsFor({ fast: 10, full: 100 }) } },
+);
 
 it.prop(
   "O2 only a finished build whose own evidence agrees settles, and every other state keeps its name",
@@ -501,4 +554,73 @@ it.each([300, 800])(
     expect(why.length).toBeGreaterThan(cut.length);
     expect(line.endsWith(why.slice(cut.length))).toBe(true);
   },
+);
+
+const standings = {
+  waiting: "waiting",
+  running: "waiting",
+  passed: "passed",
+  failed: "none",
+  canceled: "none",
+  missing: "waiting",
+  unreadable: "waiting",
+  "another commit": "waiting",
+} as const satisfies Record<Standing, string>;
+const sets = {
+  fewer: ["lint"],
+  equal: ["lint", "tests"],
+  more: ["lint", "tests", "docs", "slow"],
+} as const;
+const [mine, theirs] = ["1", "2"].map((digit) => CommitId.make(digit.repeat(40)));
+// Plants: trust that a commit has a passed build; take an older passed build when the newest one failed; take a build with fewer jobs; call a
+// build that has not ended none.
+it.effect.prop(
+  "V7 a build is proven by its evidence alone, for this commit and every job that counts now, and one that is not known yet is waited for",
+  {
+    builds: Schema.Array(
+      Schema.Struct({
+        mine: Schema.Literals([true, true, false]),
+        standing: Schema.Literals(Object.keys(standings) as [Standing, ...Standing[]]),
+        jobs: Schema.Literals(["equal", "more", "fewer"]),
+      }),
+    ).check(Schema.isMaxLength(3)),
+  },
+  ({ builds }) =>
+    Effect.gen(function* () {
+      const ledger = yield* Ledger;
+      const made = buildsOf(ledger);
+      const ids: string[] = [];
+      for (const { mine: ours, standing, jobs } of builds)
+        ids.push(yield* made.add(ours ? mine! : theirs!, standing, sets[jobs]));
+      const at = builds.findLastIndex((each) => each.mine && each.jobs !== "fewer");
+      const answer = at < 0 ? "none" : standings[builds[at]!.standing];
+      const found = yield* provenBuild(
+        ledger,
+        made.host,
+        { repository: buildRepository, values },
+        mine!,
+      );
+      expect(found).toEqual(
+        answer === "passed"
+          ? { _tag: "passed", build: ids[at], jobs: ["lint", "tests"] }
+          : { _tag: answer },
+      );
+    }).pipe(Effect.provide(Memory.layer())),
+  { arbitrary: { seed: 3842, runs: runsFor({ fast: 200, full: 3000 }) } },
+);
+
+it.effect("V7 vector: a record that does not read, or a ledger that is down, is no answer", () =>
+  Effect.gen(function* () {
+    const ledger = yield* Ledger;
+    const made = buildsOf(ledger);
+    yield* made.add(mine!);
+    const at = { repository: buildRepository, values };
+    const down = {
+      ...ledger,
+      transaction: () => Effect.fail(new StorageFailed({ cause: Redacted.make("private") })),
+    };
+    expect(yield* Effect.isFailure(provenBuild(down, made.host, at, mine!))).toBe(true);
+    yield* ledger.append("ci/" + buildRepository, EntryId.make("odd"), { type: "Ended", body: {} });
+    expect(yield* Effect.isFailure(provenBuild(ledger, made.host, at, mine!))).toBe(true);
+  }).pipe(Effect.provide(Memory.layer())),
 );

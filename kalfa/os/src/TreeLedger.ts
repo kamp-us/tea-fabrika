@@ -3,7 +3,7 @@ import * as Identity from "@kalfa/identity/ledger";
 import { Directory, TreeChange as ChangeSchema, TreeRefused } from "@kalfa/kernel";
 import { Entry, type LedgerAdmission, Position, Revision, type Transaction } from "@kalfa/ledger";
 import * as Permissions from "@kalfa/permissions/ledger";
-import { Option, Redacted, Result, Schema } from "effect";
+import { Equal, Option, Redacted, Result, Schema } from "effect";
 
 import { permissions } from "./Access.ts";
 import { ProgramVersion } from "./version.ts";
@@ -93,17 +93,56 @@ export const rows = (
   });
 
 const decodeMember = Schema.decodeUnknownResult(Schema.toCodecJson(Kept.Kept), strict);
-export const take = (project: Project | undefined, row: Entry) =>
+const decodeText = Schema.decodeUnknownResult(Kept.Json, strict);
+/** Works out the project after one membership row, from its body as text. It reads no clock, and a project never changes: the same input has the same answer. */
+export const read = (project: Project | undefined, type: string, id: string, body: string) =>
   Result.gen(function* () {
-    const kept = yield* Result.mapError(decodeMember(row.body), unavailable);
+    const kept = yield* Result.mapError(decodeText(body), unavailable);
     const change = yield* Result.mapError(Change.readKept(kept.signed.body), unavailable);
-    if (change._tag !== row.type || Identity.entryId(kept.signed) !== row.id)
+    if (change._tag !== type || Identity.entryId(kept.signed) !== id)
       return yield* Result.fail(unavailable());
     return yield* Result.mapError(
       project ? project.apply(kept) : Project.created(kept.signed),
       unavailable,
     );
   });
+
+/**
+ * Works a row out once, and holds the project it gave under all the answer depends on: the exact project before it, and the row's type, id and body. The
+ * project before is known by a number of its own, not by its revision, which two different projects can share. A refusal is never held.
+ *
+ * It holds at most `most` projects, and then the oldest goes. A project past revision `most` is not held: in a longer log it would push out the first rows,
+ * and no read would find any row again.
+ */
+export const remember = (most: number, work = read) => {
+  const numbers = new WeakMap<Project, number>();
+  const held = new Map<string, Project>();
+  let last = 0;
+  const numberOf = (project: Project) => {
+    const number = numbers.get(project) ?? ++last;
+    numbers.set(project, number);
+    return number;
+  };
+  return (project: Project | undefined, row: Pick<Entry, "type" | "id" | "body">) => {
+    const body = JSON.stringify(row.body);
+    const key = JSON.stringify([project ? numberOf(project) : 0, row.type, row.id, body]);
+    const known = held.get(key);
+    if (known) return Result.succeed(known);
+    const next = work(project, row.type, row.id, body);
+    if (Result.isSuccess(next) && next.success.revision <= most) {
+      const [oldest] = held.keys();
+      if (held.size >= most && oldest !== undefined) held.delete(oldest);
+      held.set(key, next.success);
+    }
+    return next;
+  };
+};
+
+/**
+ * The project after one more membership row. Every read of the project goes through the whole log, so a row that was worked out before is not worked out
+ * again. The caller still reads every row, so a new, changed or missing one shows at once. What is held lives in memory only.
+ */
+export const take = remember(1024);
 
 /** The key a kept grant lets in, for the time the Ledger gave its entry. */
 export const grantOfPasskey = (body: Schema.Json) =>
@@ -140,6 +179,9 @@ export function layout() {
   };
 }
 
+/** Whether the project ever saved this grant, or its end. */
+export const wasSaved = (saved: readonly Entry[], body: Permissions.Change["body"]) =>
+  saved.some((row) => row.stream === Permissions.STREAM && Equal.equals(row.body, body));
 export const changes = (tx: Pick<Transaction, "read" | "head">) =>
   Result.gen(function* () {
     const tree = yield* rows(tx, stream);

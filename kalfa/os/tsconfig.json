@@ -7,18 +7,28 @@
       {
         "name": "@effect/language-service",
         "allowedExperimentalApis": ["effect/Glob"],
-        // The room command dials the receiver's socket file. This list replaces the base list for that file.
+        // Two files work with socket files. Each list replaces the base list for its file.
         "overrides": [
           {
             "include": ["src/RoomSocket.ts"],
             "options": {
               "allowedUnstableApis": [
-                "@effect/platform-node-shared/NodeSocket#NetSocket",
                 "@effect/platform-node-shared/NodeSocket#makeNet",
-                "@effect/platform-node-shared/NodeSocketServer",
                 "effect/Terminal",
                 "effect/cli/TerminalCapabilities",
                 "effect/socket/Socket"
+              ]
+            }
+          },
+          {
+            "include": ["src/PrivateSocket.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "@effect/platform-node-shared/NodeSocket#NetSocket",
+                "@effect/platform-node-shared/NodeSocket#makeNet",
+                "@effect/platform-node-shared/NodeSocketServer",
+                "effect/socket/Socket",
+                "effect/socket/SocketServer"
               ]
             }
           }

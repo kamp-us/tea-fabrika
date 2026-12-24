@@ -3,7 +3,7 @@ import { Effect, PlatformError, Predicate, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { type Guest, HOME, Refused } from "../values.ts";
+import { type Guest, HOME, Refused, type Spec } from "../values.ts";
 import type { Computer } from "./computer.ts";
 import { refused, rules } from "./rules.ts";
 import { type Ended, forceKillAfter, type Run } from "./tool.ts";
@@ -24,12 +24,12 @@ const GATE = gate();
  * The same check, which also says when it lets the program start. So the first line of the two is always the check's
  * own: a program may end with 97 and say either line, but it comes too late to be believed.
  */
-const TOLD = gate("printf 'kalfa: the rules are there\\n' >&2\n");
+export const TOLD = gate("printf 'kalfa: the rules are there\\n' >&2\n");
 /**
  * Whether the check of a start with `TOLD` found no rules, so that nothing started. The tool may put half a line, or the
  * command it runs, before the check's own. So "there" counts anywhere before, and "gone" has to start a line.
  */
-const gone = ({ code, stderr }: Ended) => {
+export const gone = ({ code, stderr }: Ended) => {
   const at = stderr.search(/^kalfa: the rules are gone/m);
   return code === 97 && at >= 0 && !stderr.slice(0, at).includes("kalfa: the rules are there");
 };
@@ -46,9 +46,23 @@ export const asRoot = (name: string, args: ReadonlyArray<string>) => [
   ...args,
 ];
 
+/** Holds a program to the limit on processes, soft and hard. Nothing in the container has the right to raise it again. */
+export const limited = ({ processes }: Pick<Spec, "processes">) => [
+  "/usr/bin/prlimit",
+  `--nproc=${processes}:${processes}`,
+];
+
 const FILTER = "/usr/lib/kalfa/vsock-filter.bpf";
-/** The one way to the agent's user. `exec --user` alone would leave a way back to root's rights. */
-export const asAgent = (folder: string, args: ReadonlyArray<string>) => [
+/**
+ * The one way to the agent's user. `exec --user` alone would leave a way back to root's rights. The limit on processes is
+ * set first, while the program is still root's, whom Linux never holds to one.
+ */
+export const asAgent = (
+  spec: Pick<Spec, "processes">,
+  folder: string,
+  args: ReadonlyArray<string>,
+) => [
+  ...limited(spec),
   "/usr/bin/setpriv",
   "--reuid=1000",
   "--regid=1000",
@@ -134,11 +148,12 @@ const SOME_V6 = "2001:db8::1";
  * same call must be refused by those rules. It answers the name of the rules' table, which only this start has.
  */
 export const prove = Effect.fn("container.prove")(function* (
-  name: string,
+  spec: Spec,
   gateway: string,
   run: Run,
   computer: Computer,
 ) {
+  const { name } = spec;
   const table = `kalfa_${SecureRandom.uuidV4Unsafe().replaceAll("-", "")}`;
   const word = SecureRandom.uuidV4Unsafe();
   /**
@@ -158,7 +173,7 @@ export const prove = Effect.fn("container.prove")(function* (
     );
   // Bash reads `~/.bashrc` even for one command, if its input is a socket, and a program may have left one.
   const shell = (...args: ReadonlyArray<string>) =>
-    asAgent("/", ["/usr/bin/bash", "--norc", "-c", ...args]);
+    asAgent(spec, "/", ["/usr/bin/bash", "--norc", "-c", ...args]);
   const no = (reason: Refused["reason"], detail: string) => new Refused({ reason, detail });
 
   const rights = yield* probe(asRoot(name, shell(LOOK)));
@@ -244,7 +259,7 @@ const NAMED = "a guest's program cannot have = in its name";
 
 /** A guest, for a start whose rules `prove` tested. */
 export const guest = (
-  name: string,
+  spec: Spec,
   table: string,
   tool: string,
   outer: ChildProcessSpawner.ChildProcessSpawner["Service"],
@@ -252,7 +267,7 @@ export const guest = (
   closed: () => boolean,
 ): Guest => {
   const start = (check: string, folder: string, args: ReadonlyArray<string>) =>
-    asRoot(name, ["/usr/bin/bash", "-c", check, table, ...asAgent(folder, args)]);
+    asRoot(spec.name, ["/usr/bin/bash", "-c", check, table, ...asAgent(spec, folder, args)]);
   return {
     spawner: ChildProcessSpawner.make((command) =>
       Effect.suspend(() => {

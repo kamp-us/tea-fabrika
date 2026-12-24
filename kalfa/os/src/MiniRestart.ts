@@ -21,6 +21,8 @@ export const restartLines = Effect.fnUntraced(function* (
   const run = restartPrompt(options);
   const scope = yield* Effect.scope;
   return {
+    /** One question to the project over a connection of its own, for any other line that needs one. */
+    exchange: options.exchange,
     rooms: roomRestarts(options.ask, run, scope),
     /** Whether this line asked for a restart. The page may wait for minutes, so it runs beside the other lines. */
     take: Effect.fnUntraced(function* (line: string) {

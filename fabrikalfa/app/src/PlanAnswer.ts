@@ -4,7 +4,7 @@ import { Schema } from "effect";
 
 /** The longest plan in bytes, the longest part in characters, and the most choices and files of one answer. */
 const usual = { bytes: 80_000, part: 60_000, choices: 5, files: 100 };
-type Limits = typeof usual;
+export type Limits = typeof usual;
 // Both are shown in the room, on one line each.
 const QUESTION = 300;
 const MEANING = 100;
@@ -24,19 +24,27 @@ interface Line {
   /** Inside a fenced code block, its closing fence included. The opening fence stands outside. */
   readonly code: boolean;
 }
-/** A fence may be indented by any depth, since a list indents it. */
-function linesOf(text: string): Line[] {
+/** What may stand before a fence: blanks, marks of a quote and, where a block starts, marks of a list. */
+const OPENS = /^((?:\s|>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]))*)(`{3,}|~{3,})(.*)$/u;
+const ENDS = /^([\s>]*)(`{3,}|~{3,})$/u;
+/**
+ * A block starts at any indent, since a list indents it, and in any depth of lists and quotes. It ends only at a fence of its own, in as many
+ * quotes as it started in. One that ends because its list or quote does, without a fence, goes on to the end of the text.
+ */
+export function linesOf(text: string): Line[] {
   const lines: Line[] = [];
+  const quotes = (marks: string) => marks.split(">").length;
   let at = 0;
-  let fence = "";
+  let open: { readonly fence: string; readonly quotes: number } | undefined;
   for (const line of text.split(/(?<=\n)/u)) {
     const words = line.trimEnd();
-    lines.push({ at, words, code: fence !== "" });
+    lines.push({ at, words, code: !!open });
     at += line.length;
-    const [, mark = "", rest = ""] = /^\s*(`{3,}|~{3,})(.*)$/u.exec(words) ?? [];
-    if (!fence) {
-      if (!mark.startsWith("`") || !rest.includes("`")) fence = mark;
-    } else if (!rest && mark.startsWith(fence)) fence = "";
+    const [, marks = "", fence = "", rest = ""] = (open ? ENDS : OPENS).exec(words) ?? [];
+    if (!fence) continue;
+    if (!open) {
+      if (!fence.startsWith("`") || !rest.includes("`")) open = { fence, quotes: quotes(marks) };
+    } else if (fence.startsWith(open.fence) && quotes(marks) === open.quotes) open = undefined;
   }
   return lines;
 }
@@ -146,7 +154,7 @@ function readQuestion(text: string, [, ...lines]: readonly Line[], end: number, 
   return question && names.size === choices.length ? { question, choices } : undefined;
 }
 
-const bytes = (text: string) => new TextEncoder().encode(text).length;
+export const bytes = (text: string) => new TextEncoder().encode(text).length;
 
 /** A plan, or a question with a plan for each pick. `text` is what is published: it starts at `# Plan` and nothing is cut out of it. */
 type Answer =
@@ -190,4 +198,49 @@ export function readAnswer(answer: string, limits: Limits = usual): Answer {
   return bytes(text) + longest > limits.bytes
     ? { _tag: "long" }
     : { _tag: "question", ...asked, text, files };
+}
+
+/** Goes into what a plan was made with. Raise it when `answerRules` asks for something else, so that older plans are made again. */
+export const answerVersion = "1";
+/** The rules of the answer, for the planner's prompt. They are printed from what `readAnswer` checks. */
+export function answerRules(limits: Limits = usual) {
+  const n = (value: number) => value.toLocaleString("en-US");
+  const files = `${FILES}\n\n- src/help.ts\n- ${NEW} src/support.ts\n`;
+  return `Your last message is the plan itself, in Markdown. Do not put the message in a code block.
+
+~~~markdown
+${PLAN}
+
+The plan, in any Markdown.
+
+${files}~~~
+
+If one choice belongs to a person, and only then, put one question before the plan:
+
+~~~markdown
+${ASK}
+Where does Help go?
+
+${CHOICE} support
+Our own page at /support.
+
+${THEN}
+What the plan does for this pick.
+
+${CHOICE} outside
+The chat provider's page.
+
+${PLAN}
+
+The rest, the same for each pick.
+
+${files}~~~
+
+- Write \`${PLAN}\` once, and \`${ASK}\` at most once.
+- The question is one line of at most ${n(QUESTION)} characters. A choice says what it means in one line of at most ${n(MEANING)}.
+- Give 2 to ${n(limits.choices)} choices. A name is one short word of letters, digits, \`-\` and \`_\`, and starts with a letter.
+- \`${THEN}\` holds what the plan does for that pick. A pick without it needs another paid turn.
+- End with \`${FILES}\`: every file whose content the plan depends on, at most ${n(limits.files)}. One path a line, from the root of the repository, each once. Write \`${NEW}\` before a file that the plan creates. Put nothing else after this heading.
+- The plan, its list and the longest \`${THEN}\` have at most ${n(limits.bytes)} bytes together.
+`;
 }

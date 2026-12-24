@@ -60,6 +60,7 @@ const Recorded = Schema.Struct({
 const brief = Schema.Struct({
   ticket: Positive,
   revision: Positive,
+  author: Person,
   title: Id,
   titleVersion: Positive,
   body: Schema.String,
@@ -136,7 +137,12 @@ export const declaration = Program.make("reserve", {
   events,
   outputs: { answer },
   startup: { actions: [] },
-  inputs: { take: Schema.Struct({ brief }).annotate({ actions: ["reserve"] }) },
+  inputs: {
+    take: Schema.Struct({ brief }).annotate({
+      actions: ["reserve"],
+      description: "Reserve the work on a ticket.",
+    }),
+  },
   needs: [{ service: Reserve, contract: reserve }],
 });
 export const implementation = Program.implement(declaration, {

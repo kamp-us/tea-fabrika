@@ -7,6 +7,7 @@ import { Context, type Effect, Redacted, Schema, type Scope } from "effect";
 
 import type { Row } from "./BranchSettings.ts";
 import type { Starts } from "./Execution.ts";
+import type { Checked } from "./Given.ts";
 import { Launch } from "./ScriptRunner.ts";
 import { Definition, type Entry, type Installation } from "./StartFile.ts";
 import { ProgramVersion } from "./version.ts";
@@ -90,7 +91,8 @@ export class StartupHost extends Context.Service<
       readonly runner: Ledger["Service"];
       readonly programs: readonly Program.Any[];
       readonly versions: ReadonlyMap<Program.Any, string>;
-      readonly services: Context.Context<never>;
+      /** What each program of the start file's packs is given by its declaration. */
+      readonly checked: Checked;
       /** What each process may do. Only startup knows which processes the start file started. */
       readonly guard: Effect.Effect<ProcessLedger.InstallationGuard, StartupFailed>;
       /** The checks inside `guard`, for a host whose one guard also covers other processes. */
@@ -124,5 +126,9 @@ export class StartupHost extends Context.Service<
  * inherits the reference, never the stream.
  */
 export const LineClaim = Context.Reference<string | undefined>("@kalfa/os/LineClaim", {
+  defaultValue: () => undefined,
+});
+/** The process stream that a summon is claiming now. Only that claim makes an agent that `@name` finds. */
+export const AgentClaim = Context.Reference<string | undefined>("@kalfa/os/AgentClaim", {
   defaultValue: () => undefined,
 });

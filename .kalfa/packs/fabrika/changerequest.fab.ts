@@ -10,45 +10,37 @@ import { Program, State, Tool } from "@kalfa/program";
 const { Schema } = Program;
 const Positive = Program.PositiveInt;
 const Words = Program.NonBlankString;
-const Commit = Schema.NonEmptyString.annotate({ identifier: "commit" });
-
-/** What a commit does to one path. JSON holds no bytes, so new ones come as base64 text, and `"absent"` is never valid base64. */
-const File = Schema.Union([
-  Schema.String.check(Schema.isBase64()),
-  Schema.Literal("absent"),
-  /** What plain bytes cannot carry. Such an edit is always refused. */
-  Schema.Struct({ needs: Schema.Literals(["executable", "symlink"]) }),
-]);
-const NewCommit = Schema.Struct({
-  message: Words,
-  /** Each path the commit changes. The names are checked apart: a key schema drops a path it does not fit, and says nothing. */
-  edit: Schema.Record(Schema.String, File).check(
-    Schema.isMinProperties(1),
-    Schema.isPropertyNames(Words),
-  ),
-});
-type NewCommit = typeof NewCommit.Type;
 
 /** Who asked, as the asker names itself. The request's own id is never sent: it is the message's delivery id. */
 const from = { job: Words, turn: Words };
 
-/** Opens the change request. With no commits it only opens it, on the commit an earlier try left the branch at. */
+/**
+ * The commits of one accepted edit, by id: all of it, or its last ones when the branch holds the ones before them already, as after a fix.
+ * The host reads the files from the project's own repository, so a request holds none. An id says nothing about who may name it: the host checks that.
+ */
+const named = Schema.Array(Program.CommitId);
+
+/**
+ * Opens the change request. With no commits it only opens it, on the commit the branch is at: one an earlier try left there, or one a person
+ * pushed. `base` names that commit, and a pushed branch that no process has claimed is then taken over: this process is its one writer.
+ */
 const Propose = Schema.Struct({
   ...from,
-  base: Commit,
-  /** Left out, it is the first line with words of the first commit's message, or the branch's name when there are no commits. */
+  base: Program.CommitId,
+  /** Left out, it is the first line with words of the first commit's message, which the host reads, or the branch's name when there are no commits. */
   title: Schema.optionalKey(Words),
   /** Left out, it is empty. */
   description: Schema.optionalKey(Schema.String),
-  commits: Schema.Array(NewCommit),
+  /** Left out, there are none. A prompt has no way to write a list, so a typed request leaves it out. */
+  commits: Schema.optionalKey(named),
 });
 
 /** Adds commits to the open change request, on top of `parent`. */
 const Push = Schema.Struct({
   ...from,
-  parent: Commit,
+  parent: Program.CommitId,
   /** Never empty. Its type is any list, so a caller may hand over one it made first. */
-  commits: Schema.Array(NewCommit).check(Schema.isMinLength(1)),
+  commits: Program.CommitIds,
 });
 
 /** The request a publish carries, in the shape it was sent in. */
@@ -57,22 +49,30 @@ export type Message = typeof Message.Type;
 
 /** Why a request was refused. */
 const Why = Schema.Literals([
-  /** An edit needs an executable bit or a symlink. */
+  /** A commit of the edit needs an executable bit or a symlink. */
   "mode",
-  /** A `propose` on a change request that is there already. */
+  /** A `propose` on a branch that has a change request already, one that ended too. */
   "exists",
   /** A `push` before there is a change request. */
   "none",
   /** Another publish is in flight. */
   "busy",
-  /** The request builds on another commit than the branch's own. */
+  /** The request builds on another commit than the branch's own, or on other files than the edit was made on. */
   "stale",
-  /** The branch moved, and nobody has answered that yet. */
+  /** The commits are no verified edit that this sender may name. Every such edit gets this one answer. */
+  "edit",
+  /** No branch was given, and the job holds no ticket to name one after. */
+  "ticket",
+  /** The accepted edit is not in the repository any more. */
+  "gone",
+  /** The branch moved off this writer's own commit, and nobody has answered that yet. */
   "moved",
   /** Nothing to publish. */
   "empty",
   "path",
   "denied",
+  /** A change from a branch to itself. */
+  "target",
   "host",
 ]);
 export type Why = typeof Why.Type;
@@ -84,49 +84,85 @@ const PushReceipt = Schema.Struct({
   repository: Words,
   change: Positive,
   patchSet: Positive,
-  commit: Commit,
+  commit: Program.CommitId,
   ...asker,
 });
 export type PushReceipt = typeof PushReceipt.Type;
 
 const Moved = Schema.Struct({
   ...asker,
-  expected: Schema.NullOr(Commit),
-  found: Schema.NullOr(Commit),
+  expected: Schema.NullOr(Program.CommitId),
+  found: Schema.NullOr(Program.CommitId),
 });
 /** The first seven characters of a commit: all of it that a room shows. */
 const short = (commit: string) => commit.slice(0, 7);
 /** Each reason as a room shows it. */
 const reasons = {
   mode: "an edit needs an executable file or a symlink",
-  exists: "the change request is already open",
+  exists: "the branch already has a change request",
   none: "there is no change request yet",
   busy: "another publish is still running",
-  stale: "it builds on an older commit of the branch",
+  stale: "it does not build on the commit it should",
   moved: "the branch was moved, and nobody has answered that yet",
+  edit: "this is not a verified edit of this job",
+  ticket: "this job does not hold the ticket",
+  gone: "the accepted edit can no longer be read",
   empty: "there is nothing to publish",
   path: "a file path is not allowed",
   denied: "this program may not write that branch",
+  target: "a change cannot go from a branch to itself",
   host: "the code host refused it",
 } satisfies Record<Why, string>;
 const failed = (reason: string) =>
   ({ _tag: "step", result: "failed", text: "failed to publish: " + reason }) as const;
-const events = {
-  pushed: Program.say(
-    Schema.Struct({ ...PushReceipt.fields, account: Words }),
-    ({ commit, patchSet, change }) => ({
-      _tag: "notice",
-      text: "pushed " + short(commit) + ", patch set " + patchSet + " of change " + change,
-    }),
+/** A new patch set of the change request, whoever made it. */
+const Pushed = Schema.Struct({
+  repository: Words,
+  change: Positive,
+  patchSet: Positive,
+  commit: Program.CommitId,
+  /** Whose request made it. Null when no request of this writer did, as for a push by hand. */
+  asker: Schema.NullOr(
+    // Plain text, and not a `DeliveryId`: a script hands the event to a step that writes these fields itself, and a named type inside a
+    // struct fits only the very same schema.
+    Schema.Struct({ ...from, request: Words }),
   ),
-  /** `head` is the last commit this writer knows it put on the branch. After a move the branch is at another one. */
+  /** The account the code host says pushed it, never the commit's author. Null when the host does not say. */
+  account: Schema.NullOr(Words),
+});
+/** An account's name shows here as it does for a canceled check: the host gave it, and nobody can write it into a commit. */
+const saidOf = ({ commit, patchSet, change, asker, account }: typeof Pushed.Type) =>
+  asker !== null
+    ? "pushed " + short(commit) + ", patch set " + patchSet + " of change " + change
+    : (account ?? "Someone") +
+      " pushed " +
+      short(commit) +
+      " to change " +
+      change +
+      ". It is patch set " +
+      patchSet +
+      ". No job here asked for it" +
+      (account === null ? ", and the code host does not say who did." : ".");
+const events = {
+  /**
+   * Any new patch set, also one that nobody here asked for. So it proves nothing by itself: a script that passes it on, as in
+   * `@writer: pushed -> pushed`, must first check `isReceiptFor`, or a person's push goes on as the job's own.
+   */
+  pushed: Program.say(Pushed, (event) => ({ _tag: "notice", text: saidOf(event) })),
+  /** `head` is the last commit this writer knows of its own on the branch: one it put there, or the one it took the branch over at. After a move
+   * the branch is at another one. */
   refused: Program.say(
-    Schema.Struct({ ...asker, why: Why, head: Schema.NullOr(Commit) }),
+    Schema.Struct({ ...asker, why: Why, head: Schema.NullOr(Program.CommitId) }),
     ({ why }) => failed(reasons[why]),
   ),
-  moved: Program.say(Moved, ({ found }) =>
+  // The commit a request names may never have been on the branch, so the words say where it is and blame nobody.
+  moved: Program.say(Moved, ({ expected, found }) =>
     failed(
-      found === null ? "the branch is gone" : "someone else moved the branch to " + short(found),
+      found === null
+        ? "the branch is gone"
+        : expected === null
+          ? "the branch is there already, at " + short(found)
+          : "the branch is at " + short(found) + ", not at " + short(expected),
     ),
   ),
 };
@@ -137,20 +173,26 @@ const Event = Schema.TaggedUnion({
 });
 export type Event = typeof Event.Type;
 
-/** Whether a `pushed` event is the receipt for this one request: every field of the receipt must agree. */
-export const isReceiptFor: (event: typeof events.pushed.Type, want: PushReceipt) => boolean =
-  Schema.toEquivalence(PushReceipt);
+const isSame = Schema.toEquivalence(Schema.Struct({ ...PushReceipt.fields, request: Words }));
+/** Whether a `pushed` event is the receipt for this one request: it has an asker, and every field of the receipt agrees. */
+export const isReceiptFor = (event: typeof Pushed.Type, want: PushReceipt): boolean =>
+  event.asker !== null && isSame({ ...event, ...event.asker }, want);
 
 const Writer = Schema.Struct({
   change: Schema.NullOr(Positive),
-  /** The commit the next write must build on: the last one this writer knows it put on the branch. */
-  head: Schema.NullOr(Commit),
+  /** The commit the next write must build on: the last one this writer knows of its own on the branch. */
+  head: Schema.NullOr(Program.CommitId),
   patchSets: Schema.Array(
-    Schema.Struct({ patchSet: Positive, commit: Commit, parent: Commit, ...asker }),
+    Schema.Struct({
+      patchSet: Positive,
+      commit: Program.CommitId,
+      parent: Program.CommitId,
+      ...asker,
+    }),
   ),
   /** The publish in flight. It stays until its own answer comes, or until the next request learns from the host how it ended. */
-  unsettled: Schema.NullOr(Schema.Struct({ ...asker, parent: Commit })),
-  /** The move that stopped this writer, with the exact commit found. */
+  unsettled: Schema.NullOr(Schema.Struct({ ...asker, parent: Program.CommitId })),
+  /** The move that took this writer's own commit off the branch and so stopped it, with the exact commit found. */
   moved: Schema.NullOr(Moved),
 });
 export type Writer = typeof Writer.Type;
@@ -164,7 +206,12 @@ export const empty: Writer = {
   moved: null,
 };
 
-const args = { repository: Words, branch: Words, target: Words };
+/** Each may be left out. The app that publishes then says it, and a branch gets the ticket of the request's job and this process in its name. */
+const args = {
+  repository: Schema.optionalKey(Words),
+  branch: Schema.optionalKey(Words),
+  target: Schema.optionalKey(Words),
+};
 const Args = Schema.Struct(args);
 export type Args = typeof Args.Type;
 
@@ -179,12 +226,19 @@ export type Ask = typeof Ask.Type;
 
 /** How a publish ended. `head` is the last commit the host confirmed on the branch, or null when this publish confirmed none. */
 const Answer = Schema.TaggedUnion({
-  pushed: { change: Positive, patchSet: Positive, commit: Commit, account: Words },
-  refused: { why: Why, head: Schema.NullOr(Commit) },
+  pushed: {
+    /** Where the host published it: the args may name no repository. */
+    repository: Words,
+    change: Positive,
+    patchSet: Positive,
+    commit: Program.CommitId,
+    account: Words,
+  },
+  refused: { why: Why, head: Schema.NullOr(Program.CommitId) },
   moved: {
-    expected: Schema.NullOr(Commit),
-    found: Schema.NullOr(Commit),
-    head: Schema.NullOr(Commit),
+    expected: Schema.NullOr(Program.CommitId),
+    found: Schema.NullOr(Program.CommitId),
+    head: Schema.NullOr(Program.CommitId),
   },
 });
 export type Answer = typeof Answer.Type;
@@ -202,24 +256,20 @@ export interface Ports<R> {
   readonly emit: (event: Event) => Program.Effect<void, never, R>;
 }
 
-const needsMode = ({ edit }: NewCommit) =>
-  Object.values(edit).some((file) => typeof file === "object");
-
 /** The commit a request builds on. */
 const parentOf = (message: Message) =>
   Message.match(message, { propose: ({ data }) => data.base, push: ({ data }) => data.parent });
 
 /** Why this writer refuses a request by itself, or nothing when the host may have it. */
-const refusal = (writer: Writer, message: Message): Why | undefined => {
-  const commits: ReadonlyArray<NewCommit> = message.data.commits;
-  if (commits.some(needsMode)) return "mode";
+const refusal = ({ branch, target }: Args, writer: Writer, message: Message): Why | undefined => {
   const proposing = Message.guards.propose(message);
+  if (proposing && branch !== undefined && branch === target) return "target";
   if (proposing && writer.change !== null) return "exists";
   if (!proposing && writer.change === null) return "none";
   if (writer.unsettled !== null) return "busy";
   if (writer.moved !== null) return "moved";
-  if (writer.head === null) return commits.length === 0 ? "empty" : undefined;
-  return parentOf(message) === writer.head ? undefined : "stale";
+  // With no commit of its own there, only the host can see what the branch holds.
+  return writer.head === null || parentOf(message) === writer.head ? undefined : "stale";
 };
 
 const asked = <R>(
@@ -230,7 +280,7 @@ const asked = <R>(
 ) =>
   Program.gen(function* () {
     const { job, turn } = message.data;
-    const why = refusal(writer, message);
+    const why = refusal(args, writer, message);
     if (why !== undefined) {
       yield* ports.emit({ _tag: "refused", job, turn, request, why, head: writer.head });
       return writer;
@@ -241,7 +291,6 @@ const asked = <R>(
 
 /** The writer once its unsettled request has ended, and the one event that tells its asker. None when the answer is for another request. */
 const settle = (
-  { repository }: Args,
   writer: Writer,
   request: DeliveryId,
   answer: Answer,
@@ -251,14 +300,14 @@ const settle = (
   const { parent, ...asker } = unsettled;
   const settled = { ...writer, unsettled: null };
   return Answer.match(answer, {
-    pushed: ({ change, patchSet, commit, account }) => ({
+    pushed: ({ repository, change, patchSet, commit, account }) => ({
       writer: {
         ...settled,
         change,
         head: commit,
         patchSets: [...writer.patchSets, { patchSet, commit, parent, ...asker }],
       },
-      event: { _tag: "pushed", repository, change, patchSet, commit, ...asker, account } as const,
+      event: { _tag: "pushed", repository, change, patchSet, commit, asker, account } as const,
     }),
     refused: ({ why, head: confirmed }) => {
       const head = confirmed ?? writer.head;
@@ -269,8 +318,10 @@ const settle = (
     },
     moved: ({ expected, found, head: confirmed }) => {
       const moved = { ...asker, expected, found };
+      const head = confirmed ?? writer.head;
       return {
-        writer: { ...settled, head: confirmed ?? writer.head, moved },
+        // Where this writer has no commit the move took none of its own, so the asker may name the right one and ask again.
+        writer: { ...settled, head, moved: head === null ? null : moved },
         event: { _tag: "moved", ...moved } as const,
       };
     },
@@ -279,12 +330,11 @@ const settle = (
 
 const answered = <R>(
   ports: Ports<R>,
-  args: Args,
   writer: Writer,
   { request, answer }: Extract<Msg, { _tag: "Answered" }>,
 ) =>
   Program.gen(function* () {
-    const ended = settle(args, writer, request, answer);
+    const ended = settle(writer, request, answer);
     if (!ended) return writer;
     yield* ports.emit(ended.event);
     return ended.writer;
@@ -301,43 +351,83 @@ export const step = <R>(
     case "Asked":
       return asked(ports, args, writer, msg);
     case "Answered":
-      return answered(ports, args, writer, msg);
+      return answered(ports, writer, msg);
   }
 };
 
-/** The writer, with each event whose request was settled before its own answer came. */
+/** An event that waits for the answer to its request. Only that answer sends it, so it goes to the one who asked and to nobody else. */
+const Late = Schema.Struct({ request: Program.DeliveryId, event: Event });
+
+const Told = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+
+/** What others pushed to the change: each such patch set after the last one told, oldest first. */
+const Found = Schema.Struct({
+  /** Where the host found them: the args may name no repository. */
+  repository: Words,
+  change: Positive,
+  sets: Schema.Array(
+    Schema.Struct({ patchSet: Positive, commit: Program.CommitId, account: Schema.NullOr(Words) }),
+  ),
+});
+export type Found = typeof Found.Type;
+/** The host says that there is news. The message holds none: the writer asks for it. */
+export type Woken = { readonly _tag: "Woken" };
+
+/** The writer, with each event whose request was settled before its own answer came, and how far the change's other patch sets are told. */
 export interface Turning {
   readonly writer: Writer;
-  /** Only the answer to its request sends one, so it goes to the one who asked and to nobody else. */
-  readonly kept: ReadonlyArray<Event>;
+  readonly kept: ReadonlyArray<typeof Late.Type>;
+  /** The last patch set told that no request of ours made, or 0. */
+  readonly told: number;
 }
+
+export const starting: Turning = { writer: empty, kept: [], told: 0 };
 
 /**
  * `step`, for a writer whose answers can fail to come: an asker who lost access is given none, for as long as that lasts. So a request that
  * finds another one unsettled first asks the host how that one ended. The writer takes that in, and the event waits for its own answer.
+ *
+ * Its host watches the change for patch sets that others push, and wakes the writer when there is one. The writer then asks what they are, and
+ * tells and saves them in that one step. So a wake that is lost, comes twice or finds nothing loses no news and repeats none. All of it is kept
+ * here alone: `writer` stays as it was, and so its next write still ends as moved.
  */
 export const turn = <R>(
   ports: Ports<R> & {
     readonly outcome: (request: DeliveryId) => Program.Effect<Answer | null, never, R>;
+    readonly found: () => Program.Effect<Found | null, never, R>;
   },
   args: Args,
-  { writer, kept }: Turning,
-  msg: Msg,
+  state: Turning,
+  msg: Msg | Woken,
 ): Program.Effect<Turning, never, R> =>
   Program.gen(function* () {
+    const { writer, kept } = state;
+    if (msg._tag === "Woken") {
+      const found = yield* ports.found();
+      const fresh = found?.sets.filter(({ patchSet }) => patchSet > state.told) ?? [];
+      if (!found || !fresh.length) return state;
+      const { repository, change } = found;
+      for (const set of fresh)
+        yield* ports.emit({ _tag: "pushed", repository, change, asker: null, ...set });
+      return { ...state, told: fresh.at(-1)!.patchSet };
+    }
     if (msg._tag === "Answered") {
       const late = kept.find(({ request }) => request === msg.request);
-      if (!late) return { writer: yield* step(ports, args, writer, msg), kept };
-      yield* ports.emit(late);
-      return { writer, kept: kept.filter((event) => event !== late) };
+      if (late) yield* ports.emit(late.event);
+      return {
+        ...state,
+        writer: late ? writer : yield* step(ports, args, writer, msg),
+        kept: kept.filter((one) => one !== late),
+      };
     }
     const request = writer.unsettled?.request;
     const answer = request === undefined ? null : yield* ports.outcome(request);
     const ended =
-      request === undefined || answer === null ? undefined : settle(args, writer, request, answer);
+      request === undefined || answer === null ? undefined : settle(writer, request, answer);
     return {
+      ...state,
       writer: yield* step(ports, args, ended?.writer ?? writer, msg),
-      kept: ended ? [...kept, ended.event] : kept,
+      kept: ended && request !== undefined ? [...kept, { request, event: ended.event }] : kept,
     };
   });
 
@@ -365,7 +455,7 @@ export const publish = {
   role: "codehost",
   path: [],
   operation: "publish",
-  version: "1",
+  version: "4",
   input: Schema.Struct({ ...Ask.fields, token: published.token }),
   answer: Schema.Void,
   events: {},
@@ -379,7 +469,7 @@ export const outcome = {
   role: "codehost",
   path: [],
   operation: "outcome",
-  version: "1",
+  version: "2",
   input: Schema.Struct({ request: Program.DeliveryId }),
   answer: Schema.NullOr(Answer),
   events: {},
@@ -397,12 +487,39 @@ const ended = Tool.make("changerequest.outcome", {
     }),
 });
 
+/** Asks the host which patch sets no request of this process made. Null while nobody can say, or when there is none to tell. */
+export const outside = {
+  role: "codehost",
+  path: [],
+  operation: "outside",
+  version: "2",
+  input: Schema.Struct({}),
+  answer: Schema.NullOr(Found),
+  events: {},
+} as const;
+export class Outside extends Program.Service<Outside, Program.Provider<typeof outside>>()(
+  "@kalfa/fabrika/changerequest/Outside",
+) {}
+
+const look = Tool.make("changerequest.outside", {
+  parameters: outside.input,
+  success: outside.answer,
+  execute: (input) =>
+    Program.gen(function* () {
+      return yield* (yield* Outside).call(input);
+    }),
+});
+
 export const declaration = Program.make("changerequest", {
   args,
   inputs: {
-    propose: Propose.annotate({ actions: ["propose"] }),
-    push: Push.annotate({ actions: ["push"] }),
+    propose: Propose.annotate({
+      actions: ["propose"],
+      description: "Push commits and open a pull request.",
+    }),
+    push: Push.annotate({ actions: ["push"], description: "Push a commit." }),
     "@published": published.answer.annotate({ actions: [] }),
+    "@wake": Schema.Record(Schema.String, Schema.Never).annotate({ actions: [] }),
   },
   events,
   outputs: Writer.fields,
@@ -410,18 +527,24 @@ export const declaration = Program.make("changerequest", {
   needs: [
     { service: Publish, contract: publish },
     { service: Outcome, contract: outcome },
+    { service: Outside, contract: outside },
   ],
 });
 
 const Saved = State.make("writer", { schema: Writer, defaultValue: () => empty });
 
 /** Not an output: these are for the ones who asked. */
-const Kept = State.make("kept", { schema: Schema.Array(Event), defaultValue: () => [] });
+const Kept = State.make("kept", { schema: Schema.Array(Late), defaultValue: () => [] });
+/** Not an output either: it is about what others pushed, and a reader of the writer must never take that for ours. */
+const ToldTo = State.make("told", { schema: Told, defaultValue: () => 0 });
 
 const ports: Parameters<
-  typeof turn<Program.Step | Publish | Outcome | Program.Listed<typeof published.answer.Type>>
+  typeof turn<
+    Program.Step | Publish | Outcome | Outside | Program.Listed<typeof published.answer.Type>
+  >
 >[0] = {
   publish: published,
+  found: () => look({}),
   outcome: (request) => ended({ request }),
   emit: (event) =>
     Event.match(event, {
@@ -431,16 +554,17 @@ const ports: Parameters<
     }),
 };
 
-const run = (args: Args, msg: Msg) =>
+const run = (args: Args, msg: Msg | Woken) =>
   Program.gen(function* () {
-    const { writer, kept } = yield* turn(
-      ports,
-      args,
-      { writer: yield* Saved, kept: yield* Kept },
-      msg,
-    );
+    const state = {
+      writer: yield* Saved,
+      kept: yield* Kept,
+      told: yield* ToldTo,
+    };
+    const { writer, kept, told } = yield* turn(ports, args, state, msg);
     yield* Saved.set(writer);
     yield* Kept.set(kept);
+    yield* ToldTo.set(told);
   });
 
 const ask = (args: Args, message: Message) =>
@@ -456,6 +580,7 @@ export const implementation = Program.implement(declaration, {
       Program.gen(function* () {
         if (result._tag === "success") yield* run(args, { _tag: "Answered", ...result.value });
       }),
+    "@wake": (_empty, { args }) => run(args, { _tag: "Woken" }),
   },
   outputs: () =>
     Program.gen(function* () {

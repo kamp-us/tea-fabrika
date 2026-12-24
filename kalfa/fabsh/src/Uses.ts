@@ -75,8 +75,6 @@ export interface Default {
   readonly arg: string;
   readonly role: string;
   readonly operation: string;
-  /** The version of the role's program the script was checked with. */
-  readonly version: string;
   /** The argument's own type, which the answer fits. */
   readonly answer: Field;
   /** In a caller's uses: the call gives a value, so nobody is asked. */
@@ -203,16 +201,21 @@ export function unserved(use: OperationUse, by: string, aspect: Aspect): string 
   return `Step ${stepsOf(use)} needs operation "${operation}" version ${version} from role "${use.role}", and @${by} does not serve it. What differs: ${aspect}.`;
 }
 
-/** Why the process behind a use's role cannot answer it as often as its step asks. `shortest` is how often that process checks at most, if it says. */
+/**
+ * Why the process behind a use's role cannot answer it as often as its step asks. `age` is none when it was given and cannot be read, and
+ * `shortest` is how often that process checks at most, if it says.
+ */
 export function tooRare(
   use: OperationUse,
-  age: Duration.Duration,
+  age: Duration.Duration | undefined,
   shortest?: Duration.Duration,
 ): string {
   const by = `@${use.role}`;
+  const needs = `Step ${stepsOf(use)} needs ${use.need.contract.operation} from ${by}`;
+  if (age === undefined) return `${needs}, but the age it was started with cannot be read.`;
   const least = shortest && valueText(shortest);
   return (
-    `Step ${stepsOf(use)} needs ${use.need.contract.operation} from ${by} checked every ${valueText(age)}, but ${by} ` +
+    `${needs} checked every ${valueText(age)}, but ${by} ` +
     (least
       ? `checks no more often than every ${least}. Give ${least} or longer.`
       : "does not say how often it can check.")

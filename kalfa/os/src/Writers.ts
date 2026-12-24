@@ -51,7 +51,7 @@ export const writer = (
     (internal ||
       stream === "os/code" ||
       stream === DEFAULTS ||
-      /^os\/(?:children|handoffs|lives|refusals|takes)$/u.test(stream) ||
+      /^os\/(?:borrowed-lines|children|handoffs|lives|refusals|takes)$/u.test(stream) ||
       stream === DEADLINES ||
       stream.startsWith(CALLS) ||
       stream.startsWith("processes/") ||

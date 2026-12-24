@@ -5,11 +5,22 @@ import type { Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Context, Deferred, Duration, Effect, Logger, Result, Schema } from "effect";
+import {
+  Arbitrary,
+  Clock,
+  Context,
+  Deferred,
+  Duration,
+  Effect,
+  Logger,
+  Result,
+  Schema,
+} from "effect";
 
 import { blank, endedAs, room, world } from "./Bindings.test-support.ts";
 import { accepting, answer, maxAge, wake } from "./Defaults.test-support.ts";
 import { native } from "./Pack.test-support.ts";
+import { until } from "./ProviderCalls.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
 
@@ -97,7 +108,7 @@ const bed = Effect.fnUntraced(function* (
         implementation: Program.implement(slow, { inputs: {} }),
       }),
     ],
-    scripts: { root: "top", files, actors: { config: 0 } },
+    scripts: { root: "top", files },
     extra: {
       programs: installed.map(({ program }) => program),
       declared: installed.map(({ declared }) => declared),
@@ -390,7 +401,7 @@ it.effect.prop(
 // M2, a job that has started. Plants: check on every input; check again although the steps have started; let a called script check what its caller
 // already checked.
 it.effect.prop(
-  "M2 property: a job whose steps have started goes on when a slower process takes the name, also after a crash before its first state was saved and in a script it had yet to start",
+  "M2 property: a job whose steps have started does not end for its age when a slower process takes the name, also after a crash before its first state was saved and in a script it had yet to start: its step's call waits, and goes to a process that is fast enough",
   { ...draws, age: upTo(59) },
   ({ age, ...draw }) =>
     Effect.forEach(
@@ -402,6 +413,7 @@ it.effect.prop(
           yield* Effect.addFinalizer(() => Deferred.succeed(over, undefined));
           let hold = Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(over));
           let first = "";
+          const swapped = yield* Deferred.make<void>();
           let swap: Effect.Effect<unknown> = Effect.void;
           yield* on(
             draw,
@@ -417,28 +429,42 @@ it.effect.prop(
                 const job = yield* f.register(f.lent(svc));
                 const slower = Effect.orDie(f.replace({ shortest: seconds(60) }));
                 first = job.step(0);
-                if (cut === "nested") swap = Effect.asVoid(slower);
+                // Once, before the called script hears its first message. A second swap would leave nobody there for a moment.
+                if (cut === "nested")
+                  swap = Effect.suspend(() => {
+                    swap = Effect.void;
+                    return Effect.andThen(slower, Deferred.succeed(swapped, undefined));
+                  });
                 yield* job.submit(wake);
                 if (cut === "unsaved") yield* Deferred.await(reached);
                 else expect(yield* f.settled(job)).toBe("started");
                 hold = Effect.void;
-                if (cut !== "nested") {
+                if (cut === "nested") yield* Deferred.await(swapped);
+                else {
                   if (cut === "saved") yield* f.saved(job.to, 1);
                   yield* slower;
                   yield* cut === "saved" ? f.restart : f.up;
                 }
                 yield* job.submit({ _tag: "go", data: 7 });
-                const answered = yield* Effect.raceFirst(
+                const heard = Effect.raceFirst(
                   Effect.as(f.called(1), "answered"),
                   Effect.raceFirst(
                     Effect.as(f.released(job.to.name), "ended"),
                     Effect.as(f.pause, "stuck"),
                   ),
                 );
-                expect(answered, cut).toBe("answered");
+                // The line is the step's own call: a runner that finds nobody saves a deadline too, and says nothing.
+                const waits = Effect.promise(
+                  () => new Promise<void>((done) => setTimeout(done, 5)),
+                ).pipe(Effect.repeat({ until: () => told.length > 0 }), Effect.as("waits"));
+                expect(yield* Effect.raceFirst(waits, heard), cut).toBe("waits");
+                expect(f.calls).toEqual([]);
+                yield* f.replace({ shortest: seconds(age) });
+                yield* until((yield* Clock.currentTimeMillis) + 9000);
+                expect(yield* heard, cut).toBe("answered");
                 expect(f.calls.map(({ n }) => n)).toEqual([7]);
                 expect(yield* f.steps(job)).toBe(1);
-                expect(told).toEqual([]);
+                expect(told).toEqual([rarer("v", age, 60)]);
               }),
             {
               afterFact: (name, type) =>

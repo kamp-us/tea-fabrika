@@ -25,6 +25,7 @@ import { buildFor, JobName, RequestId } from "../Build.ts";
 import { BuildHost } from "../BuildHost.ts";
 import { Start } from "../Slots.ts";
 import * as Local from "./index.ts";
+import { processRunner } from "./ProcessRunner.test-support.ts";
 
 it.live(
   "L5 scenario: the original commit and both exits survive a branch move and client exit",
@@ -133,7 +134,6 @@ it.live(
       };
       yield* Local.serve({
         ...options,
-        gitDirectory: `${root}/.git`,
         commands: new Map(
           jobs.map((job) => [
             job,
@@ -142,7 +142,8 @@ it.live(
         ),
         logBytes: 100,
         logWait: Duration.millis(500),
-      }).pipe(Effect.forkScoped);
+        retry: Duration.seconds(30),
+      }).pipe(Effect.provide(processRunner(`${root}/.git`)), Effect.forkScoped);
       const build = buildFor(RequestId.make("loud"));
       const saved = yield* Effect.gen(function* () {
         yield* BuildHost.use((host) => host.start(build, commit, jobs));
@@ -169,10 +170,10 @@ it.live(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-/** Longer than the 5 seconds the host's connection waits for a held file. */
-const HELD = "7 seconds";
+/** Longer than one more try of the host, whose connection waits 5 seconds for a held file. */
+const ANOTHER_TRY = "7 seconds";
 
-// Plants: let a read or write of a held file fail at once; try again only in the loop; say every try.
+// Plants: let a read or write of a held file fail at once; try again only in the loop; say every try; never forget what was said.
 it.live(
   "a build host whose file another process holds at its start, during a job and between builds lives, saves each result once and says each hold once",
   () =>
@@ -205,14 +206,32 @@ it.live(
         [`${import.meta.dirname}/process.test-support.ts`, "host", root],
         { stdin: "ignore", stdout: "pipe", stderr: "inherit" },
       );
-      const said = yield* Stream.mkString(Stream.decodeText(host.stdout)).pipe(Effect.forkScoped);
-      const heldFor = Effect.fnUntraced(function* (meanwhile: () => void) {
-        meanwhile();
-        yield* Effect.sleep(HELD);
-        expect(yield* host.isRunning, "the build host lives").toBe(true);
-        yield* free;
-      });
-      yield* heldFor(() => {});
+      const line = `The build host waits: another process holds its file ${root}/db. It goes on by itself once the file is free.`;
+      let said = "";
+      const reading = yield* Stream.decodeText(host.stdout).pipe(
+        Stream.runForEach((text) => Effect.sync(() => (said += text))),
+        Effect.forkScoped,
+      );
+      const lines = () => said.split(line).length - 1;
+      /** A hold ends by what the host says, never by the time: how long the host takes to start or to try is the machine's. */
+      const saysItWaits = Effect.fnUntraced(
+        function* (hold: number) {
+          while (lines() < hold) {
+            expect(yield* host.isRunning, "the build host lives").toBe(true);
+            yield* Effect.sleep("20 millis");
+          }
+          expect(yield* host.isRunning, "the build host lives").toBe(true);
+          expect(lines(), "once for each hold").toBe(hold);
+        },
+        (wait, hold) =>
+          Effect.timeoutOrElse(wait, {
+            duration: "30 seconds",
+            orElse: () =>
+              Effect.die(new Error(`the host never said that it waits in hold ${hold}`)),
+          }),
+      );
+      yield* saysItWaits(1);
+      yield* free;
 
       const database = fromNodeSqlite(
         yield* TestDatabase.open(`${root}/db`, { wait: "5 seconds" }),
@@ -250,11 +269,16 @@ it.live(
       }
       yield* hold;
       // The first job exits while the file is held.
-      yield* heldFor(() => writeFileSync(`${root}/release`, ""));
+      writeFileSync(`${root}/release`, "");
+      yield* saysItWaits(2);
+      yield* Effect.sleep(ANOTHER_TRY);
+      yield* saysItWaits(2);
+      yield* free;
       expect(yield* ended("during")).toMatchObject(passed);
 
       yield* hold;
-      yield* heldFor(() => {});
+      yield* saysItWaits(3);
+      yield* free;
       yield* start("after");
       expect(yield* ended("after")).toMatchObject(passed);
 
@@ -266,7 +290,7 @@ it.live(
         "first",
         "second",
       ]);
-      const line = `The build host waits: another process holds its file ${root}/db. It goes on by itself once the file is free.`;
-      expect((yield* Fiber.join(said)).split(line), "once for each hold").toHaveLength(4);
+      yield* Fiber.join(reading);
+      expect(lines(), "once for each hold").toBe(3);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

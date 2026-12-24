@@ -59,6 +59,7 @@ const Recorded = Schema.Struct({
 const brief = Schema.Struct({
   ticket: Positive,
   revision: Positive,
+  author: Person,
   title: Id,
   titleVersion: Positive,
   body: Schema.String,
@@ -156,8 +157,11 @@ export const declaration = Program.make("assign_ticket", {
   outputs: { answer },
   startup: { actions: [] },
   inputs: {
-    assign: Schema.Struct(replacement).annotate({ actions }),
-    if_empty: Schema.Struct({ brief }).annotate({ actions }),
+    assign: Schema.Struct(replacement).annotate({
+      actions,
+      description: "Change who has a ticket.",
+    }),
+    if_empty: Schema.Struct({ brief }).annotate({ actions, description: "Assign a free ticket." }),
   },
   needs: [{ service: AssignTicket, contract: assign }],
 });

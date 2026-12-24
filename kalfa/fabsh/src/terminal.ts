@@ -11,19 +11,21 @@ import { answerLine, parse, read } from "./internal/read.ts";
 import { after, counts, type Reminder, type Reminders } from "./internal/Reminders.ts";
 import { safe, format, Row, type Spoken, stepLine } from "./internal/Rows.ts";
 import { fit, screen } from "./internal/Screen.ts";
+import { type Sent, unanswered } from "./internal/Unanswered.ts";
 import type { Reply } from "./Prompt.ts";
 import { Line } from "./Syntax.ts";
 
 export type { Question, Questions } from "./internal/Questions.ts";
 export type { Reminder, Reminders } from "./internal/Reminders.ts";
+export type { Sent } from "./internal/Unanswered.ts";
 export { Row, Preferences, type Visible };
 export type Action = typeof Action.Type;
-/** A post reply carries the occurrence id of its authorized echo. */
+/** A post reply carries the occurrence id of its authorized echo, and the reply to a start that left carries its send. */
 export type Submit = (
   source: string,
   id: Program.DeliveryId,
   question?: string,
-) => Effect.Effect<Reply & { readonly occurrence?: string }>;
+) => Effect.Effect<Reply & { readonly occurrence?: string; readonly sent?: Sent }>;
 type Question = NonNullable<Extract<Reply, { _tag: "confirmationRequired" }>["question"]>;
 /** A line that answers a waiting question. With `tail` it is one row by itself: the line, then who may answer and for how long it waits. */
 type Offer = Question & { readonly tail?: string };
@@ -36,10 +38,13 @@ export interface RoomFrame<E, R> {
   readonly membership: Membership;
   readonly rows: readonly Row[];
   readonly peers: ReadonlySet<string>;
+  /** The send that a row answers, by the row's id. Its state leaves in the paint that prints the row. */
+  readonly answers?: ReadonlyMap<string, string>;
   readonly current: Effect.Effect<boolean, E, R>;
   readonly applied: (result: "covered" | "held" | "stale") => Effect.Effect<void>;
 }
 type Completion<R> =
+  | { sent: readonly Sent[]; lines?: readonly Row[] }
   | { refresh: Effect.Effect<Visible | undefined, never, R> }
   | { invalidate: true; recheck?: boolean };
 type Notice = typeof Row.cases.notice.Type;
@@ -60,6 +65,10 @@ interface Options<E, R> extends Pick<Spoken, "project" | "room" | "senders"> {
   readonly readPosts?: Effect.Effect<readonly Row[], E, R>;
   readonly questions?: Questions | undefined;
   readonly refresh?: Submit;
+  /** The host names the starts that left and have no answer, so a typed one is followed from Enter on. */
+  readonly followsStarts?: boolean;
+  /** Hears which lines about a start or a waiting launch are on the screen, by their ids in `sent` and `lines`. */
+  readonly printed?: (ids: readonly string[]) => Effect.Effect<void>;
   readonly readNotices?: Effect.Effect<Checked | undefined, E, R>;
   readonly recovered?: Effect.Effect<readonly Offer[] | undefined, E, R>;
   readonly reminders?: Reminders | undefined;
@@ -127,7 +136,13 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   );
   const questions = canPrompt ? options.questions : undefined;
   const choice = privateChoice(canColor, options.preferences?.waiting);
-  const input = Stream.merge(changes, replies);
+  const starts = unanswered(options.preferences?.sentAfter, options.preferences?.waiting);
+  const dues = yield* Queue.unbounded<{ due: true }>();
+  let now = yield* Clock.currentTimeMillis;
+  let paintedStarts: readonly string[] = [];
+  /** Lines the host waits to hear of, which no frame has written yet. */
+  const unwritten = new Set<string>();
+  const input = Stream.merge(Stream.merge(changes, replies), Stream.fromQueue(dues));
   const updates =
     questions &&
     Stream.succeed(undefined).pipe(
@@ -565,6 +580,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       !showingAdvice &&
       !menu &&
       !faint &&
+      Equal.equals(paintedStarts, starts.due(now)) &&
       Equal.equals(previous, checked ? [...offers.values()] : [])
     )
       return Effect.void;
@@ -580,15 +596,17 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
         : Math.max(0, edit.rows - controls.length - (menu && place !== "inline" ? 2 : 1));
     const notes = "notes" in privateView ? privateView.notes.slice(0, spare) : [];
     const asking = controls.length + notes.length > 0;
-    // A waiting question keeps its rows. The count takes one only when there is room.
-    const now = reminding();
-    if (now?.flagged && notes.length < spare)
-      notes.unshift(fit(graphemes(counts(now)), edit.columns - 1));
-    let lines = [...controls, ...notes];
+    // A waiting question keeps its rows. Then come the starts with no answer, and the count takes one only when there is room.
+    const sent = starts.view(now, edit.columns, spare - notes.length);
+    paintedStarts = starts.due(now);
+    const count = reminding();
+    if (count?.flagged && notes.length + sent.length < spare)
+      notes.unshift(fit(graphemes(counts(count)), edit.columns - 1));
+    let lines = [...controls, ...notes, ...sent];
     const retain = !!readNotices && !drained && asking && output.retains(edit, lines);
     let redraw = false;
     if (readNotices && painted && !fresh && !retain && !drained) {
-      lines = notes;
+      lines = [...notes, ...sent];
       painted = undefined;
       redraw = !redrawing;
       redrawing = true;
@@ -608,12 +626,16 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       "detail" in privateView ? privateView.detail : undefined,
       warning,
       files.controls(),
-      now,
+      count,
     );
     const ring = ringing ? "\x07" : "";
     ringing = false;
+    // Look-back, a private view and a window with no size leave the lines for a later frame.
+    const ids = output.written() ? [...unwritten] : [];
+    if (ids.length) unwritten.clear();
     const write = display(ring + bytes).pipe(
       Effect.tap(() => Effect.sync(() => look.painted(bytes))),
+      Effect.tap(() => (ids.length && options.printed ? options.printed(ids) : Effect.void)),
     );
     const written =
       ready && first && paintedPrompt
@@ -625,6 +647,26 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   yield* events.pipe(
     Stream.runForEachWhile((event) =>
       Effect.gen(function* () {
+        now = yield* Clock.currentTimeMillis;
+        if ("due" in event || ("row" in event && "sent" in event.row)) {
+          if (ended) return true;
+          let printed = false;
+          if ("row" in event && "sent" in event.row) {
+            starts.list(event.row.sent);
+            for (const row of event.row.lines ?? []) {
+              if (show(row)) printed = true;
+              unwritten.add(row.id);
+            }
+          }
+          for (const { id, text } of starts.ended(now)) {
+            const row = { id: "sent:" + id, text, project, room, at: now, reader } as const;
+            if (show({ ...row, _tag: "request" })) printed = true;
+            unwritten.add(id);
+          }
+          if (!obscured() && (printed || !Equal.equals(paintedStarts, starts.due(now))))
+            yield* paint(false);
+          return true;
+        }
         if ("notice" in event) {
           const { notice, items } = event;
           if (event.before !== writes && items && !obscured()) {
@@ -661,6 +703,9 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
                 return true;
               }
             }
+            // The state and the answer to it change places in one paint.
+            const send = frame.answers?.get(row.id);
+            if (send !== undefined) starts.answer(send);
             if (show(row) && !ended) yield* paint(false);
           }
           if (changed && !ended && "offset" in edit.focus) yield* paint(false);
@@ -716,6 +761,9 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
             reply,
           } = event;
           const occurrence = reply.occurrence ?? id;
+          const open = reply._tag === "accepted" || (reply._tag === "pending" && !reply.request);
+          starts.replied(id, reply.sent, !open);
+          if (!open && reply.sent) unwritten.add(reply.sent.id);
           if (kind === "imports") {
             imports--;
             if (!ended) yield* update();
@@ -749,20 +797,44 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
               receipts.set(id, { row, end: "end:" + entry, ...(actor ? { actor } : {}) });
             show(row);
           };
+          const fields = { room, project, id, at };
+          /** For a line the room gets no row of. */
+          const showTyped = () =>
+            output.append(
+              {
+                id,
+                text: source,
+                source,
+                local: true,
+                ...(event.entry.question ? { question: event.entry.question } : {}),
+              },
+              render({ ...fields, _tag: "line", senders, text: source }),
+            );
           const why = Match.valueTags(reply, {
-            local: () => {
-              if (kind === "imports") remember();
+            local: ({ said }) => {
+              if (said || kind === "imports") remember();
+              if (said) {
+                showTyped();
+                for (const text of said)
+                  output.append(
+                    { id, text, local: true },
+                    render({ ...fields, _tag: "notice", senders, text }),
+                  );
+              }
               return undefined;
             },
             accepted: () => {
               remember();
               return undefined;
             },
-            canceled: (said) => {
+            canceled: ({ id: said, text }) => {
               remember();
-              // A repeated cancel is answered again.
-              mentions.delete(said.id);
-              show({ ...said, _tag: "request", project, room, at, reader });
+              for (const [n, line] of text.split("\n").entries()) {
+                const id = n ? JSON.stringify([said, n]) : said;
+                // A repeated cancel is answered again.
+                mentions.delete(id);
+                show({ id, text: line, _tag: "request", project, room, at, reader });
+              }
               return undefined;
             },
             pending: ({ request }) => {
@@ -771,7 +843,8 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
                 show({ ...request, _tag: "request", project, room, at, reader });
                 return undefined;
               }
-              if (!seen.has(occurrence)) pending.add(occurrence);
+              // A start that left says above the prompt where it stands.
+              if (!seen.has(occurrence) && !reply.sent) pending.add(occurrence);
               return undefined;
             },
             confirmationRequired: ({ question }) => {
@@ -823,17 +896,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
             answered.add(occurrence);
           }
           if (why) {
-            const fields = { room, project, id, at };
-            output.append(
-              {
-                id,
-                text: source,
-                source,
-                local: true,
-                ...(event.entry.question ? { question: event.entry.question } : {}),
-              },
-              render({ ...fields, _tag: "line", senders, text: source }),
-            );
+            showTyped();
             output.append(
               { id, text: why, local: true },
               render({ ...fields, _tag: "refusal", text: why, reader }),
@@ -998,8 +1061,9 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
             event._tag === "enter" && !("offset" in edit.focus)
               ? read(edit.text, "prompt").nodes[0]
               : undefined;
-          const waited = node?._tag === "input" ? answer() : undefined;
-          const confirming = (node?._tag === "control" && node.yes) || !!waited;
+          // A question in one row is a restart, which its line answers here. A script's question is shown here and answered by `exec`.
+          const waited = node?._tag === "input" && answer()?.tail !== undefined;
+          const confirming = (node?._tag === "control" && node.yes) || waited;
           if (confirming && checked) {
             // A synchronous authorization at Enter supersedes any observation
             // that began before this answer.
@@ -1083,6 +1147,13 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
             if (node && Line.guards.imports(node)) {
               imports++;
               yield* update();
+            }
+            if (options.followsStarts && canPrompt && node?._tag === "start") {
+              starts.typed(frame.action.id, frame.action.source, now);
+              yield* Effect.sleep(starts.after).pipe(
+                Effect.andThen(Queue.offer(dues, { due: true })),
+                Effect.forkScoped,
+              );
             }
             waiting++;
             failed = false;

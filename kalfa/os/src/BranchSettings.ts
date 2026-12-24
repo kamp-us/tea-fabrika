@@ -44,6 +44,18 @@ const queuer = (repository: Path) =>
     ),
   });
 export const queueOf = (repository: Path) => `queue:${repository}` as const;
+/** The program may publish its own check on this repository's commits. */
+const checker = (repository: Path) =>
+  Schema.Struct({
+    subject,
+    relation: Schema.Literal("checker"),
+    object: Schema.TemplateLiteral(["checks:", Schema.String]).check(
+      Schema.makeFilter((text) => text === checksOf(repository), {
+        title: "the checks of this repository",
+      }),
+    ),
+  });
+export const checksOf = (repository: Path) => `checks:${repository}` as const;
 export const stepsOf = (program: string) => `steps:${program}` as const;
 /** The script may start its own steps, and pass their events along its own lines, with nobody behind it. */
 const driver = Schema.Struct({
@@ -56,7 +68,7 @@ const driver = Schema.Struct({
   }),
 );
 const relationship = (repository: Path) =>
-  Schema.Union([pusher(repository), queuer(repository), driver]);
+  Schema.Union([pusher(repository), queuer(repository), checker(repository), driver]);
 export type Row = ReturnType<typeof relationship>["Type"];
 
 /** The paths that always count as CI. No setting and no caller takes one away. */

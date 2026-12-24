@@ -1,12 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, matchesGlob } from "node:path";
 
+import * as fc from "fast-check";
 import { expect, it } from "vitest";
 
 import { split } from "./split.ts";
 
-// Covers split.ts on the real repo (ticket 3552, law W1; ticket 4115, law W2): the plan job's input is turbo's own dry
+// Covers split.ts on the real repo (ticket 3552, law W1; ticket 4115, law W2; ticket 4359, law W3; ticket 4539, law W4): the plan job's input is turbo's own dry
 // run, which no made-up graph can stand in for. Each law runs turbo's dry run, which reads the workspace and starts no
 // task. The files outside this package that decide their results are this package's turbo.json inputs.
 
@@ -50,6 +51,7 @@ it("W1: on the real repo, split over `turbo run test --dry=json` covers every sc
   }
 });
 
+// Why the merge queue plans none: .kalfa/decisions/4529-the-merge-queue-runs-only-the-plain-tests.md.
 it("W2: check.yaml plans @kalfa/os's integration tests, in one test job, for a pull request alone, and only the fast-times label plans tasks the change does not reach", () => {
   // Plant: drop $INTEGRATION from either command; or give it to every event; or to `merge_group`; or drop `--affected`
   // from the unlabeled command; or give it to the labeled one; or add a third planning command that
@@ -101,4 +103,90 @@ it("W2: check.yaml plans @kalfa/os's integration tests, in one test job, for a p
       expect(ids.toSorted(), args.join(" ")).toEqual(wanted.toSorted());
     }
   }
+});
+
+it("W3: a pull request that reaches @kalfa/os runs its integration tests and the two halves of its plain tests in three test jobs, with the settings check.yaml passes", () => {
+  // Plant: weigh a task turbo keeps no result of as 1; or set `cache` to true on `test:integration` in turbo.json. The
+  // plan is pull request 4519's, whose one job held all four and ran out of time.
+  const workflow = readFileSync(join(repo, ".github", "workflows", "check.yaml"), "utf8");
+  const [, most, perJob] = /--most (\d+) --per-job (\d+)\n/.exec(workflow) ?? [];
+  const planned = split(
+    dry([
+      "@kalfa/os#test",
+      "@kalfa/os#test:integration",
+      "@kampus/etc#test",
+      "@kampus/fabrikalfa#test",
+    ]),
+    { most: Number(most), perJob: Number(perJob), ignoreCache: true },
+  );
+  const jobs = planned._tag === "split" ? planned.jobs.map((job) => job.tasks) : [];
+
+  expect(jobs).toEqual([
+    ["@kalfa/os#test:integration"],
+    ["@kalfa/os#test:one", "@kampus/etc#test"],
+    ["@kalfa/os#test:two", "@kampus/fabrikalfa#test"],
+  ]);
+});
+
+it("W4: @kalfa/os's two test tasks prepare the installed versions, then run the same command, and every plain test file name is in exactly one of them", () => {
+  // A file's part must follow from its name alone. Turbo's hash leaves out the base a run compares with, so the two
+  // parts can come from runs that selected different files. Vitest's `--shard` cuts the selected list: a file could
+  // be in part two of one run and part one of the other, and never run. The letter is the one
+  // that made the two halves even by the file times of 23 December (ticket 4722). Plant: change it in one of the two patterns;
+  // or drop what comes before `vitest`, which works out the installed versions outside every law's own time (ticket
+  // 4476); or drop `transit` from one half in kalfa/os/turbo.json, so its hash leaves out the packages it uses.
+  const { scripts }: { scripts: Record<string, string> } = JSON.parse(
+    readFileSync(join(repo, "kalfa", "os", "package.json"), "utf8"),
+  );
+  const { tasks }: { tasks: Record<string, { dependsOn: string[] }> } = JSON.parse(
+    readFileSync(join(repo, "kalfa", "os", "turbo.json"), "utf8"),
+  );
+  const part = (name: string) => {
+    const [before = "", command = ""] = scripts[`test:${name}`]?.split(" && ") ?? [];
+    const own = /--exclude '(\*\*\/\[[^']+)' /.exec(command)?.[1] ?? "";
+
+    return {
+      before,
+      own,
+      rest: command.replace(`--exclude '${own}' `, "").replace(`-${name}.json`, ""),
+    };
+  };
+  const one = part("one");
+  const two = part("two");
+
+  expect(one.before).toBe("node src/build-host.ts");
+  expect(two.before).toBe(
+    `node -e "import('./src/InstalledVersions.test-support.ts').then(({ setup }) => setup())"`,
+  );
+  expect([tasks["test:one"]?.dependsOn, tasks["test:two"]?.dependsOn]).toEqual([
+    ["transit"],
+    ["transit"],
+  ]);
+  expect(one.rest).toBe(
+    "vitest run --exclude '**/*.visual.test.*' --outputFile.json=.turbo/test-report",
+  );
+  expect(two.rest).toBe(one.rest);
+
+  const stem = fc
+    .string({ unit: "grapheme", minLength: 1, maxLength: 12 })
+    .filter((name) => !/[/\\\n\r]/.test(name) && !name.startsWith("."));
+  const letter = fc.constantFrom(
+    ..."ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_",
+  );
+  const name = fc.oneof(
+    stem,
+    fc.tuple(letter, stem).map((both) => both.join("")),
+  );
+
+  fc.assert(
+    fc.property(name, fc.constantFrom("src/", "src/deep/", ""), (file, folder) => {
+      const path = `${folder}${file}.test.ts`;
+
+      expect(
+        [one, two].filter((each) => !matchesGlob(path, each.own)),
+        path,
+      ).toHaveLength(1);
+    }),
+    { seed: 4539, numRuns: 500 },
+  );
 });

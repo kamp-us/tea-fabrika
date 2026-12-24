@@ -154,13 +154,15 @@ it.effect.prop(
       );
       const file = yield* fileOf;
       let ledger: Ledger["Service"];
-      const host = openWith(
-        { ...f.installed, file, programs: plan.programs, versions: plan.versions },
-        (active) => {
-          ledger = active.ledger;
-          return Effect.context<Tree>();
-        },
-      ).pipe(Effect.provideService(Tree, tree));
+      const open = (senders: Parameters<typeof openWith>[0]["senders"] = f.chain) =>
+        openWith(
+          { ...f.installed, senders, file, programs: plan.programs, versions: plan.versions },
+          (active) => {
+            ledger = active.ledger;
+            return Effect.context<Tree>();
+          },
+        ).pipe(Effect.provideService(Tree, tree));
+      const host = open();
       yield* Effect.scoped(host);
       yield* seed(file, f.ledger);
       const tick = TestClock.adjust(
@@ -278,10 +280,51 @@ it.effect.prop(
           expect(rows.at(-1)?.state).toMatchObject({
             questions,
             counts: [{ line: 0, remaining: count - 1 }],
+            held: [{ message: { _tag: "check", data: { commit: value } } }],
           });
-          yield* received(count + 1);
-          expect(ordinary).toEqual(Array(count + 1).fill(value));
+          // The question takes only its saved answer, so a typed line is set aside and the question stays open.
+          const typed = { _tag: "timeout", data: { commit: "typed" } };
+          expect((yield* p.submit(to, delivery("typed"), typed))._tag).toBe("accepted");
+          yield* call("still", "unrelated", left, 4);
+          expect(ordinary).toEqual(Array(count).fill(value));
         }).pipe(Effect.provideService(Tree, tree), Effect.provideService(SendDoor, sendDoor)),
+      );
+      // A person opens the same file later. An agent stands in the chain above, so it could not answer.
+      const person = yield* f.bind([f.host]);
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const p = yield* open([f.host]);
+          const prompt = yield* p
+            .fabsh({
+              packs: new Map([["sample", pack]]),
+              script: () => Effect.succeed(plan.declaration),
+            })
+            .prompt(f.path);
+          const line = "@job timeout --commit answer";
+          const asked = yield* prompt.line(line);
+          if (asked._tag !== "confirmationRequired" || !asked.question)
+            return yield* Effect.die("not asked: " + JSON.stringify(asked));
+          expect(asked.question.details).toContain(
+            "Then sink also gets 1 held message: left passed.",
+          );
+          status(yield* prompt.submit({ source: line, question: asked.question.id }), "accepted");
+          yield* received(count + 2);
+          expect(ordinary).toEqual([...Array(count).fill(value), "answer", value]);
+          const journal = stream(first.to);
+          const rows = yield* observeOn(ledger!)(journal, read(ledger!, journal), (rows) => {
+            const last = saves(rows).at(-1)!;
+            return !!last.applied && !last.state.questions?.length;
+          });
+          const last = saves(rows).at(-1)?.state;
+          expect(last).toMatchObject({
+            questions: [],
+            counts: [{ line: 0, remaining: count - 1 }],
+          });
+          expect(last).not.toHaveProperty("held");
+        }).pipe(
+          Effect.provideService(Tree, person.tree),
+          Effect.provideService(SendDoor, person.sendDoor),
+        ),
       );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
@@ -334,8 +377,7 @@ it.effect.prop(
       for (const change of pack.changes) yield* f.change(change);
       const { tree, sendDoor } = yield* f.bind(f.chain);
       const registration = root + "/config";
-      const actor = { declaration: config, registration, version: of, room: "public" };
-      const plan = yield* Script.prepare(pack, root, "catalog", new Map([["config", actor]])).pipe(
+      const plan = yield* Script.prepare(pack, root, "catalog").pipe(
         Effect.provideService(Tree, tree),
       );
       const file = yield* fileOf;

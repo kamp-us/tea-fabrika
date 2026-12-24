@@ -24,11 +24,15 @@ interface Net {
   down: boolean;
   ready: boolean;
   asked: Op[];
+  /** Every request a prompt or the receiver made, also one that found no connection. */
+  tried: Op[];
   before: (op: Op) => Effect.Effect<unknown, unknown>;
   after: (op: Op) => Effect.Effect<unknown, unknown>;
   loses: (op: Op) => boolean;
   /** Another answer than the project's own. */
   says: (op: Op) => Outcome | undefined;
+  /** What another project makes of the answer. */
+  alters: (answer: Outcome) => Outcome;
 }
 const folder = "kit";
 
@@ -36,21 +40,36 @@ const folder = "kit";
  * A project and a laptop that joined it. The laptop keeps its history in a file, so it can be closed and opened again, and the test
  * holds the connection: it can be down, wait before a request leaves, or lose an answer.
  */
-export const waitingLab = Effect.fnUntraced(function* (draw: Parameters<typeof setup>[0]) {
+export const waitingLab = Effect.fnUntraced(function* (
+  draw: Parameters<typeof setup>[0],
+  {
+    init,
+    flow = shared,
+    ledger = (own) => own,
+    ...options
+  }: {
+    init?: Effect.Effect<void>;
+    flow?: typeof shared;
+    /** What the project's own host writes through, so a test can hold one of its saves. */
+    ledger?: (ledger: Ledger["Service"]) => Ledger["Service"];
+  } & Parameters<typeof setup>[4] = {},
+) {
   const fs = yield* FileSystem.FileSystem;
   const home = yield* Effect.flatMap(fs.makeTempDirectoryScoped(), (path) =>
     Effect.promise(() => realpath(path)),
   );
-  const f = yield* setup(draw, Effect.void, shared, folder);
+  const f = yield* setup(draw, init, flow, folder, options);
   const scope = yield* Effect.scope;
   const net: Net = {
     down: false,
     ready: true,
     asked: [],
+    tried: [],
     before: () => Effect.void,
     after: () => Effect.void,
     loses: () => false,
     says: () => undefined,
+    alters: (answer) => answer,
   };
   const temporary = Effect.suspend(() => Effect.fail(failed("temporary")()));
   // A room of its own, so a test can take the person's use of it away.
@@ -64,7 +83,10 @@ export const waitingLab = Effect.fnUntraced(function* (draw: Parameters<typeof s
   const path = "/public/" + room;
   const prepared = yield* prepare(f.project, f.member, f.laptopKey, home);
   const serve = Effect.gen(function* () {
-    const { rooms } = yield* f.memory(Effect.sync(() => net.ready));
+    const { rooms } = yield* f.memory(
+      Effect.sync(() => net.ready),
+      ledger(f.ledger),
+    );
     return yield* projectHost(f.ledger, f.installed.computer, f.root, rooms.programs, {
       rooms,
       options: f.options,
@@ -84,13 +106,16 @@ export const waitingLab = Effect.fnUntraced(function* (draw: Parameters<typeof s
     }),
   );
   const exchange: Link["exchange"] = (op) =>
-    Effect.suspend(() => (net.down ? temporary : Effect.orDie(net.before(op)))).pipe(
+    Effect.suspend(() => {
+      net.tried.push(op);
+      return net.down ? temporary : Effect.orDie(net.before(op));
+    }).pipe(
       Effect.andThen(
         Effect.suspend(() => {
           if (net.down) return temporary;
           net.asked.push(op);
           const other = net.says(op);
-          return other ? Effect.succeed(other) : live.exchange(op);
+          return other ? Effect.succeed(other) : Effect.map(live.exchange(op), net.alters);
         }),
       ),
       Effect.tap(() => Effect.orDie(net.after(op))),
@@ -133,6 +158,7 @@ export const waitingLab = Effect.fnUntraced(function* (draw: Parameters<typeof s
     return {
       ledger: ledger!,
       calls,
+      link,
       run,
       shell,
       remote: calls.remote(link),

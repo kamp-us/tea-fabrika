@@ -16,7 +16,8 @@ tests ([2563](./.kalfa/decisions/2563-each-package-owns-its-own-parts.md)).
 
 **Kalfa and the Fabrika pack.** Read [`kalfa/AGENTS.md`](./kalfa/AGENTS.md) for library and OS work.
 Project programs live in [`.kalfa/packs/fabrika/`](./.kalfa/packs/fabrika/). The service in `fabrikalfa/app` loads the pack.
-Its programs act on GitHub as the [fabrikalfa bot](./fabrikalfa/GLOSSARY.md). See the
+Its programs act on GitHub as the [fabrikalfa bot](./fabrikalfa/GLOSSARY.md). `pnpm measure delivery --json` says how
+long merged work took and what each open pull request waits for ([Measure](./fabrikalfa/measure/README.md)). See the
 [pinned sources](./README.md#retired-app-and-pipeline) for the retired `frozen/` and `fabrika/` apps. Earlier records
 call the latter `next/`.
 
@@ -59,7 +60,7 @@ A new worktree runs `pnpm install --frozen-lockfile` before any check; a linked 
 `pnpm lint` and `pnpm lint-prose` run lychee, which is not on npm: install the version `check.yaml`'s lychee step
 pins, once per machine (its release binary, or `cargo install lychee@<version> --locked`).
 Run the narrowest check that covers the change; a change to Markdown alone needs only `pnpm lint-prose`, which runs
-lychee's link check and the format check, since the other passes never read Markdown. Fix a lint finding in the code, never by switching its rule off. Never run a test on
+lychee's link check, the format check and the look for spaces at a line's end, since the other passes never read Markdown. Fix a lint finding in the code, never by switching its rule off. Never run a test on
 the laptop that sends a real signal.
 
 On a pull request and in the merge queue, CI's lint runs every pass but `lint:dead`, which reads the whole repo and

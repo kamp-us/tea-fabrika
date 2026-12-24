@@ -21,6 +21,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
+import { known } from "./Given.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
 import { copy, delivery } from "./node.test-support.ts";
 import { build, native, script, version } from "./Pack.test-support.ts";
@@ -28,7 +29,7 @@ import { start } from "./Project.ts";
 import { roomHost, shared } from "./RoomFlow.ts";
 import { childName } from "./ScriptRunner.ts";
 import { id, read } from "./Send.test-support.ts";
-import { commands, ScriptHost } from "./Send.ts";
+import { commands } from "./Send.ts";
 import { type Installation, prepareStartup } from "./StartFile.ts";
 import { fixture } from "./Tree.test-support.ts";
 import { rules, stamped } from "./Writers.ts";
@@ -392,15 +393,16 @@ export const lab = Effect.fnUntraced(function* (
         Layer.provide(Layer.succeed(RemoteLedger, runner)),
       ),
     );
-    const services = provided.pipe(
+    const supplies = {
+      installer: Context.make(Tree, yield* f.browser(opener, ledger)) as Context.Context<never>,
+      host: Context.make(Program.Follow, p.observer) as Context.Context<never>,
+    };
+    const services = Context.mergeAll(known(supplies), provided).pipe(
       Context.add(Scope.Scope, yield* Effect.scope),
-      Context.add(ScriptHost, p.scripts),
-      Context.add(Program.Follow, p.observer),
-      Context.add(Tree, yield* f.browser(opener, ledger)),
     );
     const extra: object = { relationships: rows };
     /** What the start file and the rows let a program do, as the rooms' guard is given it. */
-    let given: Parameters<typeof rooms.recover>[2];
+    let given: Parameters<typeof rooms.recover>[3];
     const startup = yield* start(
       { installation: on ?? installation },
       {
@@ -416,11 +418,11 @@ export const lab = Effect.fnUntraced(function* (
         grants: (_, project, path) => project === f.project && !denied.has(path),
         supply: lending,
         catalog: rooms.installed,
-        registry: ({ services: chosen, ...rest }) => {
-          given = rest;
+        registry: (joined) => {
+          given = joined;
           return rooms
-            .recover(p.sendFrom, p.scripts, rest)
-            .pipe(Effect.provideContext(Context.merge(services, chosen)));
+            .recover(p.sendFrom, p.scripts, supplies, joined)
+            .pipe(Effect.provideContext(services));
         },
       },
     );

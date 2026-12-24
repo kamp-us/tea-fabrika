@@ -3,6 +3,7 @@ import { expect, it } from "@effect/vitest";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect } from "effect";
 
+import { world } from "./BorrowedLines.test-support.ts";
 import { status } from "./Fabsh.test-support.ts";
 import { Script } from "./index.ts";
 import { lab, line } from "./PromptBinding.test-support.ts";
@@ -17,7 +18,6 @@ use @b
 inputs go p.go
 pull with { changes: @a } as p
 @a: told -> @b.go {}`,
-  roles: ["a", "b"],
 };
 const refused = [
   // One process under both roles is a loop without a limit.
@@ -25,13 +25,11 @@ const refused = [
   // An arrow needs a process for each of its roles.
   ["named with { a: @one } as bad", "binding"],
   ["named as bad", "binding"],
-  // The runner has no way to deliver an arrow on a lent process, so such a job would end before its first step.
-  ["named with { a: @one, b: @two } as bad", "unsupported"],
 ] as const;
 
 // Plant: drop the check from the prompt, and the first line is accepted.
 it.effect.prop(
-  "F5 property: a start whose roles make a loop, leave an arrow open or lend an arrow is refused at the prompt, saves nothing, and the next start runs",
+  "F5 property: a start whose roles make a loop or leave an arrow open is refused at the prompt, saves nothing, and the next start runs",
   draws,
   (draw) =>
     Effect.gen(function* () {
@@ -79,6 +77,53 @@ it.effect.prop(
   depth,
 );
 
+/** A script with a line between its two roles, and one that calls it and fills both from its own steps. */
+const owed = "use @a\nuse @b\n@a: pending -> @b.look";
+const lends = (b: "one" | "two", open = "") => `from . use owed
+from ./tickets use pending_updates, sync_log
+${open && "use @provider\nsync_log as log"}
+pending_updates as one
+pending_updates as two
+owed with { a: @one, b: @${b} } as i
+@one: pending -> pending
+@two: pending -> pending
+${open}`;
+// Plant: judge no line of a called script when its caller loads.
+it.effect.prop(
+  "F5 property: a script that lends one step of its own to both roles of a called script is a loop when it loads, so no prompt can have it, and one that lends two steps loads and starts",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      expect(yield* Effect.flip(world(draw, { owed, ring: lends("one") }))).toMatchObject({
+        code: "cycle",
+      });
+      const f = yield* world(draw, { owed, apart: lends("two") });
+      const job = yield* f.start("apart as job", {});
+      yield* f.child(job.id, 0);
+    }).pipe(Effect.scoped),
+  depth,
+);
+// Plant: ask nothing at the prompt of a script whose loop is among its own steps.
+it.effect.prop(
+  "F5 property: the same loop in a script that has a role of its own still open is refused at the prompt and saves nothing, and one that lends two steps starts",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const open = "@provider: synced -> @log.confirm";
+      const f = yield* world(draw, { owed, ring: lends("one", open), apart: lends("two", open) });
+      const x = yield* f.serve("x", "provider");
+      const before = (yield* facts(f.ledger)).length;
+      expect(yield* f.type("ring with { provider: @x } as bad", { x })).toMatchObject({
+        _tag: "refused",
+        fault: { code: "cycle" },
+      });
+      expect((yield* facts(f.ledger)).length).toBe(before);
+      const job = yield* f.start("apart with { provider: @x } as job", { x });
+      yield* f.child(job.id, 0);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 /** `named` lends its role down this many calls, to a script that has an arrow on it or only passes it to a step. */
 const below = (levels: number, arrow: boolean) => {
   const last = `from . use pull
@@ -94,31 +139,23 @@ ${name(i)} with { a: @a } as p`;
   const called = Object.fromEntries(
     Array.from({ length: levels }, (_, i) => [name(i), i + 1 === levels ? last : calls(i + 1)]),
   );
-  return { source: calls(0), called, roles: ["a"] };
+  return { source: calls(0), called };
 };
 const start = "named with { a: @one } as job";
-// Plant: look for the arrow in the started script alone, and the prompt accepts a job that ends before its first step.
+// Plant: refuse an arrow on a lent process, in the started script or in one it calls.
 it.effect.prop(
-  "F5 property: an arrow on a lent process is refused at the prompt and in the room however many scripts down it is",
+  "F5 property: an arrow on a lent process starts at the prompt and in the room however many scripts down it is",
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const levels = 1 + (draw.id % 3);
-      const f = yield* lab(draw, below(levels, true));
+      const f = yield* lab(draw, below(1 + (draw.id % 3), true));
       const actors = { one: yield* f.serve("one") };
-      const p = yield* f.prompt(actors);
-      const before = (yield* facts(f.ledger)).length;
-      expect(yield* p.line(start)).toMatchObject({
-        _tag: "refused",
-        fault: { code: "unsupported" },
-      });
-      expect(yield* f.sends).toEqual([]);
-      expect((yield* facts(f.ledger)).length).toBe(before);
-      status(yield* (yield* f.prompt(actors, f.unchecked)).line(start), "accepted");
-      status(yield* p.line(line(f.role, "one")), "accepted");
+      status(yield* (yield* f.prompt(actors)).line(start), "accepted");
+      const old = yield* f.prompt(actors, f.unchecked);
+      status(yield* old.line(start.replace("job", "old")), "accepted");
       const results = (yield* decisions(f.ledger, 2)) as { result: object }[];
       expect(results.map(({ result }) => result)).toMatchObject([
-        { _tag: "refused", reason: "invalid" },
+        { _tag: "started" },
         { _tag: "started" },
       ]);
     }).pipe(Effect.scoped),

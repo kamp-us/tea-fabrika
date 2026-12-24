@@ -157,6 +157,35 @@ action here, even for a write that skipped the sending guard. A refusal rolls ba
 An inbox receipt confirms a message entered the inbox. A control's admission receipt records the
 signal's placement. A process can trap a shutdown and keep running. Only `exited` records its end.
 
+### What an installed program is given
+
+A host that installs programs passes an `installation` to `ProcessLedger.recoverOn(ledger, options)`. Two of its fields say
+what a program gets:
+
+| Name                 | Type                                   | What it is                                                                                                                          |
+| -------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `contextOf(program)` | `(object) => Context<never>`           | Every service a process of this program gets, beside the runtime's own parts. Optional.                                             |
+| `opened(given)`      | `((object) => Context<never>) => void` | Called once with `contextOf`, before any process starts. `given(program)` is what a read from outside runs its code with. Optional. |
+
+- **With `contextOf`, a process takes nothing from its caller.** Its first start, each restart, a reopen and another
+  version of it all use this one answer. So do its `init`, its steps, its outputs, and the effects that write and read
+  its arguments, inputs and state. What they leave to clean up runs with it too.
+- **A schema's plain checks and plain transforms are not covered yet.** They run beside the services of the code that
+  called them.
+- **The runtime's own parts** are the journal, the supervisor, the scope, and Effect's own settings, such as the clock,
+  the loggers and the tracer. They are the ones around the call that opened the registry. A running process also has
+  `Process` and what its step needs.
+- **A need is looked for in that answer.** A program that declares a need its answer lacks does not start:
+  `InvalidProgram` with the reason `service`. Declare the need, and answer with it.
+- **Without `contextOf`,** a process runs with the services of the call that started it, and a restored one with those of
+  the call that opened the registry.
+- **To read outputs from outside,** keep the `given` that `opened` was told, and pass `given: given(program)` in the source
+  of `ProcessLedger.observation` or `ProcessLedger.publications`. The outputs then run with the answer of `contextOf`,
+  Effect's own settings and a scope that closes right after the read. They get no `Process`, journal or supervisor
+  from the runtime. A service that `contextOf` answers still does what it does. Without `given` they run with the reader's services.
+- **A check before a start,** `ProcessLedger.prepared`, looks for the declared needs in the caller's services, and the
+  program's own code finds nothing else of the caller there.
+
 ### Signals between running places
 
 Install `InboxLedger.LiveNameAdmission` on the shared Ledger. Each life reads
@@ -166,6 +195,21 @@ Use `ProcessLedger.recoverOn(ledger, options)` to keep a host’s private Ledger
 a restored or newly started process inherits. A step that links during replay can still be interrupted by the linked pid's death. The reader waits
 for the local pid to be ready before writing inbox messages. It stops when the life ends, loses its
 journal or leaves scope.
+
+`ProcessLedger.recover` answers once each process it takes back is ready, or has read and checked everything of its own:
+its arguments, its journal, the message it runs again and the saved requests of its deferred tools. What it cannot read
+there, or a tool that is missing, fails the open, unless the host's guard keeps that process for a later one. From the
+moment the program's own code begins, in a cut step or an `init`, the open waits no more, since that code may ask a host
+that is quiet or away. So a process may still be finishing its cut step after the open:
+
+- `whereis` answers none until that step is over. Its saved registration names it all the while.
+- Mail sent to it is kept, and handled after that step, in order.
+- A stop or a kill ends it. A version change waits for the step.
+- A fault of its own ends it on record. The host's trouble is reported and saves no end, and the step runs again at a
+  later open. But a process that is held once its restarts run out (an installed root, or a flow that
+  `holdOnExhaustion` names) is saved `ended` then, and waits for a restart.
+- A saved state is read when the program first asks for it. One that does not fit the program there does not fail the
+  open. It stays as it was saved, for a version that fits. The report names the process and the state, never the value.
 
 Several registries can share one Ledger. `ProcessLedger.recover` takes back only the starts of its own `place`. With a
 `root`, it also leaves the starts that have no parent, and the children of every start it leaves, since another registry

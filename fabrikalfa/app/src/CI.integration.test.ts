@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { createRequire } from "node:module";
 
 import { NodeServices } from "@effect/platform-node";
-import { beforeAll, expect, it } from "@effect/vitest";
+import { beforeAll, expect, inject, it } from "@effect/vitest";
 import { Build, BuildHost, Errors, Settings, Slots } from "@kalfa/ci";
 import * as Local from "@kalfa/ci/local";
 import { Local as Trial } from "@kalfa/ci/test";
@@ -76,16 +76,14 @@ const { installCI }: typeof import("./CI.ts") = load("./CI.ts");
 const ci: typeof import("@kalfa/fabrika/ci") = load("@kalfa/fabrika/ci");
 const { assemble, buildProgram }: typeof import("@kalfa/os/build") = load("@kalfa/os/build");
 const { probe }: typeof import("./Runner.test-support.ts") = load("./Runner.test-support.ts");
-const { buildPacks }: typeof import("./Packs.ts") = load("./Packs.ts");
+const { loadPack }: typeof import("@kalfa/os/build") = load("@kalfa/os/build");
 /** What a build is read with: its id, and the commit and jobs its asker saved. */
 const startOf = (build: Build.BuildId, commit: string) =>
   new Slots.Start({ build, commit: CommitId.make(commit), jobs });
-let pack: Effect.Success<ReturnType<typeof buildPacks>>;
+let pack: Effect.Success<ReturnType<typeof loadPack>>;
 beforeAll(async () => {
   pack = await Effect.runPromise(
-    buildPacks("es2022").pipe(
-      Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
-    ),
+    loadPack(inject("pack")).pipe(Effect.provide(Digest.layerWebCrypto)),
   );
 });
 
@@ -513,7 +511,9 @@ for (const damage of ["drop", "missing", "verified", "exit", "invalid", "id", "o
     depth,
   );
 
-for (const mode of ["before", "stop", "prefix", "pass", "fail", "signal"])
+// "signal" is a job that a signal ends after a cancel was asked for, and "unasked" one that nobody asked to cancel. Plants: confirm a cancel at a signal
+// nobody asked for; publish the cancel when it is asked for.
+for (const mode of ["before", "stop", "prefix", "pass", "fail", "signal", "unasked"])
   it.effect.prop(
     "L6 only confirmed cancellation wins over a recorded exit and observe never starts work (" +
       mode +
@@ -535,7 +535,9 @@ for (const mode of ["before", "stop", "prefix", "pass", "fail", "signal"])
                   : {
                       status: Effect.as(
                         Deferred.await(gate),
-                        mode === "signal" ? Trial.signal : Trial.exited(mode === "fail" ? code : 0),
+                        mode === "signal" || mode === "unasked"
+                          ? Trial.signal
+                          : Trial.exited(mode === "fail" ? code : 0),
                       ),
                       kill: () => Effect.asVoid(Deferred.succeed(killed, undefined)),
                     },
@@ -554,18 +556,36 @@ for (const mode of ["before", "stop", "prefix", "pass", "fail", "signal"])
             if (mode === "before") yield* cancel;
             yield* machine.serve(f.db, jobs);
             yield* tick;
-            if (mode !== "before") yield* cancel;
+            if (mode !== "before" && mode !== "unasked") yield* cancel;
             if (mode === "prefix" || mode === "stop") yield* tick;
             expect(yield* Deferred.isDone(killed)).toBe(mode === "prefix" || mode === "stop");
+            // A cancel that was only asked for is not one yet.
+            if (mode !== "before") expect((yield* saved).state._tag).toBe("HostRunning");
+            const first = yield* app
+              .published(a.target, 1)
+              .pipe(Effect.andThen(saved), Effect.forkScoped({ startImmediately: true }));
             yield* Deferred.succeed(gate, undefined);
             yield* tick;
             expect(f.starts).toHaveLength(1);
-            if (mode === "signal") {
+            if (mode === "unasked") {
+              yield* tick;
+              expect(yield* saved).toMatchObject({
+                outcomes: { [jobs[1]]: Trial.signal },
+                state: { _tag: "HostRunning" },
+              });
+              expect(yield* app.results).toEqual([]);
               expect(yield* app.events(a.target)).toEqual([]);
-              return;
+              // An event of the signal alone would stand before these cancels.
+              yield* cancel;
+              yield* tick;
             }
             const events = yield* app.published(a.target, 2);
             expect(events).toHaveLength(2);
+            const askers = (yield* app.inputsAt(2)).map((row) => result(row.body).token);
+            expect(events.map((row) => row.turn).toSorted()).toEqual(askers.toSorted());
+            expect((yield* Fiber.join(first)).state._tag, "at the first event").toBe(
+              mode === "pass" || mode === "fail" ? "HostEnded" : "HostCanceled",
+            );
             const expected =
               mode === "fail"
                 ? { name: "failed", data: { why: "tests exit " + code } }
@@ -1139,6 +1159,65 @@ const answersOf = (
 /** The answers that name this commit. */
 const about = (answers: Effect.Success<ReturnType<typeof answersOf>>, commit: string) =>
   answers.filter(({ data }) => Schema.is(Schema.Struct({ commit: Schema.Literal(commit) }))(data));
+
+// Plants: leave the note out of the line; write the line at each look; keep the last note once it is gone.
+it.effect.prop(
+  "O2 the line of a waiting answer says why its build does not go on, in the build host's words, and once for each change",
+  inputs,
+  ({ commit }) => {
+    const lines: unknown[] = [];
+    const logger = Logger.make(({ message }) => {
+      if (!Array.isArray(message) || message[0] !== "CI answer waits") return;
+      const { state, say } = message[1] as Record<string, unknown>;
+      lines.push([state, say]);
+    });
+    return Effect.gen(function* () {
+      const f = yield* scene(commit, quick);
+      const app = yield* f.openProject();
+      const a = yield* app.begin();
+      expect((yield* a.send("check", commit, "check"))._tag).toBe("accepted");
+      const build = yield* f.nextStart;
+      const [job] = jobs;
+      const refused = (reason: string) => ({ _tag: "NotStarted", job, reason });
+      const pending = { _tag: "Pending" };
+      const expected: unknown[] = [];
+      for (const [note, say] of [
+        [undefined, undefined],
+        [
+          refused("missing"),
+          `${job} has not started. The container tool did not start. Check that it is installed. It is tried again by itself.`,
+        ],
+        [
+          refused("image"),
+          `${job} has not started. The image in ci.local.image is not in the container service. If you built it before, the service may run over another data folder: check that first, as the README says. Else build it. It is tried again by itself.`,
+        ],
+        [undefined, undefined],
+        [
+          { _tag: "ResultLost", job },
+          `The result of ${job} is lost: its container stopped before the result was read. It is not run again. To get a result, close this check and ask for it again. To close it, run: kalfa project cancel build ${build}`,
+        ],
+      ] as const) {
+        f.db.run(
+          "UPDATE builds SET evidence=CASE WHEN ?1 IS NULL THEN json_remove(evidence, '$.note') ELSE json_set(evidence, '$.note', json(?1)) END WHERE id=?2",
+          [note ? JSON.stringify(note) : null, build],
+        );
+        expected.push([pending, say]);
+        yield* Effect.sleep(quick).pipe(
+          Effect.repeat({ until: () => lines.length >= expected.length }),
+          Effect.timeoutOption("10 seconds"),
+        );
+        yield* Effect.sleep(Duration.times(quick, 8));
+        expect(lines).toEqual(expected);
+      }
+      expect(yield* app.events(a.target)).toEqual([]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide([NodeServices.layer, Logger.layer([logger])]),
+      TestClock.withLive,
+    );
+  },
+  depth,
+);
 
 const passing = Trial.platform({
   host: { poll: quick },
@@ -3295,7 +3374,10 @@ it.live(
   "L8 scenario: the installer takes its hosts when it is installed, so the services of the runner name none of them",
   () =>
     Effect.gen(function* () {
-      const probed = probe();
+      const probed = probe([
+        { service: ci.Check, contract: ci.check },
+        { service: ci.Observe, contract: ci.observe },
+      ]);
       const version = ProgramVersion.make("c".repeat(64));
       const both = yield* assemble("fabrika", [
         { path: "ci.fab.ts", version, load: Effect.succeed({ ...ci, version }) },

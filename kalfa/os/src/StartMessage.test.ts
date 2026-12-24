@@ -8,13 +8,14 @@ import { Context, Deferred, Effect, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { status } from "./Fabsh.test-support.ts";
+import { none } from "./Given.test-support.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
 import { delivery } from "./node.test-support.ts";
 import { build, native, root, script } from "./Pack.test-support.ts";
 import { decisions, mailOf } from "./RoomFlow.test-support.ts";
 import { roomHost, shared } from "./RoomFlow.ts";
 import { id, read } from "./Send.test-support.ts";
-import { commands, ScriptHost } from "./Send.ts";
+import { commands, sentTo } from "./Send.ts";
 import { depth, draws, fixture } from "./Tree.test-support.ts";
 import { stamped } from "./Writers.ts";
 
@@ -112,12 +113,10 @@ plain as second
     const p = commands(runner, place, senders, rooms.programs, owner, raw, rooms);
     const { sendDoor, tree } = yield* f.bind(senders);
     const registry = yield* rooms
-      .recover(p.sendFrom, p.scripts)
+      .recover(p.sendFrom, p.scripts, { ...none, installer: Context.make(Tree, tree) })
       .pipe(
         Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
         Effect.provideService(RemoteLedger, runner),
-        Effect.provideService(ScriptHost, p.scripts),
-        Effect.provideService(Tree, tree),
       );
     const run = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(Effect.provideService(SendDoor, sendDoor));
@@ -154,7 +153,17 @@ plain as second
     )((yield* decisions(f.ledger, n + 1))[n]);
     return decision;
   });
-  return { ...f, plan, open, inbox, mail, sends, started, worked, went, senders };
+  /** What each message to a process of this program is, as `sentTo` says. */
+  const kinds = Effect.fnUntraced(function* (name: string) {
+    const [program, version] = [...plan.versions].find(
+      ([p]) => Program.binding(p).name === root + "/" + name,
+    )!;
+    const { sent } = yield* f.ledger.transaction((tx) =>
+      sentTo(tx, { name: root + "/" + name, version, program }),
+    );
+    return yield* Effect.forEach(sent, ({ kind }) => kind);
+  });
+  return { ...f, plan, open, inbox, mail, sends, started, worked, went, senders, kinds };
 });
 type Lab = Effect.Success<ReturnType<typeof lab>>;
 
@@ -256,6 +265,7 @@ for (const [what, saves] of Object.entries<(stream: string, type: string) => boo
         const mail = yield* f.inbox(result.to.name);
         expect(mail).toHaveLength(1);
         expect(yield* until(f.sends(result.to.id), (rows) => rows.length > 1, 30)).toHaveLength(1);
+        expect(yield* f.kinds("once"), "a person starts it").toEqual(["wake"]);
         expect(mailOf(mail[0]!)).toMatchObject({ send: { issuer: to.id }, to: result.to });
       }).pipe(Effect.scoped),
     depth,
@@ -284,6 +294,8 @@ it.effect.prop(
       expect(events).toMatchObject([{ name: "done", data: { ticket: draw.id } }]);
       expect(f.worked).toHaveLength(1);
       expect(f.worked[0]).toMatchObject({ identity: { _tag: "stamped", senders: f.senders } });
+      expect(yield* f.kinds("once"), "a script starts it").toEqual(["wake"]);
+      expect(yield* f.kinds("plain"), "it takes no start message").toEqual([]);
       expect(yield* f.inbox(Script.childName(result.to.id, 0))).toHaveLength(1);
     }).pipe(Effect.scoped),
   depth,
@@ -312,6 +324,7 @@ it.effect.prop(
       ]);
       const { id } = Option.getOrThrow(yield* host.registry.whereis(target));
       expect(yield* f.sends(id!)).toHaveLength(1);
+      expect(yield* f.kinds("plain")).toEqual(["request"]);
     }).pipe(Effect.scoped),
   depth,
 );

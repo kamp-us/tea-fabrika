@@ -48,12 +48,14 @@ A rule in a project's relationships that selects the branches a program may writ
 _Avoid_: branch prefix, naming convention, host protection
 
 **Delivery**:
-One request to land one commit, from the first message that asked for it to the verified merge.
+One request to land one commit, from the first message that asked for it to the verified merge, or to the end that
+came first: another commit took its place, somebody took it out of the queue, or it can no longer merge.
 _Avoid_: deployment, publish, release
 
 **Delivery attempt**:
 The saved intent to ask the host once to queue a **delivery**'s change. Every attempt of one delivery asks under the
-same name, so a host that keeps its first answer makes one entry only.
+same name, so a host that keeps its first answer makes one entry only. A delivery that ends without a merge takes that
+entry out before it says so.
 _Avoid_: retry, job
 
 **Root**:
@@ -90,6 +92,10 @@ _Avoid_: runner, owner, admin
 The packs and the hosts they need, given to a project as one value.
 _Avoid_: registry, plugin list, catalog
 
+**Project hosts**:
+The hosts that answer some of a project's programs, with the admissions on what those hosts save.
+_Avoid_: plugin, provider (Tracker's), installer
+
 **Start message**:
 The empty input a **program** gets once from whoever started it, sent as the person behind the start: by the room for a
 typed line, by the script for its step. Only a program that declares the input `@wake` gets it, and a script always does.
@@ -102,6 +108,10 @@ The hint the project sends a computer when a **room** its person has joined gets
 else. Each open prompt there reads the room again, with its **access** checked then. A lost wake is caught by the
 prompt's own look every ten seconds, or at once when the computer's connection comes back.
 _Avoid_: notification, push, event, ping
+
+**Borrowed line**:
+A script's line that starts or ends at a process its caller gave it. It stays on that process's id.
+_Avoid_: lent route, remote edge, subscription
 
 **Watch**:
 What a computer keeps in memory for a script job that waits, and for each room's flow: it looks every ten seconds
@@ -133,7 +143,8 @@ _Avoid_: cached default, resolved config, snapshot
 
 **Refused age**:
 How a job ends, before any step, when a step asks for fresher answers than the **shortest interval** of the **process** that
-runs now allows. The log names the step, both times and the age to give. A job that has started never ends this way.
+runs now allows. The log names the step, both times and the age to give. A job that has started never ends this way: its
+**provider call** waits to the **recovery deadline** for a process that checks often enough.
 _Avoid_: stale start, timeout, expired
 
 **External installer**:
@@ -253,6 +264,7 @@ _Avoid_: edit, post, manage
 
 **Use**:
 The **access** to send an input to a process that carries the **room**, or to the agent whose settings room it is.
+Every member has it in `/etc` and `/packs`, where it reaches what the start file runs and brings no start of a job and no control of one.
 _Avoid_: execute, run, invoke
 
 **Owner**:
@@ -297,17 +309,20 @@ _Avoid_: receipt, exit reason
 
 **Recovery deadline**:
 The one time, saved at a job's first blocked use or **provider call**, by which a serving replacement must be back. A
-later block anywhere in the job, a restart, a pause or another replacement never moves it. At the deadline the job ends with `BindingExpired`, even
-when its sender lost access or storage failed during the wait. A job paused past its deadline ends the same way when it is
-resumed, before it asks any provider. It is 15 minutes from the first block. No host reads the `scripts.binding-wait`
-setting yet ([4009](https://github.com/kamp-us/tea-fabrika/issues/4009)). A wait for a service that never left and is
-still opening after a restart has a limit of its own, as long, which is not saved as the job's. It ends the job with
+later block anywhere in the job, a restart, a pause or another replacement never moves it. A missing program is no
+such block: a job that needs a process whose program this kalfa does not have is held until the program is back, and
+that starts no deadline and moves none. At the deadline the job ends with `BindingExpired`, even when its sender lost
+access or storage failed during the wait. A job paused past its deadline ends the same way when it is resumed, before
+it asks any provider. It is 15 minutes from the first block. No host reads the `scripts.binding-wait` setting yet
+([4009](https://github.com/kamp-us/tea-fabrika/issues/4009)). A wait for a service that never left and is still
+opening after a restart has a limit of its own, as long, which is not saved as the job's. It ends the job with
 `BindingExpired` too.
 _Avoid_: timeout, lease, retry limit, freshness
 
 **Provider call**:
 A step's request to the process its script chose for that role. The process that gets it is saved before it leaves, with
 the request's input, and no other process ever gets it. While nobody can take it, it waits to the **recovery deadline**.
+A process that checks too rarely for the age the step asks for, or does not say how often it checks, cannot take it.
 _Avoid_: receipt (Program's word for an accepted inbox send), dispatch, RPC
 
 **Lost recipient**:

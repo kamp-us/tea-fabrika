@@ -6,7 +6,7 @@ import { Effect, Equal, Option, Schema } from "effect";
 import { frozen, type Source, type Boundary } from "./FollowLedger.ts";
 import { scriptStart } from "./Script.ts";
 import { local, Saved } from "./ScriptDecision.ts";
-import { childName } from "./ScriptRunner.ts";
+import { childName, launchOf } from "./ScriptRunner.ts";
 import { digest, evidence, failure, keyOf, proven, verify } from "./Send.ts";
 
 type Picture = typeof Program.FollowReply.cases.updated.Type;
@@ -28,7 +28,7 @@ export const eventKey = (source: Id, turn: Program.DeliveryId, index: number) =>
   digest(["event", source, turn, index]);
 const StepState = Schema.Struct({ children: Saved.fields.children, choice: Saved.fields.choice });
 const see = Effect.fnUntraced(function* (source: Source, mode: true | "history") {
-  const { start, program, journal, facts } = source;
+  const { start, program, given, journal, facts } = source;
   const ready = facts.some(
     (r) => Schema.is(ProcessLedger.Started)(r.body) && r.body.id === start.id,
   );
@@ -39,6 +39,7 @@ const see = Effect.fnUntraced(function* (source: Source, mode: true | "history")
       id: start.id,
       name: start.process,
       program,
+      given: given(program),
       version: start.version!,
       ...(start.parent?.id ? { owner: start.parent.id } : {}),
     },
@@ -170,9 +171,10 @@ const routes = Effect.fnUntraced(function* (
   previous?: Boundary,
 ) {
   const { source, view } = owner;
-  const { start, program } = source;
+  const { start, program, lines } = source;
   const script = scriptStart(program);
-  if (!script) return;
+  if (!script || !lines) return;
+  const gave = Option.getOrThrow(launchOf(start.args)).borrowed;
   const planned = new Map<Program.DeliveryId, Proposed>();
   const passed = new Set<Program.DeliveryId>();
   const stage = Effect.fnUntraced(function* (
@@ -214,8 +216,10 @@ const routes = Effect.fnUntraced(function* (
     const origin = trigger._tag === "event" ? all.get(trigger.source) : owner;
     if (!origin) continue;
     if (trigger._tag === "event") {
+      const { id, name, owner: starter } = origin.source.point;
+      const lent = starter !== start.id;
       if (
-        origin.source.point.owner !== start.id ||
+        (lent && !gave.some((b) => (b._tag === "process" ? b.to.id === id : b.name === name))) ||
         !origin.view.events.some(
           (e) =>
             e.turn === trigger.turn &&
@@ -226,6 +230,8 @@ const routes = Effect.fnUntraced(function* (
         )
       )
         return yield* unavailable();
+      // A step the script's caller lent it is the caller's. As with any other borrowed process, what it leads to is no part of this picture.
+      if (lent) continue;
     } else {
       // An input held behind a wait is sent on by a later turn, and names the turn that took it. So does the message it sent.
       const input =
@@ -251,12 +257,19 @@ const routes = Effect.fnUntraced(function* (
     for (const [i, branch] of branches.entries()) {
       const target =
         "line" in branch
-          ? script.contract.routes.find(
+          ? lines.routes.find(
               (r) => r.line === branch.line && !!r.otherwise === (branch.branch === "otherwise"),
             )?.send
           : script.contract.inputs.get(trigger._tag === "input" ? trigger.input : "");
       const action = target && branch.branch !== "refill" ? choice.sends[sent++] : undefined;
       if (target && branch.branch !== "refill" && !action) return yield* unavailable();
+      // A process the script's caller gave it is no part of this picture. It may be in a room this reader may not see.
+      if (action && target && target.slot >= children.length) {
+        const role = lines.paths.roles[target.slot - children.length];
+        if (!role || children.some((child) => child.id === action.to.id))
+          return yield* unavailable();
+        continue;
+      }
       const destination = action && all.get(action.to.id);
       if (action && target && !Equal.equals(action.to, children[target.slot]))
         return yield* unavailable();

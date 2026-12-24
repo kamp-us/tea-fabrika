@@ -4,6 +4,7 @@ import { Journal, Process, Program, Tool } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Exit, Layer, Option, Schema, Scope } from "effect";
 
+import { contextOf } from "./Given.ts";
 import { copy, delivery } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
 import { id, read } from "./Send.test-support.ts";
@@ -14,6 +15,7 @@ import { openStartup, prepareStartup, StartupHost } from "./startup.ts";
 import { fixture } from "./Tree.test-support.ts";
 import { SendDoor } from "./Tree.ts";
 import type { ProgramVersion } from "./version.ts";
+import { installation } from "./Versions.ts";
 import { stamped } from "./Writers.ts";
 
 type Host = StartupHost["Service"];
@@ -38,6 +40,9 @@ export const member = Effect.fnUntraced(function* (
 });
 export type Member = Effect.Success<ReturnType<typeof member>>;
 
+/** This host has no service of its own. Its programs get what their declarations name, from the start file alone. */
+const nothing = { installer: Context.empty(), host: Context.empty() };
+
 /** Opens the project's startup on the real registry and the real guard. */
 export const opened = Effect.fnUntraced(function* (
   host: Omit<Host, "registry" | "available" | "authorize">,
@@ -60,17 +65,20 @@ export const opened = Effect.fnUntraced(function* (
               Layer.provide(Layer.succeed(RemoteLedger, given.runner)),
             ),
           );
-          const runtime = Context.merge(
-            Context.add(saved, Scope.Scope, yield* Effect.scope),
-            given.services,
-          );
+          const runtime = Context.add(saved, Scope.Scope, yield* Effect.scope);
+          const programs = [...given.programs, ...extra.keys()];
+          const versions = new Map([...given.versions, ...extra]);
           return yield* ProcessLedger.recoverOn(given.runner, {
-            programs: [...given.programs, ...extra.keys()],
-            versions: new Map([...given.versions, ...extra]),
+            programs,
+            versions,
             root,
             place: computer.place,
             sendFrom: person.sendFrom,
             guard,
+            installation: {
+              ...(extra.size ? installation(programs, versions) : given.installation),
+              contextOf: contextOf(nothing, Context.empty(), given.checked),
+            },
           }).pipe(Effect.provideContext(runtime));
         }),
       }),

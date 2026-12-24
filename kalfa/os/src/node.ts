@@ -23,7 +23,7 @@ import {
 import { SecureRandom } from "effect/crypto";
 
 import { type Applied, applyAccess, approvedIn, isApplied } from "./AccessSetup.ts";
-import { agentRooms } from "./AgentRoom.ts";
+import { agentRooms, free } from "./AgentRoom.ts";
 import { acquire, Computer, owner } from "./Computer.ts";
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
@@ -31,6 +31,7 @@ import { Deliveries } from "./Deliveries.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import { installFiles, type Local } from "./Files.ts";
 import { projectHost } from "./Gateway.ts";
+import { known, withoutTree } from "./Given.ts";
 import { inspector } from "./Inspect.ts";
 import { bin, inspectHost } from "./InspectHost.ts";
 import { command, project } from "./InstalledBindings.ts";
@@ -39,11 +40,12 @@ import { mentionInstaller, type MentionTarget } from "./MentionAccess.ts";
 import { recovery } from "./Mentions.ts";
 import { messageBytes } from "./MessageSize.ts";
 import { failed, OpenFailed } from "./OpenFailed.ts";
+import { mismatch } from "./Pack.ts";
 import { type Binding as Asker, PaidTurns, type TurnHosts } from "./PaidTurns.ts";
 import { attachPersonal, directory } from "./Personal.ts";
 import { sqliteContent } from "./PostContent.ts";
 import { projectPosts } from "./Posts.ts";
-import { start as startProject, type StartHost } from "./Project.ts";
+import { admitting, type HostAdmission, start as startProject, type StartHost } from "./Project.ts";
 import { connection } from "./ProjectConnection.ts";
 import { access, type ConnectionFailed } from "./ProjectFile.ts";
 import { projectService } from "./ProjectTLS.ts";
@@ -53,7 +55,9 @@ import { routing } from "./Routing.ts";
 import type { Binding, Call } from "./RoutingLedger.ts";
 import { scriptStart } from "./Script.ts";
 import { requestOf, ScriptHost, SendFailed } from "./Send.ts";
-import type { StartupHost } from "./Start.ts";
+import { AgentClaim, type StartupHost } from "./Start.ts";
+import { scriptOf } from "./StartFile.ts";
+import { Tree } from "./Tree.ts";
 import { treeAdmissions } from "./TreeAdmission.ts";
 import { stamped, rules } from "./Writers.ts";
 
@@ -93,6 +97,8 @@ interface Installation<P extends Programs> extends Local {
   /** What `setUp` gave this project. A project that has an approved file does not open without it. */
   readonly access?: Applied;
   readonly versions?: ReadonlyMap<Program.Any, string>;
+  /** The rules its own hosts bring. They run after the ones every project has, and take none of those away. */
+  readonly admissions?: readonly HostAdmission[];
   /** The programs of the project's start file. They join the one recovery, and the runner's `startup` reads the file. */
   readonly startup?: Pick<
     StartHost,
@@ -109,6 +115,7 @@ export interface Runner<P extends Programs> extends Omit<
   | "sendFrom"
   | "scripts"
   | "bind"
+  | "wake"
   | "admit"
   | "prepare"
   | "observer"
@@ -210,6 +217,7 @@ export interface AgentHost {
     readonly root: typeof Process.Id.Type;
     readonly caller: NonNullable<Parameters<Process["Service"]["startChild"]>[1]["caller"]>;
     readonly room: (agent: AgentId) => ReturnType<ReturnType<typeof agentRooms>>;
+    readonly free: typeof free;
   };
   readonly services: Context.Context<Process | Journal | Supervisor>;
 }
@@ -316,6 +324,12 @@ export interface PublishingHost extends RootedHost {
    * deliver that answer.
    */
   readonly publish: ReturnType<typeof publisher>;
+  /**
+   * Tells the process that got a saved request that there is news, in the name of the people behind it. The process gets `@wake`, which
+   * holds nothing, and asks its host. Call it again for as long as there is news: one wake is under way at a time for each request, and one
+   * that was refused or failed leaves its place to the next. It fails as `bind` does.
+   */
+  readonly wake: ReturnType<typeof commands>["wake"];
 }
 /** The same host, which can also follow a change into the queue of its host. */
 export interface QueueingHost extends PublishingHost {
@@ -333,12 +347,17 @@ export interface PayingHost extends QueueingHost {
    * `status` and `facts` answer nothing to whoever may not read the room.
    */
   readonly turns: ReturnType<typeof payments>;
+  /**
+   * Done once the whole project is open. When it does not open, whoever waits is interrupted and hears no answer. Never wait for it while
+   * installing, or in a step's call: a step that was cut off runs again before its project is open, so either would wait forever.
+   */
+  readonly opened: Effect.Effect<void>;
   /** The outermost job that a step's saved request is for: the one its paid turn is counted for. No caller states it. */
   readonly jobOf: ReturnType<typeof jobs>;
 }
 type Services<P extends Programs, R> = (
   host: PayingHost,
-) => Effect.Effect<Context.Context<Required<P>>, OpenFailed, Scope.Scope | R>;
+) => Effect.Effect<Context.Context<Needs<P>>, OpenFailed, Scope.Scope | R>;
 /** The one command key a project is opened with. Any other caller changes no room and no right. */
 const isAlone = (
   senders: Array.NonEmptyReadonlyArray<Sender>,
@@ -384,6 +403,7 @@ export const setUp = Effect.fn("os.node.setUp")(function* ({
   readonly sender: typeof Sender.cases.command.Type;
   readonly approved: Parameters<typeof applyAccess>[1]["file"];
   readonly installed: Parameters<typeof applyAccess>[1]["installed"];
+  readonly faulty?: NonNullable<Parameters<typeof applyAccess>[1]["faulty"]>;
 }) {
   const store = Sqlite.fromNodeSqlite(yield* acquire(file));
   const tree = treeAdmissions(project, sender.key);
@@ -391,13 +411,14 @@ export const setUp = Effect.fn("os.node.setUp")(function* ({
     Effect.provide(Sqlite.layer(store, defaults, tree.list).pipe(Layer.provide(tree.layer))),
     Effect.mapError(failed("storage")),
   );
-  const { approved, installed } = given;
-  return yield* applyAccess(ledger, { file: approved, project, sender, installed });
+  const { approved, ...programs } = given;
+  return yield* applyAccess(ledger, { file: approved, project, sender, ...programs });
 }, Effect.scoped);
 
 const install = Effect.fnUntraced(function* <P extends Programs, R>(
   options: Installation<P>,
   provide: Services<P, R>,
+  opened: PayingHost["opened"],
 ) {
   const computer = yield* Schema.decodeUnknownEffect(
     Computer,
@@ -425,7 +446,16 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   ]);
   const shell = (chosen: Fabsh = {}): Fabsh =>
     builtin
-      ? { ...chosen, direct: new Map([...(chosen.direct ?? []), ...builtin.direct]) }
+      ? {
+          ...chosen,
+          direct: new Map([...(chosen.direct ?? []), ...builtin.direct]),
+          packs: new Map([...(chosen.packs ?? []), ...(startup?.installation.packs ?? [])]),
+          script: (inspection) => {
+            const found = startup && scriptOf(startup.installation, inspection);
+            if (found) return Effect.succeed(found);
+            return chosen.script?.(inspection) ?? Effect.fail(mismatch());
+          },
+        }
       : chosen;
   const binding = yield* installedCommand;
   const db = yield* acquire(options.file);
@@ -449,12 +479,15 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   const tree = Computer.guards.project(computer)
     ? treeAdmissions(computer.project, installerOf(senders))
     : undefined;
+  const own = admitting(options.admissions ?? []);
   const raw = yield* Layer.build(
     tree
-      ? Sqlite.layer(store, defaults, [...tree.list, ...admitted.list]).pipe(
-          Layer.provide(Layer.merge(tree.layer, admitted.layer)),
+      ? Sqlite.layer(store, defaults, [...tree.list, ...admitted.list, ...own.list]).pipe(
+          Layer.provide(Layer.mergeAll(tree.layer, admitted.layer, own.layer)),
         )
-      : Sqlite.layer(store, defaults, admitted.list).pipe(Layer.provide(admitted.layer)),
+      : Sqlite.layer(store, defaults, [...admitted.list, ...own.list]).pipe(
+          Layer.provide(Layer.merge(admitted.layer, own.layer)),
+        ),
   ).pipe(Effect.mapError(failed("storage")));
   admitted.install(Context.get(raw, Ledger));
   yield* checkAccess(Context.get(raw, Ledger), computer, applied);
@@ -556,6 +589,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     fabsh,
     scripts,
     bind,
+    wake,
   } = commands(
     runner,
     limited,
@@ -586,56 +620,65 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       )
     : undefined;
   const agents = yield* Deferred.make<AgentHost>();
-  const services = Context.merge(
-    Context.merge(
-      Context.make(Scope.Scope, yield* Effect.scope),
-      yield* provide({
-        root,
-        ledger,
-        bind,
-        publish: publisher(runner, computer),
-        queue: queuer(runner, computer, limited.messageBytes),
-        turns: payments(
-          runner,
-          computer,
-          root,
-          Computer.guards.project(computer) && isAlone(senders) ? senders[0] : undefined,
-        ),
-        jobOf: jobs(runner, computer, root),
-        messageBytes: limited.messageBytes,
-        ...(applied
-          ? { access: { repository: applied.repository, relationships: applied.relationships } }
-          : {}),
-        ...(host
-          ? {
-              ...(isAlone(senders) ? { agents: Deferred.await(agents) } : {}),
-              agentLedger: runner,
-              bindShares: host.bindShares,
-              installShares: host.installShares,
-            }
-          : {}),
-        ...(personal ? { contribution: personal.contribution } : {}),
-      }).pipe(
-        Effect.provideService(ScriptHost, scripts),
-        Effect.provideService(Program.Follow, observer),
-      ),
-    ).pipe(Context.add(ScriptHost, scripts), Context.add(Program.Follow, observer)),
-    Context.merge(
-      provided,
+  const installer = yield* provide({
+    root,
+    ledger,
+    bind,
+    wake,
+    publish: publisher(runner, computer),
+    queue: queuer(runner, computer, limited.messageBytes),
+    turns: payments(
+      runner,
+      computer,
+      root,
+      Computer.guards.project(computer) && isAlone(senders) ? senders[0] : undefined,
+    ),
+    opened,
+    jobOf: jobs(runner, computer, root),
+    messageBytes: limited.messageBytes,
+    ...(applied
+      ? { access: { repository: applied.repository, relationships: applied.relationships } }
+      : {}),
+    ...(host
+      ? {
+          ...(isAlone(senders) ? { agents: Deferred.await(agents) } : {}),
+          agentLedger: runner,
+          bindShares: host.bindShares,
+          installShares: host.installShares,
+        }
+      : {}),
+    ...(personal ? { contribution: personal.contribution } : {}),
+  }).pipe(
+    Effect.provideService(ScriptHost, scripts),
+    Effect.provideService(Program.Follow, observer),
+  );
+  const supplies = {
+    installer,
+    host: Context.add(
       inspector(
         inspectHost({ ledger: runner, project: computer.project, candidates: rooms.candidates }),
       ),
+      Program.Follow,
+      observer,
     ),
+  };
+  const lost = withoutTree(installed, supplies);
+  if (lost) {
+    const path = [Program.binding(lost).name, Tree.key];
+    return yield* failed("program")(new Program.InvalidProgram({ reason: "service", path }));
+  }
+  // The registry's own needs. The clock, the log and the waits of its processes are those around it when it opens.
+  // They live in this open's own scope, also when the installer's answer holds its caller's.
+  const services = Context.mergeAll(
+    known(supplies),
+    provided,
+    Context.make(Scope.Scope, yield* Effect.scope),
   );
-  let running: Context.Context<never> = yield* Effect.context();
-  const recover = Effect.fnUntraced(function* (joined?: Parameters<StartHost["registry"]>[0]) {
-    const given = joined ? Context.merge(services, joined.services) : services;
-    running = Context.merge(running, given);
-    return yield* rooms.recover(sendFrom, scripts, joined).pipe(
-      Effect.provideContext(given),
+  const recover = (joined?: Parameters<StartHost["registry"]>[0]) =>
+    rooms.recover(sendFrom, scripts, supplies, joined).pipe(
+      Effect.provideContext(services),
       Effect.catchTag("ProgramUnavailable", (cause) => Effect.fail(failed("history")(cause))),
     );
-  });
   const started =
     startup && Computer.guards.project(computer)
       ? yield* startProject(startup, {
@@ -663,18 +706,18 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         root,
         caller,
         room: agentRooms(ledger, { project: computer.project, sender: senders[0] }),
+        free,
       },
       services: Context.add(
         provided,
         Process,
         Process.of({
           ...processes,
-          // Nothing of whoever summons reaches the agent: it runs with what it gets when the project takes it back.
+          // The claim is for the registry, which saves the name with the start. The agent holds what `contextOf` gives its program.
           startChild: (child, call) =>
-            // Only an installed program starts, and the installer gave each of those what it needs.
             processes
               .startChild(child, call)
-              .pipe(ProcessLedger.callWith(Context.add(running, Process, processes))),
+              .pipe(Effect.provideService(AgentClaim, ProcessLedger.streamOf(child.name))),
         }),
       ),
     });
@@ -804,14 +847,22 @@ export const openWith = <const P extends Programs, R>(
 > =>
   Effect.gen(function* () {
     const scope = yield* Scope.fork(yield* Effect.scope);
-    return yield* install(options, provide).pipe(
+    const opened = yield* Deferred.make<void>();
+    return yield* install(options, provide, Deferred.await(opened)).pipe(
       Scope.provide(scope),
       Effect.catchDefect((cause) => Effect.fail(failed("program")(cause))),
-      Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
+      Effect.tap(() => Deferred.succeed(opened, undefined)),
+      // The waiting go first: a host may close only once its callers are done.
+      Effect.onError((cause) =>
+        Effect.andThen(Deferred.interrupt(opened), Scope.close(scope, Exit.failCause(cause))),
+      ),
     );
   });
 
 export const open = <const P extends Programs>(
   options: Installation<P>,
 ): Effect.Effect<Runner<P>, OpenFailed, Scope.Scope | Needs<P>> =>
-  openWith<P, Required<P>>(options, () => Effect.context<Required<P>>());
+  // Read before the host is there, so the answer holds what is around this call and nothing of the host.
+  Effect.flatMap(Effect.context<Needs<P>>(), (around) =>
+    openWith<P, never>(options, () => Effect.succeed(around)),
+  );

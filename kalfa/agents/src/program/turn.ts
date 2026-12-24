@@ -68,7 +68,8 @@ export type TurnOperation = typeof operation.input.Type;
 export class Turns extends Context.Service<
   Turns,
   Program.Provider<typeof operation> & {
-    /** End a start for good. A stop lets a running turn finish its cancel. A kill cuts it. */
+    /** End a start for good. A stop lets a running turn finish its cancel. A kill cuts it.
+     * Whoever ends an agent's process for good calls this next. Without it a waiting prompt waits on, as after a restart. */
     readonly retire: (start: typeof Process.Id.Type, how: "stop" | "kill") => Effect.Effect<void>;
   }
 >()("@kalfa/agents/program/Turns") {}
@@ -89,9 +90,10 @@ export const last = State.make("last", {
   defaultValue: () => null,
 });
 
-const input = (description: string) => Reference.annotate({ description, actions: [] });
+const input = (description: string, ...actions: string[]) =>
+  Reference.annotate({ description, actions });
 export const inputs = {
-  prompt: input("Start a private turn."),
+  prompt: input("Start a paid turn.", "turn"),
   config: input("Change the model or effort."),
   answer: input("Answer a permission request."),
   cancel: input("Cancel one turn."),

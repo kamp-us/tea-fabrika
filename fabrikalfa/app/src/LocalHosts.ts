@@ -1,28 +1,33 @@
 /**
- * The three processes of a project on one computer, over the same Git repository and two SQLite files: the build host, the queue process,
+ * Three processes of a project on one computer, over the same Git repository and two SQLite files: the build host, the queue process,
  * and the hosts the project itself gets. Each reads the project's own file at its start and stops when the others work by another one.
  *
- * The build host and the queue process each run once at a time for a project: a second one stops and says so.
+ * The build host, the queue process and the agents process each run once at a time for a project: a second one stops and says so. Of the
+ * agents process only that lock is here. The rest is in `AgentsCommand.ts`.
  *
  * After a change to the file, start them again in this order: build host, queue process, project.
  */
-import { accessSync, constants } from "node:fs";
+import { accessSync, constants, existsSync } from "node:fs";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { BuildHost } from "@kalfa/ci";
 import * as Builds from "@kalfa/ci/local";
-import { CodeHost, HostAccount, RepositoryPath, Settings } from "@kalfa/codehost";
+import { Check, CodeHost, Read, RepositoryPath, Settings, Write } from "@kalfa/codehost";
 import * as Changes from "@kalfa/codehost/local";
 import { SettingGroup } from "@kalfa/config";
+import type { CommitId } from "@kalfa/git/CommitId";
 import * as Git from "@kalfa/git/process";
+import * as Ref from "@kalfa/git/Ref";
 import { Repository } from "@kalfa/git/Repository";
-import type { Settings as GitSettings } from "@kalfa/git/Settings";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
-import { BranchHosts, ChangeHosts, QueueHosts } from "@kalfa/os";
-import { Context, Effect, Layer, Schema } from "effect";
+import { BranchHosts, ChangeHosts, MayCheck, QueueHosts } from "@kalfa/os";
+import { ConfigProvider, Context, Effect, Layer, Option, Schema } from "effect";
 
-import { checkHosts, readRows, refuse } from "./LocalSettings.ts";
+import { gitSettings } from "./LocalGit.ts";
+import { checkHosts, type ProjectRows, readRows, refuse } from "./LocalSettings.ts";
 import { retrying, serveQueue } from "./QueueProcess.ts";
+import type { SavedVerdict } from "./ReviewRows.ts";
 
 /** Where one project's local hosts are. The three processes get the same one. */
 export const Place = Schema.Struct({
@@ -38,46 +43,74 @@ export const Place = Schema.Struct({
    */
   changes: Schema.NonEmptyString,
   repository: RepositoryPath.RepositoryPath,
-  /** The account the project and the queue process write as. */
-  account: HostAccount.HostAccount,
+  /** The branch that a change of this project goes to, unless its writer is told another one. */
+  target: Ref.BranchName,
 });
 export type Place = typeof Place.Type;
+/** The part of a place that the hosts themselves use. What only a program needs is not in it, so nobody can leave that out unseen. */
+type HostPlace = Pick<Place, "settings" | "git" | "builds" | "changes" | "repository">;
 
-const git: GitSettings = {
-  limits: {
-    commits: 100_000,
-    refs: 100_000,
-    bytes: 1_000_000,
-    files: 100_000,
-    diff: 100_000_000,
-    blob: 10_000_000,
-    time: "1 minute",
-    remote: "10 minutes",
-    kill: "5 seconds",
-    stale: "1 day",
-  },
-  committer: { name: "kalfa", email: "kalfa@localhost" },
-};
+/** The build host's file of the project in this folder: the one place that names it, for the host, the project and a cancel. */
+export const buildsOf = (settings: string) => join(settings, "builds.db");
+/** Where the hosts of an approved project are. Its folder holds both files. */
+export const placeOf = ({
+  settings,
+  git,
+  repository,
+}: Pick<Place, "settings" | "git" | "repository">): HostPlace => ({
+  settings,
+  git,
+  builds: buildsOf(settings),
+  changes: join(settings, "changes.db"),
+  repository,
+});
 
 const buildSettings = SettingGroup.make(
   "kalfa",
   Builds.pollInterval,
   Builds.logBytes,
   Builds.logWait,
+  Builds.retryInterval,
 );
 const changeSettings = SettingGroup.make("kalfa", ...Settings.all, Changes.pollInterval);
 const duration = Schema.decodeSync(Schema.DurationFromString);
-const from = ({ settings }: Place) => ({ version: "0.0.0", repo: settings });
+const from = ({ settings }: Pick<Place, "settings">) => ({ version: "0.0.0", repo: settings });
 
-// Another process has each file open too, so a writer waits for its turn.
+// SQLite's own number for a file that another connection holds.
+const isBusy = Schema.is(Schema.Struct({ errcode: Schema.Literal(5) }));
+/** Opens one of the project's files, also while another process holds it. A writer then waits for its turn. */
 const open = (path: string) =>
   Effect.acquireRelease(
-    Effect.sync(() => new DatabaseSync(path, { timeout: 5_000 })),
+    Effect.try({
+      try: () => {
+        const db = new DatabaseSync(path);
+        try {
+          // SQLite reads nothing of a file as it opens it.
+          db.exec("SELECT name FROM sqlite_schema");
+          accessSync(path, constants.W_OK);
+        } catch (error) {
+          if (!isBusy(error)) {
+            db.close();
+            throw error;
+          }
+        }
+        db.exec("PRAGMA busy_timeout=5000");
+        return db;
+      },
+      catch: () =>
+        refuse(
+          `This file of the project cannot be used: ${path}. Check that this account may write it and that nothing else was saved in its place. Then run this again.`,
+        ),
+    }),
     (db) => Effect.sync(() => db.close()),
   ).pipe(Effect.map(fromNodeSqlite));
 
-/** The local code host with everything it offers. Only this file sees it whole. */
-const changeHost = Effect.fnUntraced(function* (place: Place, repo: Repository["Service"]) {
+/** The local code host with everything it offers, written to as the project's account. Only this file sees it whole. */
+const changeHost = Effect.fnUntraced(function* (
+  place: HostPlace,
+  { accounts }: ProjectRows,
+  repo: Repository["Service"],
+) {
   const settings = yield* changeSettings.pipe(
     Effect.provide(SettingGroup.layer(changeSettings, from(place))),
   );
@@ -87,20 +120,28 @@ const changeHost = Effect.fnUntraced(function* (place: Place, repo: Repository["
       Changes.layer({
         database,
         repositories: new Map([[place.repository, repo]]),
-        writer: place.account,
+        writer: accounts.project,
         settings,
       }),
     ),
   );
   return { host, poll: duration(settings.pollInterval) };
 });
-const repositoryAt = (place: Place) =>
-  Effect.map(Layer.build(Git.layer({ path: place.git, settings: git })), Context.get(Repository));
-const buildValues = (place: Place) =>
+const repositoryAt = (place: Pick<Place, "git">) =>
+  Effect.map(
+    Layer.build(Git.layer({ path: place.git, settings: gitSettings })),
+    Context.get(Repository),
+  );
+/** Opens the project's Git repository, and with it checks the Git found in these folders. */
+export const checkGit = (place: Pick<Place, "git">, path: string) =>
+  repositoryAt(place).pipe(
+    Effect.scoped,
+    Effect.asVoid,
+    Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ PATH: path }))),
+  );
+const buildValues = (place: Pick<Place, "settings">) =>
   buildSettings.pipe(Effect.provide(SettingGroup.layer(buildSettings, from(place))));
 
-// SQLite's own number for a file that another connection holds.
-const isBusy = Schema.is(Schema.Struct({ errcode: Schema.Literal(5) }));
 /**
  * Holds this file for as long as this process lives, so no second process of its kind starts. The system lets go of it when the process
  * dies. The lines call the process `kind`, and `owner` is whose lock the file is.
@@ -127,48 +168,79 @@ const onlyOne = Effect.fnUntraced(function* (path: string, kind: string, owner: 
   );
 });
 
-/** Runs the project's jobs for each build it is asked for, until it is stopped. */
-export const buildHost = Effect.fn("fabrikalfa.hosts.builds")(function* (place: Place) {
-  // First, so a host that waited here works by the file as it is now, and the lock goes last, after the jobs have ended.
-  yield* onlyOne(place.builds + ".host", "build host", "build host");
+const lockOf = ({ builds }: Pick<Place, "builds">) => builds + ".host";
+/** Makes this process the one build host of the project, until its scope closes. */
+export const holdBuilds = (place: Pick<Place, "builds">) =>
+  onlyOne(lockOf(place), "build host", "build host");
+/** Whether a build host runs for the project now. It asks with a read, so it never keeps one from its start. */
+export const hasBuildHost = (place: Pick<Place, "builds">) =>
+  Effect.sync(() => {
+    if (!existsSync(lockOf(place))) return false;
+    try {
+      const db = new DatabaseSync(lockOf(place), { readOnly: true, timeout: 0 });
+      try {
+        db.prepare("SELECT name FROM sqlite_schema").all();
+      } finally {
+        db.close();
+      }
+      return false;
+    } catch (error) {
+      return isBusy(error);
+    }
+  });
+/** Makes this process the one agents process of the project, until its scope closes: two would stop each other's containers. */
+export const holdAgents = ({ settings }: Pick<Place, "settings">) =>
+  onlyOne(join(settings, "agents.db.host"), "agents process", "agents process");
+/** What the project's file says of its build host, without where a job runs. */
+export const buildOptions = Effect.fnUntraced(function* (place: Pick<Place, "settings">) {
   const { commands } = yield* readRows(place.settings);
-  const { pollInterval, logBytes, logWait } = yield* buildValues(place);
-  return yield* Builds.serve({
-    database: yield* open(place.builds),
-    gitDirectory: place.git,
+  const { pollInterval, logBytes, logWait, retryInterval } = yield* buildValues(place);
+  return {
     commands,
     poll: duration(pollInterval),
     logBytes,
     logWait: duration(logWait),
-  });
-}, Effect.scoped);
+    retry: duration(retryInterval),
+  };
+});
 
-/** Copies finished builds to the code host as checks and merges its queue, until it is stopped. */
-export const queueProcess = Effect.fn("fabrikalfa.hosts.queue")(function* (place: Place) {
-  const rows = yield* readRows(place.settings);
+/**
+ * Makes this process the one queue process of the project, until its scope closes. What it answers with copies finished builds to the code host as
+ * checks and merges its queue, until it is stopped.
+ */
+export const queueProcess = Effect.fn("fabrikalfa.hosts.queue")(function* (place: HostPlace) {
+  // First, so one that waited here works by the file as it is then.
   yield* onlyOne(place.changes + ".queue", "queue process", "queue");
+  const rows = yield* readRows(place.settings);
+  const repo = yield* repositoryAt(place);
   const builds = yield* open(place.builds);
-  const { host, poll } = yield* changeHost(place, yield* repositoryAt(place));
-  // The other processes write these files too, and one may hold a file right now.
-  const again = retrying(poll);
-  const history = yield* again(Builds.history({ database: builds }));
-  const context = yield* again(host);
-  return yield* serveQueue({ repository: place.repository, rows, history, poll }).pipe(
-    Effect.provideContext(context),
-  );
-}, Effect.scoped);
+  const { host, poll } = yield* changeHost(place, rows, repo);
+  return Effect.fnUntraced(function* (ready: Effect.Effect<void>) {
+    // The other processes write these files too, and one may hold a file right now.
+    const again = retrying(poll);
+    const history = yield* again(Builds.history({ database: builds }));
+    const context = yield* again(host);
+    return yield* serveQueue({
+      repository: place.repository,
+      rows,
+      history,
+      poll,
+      ready,
+    }).pipe(Effect.provideContext(context));
+  }, Effect.scoped);
+});
 
 /**
  * The hosts the project's programs work through, to be given to their installers. It holds no way to write a check, set a rule, add a review
  * or merge: those stay in here.
  */
-export const projectHosts = (place: Place) =>
+export const projectHosts = (place: HostPlace) =>
   Layer.effectContext(
     Effect.gen(function* () {
       const rows = yield* readRows(place.settings);
-      const { repository, account } = place;
+      const { repository } = place;
       const repo = yield* repositoryAt(place);
-      const context = yield* (yield* changeHost(place, repo)).host;
+      const context = yield* (yield* changeHost(place, rows, repo)).host;
       const builds = yield* open(place.builds);
       const { commands } = yield* Builds.history({ database: builds });
       const rules = Context.get(context, Changes.RefRules);
@@ -178,7 +250,7 @@ export const projectHosts = (place: Place) =>
         Builds.layer({
           database: builds,
           poll: duration(pollInterval),
-          account: account.name,
+          account: rows.accounts.project.name,
         }).pipe(Layer.provide(Layer.succeed(Repository, repo))),
       );
       const host = Context.get(context, CodeHost.CodeHost);
@@ -207,8 +279,54 @@ export const projectHosts = (place: Place) =>
             queue: Context.get(context, Changes.Queue),
             rules,
             writer: writer(CodeHost.QueueWriter),
+            withdrawer: writer(CodeHost.WithdrawWriter),
           }),
         ),
+      );
+    }),
+  );
+
+/** The one check that a review writes. */
+const review = Check.CheckName.make("review");
+const reviewHost = (
+  repository: RepositoryPath.RepositoryPath,
+  {
+    host,
+    poster,
+  }: {
+    readonly host: CodeHost.CodeHost["Service"];
+    readonly poster: CodeHost.PostCheckWriter["Service"];
+  },
+) => ({
+  /** The check `review` that a commit has now, whoever wrote it. */
+  look: (commit: CommitId) =>
+    Effect.map(host.get(Read.Read.checks(repository, commit)), ({ checks }) =>
+      Option.fromUndefinedOr(checks.find(({ name }) => name === review)),
+    ),
+  /** Puts a verdict on its own commit. */
+  publish: Effect.fnUntraced(function* ({ commit, check }: SavedVerdict) {
+    yield* MayCheck;
+    yield* poster.write(Write.Write.postCheck(repository, commit, { name: review, ...check }));
+  }),
+});
+/** What a review may do on the code host: look at its own check, and publish a saved verdict as that check. */
+export class ReviewHost extends Context.Service<ReviewHost, ReturnType<typeof reviewHost>>()(
+  "@kampus/fabrikalfa/ReviewHost",
+) {
+  static readonly over = reviewHost;
+}
+
+/** The hosts of `review` alone. They stand apart from `projectHosts`, so no other program can come to a way to write a check. */
+export const reviewHosts = (place: HostPlace) =>
+  Layer.effectContext(
+    Effect.gen(function* () {
+      const repo = yield* repositoryAt(place);
+      const rows = yield* readRows(place.settings);
+      const context = yield* (yield* changeHost(place, rows, repo)).host;
+      const host = Context.get(context, CodeHost.CodeHost);
+      const poster = Context.get(context, CodeHost.PostCheckWriter);
+      return Context.make(ReviewHost, reviewHost(place.repository, { host, poster })).pipe(
+        Context.add(Repository, repo),
       );
     }),
   );
