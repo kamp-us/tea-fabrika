@@ -30,11 +30,15 @@ An agent that anybody may write to runs in [another image](./chat/README.md), ov
 
 ## When it is wrong
 
-- **It is not the reviewed chat image.** A person reads: "The agent did not start: its image is not the one for a chat, which
-  keeps a login safe." Whoever runs `kalfa project serve agents` reads that `agents.image` is not the reviewed one.
+Each refusal has a sentence for the person who asked. **In an installed project that person does not get it yet.** They see only
+`received`, and the reason is a line on the computer that runs `kalfa project serve agents`.
+[Step 6 of 4422](https://github.com/kamp-us/tea-fabrika/issues/4422#issuecomment-7987439149) brings it to them.
 
-- **The image is not there, or has another digest.** A person reads: "The agent did not start: the approved agent image is
-  not on this computer. It tries again by itself." Build it again, or give the digest it has now.
+- **It is not the reviewed chat image.** The sentence: "The agent did not start: its image is not the one for a chat, which
+  keeps a login safe. Once this project's agents run in that image, it goes on by itself." The line on the computer says that
+  the image in `agents.image` is not the reviewed one.
+- **The image is not there, or has another digest.** The sentence: "The agent did not start: the approved agent image is
+  not in the container service, which may run over another data folder. It tries again by itself." Build it again, or give the digest it has now.
 - **The image has no adapter at that path**, as our own image alone. The turn is refused, and only the private log says that
   the harness failed.
 

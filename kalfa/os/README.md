@@ -464,7 +464,7 @@ A second agents process for the same project is refused. So is a file that lacks
 
 Type `stop` to stop it. A turn that runs is cut, and its container stops. The session's files stay on this computer for the next start.
 
-Before Claude Code starts, and again at each start and reopening of a session, the process checks the image and then the files in it. If one is not as reviewed, nothing of Claude starts, and a line with state `waiting` says so. Agents with other harnesses are not affected. Write Claude's command exactly as above: a row that names Claude Code in any other way is refused at the start.
+Before Claude Code starts, and again at each start and reopening of a session, the process checks the image and then the files in it. If one is not as reviewed, nothing of Claude starts, and a line with state `waiting` says so. Agents with other harnesses are not affected. Write Claude's command exactly as above: any other command that names Claude Code by its path in the image is refused at the start. A script that gets there in another way is not seen, and starts it without this check.
 
 The process and the project read their rows only when they start. After a change to `kalfa.toml`, stop it with the others, run `kalfa project configure`, and start it again.
 

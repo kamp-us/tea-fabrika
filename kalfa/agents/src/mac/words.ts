@@ -1,4 +1,7 @@
-/** What a person reads when a container is refused, or a home stays. A refusal's own detail goes to the private log alone. */
+/**
+ * What a person reads when a container is refused, or a home stays. A refusal's own detail goes to the private log alone. An
+ * installed project does not show the first kind to the asker yet: step 6 of https://github.com/kamp-us/tea-fabrika/issues/4422#issuecomment-7987439149.
+ */
 import type { Refused } from "@kalfa/container";
 import { Schema } from "effect";
 
