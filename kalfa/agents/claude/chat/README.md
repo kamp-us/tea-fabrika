@@ -30,7 +30,7 @@ before its commit was saved, and it holds the same bytes as `dcf89aa1e`.
   not refused. There the start file's flag alone keeps the settings of that folder out, and a law holds that.
 - **Send a person's words in one text, with a fixed text in front.** Claude Code reads a command only where a text starts
   with it, or in the last text of more than one. With the image's files out, the one shape that our client sends got nothing
-  out, and a command alone did. In the image no command runs at all, so no law shows what the fixed text adds there.
+  out, and a command alone did. In the image one command is known to run, `/mcp`, and no law shows what the fixed text adds there.
 - Give all sessions of one login the same volume at `/session`. A copy of the login ends the other one at its first renewal.
 
 ## What holds it
@@ -38,7 +38,7 @@ before its commit was saved, and it holds the same bytes as `dcf89aa1e`.
 | What                                                                       | Where                                                                 |
 | -------------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | The model is offered no tool, and a call that it makes anyway does not run | `permissions.deny`                                                    |
-| No command of Claude Code runs                                             | `--disable-slash-commands` in [`claude`](./claude)                    |
+| Commands of Claude Code are off, but `/mcp` still runs                     | `--disable-slash-commands` in [`claude`](./claude)                    |
 | No settings file of a person or a project is read                          | `--setting-sources=` in `claude`, last, so it counts                  |
 | Every file that Claude Code looks for in a home is the image's             | `HOME`, `CLAUDE_CONFIG_DIR`, `ANTHROPIC_CONFIG_DIR`                   |
 | The login goes to the model's server alone                                 | `ANTHROPIC_BASE_URL` and the six empty proxy lines                    |
@@ -82,13 +82,16 @@ brings along, may get past another layer.
 
 Some rows of the laws are inconclusive. Their comments in
 [`ClaudeChat.cases.test-support.ts`](../../src/ClaudeChat.cases.test-support.ts) say what each one does not show. **A crash is one
-of them:** no row shows that it keeps the login out of a log, an error or a dump.
+of them:** Claude Code ends, and no mark was found after it. No run shows that a crash could get one out, so the pass does not
+show what holds it.
 
 Only three places can be written: `/session/claude/login`, `/session/claude/projects` (the saved talks) and `/tmp`.
 
 ## What it does not hold
 
-- **Two talks in one container run as one user.** They stay apart because a chat has no tool and no command.
+- **`/mcp` runs, although commands are off.** Claude Code answers it by itself: `No MCP servers are configured.` No mark came
+  back. The law of commands is red for it. Whether other commands run that no row sends is not known.
+- **Two talks in one container run as one user.** They stay apart because a chat has no tool, and no command is known to read a file.
 - **Nothing checks at a start that this is the image.** That is a later step of the plan.
 - **The client can name a model server by `providers/set`.** The adapter then asks that server once for its models, with no
   login and no word of the talk, and Claude Code refuses the rest. Our client never sends it.
