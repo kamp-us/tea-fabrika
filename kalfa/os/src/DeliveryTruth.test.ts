@@ -317,7 +317,7 @@ it.effect.prop(
   { ...depth, timeout: 60_000 },
 );
 
-// Plant: tell only of the request that the question named.
+// Plants: tell only of the request that the question named; say of a late entry that the stop takes it out.
 it.effect.prop(
   "HL3 when somebody's entry beat the request that a person was asked about, the line goes on with that entry until it is over",
   draws,
@@ -343,11 +343,13 @@ it.effect.prop(
           });
           yield* Effect.exit(w.look(w.bindingOf(at)));
           expect(w.sends(), name).toBe(1);
+          const effect = action === "stop" ? "Stop" : "Kill";
+          const waits = `Change ${its(at)} is queued. ${effect} leaves it there. ${mayMerge}`;
           for (const _again of [1, 2]) {
-            expect(yield* says!, name).toContain(mayMerge);
+            expect(yield* says!, name).toBe(waits);
             yield* settled(w);
           }
-          expect(yield* says!, name).toContain(mayMerge);
+          expect(yield* says!, name).toBe(waits);
           // Nobody asked for that one to go.
           expect(yield* w.requestOf(at.change), name).toBe(entry);
           const merged = merges ? yield* w.merge : undefined;
@@ -611,5 +613,99 @@ it.effect.prop(
         expect(yield* says, action).toBe(isOut(at));
       }
     }),
+  depth,
+);
+
+// Plant: let an entry on its way out speak before one that was seen after it.
+it.effect.prop(
+  "HL10 the job's own request that never came does not hide the entry of a person or of a live job: before the yes and after it the line says that this one stays",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      for (const action of actions)
+        for (const maker of ["by hand", "a live job"] as const)
+          for (const isEnding of [false, true]) {
+            const name = `${action}, ${maker}, ${isEnding ? "its end is saved" : "it goes on"}`;
+            const { at, b } = yield* asked(w, "it arrives late");
+            if (maker === "by hand") yield* w.enqueue(at.change, at.c1);
+            else {
+              const other = yield* another(w, at);
+              yield* look(w, w.bindingOf(other, "ready", { request: EntryId.make(id()) }));
+            }
+            yield* look(w, b);
+            expect((yield* rowsOf(w, b)).at(-1), name).toBe("saw");
+            if (isEnding) {
+              yield* pushOn(w, at);
+              w.meet({ loseOut: "never" });
+              yield* w.look(b);
+              expect((yield* rowsOf(w, b)).at(-1), name).toBe("leaving");
+            }
+            const entry = yield* w.requestOf(at.change);
+            const effect = action === "stop" ? "Stop" : "Kill";
+            const waits = `Change ${its(at)} is queued. ${effect} leaves it there. ${mayMerge}`;
+            expect(yield* questionOf(w, at, action), name).toBe(waits);
+            const says = yield* over(w, at, action);
+            for (const _again of [1, 2]) {
+              expect(yield* says, name).toBe(waits);
+              yield* settled(w);
+            }
+            expect(yield* says, name).toBe(waits);
+            expect(yield* w.requestOf(at.change), name).toBe(entry);
+          }
+    }),
+  { ...depth, timeout: 60_000 },
+);
+
+// Plants: let the one that was seen first speak; let a queued one always speak before one on its way out.
+it.effect.prop(
+  "HL11 of two entries of a commit the one that was seen last speaks: one that somebody took out since does not hide the job's own, before the yes or after it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const at = yield* allowed(w);
+      yield* w.enqueue(at.change, at.c1, "hand");
+      expect(yield* look(w, w.bindingOf(at, "observe"))).toEqual(queued(at.c1));
+      yield* w.takeOut(at.change, at.c1, "hand", stranger);
+      expect(yield* look(w, again(w, at))).toEqual(queued(at.c1));
+      expect(yield* questionOf(w, at, "stop")).toBe(
+        `Change ${its(at)} is queued. Stop tries to take it out. ${mayMerge}`,
+      );
+      const says = yield* over(w, at, "stop");
+      expect(yield* says).toBe(`Taking change ${its(at)} out of the queue. ${mayMerge}`);
+      for (const _again of [1, 2]) yield* settled(w);
+      expect(yield* w.requestOf(at.change)).toBeUndefined();
+      expect(yield* says).not.toContain(mayMerge);
+    }),
+  depth,
+);
+
+// Plant: say that it did not merge.
+it.effect.prop(
+  "HL12 when a row of the delivery does not read, nobody says that its change did not merge, also once its request was refused",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* desk(draw);
+      for (const isRead of [true, false]) {
+        const { to } = yield* f.job();
+        const d = delivery(f, to);
+        yield* d.found;
+        yield* d.asked();
+        const { ask } = yield* f.yes(to, "kill");
+        if (!isRead)
+          yield* f.runner.append("os/deliveries", EntryId.make("odd-" + id()), {
+            type: "answered",
+            body: { _tag: "answered", ...d.at, new: "field" },
+          });
+        yield* d.answered(1, "NotReady", true);
+        expect(yield* f.after(ask)).toEqual([
+          isRead
+            ? "Change 14 (c6c6c6c) did not merge."
+            : `Can't tell if change 14 (c6c6c6c) is queued. ${mayMerge}`,
+        ]);
+      }
+    }).pipe(Effect.scoped),
   depth,
 );

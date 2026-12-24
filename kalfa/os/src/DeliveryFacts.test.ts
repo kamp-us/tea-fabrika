@@ -12,7 +12,10 @@ import { depth, draws } from "./Tree.test-support.ts";
 
 type Rows = ReturnType<typeof delivery>;
 type State = "unknown" | "queued" | "withdrawing";
-/** A fact as the table names it: the state, the row that set it, and whose request it is. Null: the question says nothing. */
+/**
+ * A fact as the table names it: the state, the row that showed the entry, and whose request it is. One on its way out keeps its row, so that
+ * the entry seen last can be told. Null: the question says nothing.
+ */
 type Told = readonly [State, row: number, entry: "own" | string] | null;
 type Case = readonly [string, (d: Rows) => readonly Effect.Effect<string>[], Told];
 const replaced: End = { _tag: "replaced", commit: commitOf("c7") };
@@ -69,12 +72,12 @@ const table: readonly Case[] = [
   [
     "being taken out",
     (d) => [d.asked(), d.answered(1, "QueueEntry", true), d.leaving(replaced, [d.own])],
-    ["withdrawing", 3, "own"],
+    ["withdrawing", 2, "own"],
   ],
   [
     "being taken out, and never answered",
     (d) => [d.asked(), d.leaving({ _tag: "failed", why: "conflict" }, [d.own])],
-    ["withdrawing", 2, "own"],
+    ["withdrawing", 1, "own"],
   ],
   [
     "on its way out, and the host says that it is out",
