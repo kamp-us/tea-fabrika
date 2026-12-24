@@ -36,6 +36,6 @@ it("scenario: the tasks that turbo starts for the app's integration laws list ev
   });
 
   expect(listed.toSorted()).toEqual(
-    globSync("src/**/*.integration.test.*", { cwd: app }).toSorted(),
+    globSync("src/**/*.integration.test.?(c|m)[jt]s?(x)", { cwd: app }).toSorted(),
   );
 });
