@@ -1,6 +1,14 @@
 {
   "entries": [
     {
+      "from": "fabrikalfa/app/src/InstalledProject.test-support.ts",
+      "kind": "relative-import-crosses-workspace",
+      "reason": "Test laws, R2, R5, R7, W1 to W4, B, B1, O1 and O2 (ticket 4307): they type at the prompt of the app's built kalfa with the driver that kalfa/os's own room laws use, as N8 does. A published package may not export a test file, and no product file crosses.",
+      "scope": "fabrikalfa/app",
+      "specifier": "../../../kalfa/os/src/InstalledRoom.test-support.ts",
+      "to": "kalfa/os"
+    },
+    {
       "from": "fabrikalfa/app/src/InstalledTickets.integration.test.ts",
       "kind": "relative-import-crosses-workspace",
       "reason": "Test laws, IN1 to IN3 (ticket 4206): they type at the prompt of the app's built kalfa with the driver that kalfa/os's own room laws use, as N8 does. A published package may not export a test file, and no product file crosses.",
