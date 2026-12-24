@@ -1,22 +1,36 @@
 // Ticket 4387: a project's agents plug in through a slot of their own. S13, on the project that `kalfa project serve`
 // opens: a real file, `setUp` and then `host`, and a laptop over a real socket.
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { AgentId, Signed } from "@kalfa/identity";
+import { Revision } from "@kalfa/ledger";
+import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import { ConnectWait } from "@kalfa/transport";
-import { Arbitrary, Context, Effect, Option, Result, Schedule, Schema } from "effect";
+import {
+  Arbitrary,
+  Context,
+  Effect,
+  Equal,
+  Option,
+  Result,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect";
 
 import { approve } from "./AccessFile.test-support.ts";
+import { saver } from "./AccessSetup.ts";
 import { signedPair, standIn } from "./AgentDesk.test-support.ts";
 import { settings } from "./HostSettings.ts";
+import { implementation as interpreter } from "./InterpreterBuild.ts";
 import { membership } from "./MiniMember.ts";
 import { host } from "./MiniReceiver.ts";
-import { fileOf, loopback, scratch, seed } from "./node.test-support.ts";
+import { loopback, scratch, seed } from "./node.test-support.ts";
 import { Computer, openWith, prepare as personal, setUp } from "./node.ts";
 import { native, source, version } from "./Pack.test-support.ts";
 import { openPersonal } from "./Personal.ts";
@@ -72,8 +86,8 @@ it.live.prop(
     Effect.gen(function* () {
       const f = yield* fixture({ ...drawn, order: true });
       const computer = Computer.cases.project.make({ project: f.project, place: f.computer });
-      const file = yield* fileOf;
-      const folder = dirname(file);
+      const folder = yield* scratch;
+      const file = join(folder, "history.db");
       // The file is this computer's first, and then holds the members.
       yield* Effect.scoped(
         openWith({ file, computer, senders: [f.host], programs: [] }, () =>
@@ -117,6 +131,12 @@ it.live.prop(
       };
       const prepared = yield* prepare<ProjectPlace>(programs, {
         restart: ProcessLedger.restartAfter([10]),
+        // This pack has no script, so nothing runs with it.
+        scripts: {
+          interpreter: { version: version(8), implementation: interpreter },
+          project: f.project,
+          computer: f.computer,
+        },
       });
       const access = yield* setUp({
         file,
@@ -144,6 +164,10 @@ it.live.prop(
       const laptop = yield* personal(f.project, f.member, f.other, home);
       const at = { name: "laws", hostname: "mini.local", bind: "127.0.0.1", port: 0 };
       const agent = Process.Name.make(f.member + "/scout0");
+      const rights = {
+        agent: AgentId.make("agent-0"),
+        taken: { relation: "agentUser", subject: "agent:agent-0" },
+      };
       let first: typeof Process.Id.Type | undefined;
       for (const turn of [0, 1])
         yield* Effect.gen(function* () {
@@ -195,6 +219,19 @@ it.live.prop(
             if (started._tag !== "started") return yield* Effect.die(started);
             first = started.id;
           }
+          // Its person takes one right after the first open. The second open and a repeated summon do not bring it back.
+          const about = { object: "room:" + (yield* own.room(rights.agent)), ...rights.taken };
+          if (!turn) {
+            const save = yield* saver(f.project, f.guest);
+            yield* ledger.transaction((tx) =>
+              save(tx)(Permissions.STREAM, { type: "Delete", body: about }),
+            );
+          }
+          yield* own.room(rights.agent);
+          const saved = yield* Stream.runCollect(ledger.read(Permissions.STREAM, Revision.make(0)));
+          expect(
+            saved.filter((row) => Equal.equals(row.body, about)).map(({ type }) => type),
+          ).toEqual(["Write", "Delete"]);
           // The second open takes the agent back: the same start, with the program and the host of the slot.
           const live = yield* Effect.repeat(process.whereis(agent), {
             until: Option.isSome,

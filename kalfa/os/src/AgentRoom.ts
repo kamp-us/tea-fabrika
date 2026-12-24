@@ -6,10 +6,10 @@ import * as Permissions from "@kalfa/permissions/ledger";
 import { Effect, Result, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { allows, current, type Grants, ownerOf } from "./Access.ts";
+import { agentRef, agentRights, allows, current, type Grants, ownerOf } from "./Access.ts";
 import { fold, saver } from "./AccessSetup.ts";
 import { access, agentRoom } from "./Read.ts";
-import { members, stream, unavailable } from "./TreeLedger.ts";
+import { changes, members, stream, unavailable, wasSaved } from "./TreeLedger.ts";
 
 /**
  * Whether an agent may run under this process name. The project makes its own names with these prefixes, so a person
@@ -53,8 +53,7 @@ const isRefusal = Schema.is(TreeRefused);
  * Answers the room of one agent that is in the project, and makes what is missing of
  * `/users/<person>/agents/<agent>` in one transaction. The person and both names come from the membership history, where
  * that person's own key signed for the agent: the caller only says which agent. The room keeps its id, also for a later
- * agent of the same name. Its person owns it, and only they and the agent it is made for may use it, until they let others in.
- * A later agent of the name gets no right there yet: once a room has its owner, the project may give none.
+ * agent of the same name. Its person owns it, and only they and the agent of that name may use it, until they let others in.
  * A person who gave up their own right to run there gets no agent there either.
  * An agent that is not here and a place that holds anything else get the same refusal, and then nothing is saved.
  */
@@ -83,12 +82,7 @@ export const agentRooms = (
           const state = yield* fold(tx, project);
           const write = save(tx);
           // What is there is checked before anything below it is made, so a refusal never follows a save.
-          const child = (
-            parent: string,
-            name: string,
-            access: "own" | "inherited",
-            grants: readonly (readonly [relation: string, subject: string])[] = [],
-          ) =>
+          const child = (parent: string, name: string, access: "own" | "inherited") =>
             Result.gen(function* () {
               const old = yield* held(state, person, parent, name, access);
               if (old) return old;
@@ -103,30 +97,29 @@ export const agentRooms = (
               write(stream, { type: "changed", body });
               if (access === "inherited") return room;
               // The owner comes last: after it only the person changes who may use the room.
-              for (const [relation, subject] of [
-                ["reader", person],
-                ["writer", person],
-                ["user", person],
-                ...grants,
-                ["owner", person],
-              ] as const)
+              for (const relation of ["reader", "writer", "user", "owner"])
                 write(Permissions.STREAM, {
                   type: relation === "owner" ? "First" : "Write",
-                  body: { object: "room:" + room, relation, subject },
+                  body: { object: "room:" + room, relation, subject: person },
                 });
               return room;
             });
           const home = yield* child("users", agent.human, "own");
           const agents = yield* child(home, "agents", "inherited");
           const kept = yield* held(state, person, agents, agent.name, "own");
-          if (kept) return yield* runnable(state, person, kept);
-          // Each of these counts only while the agent's person has the same right.
-          const self = "agent:" + encodeURIComponent(id);
-          return yield* child(agents, agent.name, "own", [
-            ["agentReader", self],
-            ["agentWriter", self],
-            ["agentUser", self],
-          ]);
+          const room = kept
+            ? yield* runnable(state, person, kept)
+            : yield* child(agents, agent.name, "own");
+          // Each right of the agent counts only while its person has the same one. What was saved once is never saved
+          // again, so a right that the person took from this agent stays taken.
+          const saved = yield* changes(tx);
+          const { view, grants } = yield* fold(tx, project);
+          for (const [relation, right] of agentRights) {
+            const body = { object: "room:" + room, relation, subject: agentRef(id) };
+            if (allows(view, grants, person, room, right) && !wasSaved(saved, body))
+              write(Permissions.STREAM, { type: "Write", body });
+          }
+          return room;
         }),
       )
       .pipe(Effect.mapError(unavailable));
