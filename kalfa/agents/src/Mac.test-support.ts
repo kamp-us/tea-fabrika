@@ -190,11 +190,10 @@ export const fixture = Effect.fnUntraced(function* (
   /** How a harness answers a prompt when the law gives it no script of its own. */
   const answers = { prompt: (wire: Wire, _text: string): void => wire.respond(normal) };
   /** What each session is told before its first prompt, and whether its harness says it takes that. */
-  const brief = {
-    of: (_: Origin): Effect.Effect<string | null, NoSession | AgentsUnavailable> =>
-      Effect.succeed(null),
-    taken: true,
-  };
+  const brief: {
+    of: (origin: Origin) => Effect.Effect<string | null, NoSession | AgentsUnavailable>;
+    taken: boolean;
+  } = { of: () => Effect.succeed(null), taken: true };
   /** Known once the agent has started, which is before any prompt. */
   let start: Origin["start"];
   const jobs = Array.from({ length: count }, (_, i) => {

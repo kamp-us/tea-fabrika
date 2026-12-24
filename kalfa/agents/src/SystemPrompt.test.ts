@@ -8,7 +8,7 @@ import { Effect, Schema, Tracer } from "effect";
 import { Agents, Session, TurnId, type Open } from "./index.ts";
 import { memory, read, service } from "./Ledger.test-support.ts";
 import * as Memory from "./memory.ts";
-import { draw as base, handshake, layer, options, peer } from "./Peer.test-support.ts";
+import { draw as base, layer, options, peer } from "./Peer.test-support.ts";
 
 const draw = { ...base, brief: Schema.NonEmptyString };
 const codec = Schema.fromJsonString(Session);
