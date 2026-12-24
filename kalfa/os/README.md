@@ -128,6 +128,27 @@ Page Up, then `e`, saves the history to a file. A bare file name lands in the fo
 
 The prompt reaches the receiver through `.kalfa-mini/room.sock`. Only your own account can open that folder and that socket. To check it, run `sudo -u nobody nc -U "$HOME/.kalfa-mini/room.sock"` while the receiver runs. It must be refused. A crash leaves the file behind, and the next `kalfa up` replaces it. Anything else at that path stops the start and is left alone.
 
+## Summon your own agent
+
+The project needs a kalfa that has agents, and its saved setup from [Start a project's programs](#start-a-projects-programs). This package's own kalfa has none, so there a summon says `This project has no agents.` On the laptop you set up first, type this at any room's prompt:
+
+```text
+summon agent --harness claude_code --model <model> --effort high as scout
+```
+
+`--effort` may be left out. The answer has four lines: where the agent runs, who pays, that its model and effort are not checked yet, and the command that opens its room. The same line again gives the same answer and starts nothing new. An agent takes no turns yet.
+
+| What you type                                              | What happens                                                                          |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| The same name with another harness, model or effort        | It is refused. Pick another name, or stop the agent first.                            |
+| `stop @scout` in a room that never had a job `scout`       | `scout stopped by you`. The agent ends for good and its name is free. Its room stays. |
+| `stop @scout` in a room that had such a job, and it's over | It says that `@scout` is your agent. `stop @scout --yes` then ends it.                |
+| `stop @scout --yes` with no question before it             | It means a job. With no such job here, nothing ends.                                  |
+
+All of this works only on the laptop you set up first. A further laptop of yours has no room prompt, even while `kalfa up` runs there: `kalfa program fabsh` says `Kalfa isn’t running on this computer.`
+
+`kill` works like `stop`. The agent lives in `/users/<you>/agents/scout`, and only you and that agent may use that room. No line lets others in yet, or takes a right from the agent. The agent may do no more there than you may. Another person's `scout` is theirs, and yours reads to them as a name that is not there. If you have no right to run there, the project refuses the summon and saves nothing.
+
 ## Bring a stopped service back
 
 A service of the start file that keeps failing uses up its own restarts. `ps` then shows it as `exhausted` with what to do next, and it takes no messages.
@@ -192,7 +213,7 @@ use = ["human:b"]
 lint = { counts = true }
 ```
 
-This app's `kalfa` also holds the project's own config. The lines `from . use config` and `summon config as config` start it. Each `serve` reads the project's settings, such as `review-max-age` under `[delivery]` in `kalfa.toml`, before anything starts. A person's own `~/.kalfa/kalfa.toml` does not change them.
+This app's `kalfa` also holds the project's own config. The lines `from . use config` and `summon config as config` start it. Each `serve` reads the project's settings, such as `review-max-age` under `[delivery]` in `kalfa.toml`, before anything starts. A person's own `~/.kalfa/kalfa.toml` does not change them. A variable of the environment where `serve` runs, here `KALFA_DELIVERY_REVIEW_MAX_AGE`, beats `kalfa.toml`.
 
 `kalfa.toml` is a reviewed file. Its installer names the commit it was read at, `COMMIT` below, and its SHA-256, which `shasum -a 256 kalfa.toml` prints.
 
@@ -220,13 +241,15 @@ This app's `kalfa` also holds the project's own config. The lines `from . use co
 3. `serve` applies the approved file before anything starts, and prints one line with state `room` for each room that it made or changed, as it was saved. Then it prints one line with state `program` for each line of the start file, then `ready`. A started program shows `started` and its process id.
 4. Kill the `kalfa` process, then run `kalfa project serve` again. Expect the same id, now `running`, and no `room` line.
 
-A prompt of the project knows these names. A typed `@ci` means the room's own step `ci`, then your own agent `ci`, then the process this file started. A script gets each role that its line's `with` leaves empty from the process of that name, while the person may use its room. A line whose process is not running, or is not the program the script needs, is refused with the reason, and nothing starts. `kalfa project serve` gives its prompts no scripts yet ([4561](https://github.com/kamp-us/tea-fabrika/issues/4561)).
+A prompt of the project knows these names. A typed `@ci` means the room's own step `ci`, then your own agent `ci`, then the process this file started. A script gets each role that its line's `with` leaves empty from the process of that name, while the person may use its room. A line whose process is not running, or does not serve what the script needs, is refused with the reason, and nothing starts. `kalfa project serve` loads the scripts of its packs that name no role. For each program it leaves out, it first prints one line with state `unloaded`, the reason and what would load it. The others still run. Scripts with `use @role`, and scripts with a step that a running program could serve, come with [4561](https://github.com/kamp-us/tea-fabrika/issues/4561). In the Fabrika pack, `build` and `land` are left out, since both name `@config`. A line of the start file that names a script is refused for now, and the refusal says what to type in a room instead. After [4518](https://github.com/kamp-us/tea-fabrika/pull/4518) the same line starts it.
+
+A job of a script keeps the versions it started with. After an update of `kalfa` that changes one of them, the job waits. It goes on by itself once a `kalfa` with those versions runs again.
 
 A project keeps its repository for good. The start file and the rows of `kalfa.toml` may change: stop `kalfa`, run step 1 again with the new commit and SHA-256, and the next `serve` applies the difference and starts each new name once. A refused line of the start file shows its reason and does not stop `serve`. A missing setting, such as `ci.jobs`, stops it before anything starts. So does a copy that is not the approved one.
 
 ## Start a program from a room
 
-A member can also start a program of the project's pack by its name, from a room where they may start jobs. A room cannot start the pack's scripts yet. The room's `from` line comes first, once per prompt:
+A member can also start a program of the project's pack by its name, from a room where they may start jobs. The room's `from` line comes first, once per prompt:
 
 ```text
 from /packs/fabrika/tickets use file_ticket
@@ -235,10 +258,12 @@ file_ticket --title "Help link" --body "Link to support" --criteria "[\"Keyboard
 
 The job runs on the project computer and says what it did in the room, so everyone who reads the room sees it, also after the prompt was closed or the project was started again.
 
-| What you read                                                                         | What it means                                                                                                                                                |
-| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `deliver needs "codehost", and this project does not supply it. Nothing was started.` | The pack has the program, and this `kalfa` has no host for what it needs. Build a `kalfa` that has the host.                                                 |
-| `The project could not accept this line.`                                             | One of four things, and it does not say which: there is no such name, you may not start jobs in this room, an argument is mistyped, or the name is a script. |
+A script starts the same way. Of the Fabrika pack, `pickup` and `settle` run to their end with no agent. `plan`, `prepare_change` and `finish_change` load, and a line that starts one says which host this `kalfa` lacks.
+
+| What you read                                                                         | What it means                                                                                                                                                                                                                               |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deliver needs "codehost", and this project does not supply it. Nothing was started.` | The pack has the program, and this `kalfa` has no host for what it needs. Build a `kalfa` that has the host.                                                                                                                                |
+| `The project could not accept this line.`                                             | One of four things, and it does not say which: there is no such name, you may not start jobs in this room, an argument is mistyped, or this `kalfa` could not load that program or has a newer version of it than the project's rooms list. |
 
 When the answer takes more than a second, a row above the prompt says where the line stands. The setting `fabsh.sent-after` is that second.
 
@@ -354,6 +379,40 @@ Type `stop` to stop it. Nothing is lost: the next start copies what it missed, a
 
 An app adds such a process in the third argument of `runCommand`, and such a cancel in the fourth, each under the word a person types. This package compares the approved files before the process opens and again before it runs, and says its lines.
 
+## Run the agents
+
+The project's agents run in a process of their own too, the agents process. Each agent session gets an Apple container for itself. The process goes on while the project is down.
+
+**The project does not hand over any prompt yet** ([4422](https://github.com/kamp-us/tea-fabrika/issues/4422)). Until it does, this process starts and waits, and no agent runs.
+
+1. Build the image on the project computer and take its digest, as [the image for Claude Code](../agents/claude/README.md#build-it) says.
+2. Add these rows to `kalfa.toml`, with the name and the digest of your image. Each row of `[agents.harnesses]` is a program an agent may run as: its name, and its command inside the image. The version is in the path, so change both rows together. A process that finds no program at that path starts, and only the agent's own turn fails.
+
+   ```toml
+   [agents]
+   image = "kalfa/claude:0.109.1@sha256:DIGEST"
+
+   [agents.harnesses]
+   claude_code = ["/opt/claude-agent-acp/0.109.1/node_modules/.bin/claude-agent-acp"]
+   ```
+
+   `agents.size`, `agents.cpus` and `agents.memory` say how much of the computer one session may use. Without them it is `20G`, `2` and `2G`.
+
+3. Run `kalfa project configure` again with the new file, as above.
+4. In a terminal of its own, run `kalfa project serve agents`, and expect state `ready` with the role `agents process`. It and the project may start in either order.
+
+A line with state `waiting` says what its agents wait for, once: the project does not run, runs another version of `kalfa` or has not answered for a minute, the container service is down, or the image is not there. It goes on by itself, but for two of them. For another version, stop both and start them from the same one. For a service that stays down, the line says what to type. A line that something failed holds no more than that, since the reason could hold a prompt.
+
+The process starts a container service that is down, as the build host does, over the folder in `containers.data` if you set one ([the data folder](#run-the-builds)). If the image seems to be gone, look at that folder before you build it again.
+
+A second agents process for the same project is refused. So is a file that lacks a row or has a wrong one, with the name of the row.
+
+Type `stop` to stop it. A turn that runs is cut, and its container stops. The session's files stay on this computer for the next start.
+
+The process reads its rows only when it starts. After a change to `kalfa.toml`, stop it with the others, run `kalfa project configure`, and start it again.
+
+Every agent is started by its command alone, and speaks the Agent Client Protocol over its standard input and output. The process gives it no login yet.
+
 ## Name the rooms and who may use them
 
 The table `[access]` names every room under `/public` and every right in it.
@@ -375,7 +434,7 @@ The table `[access]` names every room under `/public` and every right in it.
 - Rooms under `/users` and `/private` are not this file's. The setup leaves them alone, and when `serve` changes a room it also prints how many there are, in a line with state `untouched`.
 - A room cannot be removed, move under another room or follow its parent again. To close one, keep its row and empty its lists.
 - An unknown key inside `[access]` is refused with its line. A misspelled table at the top of the file is not, because other packages own tables there. Compare the rooms that `configure` prints with the ones you meant.
-- After an update of `kalfa`, a program's name in the project tree may still hold the older version. `serve` prints it with state `outdated`, and nobody can start it from a room by that name ([4237](https://github.com/kamp-us/tea-fabrika/issues/4237)). The start file still can.
+- After an update of `kalfa`, a program's name in the project tree may still hold the older version. `serve` prints it with state `outdated`, and nobody can start it from a room by that name ([4237](https://github.com/kamp-us/tea-fabrika/issues/4237)). The start file still can, unless it is a script: until 4237 nothing starts a script that an update changed. A script with a fault gets no name until it is corrected.
 
 ## Remove a lost laptop
 

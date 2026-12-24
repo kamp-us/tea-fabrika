@@ -1,5 +1,5 @@
 /** One way into the project's membership for a change that a connected computer hands over. */
-import type { Revision, Signed } from "@kalfa/identity";
+import { Membership, type Revision, type Signed } from "@kalfa/identity";
 import {
   AdmissionRefused,
   Ledger,
@@ -40,6 +40,14 @@ const checked = (ledger: Ledger["Service"], { project, sender }: Binding) =>
         .pipe(Effect.flatMap((placed) => Effect.fromResult(placed))),
   });
 
+/** The project's membership, for changes that the computer behind a verified connection hands over while it is still in. */
+export const membershipOf = (ledger: Ledger["Service"], binding: Binding) =>
+  membership(checked(ledger, binding)).pipe(
+    Effect.map((members) =>
+      Membership.of({ ...members, submit: (signed) => members.submit(signed, binding.sender) }),
+    ),
+  );
+
 /**
  * Submits a signed change for the computer behind a verified connection. A signed change is taken only from a computer
  * that is still in the project: that check and the append are one Ledger transaction, on every retry too. It fails with
@@ -51,7 +59,7 @@ export const submitSigned = (
   binding: Binding,
   signed: Signed.Signed,
 ): Effect.Effect<Revision, ConnectionFailed> =>
-  membership(checked(ledger, binding)).pipe(
-    Effect.flatMap((members) => members.submit(signed, binding.sender)),
+  membershipOf(ledger, binding).pipe(
+    Effect.flatMap((members) => members.submit(signed)),
     Effect.mapError((cause) => (cause._tag === "ChangeRefused" ? access : storage)(cause)),
   );

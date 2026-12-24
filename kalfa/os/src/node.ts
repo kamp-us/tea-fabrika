@@ -23,7 +23,7 @@ import {
 import { SecureRandom } from "effect/crypto";
 
 import { type Applied, applyAccess, approvedIn, isApplied } from "./AccessSetup.ts";
-import { agentRooms } from "./AgentRoom.ts";
+import { agentRooms, free } from "./AgentRoom.ts";
 import { acquire, Computer, owner } from "./Computer.ts";
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
@@ -217,6 +217,7 @@ export interface AgentHost {
     readonly root: typeof Process.Id.Type;
     readonly caller: NonNullable<Parameters<Process["Service"]["startChild"]>[1]["caller"]>;
     readonly room: (agent: AgentId) => ReturnType<ReturnType<typeof agentRooms>>;
+    readonly free: typeof free;
   };
   readonly services: Context.Context<Process | Journal | Supervisor>;
 }
@@ -402,6 +403,7 @@ export const setUp = Effect.fn("os.node.setUp")(function* ({
   readonly sender: typeof Sender.cases.command.Type;
   readonly approved: Parameters<typeof applyAccess>[1]["file"];
   readonly installed: Parameters<typeof applyAccess>[1]["installed"];
+  readonly faulty?: NonNullable<Parameters<typeof applyAccess>[1]["faulty"]>;
 }) {
   const store = Sqlite.fromNodeSqlite(yield* acquire(file));
   const tree = treeAdmissions(project, sender.key);
@@ -409,8 +411,8 @@ export const setUp = Effect.fn("os.node.setUp")(function* ({
     Effect.provide(Sqlite.layer(store, defaults, tree.list).pipe(Layer.provide(tree.layer))),
     Effect.mapError(failed("storage")),
   );
-  const { approved, installed } = given;
-  return yield* applyAccess(ledger, { file: approved, project, sender, installed });
+  const { approved, ...programs } = given;
+  return yield* applyAccess(ledger, { file: approved, project, sender, ...programs });
 }, Effect.scoped);
 
 const install = Effect.fnUntraced(function* <P extends Programs, R>(
@@ -703,6 +705,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         root,
         caller,
         room: agentRooms(ledger, { project: computer.project, sender: senders[0] }),
+        free,
       },
       services: Context.add(
         provided,
