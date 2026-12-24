@@ -1,7 +1,7 @@
 // Ticket 4442: what a job's agents are told to be. A job takes the briefs of all three roles at once, from the build that its first step ran on, and
 // keeps them. The Ledger and the repository are in memory. What the planner's and the builder's hosts make of it is in their own laws.
 import { expect, it } from "@effect/vitest";
-import { EntryId, type Ledger } from "@kalfa/ledger";
+import type { Ledger } from "@kalfa/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Effect, Option, Result, Schema } from "effect";
 
