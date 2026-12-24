@@ -25,12 +25,17 @@ export const chat = Effect.fnUntraced(function* (
     readonly servers?: ReturnType<typeof options>["servers"];
   } = {},
 ) {
-  const settings = { image: selected };
+  /** `row` is the name of the one chat row in the settings of the next process. */
+  const settings = { image: selected, row: "first" };
   const install: Install = (book, host, sessions) =>
     make(
       book,
       { ...host, transport: () => Effect.succeed(servers) },
-      { ...sessions, spec: settings, harnesses: { first: { chat: true } } },
+      {
+        ...sessions,
+        spec: { image: settings.image },
+        harnesses: { [settings.row]: { chat: true } },
+      },
     );
   const f = yield* fixture(draw, undefined, 2, "window", undefined, install);
   f.box.rebuild(selected);

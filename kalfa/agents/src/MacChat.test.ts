@@ -26,7 +26,7 @@ import { image, newer } from "./Containers.test-support.ts";
 import { check } from "./internal/chat.ts";
 import { fixture, type Install, said } from "./Mac.test-support.ts";
 import * as Mac from "./mac.ts";
-import { minute } from "./MacApart.test-support.ts";
+import { look, minute } from "./MacApart.test-support.ts";
 import { mentions, speak } from "./MacMention.test-support.ts";
 import { options } from "./Peer.test-support.ts";
 import { inputs, services } from "./Program.test-support.ts";
@@ -53,6 +53,8 @@ const noes = (errors: readonly Cause.Cause<unknown>[]) =>
     }),
   );
 const told = (errors: readonly Cause.Cause<unknown>[]) => noes(errors).map(({ _tag }) => _tag);
+/** How a turn that was cut ends, once somebody saw that nothing works on it. */
+const CUT = ["stuck"];
 /** The settings name another image from the next life of the process on, and that image is there. */
 const select = (f: World, image: string) => {
   f.settings.image = image;
@@ -705,6 +707,149 @@ it.effect.prop(
       f.box.cli.up = false;
       yield* refused(f, Mac.words.image);
       expect([f.box.cli.commands, told(f.errors)]).toEqual([[], []]);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+// Plant: stop by the name alone where the files are gone.
+it.effect.prop(
+  "P3 a chat whose files are gone leaves a container with a wrong label alone",
+  { ...inputs, label: Schema.Literals(["kalfa.session", "kalfa.project"]) },
+  ({ label, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* chat(draw);
+      const reference = yield* f.send();
+      yield* answered(f, reference);
+      const { name } = f.job.home;
+      f.box.lose(name);
+      f.box.cli.labels = { ...f.box.specOf(name)!.labels, [label]: "another" };
+      const now = yield* f.life();
+      yield* now.moved;
+      f.errors.length = 0;
+      expect((yield* Effect.exit(now.host.reopen(f.origin, reference)))._tag).toBe("Failure");
+      expect(f.refusals).toEqual([Mac.words.lost]);
+      expect(f.box.cli.commands).toEqual([OWN(name).list]);
+      expect(f.box.running(name)).toBe(true);
+      expect(told(f.errors)).toEqual(["NotStopped"]);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+/** A chat whose answer never comes, so its turn is open when the process ends. */
+const cut = Effect.fnUntraced(function* (draw: Parameters<typeof chat>[0]) {
+  const f = yield* chat(draw);
+  f.answers.prompt = () => {};
+  const reference = yield* f.send();
+  yield* reach("the prompt on the wire", () => f.job.wires.length > 0);
+  return { ...f, reference };
+});
+
+// Plants: open for the look in any image; take a name that is not listed for a stop; leave the unseen stop unsaid; try it at every look.
+it.effect.prop(
+  "P5 a look at a cut answer makes, starts and runs nothing in an image that is not accepted: the private stop is all it does",
+  { ...inputs, down: Schema.Boolean, listed: Schema.Boolean },
+  ({ down, listed, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* cut(draw);
+      const { name } = f.job.home;
+      select(f, newer);
+      if (!listed) f.box.clear(name);
+      f.box.cli.up = !down;
+      const before = f.box.calls.length;
+      const ran = () => f.box.calls.slice(before).filter(({ what }) => what !== "stop");
+      f.errors.length = 0;
+      // The look comes by itself. Nobody has asked this process for anything yet.
+      const now = yield* f.life();
+      yield* look;
+      yield* look;
+      const { list, stop } = OWN(name);
+      expect(f.box.cli.commands).toEqual(down || !listed ? [list] : [list, stop, list]);
+      expect(ran()).toEqual([]);
+      expect(f.box.cli.up).toBe(!down);
+      const seen = !down && listed;
+      expect(f.box.running(name)).toBe(down && listed);
+      expect([...new Set(told(f.errors))]).toEqual(seen ? [] : ["NotStopped"]);
+      yield* now.moved;
+      yield* minute;
+      // Seen stopped is the proof that the turn is over. Without it the turn stays open.
+      expect(f.outcomes(f.reference)).toEqual(seen ? CUT : []);
+      expect(ran()).toEqual([]);
+      if (!listed) return;
+      f.box.cli.up = true;
+      yield* minute;
+      yield* minute;
+      expect(f.box.running(name)).toBe(false);
+      expect(f.outcomes(f.reference)).toEqual(CUT);
+      expect(ran()).toEqual([]);
+    }).pipe(Effect.provide(services)),
+  { arbitrary: { runs: 16 } },
+);
+
+// Plant: keep the look closed in an accepted image too.
+it.effect.prop(
+  "P5 a look at a cut answer opens a chat's home in the accepted image, as before",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* cut(draw);
+      const opens = f.box.count("open");
+      const now = yield* f.life();
+      yield* look;
+      yield* look;
+      expect(f.box.count("open")).toBe(opens + 1);
+      expect(f.box.cli.commands).toEqual([]);
+      yield* now.moved;
+      yield* minute;
+      expect(f.outcomes(f.reference)).toEqual(CUT);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+// Plants: read it, or judge it at the end of the job, in any image; take a name that is no row for a script.
+it.effect.prop(
+  "P5 a chat's home is not read and not judged in an image that is not accepted, also under a name that is no row now",
+  { ...inputs, row: Schema.Literals(["first", "second"]) },
+  ({ row, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* chat(draw);
+      yield* answered(f, yield* f.send());
+      f.parts.unpublished = () => Effect.die("nobody may look at this home");
+      select(f, newer);
+      f.settings.row = row;
+      const before = f.box.calls.length;
+      const now = yield* f.life();
+      yield* now.moved;
+      const home = yield* now.host.home(f.origin);
+      expect((yield* Effect.exit(said(home, "names")))._tag).toBe("Failure");
+      expect(yield* now.host.finish(f.origin)).toEqual({ _tag: "kept", why: "unread" });
+      expect(f.box.calls.slice(before)).toEqual([]);
+      expect(f.box.files(f.job.home.name)?.size).toBeGreaterThan(0);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+// Plant: keep every home closed where the image is not the reviewed one.
+it.effect.prop(
+  "P4 a scripted harness's home is opened by a look, a read and an end of the job as before",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* fixture(draw, undefined, 2);
+      f.answers.prompt = () => {};
+      const reference = yield* f.send();
+      yield* reach("the prompt on the wire", () => f.job.wires.length > 0);
+      const opens = f.box.count("open");
+      const now = yield* f.life();
+      yield* look;
+      yield* look;
+      expect(f.box.count("open")).toBe(opens + 1);
+      yield* now.moved;
+      yield* minute;
+      expect(f.replies.filter((r) => r.reference === reference)).toHaveLength(1);
+      const home = yield* now.host.home(f.origin);
+      expect(yield* said(home, "names")).toContain("first");
+      expect(yield* now.host.finish(f.origin)).toEqual({ _tag: "removed" });
+      expect(f.box.cli.commands).toEqual([]);
     }).pipe(Effect.provide(services)),
   runs,
 );
