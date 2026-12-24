@@ -156,7 +156,7 @@ it.effect("upstream: an entry is {id: UUID v7 bytes, event, primaryKey, payload:
         const tables = (yield* sql<{ name: string }>`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`).map((t) => t.name);
         // Five tables for one local log: the rest serve sync with remotes.
         expect(tables.filter((t) => t !== "notes").length).toBeGreaterThanOrEqual(3);
-        console.log("SqlEventJournal tables:", tables.join(", "));
+        process.stderr.write(`SqlEventJournal tables: ${tables.join(", ")}\n`);
       }),
     );
   }),

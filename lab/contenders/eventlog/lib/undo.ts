@@ -14,7 +14,9 @@ export interface Stack {
 }
 
 /** `except`: events that change nothing (answers to questions). A step that said only those is not an undo target. */
-export const make = (options?: { readonly except?: ReadonlyArray<EventDef<any>> }) => {
+export const make = (options?: { readonly except?: ReadonlyArray<EventDef<any>>; readonly depth?: number }) => {
+  // How many steps back undo can go. Without a limit the stack is copied on every commit and a long log folds slowly.
+  const depth = options?.depth ?? 100;
   const own = [Undid, Redid, Nothing];
   const quiet = [...own, ...(options?.except ?? [])];
   // `whole`: the stack must still see the commits it took back.
@@ -31,7 +33,7 @@ export const make = (options?: { readonly except?: ReadonlyArray<EventDef<any>> 
       // An ordinary step: it becomes the undo target and clears what could be redone.
       return commit.events.every((entry) => quiet.some((def) => def.is(entry)))
         ? state
-        : { done: [...state.done, commit.seq], undone: [] };
+        : { done: [...state.done.slice(-(depth - 1)), commit.seq], undone: [] };
     },
     { whole: true },
   );
