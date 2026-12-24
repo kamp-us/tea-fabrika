@@ -9,6 +9,7 @@ import { Console, Effect, Option, Schema, Stream } from "effect";
 import { type Operation, Reply } from "./ApprovalWire.ts";
 import { terminal, trust as trustWords } from "./ApprovalWords.ts";
 import { Computer } from "./Computer.ts";
+import type { Link } from "./Connection.ts";
 import { settings } from "./HostSettings.ts";
 import { credential, folder, profile } from "./MiniHome.ts";
 import { macTrust } from "./MiniTrust.ts";
@@ -35,19 +36,25 @@ export const prompting = Effect.fnUntraced(function* (
   const home = yield* attachPersonal(ledger, issuer, computer, folder);
   const device = yield* credential(ledger, human, false, "os/device");
   const { connectWait } = yield* settings;
-  const ask = (op: Operation) =>
+  /** One question over a connection of its own. */
+  const exchange = (op: Parameters<Link["exchange"]>[0]) =>
     Effect.gen(function* () {
-      const { exchange } = yield* once(home, undefined, dial(connectWait)).pipe(
+      const link = yield* once(home, undefined, dial(connectWait)).pipe(
         // The project itself can't be verified. That is no answer about its age.
         Effect.mapError((error) => (error.reason === "trust" ? failed("file")(error) : error)),
       );
+      return yield* link.exchange(op);
+    }).pipe(Effect.scoped, Effect.provide(ConnectWait.layer(connectWait)));
+  const ask = (op: Operation) =>
+    Effect.gen(function* () {
       const outcome = yield* exchange(op);
       if (outcome._tag === "failed")
         return yield* (outcome.reason === "unavailable" ? storage : access)();
       return yield* Schema.decodeUnknownEffect(Reply, strict)(outcome).pipe(Effect.mapError(trust));
-    }).pipe(Effect.scoped, Effect.provide(ConnectWait.layer(connectWait)));
+    });
   return {
     ask,
+    exchange,
     address: Effect.flatMap(history(ledger), ({ saved }) =>
       saved ? Effect.succeed(saved.file.address) : storage(),
     ),

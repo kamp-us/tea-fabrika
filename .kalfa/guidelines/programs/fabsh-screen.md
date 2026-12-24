@@ -108,6 +108,8 @@ Tab fills `@t8 raise`.
 
 - **Means:** A line that is taken prints nothing of its own; what it starts says what happened. Each thing is said
   once. A run number shows only on a line that was run again, never on every line.
+  The one exception: a taken `summon agent` line answers that the agent runs, to the person who typed it alone
+  ([the owner's answer](https://github.com/kamp-us/tea-fabrika/issues/4387#issuecomment-7969651577)).
 - **Why:** Apple: "Avoid sending multiple notifications for the same thing"
   ([the shared room](https://github.com/kamp-us/tea-fabrika/blob/7f34c35b8f6b2aff655eb95af34a490792b4ee50/.kalfa/research/fabsh-screen-makers.md)).
 - **Example:** ada sends `@t7 fix`. Her line shows, and nothing says it was taken. Then t7 speaks, a row for each step,

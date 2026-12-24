@@ -534,6 +534,41 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "T10 a line answered to its person alone is shown as it was typed, with its answer right under it, each time and in its turn",
+  { name: identifier, said: Arbitrary.array(identifier, { minLength: 0, maxLength: 3 }) },
+  ({ name, said }) =>
+    Effect.gen(function* () {
+      const line = "stop @" + name;
+      const [first, ...rest] = said;
+      const s = yield* open(
+        (source) =>
+          Effect.succeed(
+            source === line
+              ? { _tag: "local", ...(first ? { said: [first, ...rest] as const } : {}) }
+              : {
+                  _tag: "refused",
+                  fault: {
+                    code: "no",
+                    explanation: "Not taken.",
+                    related: [],
+                    range: { start: 0, end: 0 },
+                  },
+                },
+          ),
+        { canPrompt: false },
+      );
+      for (const source of [line, "refused", line]) yield* s.send(type(source), enter);
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+      const rows = strip(s.output.join("")).match(/(?<= [>·] {2}).*/gu);
+      // With no answer it is a local line of another kind, such as an empty one, and shows nothing as before.
+      const own = first ? [line, ...said] : [];
+      expect(rows).toEqual([...own, "refused", "Not taken.", ...own]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
   "T3 input end and empty Ctrl+D drain Enters behind blocked admission",
   { name: identifier },
   ({ name }) =>

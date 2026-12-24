@@ -46,7 +46,8 @@ export const judging = Effect.fnUntraced(function* <E>({
       const { commits, index, files } = yield* Worktree.check({ bundle, parent, limit });
       const base = (yield* git.readCommit(parent)).tree;
       const last = commits.at(-1)?.tree ?? base;
-      // Back at the start counts for a session that made no commit, and where there is no publish to undo.
+      // Back at the start counts for a session without commits of its own now, whether it made none or a `git reset` took them
+      // away, and where there is no publish to undo.
       const start = last === base && (commits.length === 0 || trees.length === 0);
       if (!start && !trees.includes(last)) return "commits";
       if (index !== last || files !== last) return "changes";
