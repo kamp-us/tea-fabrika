@@ -164,13 +164,13 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "S15 `submit` answers only the question it names, `line` the one it was asked, and a retry what its first try did",
+  "S15 a remembered question goes with every `--yes`, only `line` says that it was asked, and a retry keeps both",
   { name: identifier, gap, action: from("stop", "kill") },
   ({ name, gap, action }) =>
     Effect.gen(function* () {
       const offered = action + " @" + name;
       const source = gap + action + gap + "@" + name + gap + "--yes" + gap;
-      let seen: (string | undefined)[] = [];
+      let seen: unknown[] = [];
       const p = yield* openPrompt("prompt").pipe(
         Effect.provideService(LineHost, {
           prepare: (line) =>
@@ -180,35 +180,35 @@ it.effect.prop(
                   _tag: "confirmationRequired",
                   question: { id: name, line: offered + " --yes", details: ["ends"] },
                 } as const;
-              seen.push(line.question);
+              seen.push([line.question, line.kind]);
               return { _tag: "pending" } as const;
             }),
           admit: () => Effect.die("unexpected dispatch"),
         }),
       );
-      const [early, typed, late, meant] = ["early", "typed", "late", "meant"].map((key) =>
-        Program.DeliveryId.make(name + key),
-      );
+      const none = [undefined, undefined];
+      const guess = [name, undefined];
+      const answer = [name, "job"];
+      const confirmed = { source, question: name, kind: "job" } as const;
+      const key = (first: string) => Program.DeliveryId.make(name + first);
+      const both = Effect.fnUntraced(function* (id: Program.DeliveryId) {
+        yield* p.submit({ source }, id);
+        yield* p.line(source, id);
+      });
       // No question came yet.
-      yield* p.submit({ source }, early);
-      yield* p.line(source, typed);
+      yield* p.submit({ source }, key("early"));
+      yield* p.line(source, key("typed"));
+      expect(seen).toEqual([none, none]);
       yield* p.line(offered);
-      yield* p.submit({ source }, late);
-      yield* p.submit({ source });
-      expect(seen).toEqual([undefined, undefined, undefined, undefined]);
       seen = [];
-      for (const key of [early, typed, late]) {
-        yield* p.submit({ source }, key);
-        yield* p.line(source, key);
-      }
-      expect(seen).toEqual(Array.from({ length: 6 }, () => undefined));
+      yield* p.submit({ source }, key("late"));
+      yield* p.line(source, key("read"));
+      yield* p.submit(confirmed, key("meant"));
+      yield* p.submit(confirmed, key("meant"));
+      expect(seen).toEqual([guess, answer, answer, answer]);
       seen = [];
-      yield* p.submit({ source, question: name }, meant);
-      yield* p.submit({ source, question: name }, meant);
-      yield* p.submit({ source }, meant);
-      yield* p.line(source, meant);
-      yield* p.line(source);
-      expect(seen).toEqual([name, name, name, name, name]);
+      for (const first of ["early", "typed", "late", "read", "meant"]) yield* both(key(first));
+      expect(seen).toEqual([none, none, guess, answer, answer].flatMap((pair) => [pair, pair]));
     }).pipe(Effect.scoped),
   checks,
 );

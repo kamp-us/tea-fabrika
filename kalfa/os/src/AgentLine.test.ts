@@ -12,7 +12,7 @@ import { standIn } from "./AgentDesk.test-support.ts";
 import { roomAgents } from "./AgentLine.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import { joined } from "./JoinedPrompt.test-support.ts";
-import { failed } from "./ProjectFile.ts";
+import { type ConnectionFailed, failed } from "./ProjectFile.ts";
 import type { Operation, Outcome } from "./RoutingLedger.ts";
 import { enter, key as press, screen, type as typing } from "./Terminal.test-support.ts";
 import { key as keyOf } from "./Tree.test-support.ts";
@@ -57,8 +57,10 @@ const seat = Effect.fnUntraced(function* (draw: Parameters<typeof joined>[0]) {
   const desk = standIn();
   yield* host.installAgents(desk.desk);
   const asked: Operation[] = [];
-  /** What each answer of the project waits for on its way back, so that a test can be a slow network. */
-  const back: { wait: (op: Operation) => Effect.Effect<void> } = { wait: () => Effect.void };
+  /** What each answer of the project waits for on its way back, so that a test can be a slow network, or lose an answer. */
+  const back: { wait: (op: Operation) => Effect.Effect<void, ConnectionFailed> } = {
+    wait: () => Effect.void,
+  };
   const watched = {
     ...link,
     exchange: (op: Operation) => {
@@ -311,6 +313,7 @@ const watchedPrompt = Effect.fnUntraced(function* (
     if (!done()) return yield* Effect.die(`never came: ${what}\n${seen.rows().join("\n")}`);
   });
   let underneath: readonly string[] = [];
+  let fences = 0;
   const ends: { readonly name: string | undefined; readonly shown: boolean }[] = [];
   const ids = new Map<string, string>();
   for (const name of names) ids.set((yield* at.agent(name))!, name);
@@ -346,6 +349,17 @@ const watchedPrompt = Effect.fnUntraced(function* (
         return s.resize(columns, height);
       }),
     shown: (name: string) => wait("the question about " + name, () => asks(name)),
+    /** Asks to end a job, and waits for the question about it. */
+    drawn: (name: string) =>
+      Effect.andThen(
+        send(typing(ask(name)), enter),
+        wait("the question", () => seen.rows().includes("? Tab  " + yes(name))),
+      ),
+    /** The room has changed, and no question is on the screen any more. */
+    gone: Effect.andThen(
+      s.wake(),
+      wait("the question to go", () => !seen.rows().some((one) => one.startsWith("? "))),
+    ),
     /** Holds back what the project answers when it is first asked to end this name. */
     holdReply: (name: string) =>
       Effect.tap(gate, ({ pass }) =>
@@ -357,6 +371,15 @@ const watchedPrompt = Effect.fnUntraced(function* (
           };
         }),
       ),
+    /** The project hears this line and its answer never comes back. */
+    loseReply: (source: string) =>
+      Effect.sync(() => {
+        at.back.wait = (op) => {
+          if (op._tag !== "prepareControl" || op.source !== source) return Effect.void;
+          at.back.wait = () => Effect.void;
+          return Effect.fail(failed("temporary")());
+        };
+      }),
     /** Holds back the next frame, or the next one with this in it, as a slow terminal does. */
     holdFrame: (part = "") =>
       Effect.tap(gate, (one) =>
@@ -373,10 +396,11 @@ const watchedPrompt = Effect.fnUntraced(function* (
     }),
     /** Every line before this one was answered. The prompt sends its lines one at a time. */
     answered: Effect.gen(function* () {
-      yield* send(typing("pause @nobody"), enter);
+      const last = "pause @nobody" + ++fences;
+      yield* send(typing(last), enter);
       yield* wait("the last answer", () => {
         const rows = seen.rows();
-        const own = rows.findLastIndex((one) => one.endsWith("pause @nobody"));
+        const own = rows.findLastIndex((one) => one.endsWith(last));
         return own >= 0 && !!rows[own + 1]?.endsWith(noJob);
       });
     }),
@@ -649,6 +673,96 @@ it.live.prop(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   often,
 );
+
+/** Each way to answer the question about a job once another job has its name. `next` ends the first and starts the second. */
+const late: Record<
+  string,
+  (ui: Ui, name: string, next: Effect.Effect<void, unknown>) => Effect.Effect<void, unknown>
+> = {
+  "half typed under it": Effect.fnUntraced(function* (ui, name, next) {
+    yield* ui.drawn(name);
+    yield* ui.send(typing(ui.yes(name).slice(0, -1)));
+    yield* ui.wait("the typed line", () => ui.draft() === ui.yes(name).slice(0, -1));
+    yield* next;
+    yield* ui.gone;
+    yield* ui.send(typing("s"), enter);
+  }),
+  "sent again after its reply was lost": Effect.fnUntraced(function* (ui, name, next) {
+    yield* ui.drawn(name);
+    yield* ui.loseReply(ui.yes(name));
+    yield* ui.send(typing(ui.yes(name)), enter);
+    yield* ui.wait("the pending line", () => ui.seen.rows().at(-1)!.endsWith("pending"));
+    yield* next;
+    yield* ui.gone;
+    yield* ui.send(typing(ui.yes(name)), enter);
+  }),
+  "over a pipe": Effect.fnUntraced(function* (ui, name, next) {
+    yield* ui.send(typing(ui.ask(name)), enter);
+    yield* ui.wait("the question", () =>
+      ui.seen.rows().some((one) => one.endsWith("  ?  " + ui.yes(name))),
+    );
+    yield* next;
+    // No row goes away here. The prompt has looked again once it answers another line.
+    yield* ui.wake();
+    yield* ui.answered;
+    yield* ui.send(typing(ui.yes(name)), enter);
+  }),
+  "before it is there": Effect.fnUntraced(function* (ui, name, next) {
+    const reply = yield* ui.holdReply(name);
+    yield* ui.send(typing(ui.ask(name)), enter);
+    yield* reply.reached;
+    yield* next;
+    yield* ui.send(typing(ui.yes(name)), enter);
+    yield* ui.handled;
+    yield* reply.release;
+  }),
+};
+
+for (const [how, play] of Object.entries(late))
+  it.live.prop(
+    "S15 a `--yes` to the question about a job never ends the next job of its name: " + how,
+    names,
+    ({ id, tail }) =>
+      Effect.gen(function* () {
+        const name = "runs" + tail;
+        const { at, type, job, over } = yield* scene(id, []);
+        const holder = Effect.map(at.rooms.local(at.f.room, name), (one) => one?.to.id);
+        for (const word of enders) {
+          yield* job(name);
+          const first = yield* holder;
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const ui = yield* watchedPrompt(at, word, [], how !== "over a pipe");
+              const next = Effect.gen(function* () {
+                yield* type(ui.ask(name));
+                yield* type(ui.yes(name));
+                yield* over(name);
+                yield* job(name);
+              });
+              yield* play(ui, name, next);
+              yield* ui.answered;
+              const second = yield* holder;
+              expect(second).not.toBe(first);
+              // What the person reads right under their line, and the job goes on.
+              const rows = ui.seen.rows();
+              const own = rows.findLastIndex((one) => one.endsWith("  >  " + ui.yes(name)));
+              const { reply } = yield* type(ui.ask(name));
+              expect([own >= 0 && !!rows[own + 1]?.endsWith(noJob), reply._tag]).toEqual([
+                true,
+                "confirmationRequired",
+              ]);
+              expect(yield* holder).toBe(second);
+              // That was the answer to the old question. The same line is a new command now.
+              yield* ui.send(typing(ui.yes(name)), enter);
+              yield* over(name);
+              yield* ui.end;
+              yield* Fiber.join(ui.fiber);
+            }),
+          );
+        }
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    often,
+  );
 
 const runLines = (name: string, human: string, third: string, can = false) => [
   `@${name} runs on the project's computer, not on yours.`,
