@@ -1,0 +1,5 @@
+no receipt: refused, handler setup, calls 0
+a made-up object as the receipt: refused, handler setup, calls 0
+a true receipt, `second` is missing: refused, handler inputs.second, calls 0
+a receipt that lies about `second`: ACCEPTED, calls 0
+  then: setup | ended: handler inputs.second

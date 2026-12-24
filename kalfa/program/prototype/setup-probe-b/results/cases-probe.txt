@@ -1,0 +1,161 @@
+ok   v2_apart [want accepted, got accepted, calls 0]
+      check:  checked
+      tsc:    says nothing
+      run:    setup, handler first t, handler second t
+ok   v4_outputs [want accepted, got accepted, calls 0]
+      check:  checked
+      tsc:    says nothing
+      run:    setup, handler outputs t, handler second t | outputs [{"seen":"t"},{"seen":"t"}]
+ok   n2_extra [want refused, got refused, calls 0]
+      check:  n2_extra/demo.fab.ts:7:197 There is no input "third". The inputs of `declaration` are "first", "second".
+      tsc:    TS7031 Binding element 'text' implicitly has an 'any' type.
+ok   n3_let [want refused, got refused, calls 0]
+      check:  n3_let/demo.fab.ts:9:112 The build cannot see that handler "second" is a function. Write it here, or name a `const` or a `function` of this pack that is one.
+      tsc:    says nothing
+ok   n3_written [want refused, got refused, calls 0]
+      check:  n3_written/demo.fab.ts:7:112 `second` is given another value somewhere, so it may be no function.
+      tsc:    says nothing
+ok   n3_early [want refused, got refused, calls 0]
+      check:  n3_early/demo.fab.ts:9:5 Setup can end here without a table. End every path with `return declaration.of({ ... })`.
+      tsc:    says nothing
+ok   n4_second [want refused, got refused, calls 0]
+      check:  n4_second/demo.fab.ts:9:27 Handler "second" is missing. `declaration` declares that input, and each input needs one handler.
+      tsc:    TS7031 Binding element 'text' implicitly has an 'any' type.
+ok   n4_const [want refused, got refused, calls 0]
+      check:  n4_const/demo.fab.ts:8:12 Setup must return `declaration.of({ ... })` itself on every path, with the handlers in place.
+      tsc:    says nothing
+ok   n5_computed [want refused, got refused, calls 0]
+      check:  n5_computed/demo.fab.ts:8:112 The build does not work out this handler name. Write a plain name in place: `name: handler`.
+      tsc:    says nothing
+ok   n5_proto [want refused, got refused, calls 0]
+      check:  n5_proto/demo.fab.ts:7:197 The build does not work out this handler name. Write a plain name in place: `name: handler`.
+      tsc:    TS7031 Binding element 'text' implicitly has an 'any' type.
+ok   n6_same [want refused, got refused, calls 0]
+      check:  n6_same/demo.fab.ts:8:12 This is the table of `other`. This program is `declaration`.
+      tsc:    says nothing
+ok   n6_alias [want accepted, got accepted, calls 0]
+      check:  checked
+      tsc:    says nothing
+      run:    setup, handler first t, handler second t
+ok   n7_setup [want refused, got refused, calls 0]
+      check:  n7_setup/demo.fab.ts:7:62 Setup uses Secret, and the declaration's `needs` allows it Ask alone.
+      tsc:    says nothing
+ok   n7_ok [want accepted, got accepted, calls 0]
+      check:  checked
+      tsc:    says nothing
+      run:    setup, service t, handler first t!, handler second t
+ok   n8_nocheck [want refused, got refused, calls 0]
+      check:  n8_nocheck/demo.fab.ts:8:27 Handler "second" is missing. `declaration` declares that input, and each input needs one handler.
+      tsc:    says nothing
+ok   n8_declared [want refused, got refused, calls 0]
+      check:  checked
+      tsc:    says nothing
+      loader: PackRefused: handler inputs.third
+GAP  x_curried [want accepted, got refused, calls 0]
+      check:  x_curried/demo.fab.ts:8:36 The build cannot see that handler "first" is a function. Write it here, or name a `const` or a `function` of this pack that is one.
+      tsc:    says nothing
+ok   v2_named [want accepted, got accepted, calls 0]
+      check:  checked
+      tsc:    says nothing
+      run:    setup, handler first t, handler second t
+ok   v4_words [want accepted, got accepted, calls 0]
+      check:  checked
+      tsc:    says nothing
+      run:    setup, handler init t, handler inputs t, handler of t
+ok   n3_number [want refused, got refused, calls 0]
+      check:  n3_number/demo.fab.ts:7:120 The build cannot see that handler "second" is a function. Write it here, or name a `const` or a `function` of this pack that is one.
+      tsc:    TS2322 Type 'number' is not assignable to type '((data: { readonly text: string; }, given: Record<never, never>) => Work<Declaration<"demo", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly text: String; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [.....'.
+ok   n3_call [want refused, got refused, calls 0]
+      check:  n3_call/demo.fab.ts:8:120 The build cannot see that handler "second" is a function. Write it here, or name a `const` or a `function` of this pack that is one.
+      tsc:    says nothing
+ok   n3_case [want refused, got refused, calls 0]
+      check:  n3_case/demo.fab.ts:19:51 The build cannot see that handler "second" is a function. Write it here, or name a `const` or a `function` of this pack that is one.
+      tsc:    says nothing
+ok   n3_getter [want refused, got refused, calls 0]
+      check:  n3_getter/demo.fab.ts:7:112 Handler "second" must be a function, not a getter or a setter.
+      tsc:    says nothing
+ok   n4_ternary [want refused, got refused, calls 0]
+      check:  n4_ternary/demo.fab.ts:8:12 Setup must return `declaration.of({ ... })` itself on every path, with the handlers in place.
+      tsc:    says nothing
+ok   n4_pipe [want refused, got refused, calls 0]
+      check:  n4_pipe/demo.fab.ts:10:62 Setup must be `Program.gen(function* () { ... })`, written here or as one const. The build cannot see which table any other form returns.
+      tsc:    says nothing
+ok   n5_lying [want refused, got refused, calls 0]
+      check:  n5_lying/demo.fab.ts:8:112 The build does not work out this handler name. Write a plain name in place: `name: handler`.
+      tsc:    says nothing
+ok   n5_twice [want refused, got refused, calls 0]
+      check:  n5_twice/demo.fab.ts:9:7 Handler "second" is here twice.
+      tsc:    TS2322 Type 'number' is not assignable to type '((data: { readonly text: string; }, given: Record<never, never>) => Work<Declaration<"demo", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly text: String; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [.....'.
+ok   n6_target [want refused, got refused, calls 0]
+      check:  n6_target/demo.fab.ts:6:49 This is another declaration than the one this file exports.
+      tsc:    says nothing
+ok   n6_reexport [want accepted, got accepted, calls 0]
+      check:  checked
+      tsc:    says nothing
+      run:    setup, handler first t, handler second t
+ok   n7_any [want refused, got refused, calls 0]
+      check:  n7_any/demo.fab.ts:8:120 Handler "second" hides what it uses behind `any` or another type, so the build cannot tell which services it needs.
+      tsc:    TS2375 Type 'Effect<void, unknown, unknown>' is not assignable to type 'Work<Declaration<"demo", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly text: String; }>; readonly second: Struct<{ readonly text: String; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>, Listed<...> | Step>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+ok   n8_table [want refused, got refused, calls 0]
+      check:  n8_table/demo.fab.ts:7:27 Handler "second" is missing. `declaration` declares that input, and each input needs one handler.
+      tsc:    says nothing
+ok   n8_program [want refused, got refused, calls 0]
+      check:  n8_program/demo.fab.ts:5:31 `implementation` must be a call of `Program.implement` from @kalfa/program, written here.
+      tsc:    says nothing
+ok   x_imported [want accepted, got accepted, calls 0]
+      check:  checked
+      tsc:    says nothing
+      run:    setup, handler imported t, handler second t
+ok   v3_shared [want accepted, got accepted, calls 0]
+      check:  checked
+      tsc:    says nothing
+      run:    setup, handler shared t 1, handler shared t 2
+ok   n1_missing [want refused, got refused, calls 0]
+      check:  n1_missing/demo.fab.ts:7:27 Handler "second" is missing. `declaration` declares that input, and each input needs one handler.
+      tsc:    TS2741 Property 'second' is missing in type '{ first: ({ text }: { readonly text: string; }) => Effect<void, never, never>; }' but required in type '{ readonly first: (data: { readonly text: string; }, given: Record<never, never>) => Work<Declaration<"demo", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly text: String; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly ne...'.
+ok   n3_cast [want refused, got refused, calls 0]
+      check:  n3_cast/demo.fab.ts:7:120 The build cannot see that handler "second" is a function. Write it here, or name a `const` or a `function` of this pack that is one.
+      tsc:    says nothing
+ok   n3_generator [want refused, got refused, calls 0]
+      check:  n3_generator/demo.fab.ts:7:120 Handler "second" must return an effect. A generator or an async function returns something else. Wrap it in `Program.gen`.
+      tsc:    says nothing
+ok   n3_before [want refused, got refused, calls 0]
+      check:  n3_before/demo.fab.ts:9:114 The build cannot see that handler "second" is a function. Write it here, or name a `const` or a `function` of this pack that is one.
+      tsc:    says nothing
+ok   n4_ok [want accepted, got accepted, calls 0]
+      check:  checked
+      tsc:    says nothing
+      run:    setup, handler first t, handler second t
+ok   n4_falls [want refused, got refused, calls 0]
+      check:  n4_falls/demo.fab.ts:9:12 Setup must return `declaration.of({ ... })` itself on every path, with the handlers in place.
+      tsc:    says nothing
+ok   n5_spread [want refused, got refused, calls 0]
+      check:  n5_spread/demo.fab.ts:8:29 A spread can add or replace any handler, so the build does not follow it. Name each handler here.
+      tsc:    says nothing
+ok   n5_literal [want accepted, got accepted, calls 0]
+      check:  checked
+      tsc:    says nothing
+      run:    setup, handler first t, handler second t
+ok   n6_other [want refused, got refused, calls 0]
+      check:  n6_other/demo.fab.ts:8:12 This is the table of `other`. This program is `declaration`.
+      tsc:    says nothing
+ok   n6_hidden [want refused, got refused, calls 0]
+      check:  n6_hidden/demo.fab.ts:9:12 This is the table of `other`. This program is `declaration`.
+      tsc:    says nothing
+ok   n7_handler [want refused, got refused, calls 0]
+      check:  n7_handler/demo.fab.ts:10:7 Handler "second" uses Secret, which the declaration's `needs` does not list.
+      tsc:    says nothing
+GAP  n7_lie [want refused, got accepted, calls 0]
+      check:  checked
+      tsc:    says nothing
+      run:    setup, handler first t, handler second | ended: Service not found: probe/Secret
+ok   n8_setup [want refused, got refused, calls 0]
+      check:  n8_setup/demo.fab.ts:5:62 Setup hides what it uses behind `any` or another type, so the build cannot tell which services it needs.
+      tsc:    says nothing
+ok   n8_lookalike [want refused, got refused, calls 0]
+      check:  n8_lookalike/demo.fab.ts:6:31 `implementation` must be a call of `Program.implement` from @kalfa/program, written here.
+      tsc:    says nothing
+ok   x_method [want accepted, got accepted, calls 0]
+      check:  checked
+      tsc:    says nothing
+      run:    setup, handler first t, handler second t

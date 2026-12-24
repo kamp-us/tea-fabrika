@@ -1,0 +1,48 @@
+ok   c_v2 [want accepted, got accepted, calls 0]
+      check:  none
+      tsc:    says nothing
+      run:    handler first t, handler second t
+ok   c_v4 [want accepted, got accepted, calls 0]
+      check:  none
+      tsc:    says nothing
+      run:    handler outputs t, handler second t | outputs [{"seen":"t"},{"seen":"t"}]
+ok   c_n1 [want refused, got refused, calls 0]
+      check:  none
+      tsc:    says nothing
+      loader: PackRefused: handler inputs.second
+ok   c_n2 [want refused, got refused, calls 0]
+      check:  none
+      tsc:    says nothing
+      loader: PackRefused: handler inputs.third
+ok   c_n3 [want refused, got refused, calls 0]
+      check:  none
+      tsc:    says nothing
+      loader: PackRefused: handler inputs.second
+ok   c_n3_call [want refused, got refused, calls 0]
+      check:  none
+      tsc:    says nothing
+      loader: PackRefused: handler inputs.second
+GAP  c_n3_generator [want refused, got accepted, calls 0]
+      check:  none
+      tsc:    says nothing
+      run:    handler first t | ended: "Fiber.runLoop: Not a valid effect: [object Generator]"
+ok   c_n5 [want refused, got refused, calls 0]
+      check:  none
+      tsc:    says nothing
+      loader: PackRefused: handler inputs.second
+ok   c_n6 [want refused, got refused, calls 0]
+      check:  none
+      tsc:    says nothing
+      loader: PackRefused: implementation implementation
+GAP  c_n7 [want refused, got accepted, calls 0]
+      check:  none
+      tsc:    says nothing
+      run:    handler first t, handler second | ended: Service not found: probe/Secret
+GAP  c_n7_lie [want refused, got accepted, calls 0]
+      check:  none
+      tsc:    says nothing
+      run:    handler first t, handler second | ended: Service not found: probe/Secret
+ok   x_curried [want accepted, got accepted, calls 0]
+      check:  none
+      tsc:    says nothing
+      run:    handler first t, handler second t

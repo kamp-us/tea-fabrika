@@ -1,0 +1,732 @@
+diff --git a/.kalfa/packs/fabrika/changerequest.fab.ts b/.kalfa/packs/fabrika/changerequest.fab.ts
+index b90dde7..c501f15 100644
+--- a/.kalfa/packs/fabrika/changerequest.fab.ts
++++ b/.kalfa/packs/fabrika/changerequest.fab.ts
+@@ -538,52 +538,57 @@ const Kept = State.make("kept", { schema: Schema.Array(Late), defaultValue: () =
+ /** Not an output either: it is about what others pushed, and a reader of the writer must never take that for ours. */
+ const ToldTo = State.make("told", { schema: Told, defaultValue: () => 0 });
+ 
+-const ports: Parameters<
+-  typeof turn<
+-    Program.Step | Publish | Outcome | Outside | Program.Listed<typeof published.answer.Type>
+-  >
+->[0] = {
+-  publish: published,
+-  found: () => look({}),
+-  outcome: (request) => ended({ request }),
+-  emit: (event) =>
+-    Event.match(event, {
+-      pushed: ({ _tag, ...body }) => Program.emit(declaration, "pushed", body),
+-      refused: ({ _tag, ...body }) => Program.emit(declaration, "refused", body),
+-      moved: ({ _tag, ...body }) => Program.emit(declaration, "moved", body),
+-    }),
+-};
+-
+-const run = (args: Args, msg: Msg | Woken) =>
++export const implementation = Program.implement(
++  declaration,
+   Program.gen(function* () {
+-    const state = {
+-      writer: yield* Saved,
+-      kept: yield* Kept,
+-      told: yield* ToldTo,
++    const ports: Parameters<
++      typeof turn<
++        Program.Step | Publish | Outcome | Outside | Program.Listed<typeof published.answer.Type>
++      >
++    >[0] = {
++      publish: published,
++      found: () => look({}),
++      outcome: (request) => ended({ request }),
++      emit: (event) =>
++        Event.match(event, {
++          pushed: ({ _tag, ...body }) => Program.emit(declaration, "pushed", body),
++          refused: ({ _tag, ...body }) => Program.emit(declaration, "refused", body),
++          moved: ({ _tag, ...body }) => Program.emit(declaration, "moved", body),
++        }),
+     };
+-    const { writer, kept, told } = yield* turn(ports, args, state, msg);
+-    yield* Saved.set(writer);
+-    yield* Kept.set(kept);
+-    yield* ToldTo.set(told);
+-  });
+-
+-const ask = (args: Args, message: Message) =>
+-  Program.gen(function* () {
+-    yield* run(args, { _tag: "Asked", request: (yield* Program.Step).id, message });
+-  });
+ 
+-export const implementation = Program.implement(declaration, {
+-  inputs: {
+-    propose: (data, { args }) => ask(args, { _tag: "propose", data }),
+-    push: (data, { args }) => ask(args, { _tag: "push", data }),
+-    "@published": ({ result }, { args }) =>
++    const run = (args: Args, msg: Msg | Woken) =>
++      Program.gen(function* () {
++        const state = {
++          writer: yield* Saved,
++          kept: yield* Kept,
++          told: yield* ToldTo,
++        };
++        const { writer, kept, told } = yield* turn(ports, args, state, msg);
++        yield* Saved.set(writer);
++        yield* Kept.set(kept);
++        yield* ToldTo.set(told);
++      });
++
++    const ask = (args: Args, message: Message) =>
++      Program.gen(function* () {
++        yield* run(args, { _tag: "Asked", request: (yield* Program.Step).id, message });
++      });
++
++    return declaration.of({
++      propose: (data, { args }) => ask(args, { _tag: "propose", data }),
++      push: (data, { args }) => ask(args, { _tag: "push", data }),
++      "@published": ({ result }, { args }) =>
++        Program.gen(function* () {
++          if (result._tag === "success") yield* run(args, { _tag: "Answered", ...result.value });
++        }),
++      "@wake": (_empty, { args }) => run(args, { _tag: "Woken" }),
++    });
++  }),
++  {
++    outputs: () =>
+       Program.gen(function* () {
+-        if (result._tag === "success") yield* run(args, { _tag: "Answered", ...result.value });
++        return yield* Saved;
+       }),
+-    "@wake": (_empty, { args }) => run(args, { _tag: "Woken" }),
+   },
+-  outputs: () =>
+-    Program.gen(function* () {
+-      return yield* Saved;
+-    }),
+-});
++);
+diff --git a/.kalfa/packs/fabrika/ci.fab.ts b/.kalfa/packs/fabrika/ci.fab.ts
+index 4c95560..36ee7f9 100644
+--- a/.kalfa/packs/fabrika/ci.fab.ts
++++ b/.kalfa/packs/fabrika/ci.fab.ts
+@@ -121,29 +121,31 @@ export const declaration = Program.make("ci", {
+   ],
+ });
+ 
+-const report = (answer: typeof observed.answer.Type | typeof checked.answer.Type) =>
++export const implementation = Program.implement(
++  declaration,
+   Program.gen(function* () {
+-    const { result } = answer;
+-    if (result._tag === "success")
+-      yield* Observation.match(result.value, {
+-        passed: ({ commit }) => Program.emit(declaration, "passed", { commit }),
+-        failed: ({ why }) => Program.emit(declaration, "failed", { why }),
+-        canceled: ({ account }) => Program.emit(declaration, "canceled", { account }),
+-        unchecked: ({ commit }) => Program.emit(declaration, "unchecked", { commit }),
+-      });
+-  });
+-
+-export const implementation = Program.implement(declaration, {
+-  inputs: {
+-    observe: ({ commit }) =>
+-      Program.gen(function* () {
+-        yield* observed({ commit, id: (yield* Program.Step).id });
+-      }),
+-    check: ({ commit }) =>
++    const report = (answer: typeof observed.answer.Type | typeof checked.answer.Type) =>
+       Program.gen(function* () {
+-        yield* checked({ commit, id: (yield* Program.Step).id });
+-      }),
+-    "@checked": report,
+-    "@observed": report,
+-  },
+-});
++        const { result } = answer;
++        if (result._tag === "success")
++          yield* Observation.match(result.value, {
++            passed: ({ commit }) => Program.emit(declaration, "passed", { commit }),
++            failed: ({ why }) => Program.emit(declaration, "failed", { why }),
++            canceled: ({ account }) => Program.emit(declaration, "canceled", { account }),
++            unchecked: ({ commit }) => Program.emit(declaration, "unchecked", { commit }),
++          });
++      });
++    return declaration.of({
++      observe: ({ commit }) =>
++        Program.gen(function* () {
++          yield* observed({ commit, id: (yield* Program.Step).id });
++        }),
++      check: ({ commit }) =>
++        Program.gen(function* () {
++          yield* checked({ commit, id: (yield* Program.Step).id });
++        }),
++      "@checked": report,
++      "@observed": report,
++    });
++  }),
++);
+diff --git a/.kalfa/packs/fabrika/tickets/read_ticket.fab.ts b/.kalfa/packs/fabrika/tickets/read_ticket.fab.ts
+index 67e062b..c5f7500 100644
+--- a/.kalfa/packs/fabrika/tickets/read_ticket.fab.ts
++++ b/.kalfa/packs/fabrika/tickets/read_ticket.fab.ts
+@@ -123,22 +123,27 @@ export const declaration = Program.make("read_ticket", {
+   },
+   needs: [{ service: ReadTicket, contract: read }],
+ });
+-export const implementation = Program.implement(declaration, {
+-  inputs: {
+-    "@wake": (_, { args }) =>
++export const implementation = Program.implement(
++  declaration,
++  Program.gen(function* () {
++    const host = yield* ReadTicket;
++    return declaration.of({
++      "@wake": (_, { args }) =>
++        Program.gen(function* () {
++          const { id, metadata } = yield* Program.Step;
++          const result = yield* Program.ask(() => host.call({ args, id, metadata }));
++          yield* latest.set(result);
++          yield* Result.match(result, {
++            found: ({ brief }) => Program.emit(declaration, "found", { brief }),
++            missing: ({ why }) => Program.emit(declaration, "missing", { why }),
++          });
++        }),
++    });
++  }),
++  {
++    outputs: () =>
+       Program.gen(function* () {
+-        const { id, metadata } = yield* Program.Step;
+-        const host = yield* ReadTicket;
+-        const result = yield* Program.ask(() => host.call({ args, id, metadata }));
+-        yield* latest.set(result);
+-        yield* Result.match(result, {
+-          found: ({ brief }) => Program.emit(declaration, "found", { brief }),
+-          missing: ({ why }) => Program.emit(declaration, "missing", { why }),
+-        });
++        return { answer: yield* latest };
+       }),
+   },
+-  outputs: () =>
+-    Program.gen(function* () {
+-      return { answer: yield* latest };
+-    }),
+-});
++);
+diff --git a/kalfa/os/src/build-api.ts b/kalfa/os/src/build-api.ts
+index d794259..100fba7 100644
+--- a/kalfa/os/src/build-api.ts
++++ b/kalfa/os/src/build-api.ts
+@@ -2,6 +2,7 @@ import { pathToFileURL } from "node:url";
+ 
+ import { Effect } from "effect";
+ 
++import { expectBytes, prove } from "./build-check.ts";
+ import type { Resolutions } from "./build-inputs.ts";
+ import { assemble, readFiles, reserve } from "./build-pack.ts";
+ import { bindings, companion } from "./build-states.ts";
+@@ -37,7 +38,8 @@ export const compilePack = Effect.fnUntraced(function* (source: URL, target: str
+         Effect.catch(() => Effect.succeed(undefined)),
+       );
+       const proof = names && url(companion(source, version, names));
+-      return { version, inputs, wrapper, proof };
++      const checked = yield* prove(entry, inputs);
++      return { version, inputs, wrapper, proof, checked };
+     }),
+   );
+ });
+@@ -50,7 +52,8 @@ export const loadPack = Effect.fnUntraced(function* ({ name, files }: CompiledPa
+     name,
+     files.map((file) => {
+       if ("bytes" in file) return file;
+-      const { path, version, wrapper, proof } = file;
++      const { path, version, wrapper, proof, checked } = file;
++      if (checked) expectBytes(checked.files);
+       const load = Effect.tryPromise({
+         try: async () => {
+           const pair = await import(wrapper);
+@@ -62,7 +65,7 @@ export const loadPack = Effect.fnUntraced(function* ({ name, files }: CompiledPa
+         },
+         catch: mismatch,
+       });
+-      return { path, version, load };
++      return { path, version, load, proof: checked };
+     }),
+   );
+ });
+diff --git a/kalfa/os/src/build-check.ts b/kalfa/os/src/build-check.ts
+new file mode 100644
+index 0000000..e2062b3
+--- /dev/null
++++ b/kalfa/os/src/build-check.ts
+@@ -0,0 +1,68 @@
++// PROBE B. The source check inside the installed build and loader. Throwaway.
++import { existsSync } from "node:fs";
++import { registerHooks } from "node:module";
++import { dirname, join } from "node:path";
++import { fileURLToPath } from "node:url";
++
++import { Effect } from "effect";
++
++import { type Checked, Checker, digest } from "../../program/prototype/setup-probe-b/check.ts";
++import { failure } from "./BuildError.ts";
++
++export type Proof = Pick<Checked, "handlers" | "files">;
++
++const library = join(import.meta.dirname, "../../program/src/Program.ts");
++const checkers = new Map<string, Checker>();
++export const closeCheckers = () => {
++  for (const one of checkers.values()) one.close();
++  checkers.clear();
++};
++
++const configFor = (entry: string) => {
++  for (let folder = dirname(entry); folder !== dirname(folder); folder = dirname(folder)) {
++    const file = join(folder, "tsconfig.json");
++    if (existsSync(file)) return file;
++  }
++  return undefined;
++};
++
++/** Checks one program's source, and that the compiler's own inputs are the very bytes it read. A plain setup needs no proof. */
++export const prove = (entry: string, inputs: ReadonlyMap<string, string>) =>
++  Effect.suspend(() => {
++    const config = configFor(entry);
++    // PROBE: the loader's step can be left out, to see what is left without it.
++    if (config === undefined || process.env["PROBE_NO_CHECK"]) return Effect.succeed(undefined);
++    let checker = checkers.get(config);
++    if (!checker)
++      checkers.set(
++        config,
++        (checker = new Checker({ root: join(import.meta.dirname, "../../.."), config, library })),
++      );
++    const answer = checker.check(entry);
++    if (answer._tag === "plain") return Effect.succeed(undefined);
++    if (answer._tag === "refused") return Effect.fail(failure("build", answer));
++    for (const [file, hash] of Object.entries(answer.files))
++      if (inputs.get(file) !== hash)
++        return Effect.fail(failure("input", new Error("Checked other bytes than the compiler: " + file)));
++    return Effect.succeed({ handlers: answer.handlers, files: answer.files } satisfies Proof);
++  });
++
++// The bytes that Node is about to run, compared with the bytes that were checked.
++const expected = new Map<string, string>();
++let hooked = false;
++export const expectBytes = (files: Readonly<Record<string, string>>) => {
++  if (process.env["PROBE_NO_HOOK"]) return;
++  for (const [file, hash] of Object.entries(files)) expected.set(file, hash);
++  if (hooked) return;
++  hooked = true;
++  registerHooks({
++    load(url, context, next) {
++      const loaded = next(url, context);
++      const file = url.startsWith("file:") ? fileURLToPath(url) : undefined;
++      const hash = file === undefined ? undefined : expected.get(file);
++      if (hash !== undefined && (loaded.source == null || digest(loaded.source as Uint8Array) !== hash))
++        throw new Error("Not the code that was checked: " + file);
++      return loaded;
++    },
++  });
++};
+diff --git a/kalfa/os/src/build-mini.ts b/kalfa/os/src/build-mini.ts
+index 2e31ed4..61e10e5 100644
+--- a/kalfa/os/src/build-mini.ts
++++ b/kalfa/os/src/build-mini.ts
+@@ -4,6 +4,8 @@ import { Effect, Equal, FileSystem, Path } from "effect";
+ import type { Plugin } from "esbuild";
+ 
+ import { binding } from "./build-binding.ts";
++import { digest } from "../../program/prototype/setup-probe-b/check.ts";
++import { closeCheckers, prove } from "./build-check.ts";
+ import { compile, failure } from "./build-compiler.ts";
+ import type { Resolutions } from "./build-inputs.ts";
+ import { copyPackage, writeOutput } from "./build-output.ts";
+@@ -38,15 +40,17 @@ const packed = Effect.fnUntraced(function* (folder: string) {
+   const resolutions: Resolutions = new Map();
+   const { name, files, documents } = yield* readFiles(url, (entry) =>
+     versioned({ entry, target: "node26" }, resolutions).pipe(
+-      Effect.map(({ program: { version }, inputs }) => {
+-        sources.push(entry);
+-        return { version, inputs };
+-      }),
++      Effect.flatMap(({ program: { version }, inputs }) =>
++        Effect.map(prove(entry, inputs), (checked) => {
++          sources.push(entry);
++          return { version, inputs, handlers: checked?.handlers };
++        }),
++      ),
+     ),
+   );
+   const rows = files.map((file) => {
+     if ("bytes" in file) return carried(file);
+-    return `((version)=>({path:${JSON.stringify(file.path)},version,load:${loading(sources.shift()!)}}))(${JSON.stringify(file.version)})`;
++    return `((version)=>({path:${JSON.stringify(file.path)},version,${file.handlers ? `proof:{handlers:${JSON.stringify(file.handlers)}},` : ""}load:${loading(sources.shift()!)}}))(${JSON.stringify(file.version)})`;
+   });
+   return `{name:${JSON.stringify(name)},files:[${rows.join(",")}],documents:[${documents.map(carried).join(",")}]}`;
+ });
+@@ -101,6 +105,25 @@ const build = Effect.gen(function* () {
+   if (outputFiles.length !== 1 || outputFiles[0]?.path !== outfile)
+     return yield* failure("build", new Error("Unexpected mini output"));
+   yield* writeOutput(outfile, outputFiles[0].contents);
++  // PROBE B. A small first file that runs the bundle only when Node is about to run the very bytes this build wrote.
++  if (process.env["PROBE_PIN"]) {
++    yield* writeOutput(path.join(destination, "kalfa.js"), outputFiles[0].contents);
++    const pinned = `#!/usr/bin/env node
++import { createHash } from "node:crypto";
++import { registerHooks } from "node:module";
++const bundle = new URL("./kalfa.js", import.meta.url).href;
++registerHooks({ load(url, context, next) {
++  const loaded = next(url, context);
++  if (url === bundle && createHash("sha256").update(loaded.source).digest("hex") !== "${digest(outputFiles[0].contents)}") {
++    console.error("This kalfa is not the one that was built. Install it again.");
++    process.exit(1);
++  }
++  return loaded;
++} });
++await import(bundle);
++`;
++    yield* writeOutput(outfile, new TextEncoder().encode(pinned));
++  }
+   yield* fs.chmod(outfile, 0o755);
+   yield* fs.writeFileString(
+     path.join(destination, "package.json"),
+@@ -123,4 +146,4 @@ await Effect.runPromise(
+     Effect.catchTag("PlatformError", (cause) => Effect.fail(input(cause))),
+     Effect.provide(services),
+   ),
+-);
++).finally(closeCheckers);
+diff --git a/kalfa/os/src/build-pack.ts b/kalfa/os/src/build-pack.ts
+index db11593..ae4b1e0 100644
+--- a/kalfa/os/src/build-pack.ts
++++ b/kalfa/os/src/build-pack.ts
+@@ -14,6 +14,8 @@ interface Native {
+   readonly path: string;
+   readonly version: ProgramVersion;
+   readonly load: Effect.Effect<unknown, PackRefused>;
++  /** PROBE B. What the build proved of this program's source. */
++  readonly proof?: { readonly handlers: ReadonlyArray<string> } | undefined;
+ }
+ type File =
+   | Native
+@@ -69,7 +71,10 @@ export const native = Effect.fnUntraced(function* (
+   );
+   if (description.name !== name) return yield* mismatch();
+   const program = yield* Effect.fromResult(
+-    Program.bind({ declaration, implementation }, { name: path }),
++    Program.bind(
++      { declaration, implementation },
++      { name: path, receipt: file.proof && Program.receipt(file.proof.handlers) },
++    ),
+   ).pipe(Effect.mapError(mismatch));
+   const selected = yield* Effect.cached(
+     Effect.gen(function* () {
+diff --git a/kalfa/program/src/Program.ts b/kalfa/program/src/Program.ts
+index f2914e4..a33df1c 100644
+--- a/kalfa/program/src/Program.ts
++++ b/kalfa/program/src/Program.ts
+@@ -46,6 +46,7 @@ import {
+   type InitErrors,
+   type InputsOf,
+   type OutputsOf,
++  type Of,
+   partsFrom,
+   type Setup,
+   type SetupServices,
+@@ -155,7 +156,7 @@ export { refusal } from "./internal/schemas.ts";
+ export { Service } from "effect/Context";
+ export { Follow, FollowReply, FollowRequest } from "./internal/observation.ts";
+ export { type Effect, gen } from "effect/Effect";
+-export { implement, type Implementation, type Setup } from "./internal/implementation.ts";
++export { implement, type Implementation, receipt, type Setup } from "./internal/implementation.ts";
+ export { RoomWords, say, sayWait, waitsFrom, wordsFrom } from "./internal/words.ts";
+ export { DeliveryId, type Delivery, deliver, Metadata, Step } from "./Step.ts";
+ 
+@@ -315,7 +316,7 @@ export const make: {
+   <const Name extends string, const Spec extends Options>(
+     name: Name,
+     options: Spec & { readonly needs: MatchingNeeds<Spec> },
+-  ): Declaration<Name, Spec>;
++  ): Declaration<Name, Spec> & Of<Declaration<Name, Spec>>;
+   <const Name extends string>(name: Name): Program<Name, never, never, never, never, never>;
+   <const Name extends string, A extends Schema.Top>(
+     name: Name,
+@@ -368,15 +369,15 @@ export const bind: {
+   ): Bound<D, S, D["name"]>;
+   <const D extends Declaration, const S extends Setup<D>, const Name extends string>(
+     entry: Pair<D, S>,
+-    options: { readonly name: Name },
++    options: { readonly name: Name; readonly receipt?: object | undefined },
+   ): Bound<D, S, Name>;
+   <const D extends Declaration, const S extends Setup<D>, const Name extends string>(
+     entry: Pair<D, S>,
+     options: { readonly name: Name } | undefined,
+   ): Bound<D, S, D["name"] | Name>;
+-} = (entry: unknown, options?: { readonly name: string }): any =>
+-  Result.map(partsFrom(entry), (parts) =>
+-    build(options === undefined ? parts : { ...parts, name: options.name }),
++} = (entry: unknown, options?: { readonly name: string; readonly receipt?: object | undefined }): any =>
++  Result.map(partsFrom(entry, options?.receipt), (parts) =>
++    build(options?.name === undefined ? parts : { ...parts, name: options.name }),
+   );
+ 
+ /** The qualified registration and original declaration of a bound executable. */
+diff --git a/kalfa/program/src/internal/declaration.ts b/kalfa/program/src/internal/declaration.ts
+index 4763591..6e9cb24 100644
+--- a/kalfa/program/src/internal/declaration.ts
++++ b/kalfa/program/src/internal/declaration.ts
+@@ -485,18 +485,33 @@ const checkDeclaration = (
+   if (Result.isFailure(offers)) return Result.fail(offers.failure);
+   const provides = offers.success;
+ 
+-  return Result.succeed({
+-    declaration: Object.freeze({
+-      name,
+-      ...maps,
+-      startup,
+-      needs: Object.freeze(
+-        needs.map(({ service, contract, optional }) =>
+-          Object.freeze({ service, contract, ...(optional && { optional }) }),
+-        ),
++  const declared = {
++    name,
++    ...maps,
++    startup,
++    needs: Object.freeze(
++      needs.map(({ service, contract, optional }) =>
++        Object.freeze({ service, contract, ...(optional && { optional }) }),
+       ),
+-      ...(provides && { provides }),
+-    }),
++    ),
++    ...(provides && { provides }),
++  };
++  // PROBE B. Not enumerable, so nothing that lists or compares a declaration sees it.
++  Object.defineProperty(declared, "of", {
++    value: (handlers: object) => {
++      const table = Object.freeze({});
++      const own = Object.fromEntries(
++        Reflect.ownKeys(handlers).map((key) => [
++          key,
++          Object.getOwnPropertyDescriptor(handlers, key)?.value,
++        ]),
++      );
++      tables.set(table, { declaration: declared, handlers: own });
++      return table;
++    },
++  });
++  return Result.succeed({
++    declaration: Object.freeze(declared),
+     description: {
+       name,
+       args: describeFields(maps.args),
+@@ -528,6 +543,14 @@ const checkDeclaration = (
+ 
+ const declarations = new WeakMap<object, Result.Result<CheckedDeclaration, InvalidProgram>>();
+ 
++/** PROBE B. What setup returned: the handlers, and the declaration object whose `of` made them. */
++const tables = new WeakMap<
++  object,
++  { readonly declaration: object; readonly handlers: Readonly<Record<PropertyKey, unknown>> }
++>();
++export const tableOf = (table: unknown) =>
++  typeof table === "object" && table !== null ? tables.get(table) : undefined;
++
+ export const declare = (name: string, options: unknown): object => {
+   const checked = checkDeclaration(name, options);
+   const declaration = Result.isSuccess(checked)
+diff --git a/kalfa/program/src/internal/implementation.ts b/kalfa/program/src/internal/implementation.ts
+index 50cc98e..2adde8c 100644
+--- a/kalfa/program/src/internal/implementation.ts
++++ b/kalfa/program/src/internal/implementation.ts
+@@ -13,6 +13,7 @@ import {
+   matchesProvider,
+   type Needs,
+   own,
++  tableOf,
+   type Values,
+ } from "./declaration.ts";
+ import type { ListedAnswers } from "./deferred.ts";
+@@ -93,6 +94,40 @@ export type SetupServices<S extends Callbacks> = ServicesOf<S["init"] | Steps<S>
+ export type InitErrors<S extends Callbacks> = ErrorsOf<S["init"]>;
+ export type StepErrors<S extends Callbacks> = ErrorsOf<Steps<S>>;
+ 
++declare const TableTypeId: unique symbol;
++/** PROBE B. What `<declaration>.of({ ... })` gives. Only setup returns one. */
++export interface Table<Name, Inputs, Services, H> {
++  readonly [TableTypeId]: {
++    readonly name: Name;
++    readonly inputs: Inputs;
++    readonly handlers: H;
++    /** What setup itself may use. Read by the checker. */
++    readonly services: Services;
++  };
++}
++type TableOf<D extends Declaration, H> = Table<D["name"], D["inputs"], Needs<D>, H>;
++/** PROBE B. The declaration's own way to make a handler table. */
++export interface Of<D extends Declaration> {
++  readonly of: <const H extends Setup<D>["inputs"]>(handlers: H) => TableOf<D, H>;
++}
++/** PROBE B. All of today's setup but the inputs. It stays a plain object, so `bind` still checks it by value. */
++export type Rest<D extends Declaration> = Setup<D> extends infer S
++  ? S extends unknown
++    ? Omit<S, "inputs">
++    : never
++  : never;
++
++const receipts = new WeakMap<object, ReadonlyArray<string>>();
++/**
++ * PROBE B. Says that the build checked the table of the module just loaded, and which handlers it has. Whoever calls this vouches for the
++ * loaded code: nothing here can see into a setup.
++ */
++export const receipt = (names: ReadonlyArray<string>): object => {
++  const made = Object.freeze({});
++  receipts.set(made, [...names]);
++  return made;
++};
++
+ declare const ImplementationTypeId: unique symbol;
+ 
+ /** The opaque handlers for one exact declaration. */
+@@ -107,15 +142,42 @@ const snapshot = (value: unknown) =>
+ 
+ const implementations = new WeakMap<
+   object,
+-  { readonly declaration: unknown; readonly setup: unknown }
++  {
++    readonly declaration: unknown;
++    readonly setup: unknown;
++    readonly deferred?: Effect.Effect<unknown, never, unknown>;
++  }
+ >();
+ 
+ /** Records an implementation's callbacks without running them. The declaration supplies their types. */
+-export const implement: <const D extends Declaration, const S extends Setup<NoInfer<D>>>(
+-  declaration: D,
+-  setup: S,
+-) => Implementation<D, S> = (declaration: object, setup: unknown): any => {
++export const implement: {
++  <const D extends Declaration, const H extends Setup<NoInfer<D>>["inputs"]>(
++    declaration: D,
++    setup: Effect.Effect<TableOf<NoInfer<D>, H>, never, Needs<NoInfer<D>>>,
++  ): Implementation<D, { readonly inputs: H }>;
++  <
++    const D extends Declaration,
++    const H extends Setup<NoInfer<D>>["inputs"],
++    const X extends Rest<NoInfer<D>>,
++  >(
++    declaration: D,
++    setup: Effect.Effect<TableOf<NoInfer<D>, H>, never, Needs<NoInfer<D>>>,
++    rest: X,
++  ): Implementation<D, { readonly inputs: H } & X>;
++  <const D extends Declaration, const S extends Setup<NoInfer<D>>>(
++    declaration: D,
++    setup: S,
++  ): Implementation<D, S>;
++} = (declaration: object, setup: unknown, rest?: unknown): any => {
+   const implementation = Object.freeze({});
++  if (Effect.isEffect(setup)) {
++    implementations.set(implementation, {
++      declaration,
++      setup: snapshot(rest) ?? {},
++      deferred: setup as Effect.Effect<unknown, never, unknown>,
++    });
++    return implementation;
++  }
+   const saved = snapshot(setup);
+   implementations.set(implementation, {
+     declaration,
+@@ -140,7 +202,22 @@ const inputOf = (fields: Fields, timers: boolean) => {
+ type Body = (given: object) => Effect.Effect<unknown, unknown, unknown>;
+ type Handler = (data: unknown, given: object) => Effect.Effect<unknown, unknown, unknown>;
+ 
+-export const partsFrom = (entry: unknown): Result.Result<Parts, InvalidProgram> => {
++/** The first difference between the declared inputs and these handlers, in today's words. */
++const wrongIn = (spec: Fields, names: ReadonlyArray<PropertyKey>, handler?: (n: string) => unknown) => {
++  for (const name of Object.keys(spec))
++    if (!names.includes(name) || (handler && typeof handler(name) !== "function"))
++      return invalid("handler", "inputs", name);
++  for (const name of names) {
++    if (typeof name !== "string") return invalid("handler", "inputs");
++    if (!Object.hasOwn(spec, name)) return invalid("handler", "inputs", name);
++  }
++  return undefined;
++};
++
++export const partsFrom = (
++  entry: unknown,
++  given?: object,
++): Result.Result<Parts, InvalidProgram> => {
+   const declaration = own(entry, "declaration");
+   const implementation = own(entry, "implementation");
+   const found =
+@@ -155,7 +232,37 @@ export const partsFrom = (entry: unknown): Result.Result<Parts, InvalidProgram>
+   if (Result.isFailure(checked)) return Result.fail(checked.failure);
+   const { declaration: spec, needs } = checked.success;
+ 
+-  const inputs = own(found.setup, "inputs");
++  // PROBE B. Setup is not run here, so its table cannot be looked at. The receipt of the source check stands in for it.
++  const { deferred } = found;
++  const lives = new WeakMap<object, Readonly<Record<PropertyKey, unknown>>>();
++  if (deferred) {
++    // PROBE: `PROBE_TRUST` lets the old tests bind with no receipt, to compare what happens after the bind. No scored case uses it.
++    const trusted = globalThis.process?.env["PROBE_TRUST"] ? Object.keys(spec.inputs) : undefined;
++    const names = given ? receipts.get(given) : trusted;
++    if (!names) return Result.fail(invalid("handler", "setup"));
++    const wrong = wrongIn(spec.inputs, names);
++    if (wrong) return Result.fail(wrong);
++  }
++  const setup =
++    deferred &&
++    Effect.fnUntraced(function* (life: object) {
++      const table = tableOf(yield* deferred);
++      // Too late to be the check of 3551: the author's setup has run. It only names the fault better than a `TypeError` would.
++      if (table?.declaration !== declaration || !table)
++        return yield* Effect.die(invalid("handler", "setup"));
++      const wrong = wrongIn(spec.inputs, Reflect.ownKeys(table.handlers), (n) => table.handlers[n]);
++      if (wrong) return yield* Effect.die(wrong);
++      lives.set(life, table.handlers);
++    });
++
++  const inputs = deferred
++    ? Object.fromEntries(
++        Object.keys(spec.inputs).map((name) => [
++          name,
++          (data: unknown, life: object) => (lives.get(life)![name] as Handler)(data, life),
++        ]),
++      )
++    : own(found.setup, "inputs");
+   if (typeof inputs !== "object" || inputs === null)
+     return Result.fail(invalid("handler", "inputs"));
+   const handlers = new Map<string, Handler>();
+@@ -230,5 +337,6 @@ export const partsFrom = (entry: unknown): Result.Result<Parts, InvalidProgram>
+     outputs,
+     checkArgs,
+     prepare,
++    setup,
+   });
+ };
+diff --git a/kalfa/program/src/internal/parts.ts b/kalfa/program/src/internal/parts.ts
+index cd77f83..db744e1 100644
+--- a/kalfa/program/src/internal/parts.ts
++++ b/kalfa/program/src/internal/parts.ts
+@@ -25,6 +25,8 @@ export interface Parts {
+   readonly checkArgs?: (args: Args, argumentCount?: number) => Result.Result<void, InvalidProgram>;
+   /** The checks a declared entry needs before a life starts or resumes. */
+   readonly prepare?: ((start: Start) => Effect.Effect<void, InvalidProgram>) | undefined;
++  /** PROBE B. The author's setup, run once in each life, before its init and its steps. */
++  readonly setup?: ((given: object) => Effect.Effect<void, unknown, unknown>) | undefined;
+ }
+ 
+ const registry = new WeakMap<object, Parts>();
+diff --git a/kalfa/program/src/internal/process.ts b/kalfa/program/src/internal/process.ts
+index 9123dcd..3dc248d 100644
+--- a/kalfa/program/src/internal/process.ts
++++ b/kalfa/program/src/internal/process.ts
+@@ -263,6 +263,8 @@ export const bootLife = (
+     const names = new Names(parts.name, parts.declaration, parts.committed !== undefined);
+     const life = lifeOn(opened, lived.checkOwner);
+     const extras = given(options.args, options.hasArgs);
++    // PROBE B. One setup for one life. Its handlers are kept under this life's own `extras`.
++    yield* parts.setup?.(extras) ?? Effect.void;
+     const definitions = definitionsOf(parts);
+     const messages = messagesOf(parts);
+     type Command = ReturnType<typeof Handoff>;
