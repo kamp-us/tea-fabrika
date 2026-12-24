@@ -1,0 +1,85 @@
+THE AUTHOR WRITES
+export const implementation = Program.implement(declaration, Program.gen(function* () {
+  note("setup");
+  let count = 0;
+  const report = (what: string) => Program.gen(function* () { count += 1; note("handler " + what + " " + count); });
+  return declaration.of({
+    first: ({ text }) => Program.gen(function* () { yield* report("first " + text); }),
+    second: ({ text }) => Program.gen(function* () { yield* report("second " + text); }),
+  });
+}));
+
+THE BUILD MAKES
+export const implementation = Program.implement(declaration, {
+  inputs: {
+    "first": (data, made) => made["first"](data),
+    "second": (data, made) => made["second"](data),
+  },
+  setup: Program.gen(function* () {
+  note("setup");
+  let count = 0;
+  const report = (what: string) => Program.gen(function* () { count += 1; note("handler " + what + " " + count); });
+  return declaration.of({
+    first: ({ text }) => Program.gen(function* () { yield* report("first " + text); }),
+    second: ({ text }) => Program.gen(function* () { yield* report("second " + text); }),
+  });
+}),
+});
+
+THE CHECK ON THE FILE WITH NO `second`
+  kalfa/program/prototype/setup-probe-c/out9/missing/demo.fab.ts:11:25 Handler "second" is missing. `declaration` declares that input, and each input needs one handler.
+TSC ON THE SAME FILE
+  TS2741 Property 'second' is missing in type '{ first: ({ text }: { readonly text: string; }) => Effect<void, never, never>; }' but required in type '{ readonly first: (data: { readonly text: string; }, given: Record<never, never>) => Work<Declaration<"demo", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly text: String; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly ne...'.
+
+THE BUILD ON THE SAME FILE SAYS, IN ITS LAST LINES
+file://~/probe-c-again/kalfa/os/src/BuildError.ts:23
+  new BuildError({ reason, cause: Redacted.make(cause) });
+  ^
+
+BuildError
+  _tag: 'BuildError',
+  reason: 'build',
+  [cause]: {}
+}
+
+Node.js v26.13.0
+
+DOOR 1. THE BUILT `kalfa`, BUNDLE AND PINNED HASH EDITED TOGETHER
+no edit
+    ACCEPTED, author's code run before the start: 0, then: setup, handler first t 1, handler second t 2
+`second` taken out, only in the visible table
+    refused at opening (handler inputs.second), author's code run: 0
+`second` is 5, only in the visible table
+    refused at opening (handler inputs.second), author's code run: 0
+`third` put in, only in the visible table
+    refused at opening (handler inputs.third), author's code run: 0
+`second` taken out, only in setup
+    ACCEPTED, author's code run before the start: 0, then: setup | ended: handler inputs.second
+`second` is 5, only in setup
+    ACCEPTED, author's code run before the start: 0, then: setup | ended: handler inputs.second
+`third` put in, only in setup
+    ACCEPTED, author's code run before the start: 0, then: setup | ended: handler inputs.third
+`second` taken out, in both
+    refused at opening (handler inputs.second), author's code run: 0
+`second` is 5, in both
+    refused at opening (handler inputs.second), author's code run: 0
+`third` put in, in both
+    refused at opening (handler inputs.third), author's code run: 0
+
+DOOR 2. A DIRECT `Program.bind`
+today's form, whole
+    ACCEPTED, calls at bind 0, looks at setup or into a row at bind 0, then: handler first, handler second
+today's form, `second` missing
+    refused (handler inputs.second), calls at bind 0, looks at setup or into a row at bind 0
+the setup alone, with no visible table
+    refused (handler inputs), calls at bind 0, looks at setup or into a row at bind 0
+generated shape, whole
+    ACCEPTED, calls at bind 0, looks at setup or into a row at bind 0, then: setup, handler first, handler second (looks after the start: 6)
+generated shape, `second` missing in the visible table
+    refused (handler inputs.second), calls at bind 0, looks at setup or into a row at bind 0
+a lie: `second` in the visible table, missing in setup
+    ACCEPTED, calls at bind 0, looks at setup or into a row at bind 0, then: setup | ended: handler inputs.second (looks after the start: 4)
+a lie: `second` in the visible table, 5 in setup
+    ACCEPTED, calls at bind 0, looks at setup or into a row at bind 0, then: setup | ended: handler inputs.second (looks after the start: 4)
+a lie: setup has a `third` that the visible table does not show
+    ACCEPTED, calls at bind 0, looks at setup or into a row at bind 0, then: setup | ended: handler inputs.third (looks after the start: 4)

@@ -1,0 +1,288 @@
+diff --git a/kalfa/os/src/build-api.ts b/kalfa/os/src/build-api.ts
+index 100fba7..a5448a7 100644
+--- a/kalfa/os/src/build-api.ts
++++ b/kalfa/os/src/build-api.ts
+@@ -65,7 +65,7 @@ export const loadPack = Effect.fnUntraced(function* ({ name, files }: CompiledPa
+         },
+         catch: mismatch,
+       });
+-      return { path, version, load, proof: checked };
++      return { path, version, load };
+     }),
+   );
+ });
+diff --git a/kalfa/os/src/build-check.ts b/kalfa/os/src/build-check.ts
+index e2062b3..89b4083 100644
+--- a/kalfa/os/src/build-check.ts
++++ b/kalfa/os/src/build-check.ts
+@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
+ import { Effect } from "effect";
+ 
+ import { type Checked, Checker, digest } from "../../program/prototype/setup-probe-b/check.ts";
++import { generated } from "../../program/prototype/setup-probe-c/generate.ts";
+ import { failure } from "./BuildError.ts";
+ 
+ export type Proof = Pick<Checked, "handlers" | "files">;
+@@ -26,6 +27,9 @@ const configFor = (entry: string) => {
+   return undefined;
+ };
+ 
++/** PROBE C. The code this build made, by the file of the author's that it stands for. */
++export const made = new Map<string, string>();
++
+ /** Checks one program's source, and that the compiler's own inputs are the very bytes it read. A plain setup needs no proof. */
+ export const prove = (entry: string, inputs: ReadonlyMap<string, string>) =>
+   Effect.suspend(() => {
+@@ -44,6 +48,7 @@ export const prove = (entry: string, inputs: ReadonlyMap<string, string>) =>
+     for (const [file, hash] of Object.entries(answer.files))
+       if (inputs.get(file) !== hash)
+         return Effect.fail(failure("input", new Error("Checked other bytes than the compiler: " + file)));
++    made.set(entry, generated(answer));
+     return Effect.succeed({ handlers: answer.handlers, files: answer.files } satisfies Proof);
+   });
+ 
+diff --git a/kalfa/os/src/build-mini.ts b/kalfa/os/src/build-mini.ts
+index 61e10e5..9e11f32 100644
+--- a/kalfa/os/src/build-mini.ts
++++ b/kalfa/os/src/build-mini.ts
+@@ -5,7 +5,7 @@ import type { Plugin } from "esbuild";
+ 
+ import { binding } from "./build-binding.ts";
+ import { digest } from "../../program/prototype/setup-probe-b/check.ts";
+-import { closeCheckers, prove } from "./build-check.ts";
++import { closeCheckers, made, prove } from "./build-check.ts";
+ import { compile, failure } from "./build-compiler.ts";
+ import type { Resolutions } from "./build-inputs.ts";
+ import { copyPackage, writeOutput } from "./build-output.ts";
+@@ -41,16 +41,16 @@ const packed = Effect.fnUntraced(function* (folder: string) {
+   const { name, files, documents } = yield* readFiles(url, (entry) =>
+     versioned({ entry, target: "node26" }, resolutions).pipe(
+       Effect.flatMap(({ program: { version }, inputs }) =>
+-        Effect.map(prove(entry, inputs), (checked) => {
++        Effect.map(prove(entry, inputs), () => {
+           sources.push(entry);
+-          return { version, inputs, handlers: checked?.handlers };
++          return { version, inputs };
+         }),
+       ),
+     ),
+   );
+   const rows = files.map((file) => {
+     if ("bytes" in file) return carried(file);
+-    return `((version)=>({path:${JSON.stringify(file.path)},version,${file.handlers ? `proof:{handlers:${JSON.stringify(file.handlers)}},` : ""}load:${loading(sources.shift()!)}}))(${JSON.stringify(file.version)})`;
++    return `((version)=>({path:${JSON.stringify(file.path)},version,load:${loading(sources.shift()!)}}))(${JSON.stringify(file.version)})`;
+   });
+   return `{name:${JSON.stringify(name)},files:[${rows.join(",")}],documents:[${documents.map(carried).join(",")}]}`;
+ });
+@@ -85,9 +85,19 @@ const build = Effect.gen(function* () {
+       }));
+     },
+   };
++  // PROBE C. The compiler gets the generated code in place of the author's file.
++  const generating: Plugin = {
++    name: "generated-programs",
++    setup(plugin) {
++      plugin.onLoad({ filter: /\.fab\.ts$/ }, ({ path: file }) => {
++        const contents = made.get(file);
++        return contents === undefined ? undefined : { contents, loader: "ts" };
++      });
++    },
++  };
+   const result = compile({
+     absWorkingDir: root,
+-    plugins: [plugin, holding],
++    plugins: [plugin, holding, generating],
+     entryPoints: [path.resolve(values.entry)],
+     outfile,
+     platform: "node",
+diff --git a/kalfa/os/src/build-pack.ts b/kalfa/os/src/build-pack.ts
+index ae4b1e0..db11593 100644
+--- a/kalfa/os/src/build-pack.ts
++++ b/kalfa/os/src/build-pack.ts
+@@ -14,8 +14,6 @@ interface Native {
+   readonly path: string;
+   readonly version: ProgramVersion;
+   readonly load: Effect.Effect<unknown, PackRefused>;
+-  /** PROBE B. What the build proved of this program's source. */
+-  readonly proof?: { readonly handlers: ReadonlyArray<string> } | undefined;
+ }
+ type File =
+   | Native
+@@ -71,10 +69,7 @@ export const native = Effect.fnUntraced(function* (
+   );
+   if (description.name !== name) return yield* mismatch();
+   const program = yield* Effect.fromResult(
+-    Program.bind(
+-      { declaration, implementation },
+-      { name: path, receipt: file.proof && Program.receipt(file.proof.handlers) },
+-    ),
++    Program.bind({ declaration, implementation }, { name: path }),
+   ).pipe(Effect.mapError(mismatch));
+   const selected = yield* Effect.cached(
+     Effect.gen(function* () {
+diff --git a/kalfa/program/prototype/setup-probe-b/check.ts b/kalfa/program/prototype/setup-probe-b/check.ts
+index e7960d4..52f8593 100644
+--- a/kalfa/program/prototype/setup-probe-b/check.ts
++++ b/kalfa/program/prototype/setup-probe-b/check.ts
+@@ -35,6 +35,8 @@ export interface Checked {
+   readonly _tag: "checked";
+   readonly entry: string;
+   readonly handlers: ReadonlyArray<string>;
++  /** PROBE C. Where the setup stands in the author's text, for the generator. */
++  readonly setup: readonly [from: number, to: number];
+   readonly files: Readonly<Record<string, string>>;
+ }
+ /** Today's form: the handlers are a plain object, so `Program.bind` checks the loaded functions themselves. */
+@@ -60,6 +62,7 @@ const quoted = (names: Iterable<string>) => [...names].map((name) => `"${name}"`
+ 
+ export class Checker {
+   private readonly api: API;
++  private at: readonly [from: number, to: number] = [0, 0];
+   /** The text the compiler was given for each file of the author's, read once. The answer is about these bytes and no others. */
+   private readonly given = new Map<string, { readonly text: string; readonly hash: string }>();
+   private project!: Project;
+@@ -150,6 +153,7 @@ export class Checker {
+         _tag: "checked",
+         entry: file,
+         handlers,
++        setup: this.at,
+         files: Object.fromEntries([...files].map((name) => [name, this.hashOf(name)])),
+       };
+     } catch (error) {
+@@ -285,6 +289,7 @@ export class Checker {
+ 
+     const setup = this.setup(given, files);
+     if (!setup) return undefined;
++    this.at = [given.getStart(source), given.end];
+ 
+     const root = this.root(declared.node.name as Expression, files);
+     const declaration = root && this.constant(root, target, files);
+diff --git a/kalfa/program/src/Program.ts b/kalfa/program/src/Program.ts
+index a33df1c..22329d3 100644
+--- a/kalfa/program/src/Program.ts
++++ b/kalfa/program/src/Program.ts
+@@ -156,7 +156,7 @@ export { refusal } from "./internal/schemas.ts";
+ export { Service } from "effect/Context";
+ export { Follow, FollowReply, FollowRequest } from "./internal/observation.ts";
+ export { type Effect, gen } from "effect/Effect";
+-export { implement, type Implementation, receipt, type Setup } from "./internal/implementation.ts";
++export { implement, type Implementation, type Setup } from "./internal/implementation.ts";
+ export { RoomWords, say, sayWait, waitsFrom, wordsFrom } from "./internal/words.ts";
+ export { DeliveryId, type Delivery, deliver, Metadata, Step } from "./Step.ts";
+ 
+@@ -369,15 +369,15 @@ export const bind: {
+   ): Bound<D, S, D["name"]>;
+   <const D extends Declaration, const S extends Setup<D>, const Name extends string>(
+     entry: Pair<D, S>,
+-    options: { readonly name: Name; readonly receipt?: object | undefined },
++    options: { readonly name: Name },
+   ): Bound<D, S, Name>;
+   <const D extends Declaration, const S extends Setup<D>, const Name extends string>(
+     entry: Pair<D, S>,
+     options: { readonly name: Name } | undefined,
+   ): Bound<D, S, D["name"] | Name>;
+-} = (entry: unknown, options?: { readonly name: string; readonly receipt?: object | undefined }): any =>
+-  Result.map(partsFrom(entry, options?.receipt), (parts) =>
+-    build(options?.name === undefined ? parts : { ...parts, name: options.name }),
++} = (entry: unknown, options?: { readonly name: string }): any =>
++  Result.map(partsFrom(entry), (parts) =>
++    build(options === undefined ? parts : { ...parts, name: options.name }),
+   );
+ 
+ /** The qualified registration and original declaration of a bound executable. */
+diff --git a/kalfa/program/src/internal/implementation.ts b/kalfa/program/src/internal/implementation.ts
+index 2adde8c..71a48f5 100644
+--- a/kalfa/program/src/internal/implementation.ts
++++ b/kalfa/program/src/internal/implementation.ts
+@@ -117,17 +117,6 @@ export type Rest<D extends Declaration> = Setup<D> extends infer S
+     : never
+   : never;
+ 
+-const receipts = new WeakMap<object, ReadonlyArray<string>>();
+-/**
+- * PROBE B. Says that the build checked the table of the module just loaded, and which handlers it has. Whoever calls this vouches for the
+- * loaded code: nothing here can see into a setup.
+- */
+-export const receipt = (names: ReadonlyArray<string>): object => {
+-  const made = Object.freeze({});
+-  receipts.set(made, [...names]);
+-  return made;
+-};
+-
+ declare const ImplementationTypeId: unique symbol;
+ 
+ /** The opaque handlers for one exact declaration. */
+@@ -178,6 +167,16 @@ export const implement: {
+     });
+     return implementation;
+   }
++  // PROBE C. The generated form: a visible table, and the author's setup beside it. The table is kept as today's is.
++  const inner = own(setup, "setup");
++  if (Effect.isEffect(inner)) {
++    implementations.set(implementation, {
++      declaration,
++      setup: { ...snapshot(rest), inputs: snapshot(own(setup, "inputs")) },
++      deferred: inner as Effect.Effect<unknown, never, unknown>,
++    });
++    return implementation;
++  }
+   const saved = snapshot(setup);
+   implementations.set(implementation, {
+     declaration,
+@@ -214,10 +213,7 @@ const wrongIn = (spec: Fields, names: ReadonlyArray<PropertyKey>, handler?: (n:
+   return undefined;
+ };
+ 
+-export const partsFrom = (
+-  entry: unknown,
+-  given?: object,
+-): Result.Result<Parts, InvalidProgram> => {
++export const partsFrom = (entry: unknown): Result.Result<Parts, InvalidProgram> => {
+   const declaration = own(entry, "declaration");
+   const implementation = own(entry, "implementation");
+   const found =
+@@ -232,17 +228,9 @@ export const partsFrom = (
+   if (Result.isFailure(checked)) return Result.fail(checked.failure);
+   const { declaration: spec, needs } = checked.success;
+ 
+-  // PROBE B. Setup is not run here, so its table cannot be looked at. The receipt of the source check stands in for it.
++  // PROBE C. Setup is not run here. Each visible handler gets what setup made for its life as its second argument.
+   const { deferred } = found;
+   const lives = new WeakMap<object, Readonly<Record<PropertyKey, unknown>>>();
+-  if (deferred) {
+-    // PROBE: `PROBE_TRUST` lets the old tests bind with no receipt, to compare what happens after the bind. No scored case uses it.
+-    const trusted = globalThis.process?.env["PROBE_TRUST"] ? Object.keys(spec.inputs) : undefined;
+-    const names = given ? receipts.get(given) : trusted;
+-    if (!names) return Result.fail(invalid("handler", "setup"));
+-    const wrong = wrongIn(spec.inputs, names);
+-    if (wrong) return Result.fail(wrong);
+-  }
+   const setup =
+     deferred &&
+     Effect.fnUntraced(function* (life: object) {
+@@ -255,14 +243,8 @@ export const partsFrom = (
+       lives.set(life, table.handlers);
+     });
+ 
+-  const inputs = deferred
+-    ? Object.fromEntries(
+-        Object.keys(spec.inputs).map((name) => [
+-          name,
+-          (data: unknown, life: object) => (lives.get(life)![name] as Handler)(data, life),
+-        ]),
+-      )
+-    : own(found.setup, "inputs");
++  // PROBE C. No receipt: from here on this is today's check, line for line, on the loaded table itself.
++  const inputs = own(found.setup, "inputs");
+   if (typeof inputs !== "object" || inputs === null)
+     return Result.fail(invalid("handler", "inputs"));
+   const handlers = new Map<string, Handler>();
+@@ -331,7 +313,7 @@ export const partsFrom = (
+             const { _tag, data } = message as Cases<Fields>;
+             return onTimeout !== undefined && _tag === "timeout"
+               ? onTimeout(message, given)
+-              : handlers.get(_tag)!(data, given);
++              : handlers.get(_tag)!(data, deferred ? lives.get(given)! : given);
+           },
+     output: outputs === undefined ? undefined : (output as Body),
+     outputs,
