@@ -21,7 +21,7 @@ let runs = 0;
 const CounterLive = Counter.toLayer(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    yield* sql`CREATE TABLE IF NOT EXISTS totals (id TEXT PRIMARY KEY, total INTEGER NOT NULL)`;
+    yield* sql`CREATE TABLE IF NOT EXISTS totals (id TEXT PRIMARY KEY, total INTEGER NOT NULL)`.pipe(Effect.orDie);
     const read = sql<{ total: number }>`SELECT total FROM totals WHERE id = 'x'`.pipe(
       Effect.map((rows) => rows[0]?.total ?? 0),
       Effect.orDie,
