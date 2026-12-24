@@ -165,3 +165,36 @@ it.effect("T6: the same message twice under one id is handled once and answers t
     expect((yield* saidBy(notes)).length).toBe(2);
   }).pipe(Effect.scoped),
 );
+
+it.effect("probe: a library may use withTransaction inside a step: it is a savepoint, and only its part rolls back", () =>
+  Effect.gen(function* () {
+    const Try = Program.make("try", {
+      inputs: {
+        attempt: Program.input(Nothing, function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* Cell.set(a, 1);
+          yield* sql
+            .withTransaction(Effect.andThen(Cell.set(b, 1), Effect.fail("inner")))
+            .pipe(Effect.catch(() => Effect.void));
+          yield* say(Ping, {});
+        }),
+      },
+    });
+    const probe = yield* Process.open(Try, { filename: tempFile("savepoint") });
+    yield* probe.send({ id: "1", input: "attempt", payload: {} });
+    expect(yield* probe.query(Effect.all([Cell.get(a), Cell.get(b)]))).toEqual([1, 0]);
+    expect((yield* saidBy(probe)).length).toBe(1);
+  }).pipe(Effect.scoped),
+);
+
+it.live("fact: time to open a process and to handle 1,000 inputs on this box", () =>
+  Effect.gen(function* () {
+    const t0 = performance.now();
+    const notes = yield* Process.open(Notes, { filename: tempFile("speed") });
+    const t1 = performance.now();
+    for (let i = 0; i < 1000; i++) yield* notes.send({ id: `m${i}`, input: "save", payload: { text: `note ${i}` } });
+    const t2 = performance.now();
+    console.log(`open: ${(t1 - t0).toFixed(1)} ms, 1000 saves: ${(t2 - t1).toFixed(0)} ms`);
+    expect((yield* saidBy(notes)).length).toBe(1000);
+  }).pipe(Effect.scoped),
+);
