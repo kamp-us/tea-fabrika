@@ -1762,9 +1762,10 @@ it.live(
       Effect.gen(function* () {
         yield* besides(
           [
+            // A commit starts git's own clean-up. A newer git lets it go on by itself, and it takes a file away while `cp` copies.
             [
               "refs in another repository, which git reads there",
-              `${TWO} cp -R .git "$ROOT/common"; git --git-dir="$ROOT/common" branch side; echo "$ROOT/common" > .git/commondir; git show-ref -q --verify refs/heads/side`,
+              `export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false; ${TWO} cp -R .git "$ROOT/common"; git --git-dir="$ROOT/common" branch side; echo "$ROOT/common" > .git/commondir; git show-ref -q --verify refs/heads/side`,
             ],
             ["a commondir that leads nowhere", `${TWO} ln -s nowhere .git/commondir`],
             ["a folder named reftable", `${TWO} mkdir .git/reftable`],
