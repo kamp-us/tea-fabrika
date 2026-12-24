@@ -11,7 +11,10 @@ import { leftOpen } from "./DeliveryFacts.ts";
  * holds up no other.
  */
 export const settleEnded = Effect.gen(function* () {
-  const all = yield* Ledger.use((log) => log.transaction((tx, prefix) => leftOpen(tx, prefix)));
+  const { all, unread } = yield* Ledger.use((log) =>
+    log.transaction((tx, prefix) => leftOpen(tx, prefix)),
+  );
+  if (unread > 0) yield* Effect.logWarning("deliveries left out, a row does not read", unread);
   for (const { at, change, commit, ...rest } of all)
     yield* known(at, commit).pipe(
       Effect.flatMap((run) => settleOne(run, change, rest)),

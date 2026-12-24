@@ -130,7 +130,7 @@ function describe(
   isEnded: boolean,
 ) {
   const details: string[] = [];
-  const told = new Set<string>();
+  const queue = [];
   for (const risk of outside) {
     if (!readable(risk.room)) continue;
     if (risk._tag === "turn")
@@ -146,14 +146,10 @@ function describe(
     else if (risk._tag === "handoff") {
       const text = "Admitted work may continue.";
       if (!details.includes(text)) details.push(text);
-    } else if (risk._tag === "queue") {
-      const lines = queueLines(risk, action, isEnded);
-      const text = lines.join(" ");
-      if (!told.has(text)) details.push(...lines);
-      told.add(text);
-    } else details.push(risk.change + " · " + risk.head + " · " + risk.state);
+    } else if (risk._tag === "queue") queue.push(risk);
+    else details.push(risk.change + " · " + risk.head + " · " + risk.state);
   }
-  return details;
+  return [...details, ...queueLines(queue, action, isEnded)];
 }
 type Id = typeof Process.Id.Type;
 export type State = Result.Result.Success<ReturnType<typeof access>>;

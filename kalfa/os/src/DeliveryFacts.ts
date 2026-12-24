@@ -1,8 +1,8 @@
 /** What the saved rows of the deliveries say of their place in a code host's queue. It asks no host. */
 import type { ChangeRequest } from "@kalfa/codehost";
 import type { CommitId } from "@kalfa/git/CommitId";
-import type { Prefix, Revision, Transaction } from "@kalfa/ledger";
-import type { Process } from "@kalfa/program";
+import type { Entry, Prefix, Revision, Transaction } from "@kalfa/ledger";
+import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Option, Order, Result, Schema } from "effect";
 
@@ -10,6 +10,7 @@ import { standingOf } from "./Bindings.ts";
 import { Row, stream } from "./DeliveryLedger.ts";
 import type { Choice, Outside } from "./Job.ts";
 import { kept } from "./Kept.ts";
+import { mayMerge, states } from "./QueueLines.ts";
 import { strict } from "./TreeLedger.ts";
 
 type Reads = Pick<Transaction, "read" | "head" | "get">;
@@ -32,10 +33,14 @@ interface History {
   unknown?: Revision;
   /** When the host said that it added the entry. No later try takes that back. */
   queued?: Revision;
-  /** The entries it follows and did not make, the newest last, each with its row. */
+  /** The entries it followed and did not make, each with its row. */
   readonly saw: Map<string, Revision>;
+  /** The one of them that may still wait. A change has one entry at a time, so its own entry or a newer one ends it. */
+  follows?: string;
+  /** It has a row that does not read. `maker`: that row may be its request, so nobody knows which entry it made. */
+  broken?: { readonly maker: boolean };
   leaving?: Saved<"leaving">;
-  left?: Saved<"left">;
+  left?: Saved<"left"> & { readonly position: number };
   landed?: Saved<"landed">;
 }
 interface Queue {
@@ -47,15 +52,32 @@ interface Queue {
   readonly makers: Map<string, History>;
   /** What the saved stops take out, each with the row that says so. */
   readonly owed: Map<string, Revision>;
+  /** Where in the Ledger a person ended each job. */
+  readonly ended: Map<Id, number>;
+  /** The rows that do not even say whose they are. */
+  readonly lost: { count: number };
 }
 
-const decode = Schema.decodeUnknownSync(Row, strict);
-const owes = Schema.decodeUnknownSync(
-  Schema.Struct({ withdraw: Schema.Array(Schema.NonEmptyString) }),
+const decode = Schema.decodeUnknownResult(Row, strict);
+const Owner = Schema.Struct({
+  project: Row.cases.left.fields.project,
+  repository: Row.cases.left.fields.repository,
+  name: Row.cases.left.fields.name,
+  id: Row.cases.left.fields.id,
+  request: Row.cases.left.fields.request,
+});
+const ownerOf = Schema.decodeUnknownOption(Owner);
+const isTag = Schema.is(Schema.Literals(["found", "answered", "saw", "leaving", "left", "landed"]));
+const Job = Schema.Struct({ id: Process.Id });
+const endingOf = Schema.decodeUnknownSync(
+  Schema.Struct({
+    withdraw: Schema.Array(Schema.NonEmptyString),
+    choice: Schema.Struct({ target: Job, owned: Schema.Array(Job) }),
+  }),
 );
 
 /** Adds one row to what is known of its delivery. */
-function take(one: History, row: Row, revision: Revision) {
+function take(one: History, row: Row, { revision, position }: Entry) {
   if ("change" in row) one.change = row.change;
   if (row._tag === "asked") {
     one.commit = row.commit;
@@ -65,15 +87,19 @@ function take(one: History, row: Row, revision: Revision) {
   } else if (row._tag === "answered") {
     for (const nth of one.open)
       if (nth === row.try || (row.earlier && nth < row.try)) one.open.delete(nth);
-    if (row.said === "QueueEntry") one.queued ??= revision;
+    if (row.said === "QueueEntry") {
+      one.queued ??= revision;
+      delete one.follows;
+    }
     if (one.open.size === 0) delete one.unknown;
   } else if (row._tag === "saw") {
     // An older row does not say which commit waits there, so it gives no fact.
     if (!row.commit) return;
     one.commit = row.commit;
     one.saw.set(row.entry, revision);
+    one.follows = row.entry;
   } else if (row._tag === "leaving") one.leaving = { ...row, revision };
-  else if (row._tag === "left") one.left = { ...row, revision };
+  else if (row._tag === "left") one.left = { ...row, revision, position };
   else if (row._tag === "landed") one.landed = { ...row, revision };
 }
 
@@ -83,78 +109,99 @@ const queues = kept<Queue>(() => ({
   byJob: new Map(),
   makers: new Map(),
   owed: new Map(),
+  ended: new Map(),
+  lost: { count: 0 },
 }));
-/** Every saved delivery, and what the saved stops take out. Each row is read once. */
+/** Every saved delivery, and what the saved stops take out. Each row is read once, and one that does not read is noted for its own delivery. */
 const queueOf = (tx: Reads, prefix?: Prefix) =>
-  queues(tx, prefix, "", [stream, "os/endings"], ({ all, open, byJob, makers, owed }, next) => {
-    for (const { body, revision } of next(stream)) {
-      const row = decode(body);
-      const { project, repository, name, id, request } = row;
-      const key = JSON.stringify([project, name, id, request]);
+  queues(tx, prefix, "", [stream, "os/endings"], (queue, next) => {
+    const { all, open, byJob, makers, owed, ended, lost } = queue;
+    for (const entry of next(stream)) {
+      const row = decode(entry.body);
+      const owner = Option.getOrUndefined(ownerOf(entry.body));
+      if (!owner) {
+        lost.count++;
+        continue;
+      }
+      const { id } = owner;
+      const key = JSON.stringify([owner.project, owner.name, id, owner.request]);
       let one = all.get(key);
       if (!one) {
-        one = { at: { project, repository, name, id, request }, open: new Set(), saw: new Map() };
+        one = { at: owner, open: new Set(), saw: new Map() };
         all.set(key, one);
         open.add(one);
         byJob.set(id, [...(byJob.get(id) ?? []), one]);
       }
-      take(one, row, revision);
+      if (Result.isSuccess(row)) take(one, row.success, entry);
+      else one.broken = { maker: one.broken?.maker || !isTag(entry.type) };
       if (one.landed || one.left) open.delete(one);
       if (one.own) makers.set(one.own, one);
     }
-    for (const { body, revision } of next("os/endings"))
-      for (const entry of owes(body).withdraw) if (!owed.has(entry)) owed.set(entry, revision);
+    for (const { body, revision, position } of next("os/endings")) {
+      const { withdraw, choice } = endingOf(body);
+      for (const entry of withdraw) if (!owed.has(entry)) owed.set(entry, revision);
+      for (const { id } of [choice.target, ...choice.owned])
+        if (!ended.has(id)) ended.set(id, position);
+    }
   });
 
 /** Where an entry stands, and the row that says so. */
 type Standing = Pick<Fact, "state" | "merged" | "account"> & { readonly at: Revision };
-/** An entry only moves on in this list. The last three are its end: from there it can no longer merge. */
-const states = ["unknown", "queued", "withdrawing", "over", "withdrawn", "merged"] as const;
-const isOver = ({ state }: Standing) => states.indexOf(state) > 2;
+const isOver = ({ state }: Standing) => !mayMerge(state);
 /** The one further on, and of two alike the one that was known first, so that a row which adds nothing changes nothing. */
 const furthest = Order.combine(
   Order.mapInput(Order.Number, ({ state }: Standing) => -states.indexOf(state)),
   Order.mapInput(Order.Number, ({ at }: Standing) => at),
 );
 
-/** What one delivery's own rows say of an entry. Nothing: it is not at the host. */
-function standing(one: History, entry: string, owed: Queue["owed"]): Standing | undefined {
+/** What one delivery's own rows say of an entry. Nothing: they do not say that it is at the host. */
+function standing(one: History, entry: string, { owed, ended }: Queue): Standing | undefined {
   const { landed, left, leaving, queued, saw, unknown } = one;
   if (landed) return { state: "merged", merged: landed.merged, at: landed.revision };
-  if (left) {
+  const isOwn = entry === one.own;
+  // Its own entry is out by then. Of one that it only followed, the end of a job that goes on says nothing. Once the job is over, the
+  // last row waits until nothing of this commit is in the queue.
+  if (left && (isOwn || left.position > (ended.get(one.at.id) ?? Infinity))) {
     const end = leaving?.end;
     if (end?._tag === "withdrawn")
       return { state: "withdrawn", account: end.account, at: left.revision };
-    // Its own entry is out by then. One that it only followed may be in the queue still.
-    const isOut = end?._tag === "stopped" || (end?._tag !== "over" && entry === one.own);
+    const isOut = end?._tag === "stopped" || (end?._tag !== "over" && isOwn);
     return { state: isOut ? "withdrawn" : "over", at: left.revision };
   }
-  // Every request it sent was refused, and it follows no other entry.
-  if (entry === one.own && !queued && !unknown && saw.size === 0) return;
+  // Every request it sent was refused.
+  if (isOwn && !queued && !unknown) return;
   const out = owed.get(entry) ?? (leaving?.out.includes(entry) ? leaving.revision : undefined);
   if (out !== undefined) return { state: "withdrawing", at: out };
-  const waits = entry === one.own ? queued : saw.get(entry);
+  const waits = isOwn ? queued : saw.get(entry);
   if (waits !== undefined) return { state: "queued", at: waits };
   return unknown === undefined ? undefined : { state: "unknown", at: unknown };
 }
 
-/** The entry that a delivery follows: its own unless the host refused it, else the newest that it saw. */
-function entryOf({ own, queued, unknown, leaving, saw }: History, owed: Queue["owed"]) {
-  const isAsked = queued !== undefined || unknown !== undefined;
-  if (own && (isAsked || owed.has(own) || leaving?.out.includes(own))) return own;
-  return [...saw.keys()].at(-1);
-}
+/** The entries of a delivery that may still merge: its own unless the host refused it, and the one that it follows. */
+const entriesOf = ({ own, queued, unknown, follows }: History) => [
+  ...(own !== undefined && (queued !== undefined || unknown !== undefined) ? [own] : []),
+  ...(follows === undefined ? [] : [follows]),
+];
 
 /**
- * The queue entries of some jobs, one fact for each. While the jobs go on, an entry that is over gives none. `asked`: a person ended these jobs
- * after they read these facts, so each of those entries is told of, whatever became of it, and no other.
+ * The queue entries of some jobs, one fact for each entry and each room it is followed from. While the jobs go on, an entry that is over gives none.
+ * It throws when a row that does not read could be about one of these jobs. `asked`: a person ended these jobs after they read these facts. Then
+ * each of those entries is told of, whatever became of it, and what else those deliveries turned out to follow, and no other.
  */
 export function queueFacts(tx: Reads, prefix?: Prefix) {
-  const { byJob, makers, owed } = queueOf(tx, prefix);
+  const queue = queueOf(tx, prefix);
+  const { open, byJob, makers, owed, ended, lost } = queue;
   return (jobs: readonly Choice["target"][], asked?: readonly Outside[]) => {
     const mine = jobs.flatMap(({ id, room }) =>
       room ? (byJob.get(id) ?? []).map((one) => ({ one, room })) : [],
     );
+    /** Whether an entry's maker, or a delivery that may be its maker, has a row that does not read. */
+    const isHidden = (entry: string) => {
+      const maker = makers.get(entry);
+      return maker
+        ? maker.broken !== undefined && open.has(maker)
+        : lost.count > 0 || [...open].some(({ broken }) => broken?.maker);
+    };
     /** Whether a stop of these jobs leaves the entry where it is. */
     const isTheirs = (entry: string) => {
       const maker = makers.get(entry)?.at;
@@ -163,36 +210,52 @@ export function queueFacts(tx: Reads, prefix?: Prefix) {
       const saved = Result.getOrThrow(ProcessLedger.registration(tx, maker.name, maker.id));
       return standingOf(saved, maker.id) !== "gone";
     };
-    const fact = (entry: string, before?: Fact): readonly Fact[] => {
+    const facts = (entry: string, before?: Fact): readonly Fact[] => {
       const followers = mine.filter(({ one }) => one.own === entry || one.saw.has(entry));
       const [first] = followers;
       if (!first?.one.change || !first.one.commit) return [];
       const maker = makers.get(entry);
-      const known = [...followers.map(({ one }) => one), ...(maker ? [maker] : [])];
+      const known = [...new Set([...followers.map(({ one }) => one), ...(maker ? [maker] : [])])];
       const [now] = known
-        .flatMap((one) => Option.toArray(Option.fromUndefinedOr(standing(one, entry, owed))))
+        .flatMap((one) => Option.toArray(Option.fromUndefinedOr(standing(one, entry, queue))))
         .sort(furthest);
-      if (!before && (!now || isOver(now))) return [];
-      const { at, ...rest } = now ?? { state: "over" as const, at: before?.revision };
-      return [
-        {
-          _tag: "queue",
-          id: entry,
-          revision: String(at),
-          room: first.room,
-          change: String(first.one.change),
-          head: first.one.commit,
-          ...rest,
-          ...((before ? before.theirs : isTheirs(entry)) ? { theirs: true } : {}),
-        },
-      ];
+      if (!asked && (!now || isOver(now))) return [];
+      const isBroken = known.some((one) => one.broken && open.has(one)) || isHidden(entry);
+      const { at, ...rest } = now ?? {
+        state: isBroken ? ("unknown" as const) : ("over" as const),
+        at: before?.revision,
+      };
+      // What a stop did not name, it left there.
+      const theirs = asked ? (before ? before.theirs : !owed.has(entry)) : isTheirs(entry);
+      const fact = {
+        _tag: "queue",
+        id: entry,
+        revision: String(at),
+        change: String(first.one.change),
+        head: first.one.commit,
+        ...rest,
+        ...(theirs ? { theirs: true as const } : {}),
+      } as const;
+      return [...new Set(followers.map(({ room }) => room))].map((room) => ({ ...fact, room }));
     };
-    if (asked)
-      return asked.flatMap((before) => (before._tag === "queue" ? fact(before.id, before) : []));
-    const entries = mine
-      .filter(({ one }) => !one.left && !one.landed)
-      .flatMap(({ one }) => entryOf(one, owed) ?? []);
-    return [...new Set(entries)].flatMap((entry) => fact(entry));
+    if (asked) {
+      const before = new Map(
+        asked.flatMap((fact) => (fact._tag === "queue" ? [[fact.id, fact] as const] : [])),
+      );
+      const isLate = ({ left, at }: History) =>
+        !left || left.position > (ended.get(at.id) ?? Infinity);
+      const more = mine
+        .filter(
+          ({ one }) => isLate(one) && [one.own, ...one.saw.keys()].some((e) => e && before.has(e)),
+        )
+        .flatMap(({ one }) => entriesOf(one));
+      return [...new Set([...before.keys(), ...more])].flatMap((e) => facts(e, before.get(e)));
+    }
+    const going = mine.filter(({ one }) => open.has(one));
+    const entries = [...new Set(going.flatMap(({ one }) => entriesOf(one)))];
+    if (lost.count > 0 || going.some(({ one }) => one.broken) || entries.some(isHidden))
+      throw new Error("a delivery row that does not read may be about this job");
+    return entries.flatMap((entry) => facts(entry));
   };
 }
 
@@ -205,13 +268,22 @@ const isGone = (tx: Reads, prefix: Prefix | undefined, { name, id }: History["at
         standingOf(Result.getOrThrow(ProcessLedger.registration(tx, name, id)), id) === "gone";
   }).isGone;
 
-/** Each delivery that followed something into the queue and has no last row, though its job is over. */
+/**
+ * Each delivery that followed something into the queue and has no last row, though its job is over. `unread`: how many deliveries were left out
+ * because one of their rows does not read, and how many rows do not say whose they are.
+ */
 export function leftOpen(tx: Reads, prefix?: Prefix) {
-  const { open, owed } = queueOf(tx, prefix);
-  return [...open].flatMap((one) => {
-    const { at, change, commit, own } = one;
-    if (change === undefined || !commit || !isGone(tx, prefix, at)) return [];
+  const { open, owed, lost } = queueOf(tx, prefix);
+  let unread = lost.count;
+  const all = [...open].flatMap((one) => {
+    const { at, change, commit, own, broken } = one;
+    if (broken) unread++;
+    if (broken || change === undefined || !commit) return [];
+    const isOver = Result.try(() => isGone(tx, prefix, at));
+    if (Result.isFailure(isOver)) unread++;
+    if (!Result.getOrElse(isOver, () => false)) return [];
     const why = one.leaving ? "leaving" : own && owed.has(own) ? "owed" : "look";
-    return [{ at, change, commit, entry: entryOf(one, owed), why } as const];
+    return [{ at, change, commit, entry: entriesOf(one)[0], why } as const];
   });
+  return { all, unread };
 }

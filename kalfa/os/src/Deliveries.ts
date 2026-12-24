@@ -130,12 +130,27 @@ const over = ({ landed, end }: Saved): LookOf<"landed"> | End | Quiet | undefine
     onNone: () => Option.getOrUndefined(end),
     onSome: (commit) => ({ _tag: "landed", commit }),
   });
-/** Saves the last row of a delivery and answers its end. The first one saved stands, so a look that was slower answers that. */
-const settle = (run: Known, row: Extract<Row, { readonly _tag: "landed" | "left" }>) =>
+/** Whether its job is over for good. */
+const isGone = (tx: Transaction, { b: { name, id } }: Known) =>
+  Result.map(
+    Result.mapError(ProcessLedger.registration(tx, name, id), wait),
+    (now) => standingOf(now, id) === "gone",
+  );
+/**
+ * Saves the last row of a delivery and answers its end. The first one saved stands, so a look that was slower answers that. `isLast`: a round over
+ * the ended jobs saves it. A look of the job itself that is slower than the job leaves the end to those rounds, which wait for more than it does.
+ */
+const settle = (
+  run: Known,
+  row: Extract<Row, { readonly _tag: "landed" | "left" }>,
+  isLast = false,
+) =>
   step((tx) =>
     Result.gen(function* () {
       const first = over(yield* saved(tx, run.owner));
       if (first) return first;
+      if (row._tag === "left" && !isLast && (yield* isGone(tx, run)))
+        return yield* Result.fail(denied());
       yield* append(tx, run.owner, row);
       return over(yield* saved(tx, run.owner));
     }),
@@ -485,9 +500,7 @@ const leave = (run: Run, before: Saved, { end, rival }: Ending) =>
       const { landed, leaving, tries } = yield* saved(tx, run.owner);
       if (Option.isSome(landed) || Option.isSome(leaving)) return;
       // Its job ended since this look began. From then on only a stop may take its entry out.
-      const { name, id } = run.b;
-      const now = yield* Result.mapError(ProcessLedger.registration(tx, name, id), wait);
-      if (standingOf(now, id) === "gone") return yield* Result.fail(denied());
+      if (yield* isGone(tx, run)) return yield* Result.fail(denied());
       const maker = rival && (yield* makerOf(tx, run, rival));
       if (tries !== before.tries || (maker && (maker === "unsure" || endOf[maker] !== end._tag)))
         return yield* Result.fail(new Pending({}));
@@ -534,7 +547,7 @@ const finish = Effect.fnUntraced(function* (run: Known, isLast = false) {
     if (isLast && Option.exists(waits, ({ request }) => !out.includes(request))) return uncertain;
     // Whoever queued it. `now` saw the end before this read, so after a no no merge of the asked commit can begin and land.
     if (yield* hosts.begun(change, ask.commit)) return uncertain;
-    return (yield* settle(run, { _tag: "left", ...rowOf(run) })) ?? uncertain;
+    return (yield* settle(run, { _tag: "left", ...rowOf(run) }, isLast)) ?? uncertain;
   });
   const rest = yield* settled;
   if ("_tag" in rest) return rest;
