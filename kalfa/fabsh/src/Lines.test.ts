@@ -33,6 +33,11 @@ const pieces = [
   "\u{1f1f9}\u{1f1f7}",
   "\u3164",
   "\u1100\u1161\u11a8",
+  "हिन्दी ",
+  "க்ஷி",
+  "\u00ad",
+  "☝",
+  "\u2630",
   "\t",
   "\r",
   "\x1b[H",
@@ -116,7 +121,10 @@ const rowsOf = (lines: readonly string[]) => {
   }
   return rows;
 };
-/** Put a row's lines together again. Between two of them the text has a break, a space that is not drawn, or nothing. */
+/**
+ * Put a row's lines together again. Between two of them the text has a break, a space that the full line had no room
+ * for, or nothing. Spaces at the end of a line of the text are not drawn either when they do not fit.
+ */
 const joined = (lines: readonly string[], original: string, columns: number) => {
   // The narrowest windows have no room for spaces behind the bar.
   const bar = columns < 8 ? /^│/u : /^ *│ {2}/u;
@@ -124,8 +132,15 @@ const joined = (lines: readonly string[], original: string, columns: number) => 
   for (const [i, line] of lines.entries()) {
     const words = i ? line.replace(bar, "") : line;
     expect(original.slice(place, place + words.length)).toBe(words);
+    // A line with nothing on it is a blank line of the text, or a part of the spaces before a word.
+    if (i && !words.trim())
+      expect(original[place - 1] === "\n" || /^ +[^ \n]/u.test(original.slice(place))).toBe(true);
     place += words.length;
-    if (i < lines.length - 1 && /[\n ]/u.test(original[place] ?? "")) place++;
+    const spaces = /^ +(?=\n|$)/u.exec(original.slice(place))?.[0] ?? "";
+    const dropped = spaces || (i < lines.length - 1 && original[place] === " " ? " " : "");
+    if (dropped && /^[ -~│]*$/u.test(line)) expect(line).toHaveLength(columns);
+    place += dropped.length;
+    if (i < lines.length - 1 && original[place] === "\n") place++;
   }
   expect(original.slice(place)).toBe("");
 };
@@ -202,12 +217,12 @@ it.effect.prop(
       expect(other).toMatch(/^21:19 {2}noor .*approved$/u);
       const room = columns - ada;
       const rows = Array.from({ length: 17 }, (_, i) => {
-        // From 8 cells before the end of a line to 8 after it.
+        // Lengths around the end of a line.
         const cells = line * room + i - 8;
         const each = cellsOf(padding, counted);
         const pad = padding.repeat(each ? Math.floor(cells / each) : cells);
         const text = (pad + " ".repeat(each ? cells % each : 0) + other).repeat(2);
-        return row("row" + i, "talk", "short", [text, other, "[0m" + other].join("\n"));
+        return row("row" + i, "talk", "short", text + "\n" + other);
       });
       const s = yield* show(rows, how, { size: { columns, rows: 20 } });
       const starts = s.screen
@@ -241,6 +256,109 @@ it.effect.prop(
       const sign = signs[kind] ?? "·";
       const gap = " ".repeat(Math.max(2, 9 - cellsOf(people)));
       joined(lines!, clock + "  " + people + gap + sign + "  " + words, columns);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+const scripts = [
+  "यह किताब बहुत अच्छी है और मुझे हिन्दी में लिखना पसंद है क्योंकि यह मेरी भाषा है। ",
+  "நான் தமிழில் எழுத விரும்புகிறேன் ஏனெனில் இது என் மொழி. ",
+  "আমি বাংলায় লিখতে ভালোবাসি কারণ এটি আমার ভাষা। ",
+  "ฉันชอบเขียนภาษาไทยเพราะเป็นภาษาของฉันและที่นี่ก็มีน้ำ ",
+  "أُحِبُّ الكِتابَةَ بِاللُّغَةِ العَرَبِيَّةِ لِأَنَّها لُغَتي. ",
+  "ok ☝ ✌ ⛹ yes ",
+  "a " + family + " and " + family + " ",
+  "co\u00adop\u00ader\u00ada\u00adtion ",
+  "Cafe\u0301 Vie\u0323\u0302t ",
+] as const;
+// Plant: count a mark as no cell.
+it.effect.prop(
+  "ML12 ordinary lines of other scripts are whole on the screen, however many cells their marks take",
+  { script: from(...scripts), times: integer(1, 6), columns: integer(30, 120), how: drawings },
+  ({ script, times, columns, how }) =>
+    Effect.gen(function* () {
+      const text = script.repeat(times).trimEnd();
+      const s = yield* show([row("only", "talk", "short", text)], how, {
+        size: { columns, rows: 20 },
+      });
+      const [lines] = rowsOf(s.screen.log());
+      joined(lines!, clock + "  ada      #  " + text, columns);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: start a line for each space that does not fit; drop one of them alone.
+it.effect.prop(
+  "ML13 spaces at the end of a line of the text never add a blank line",
+  {
+    columns: integer(26, 120),
+    over: integer(-2, 2),
+    spaces: integer(1, 5),
+    after: from("", "\nnext", "\n\nnext"),
+  },
+  ({ columns, over, spaces, after }) =>
+    Effect.gen(function* () {
+      // A narrow window has more room on its second line than behind the head.
+      const first = "x".repeat(columns - ada + over);
+      const s = yield* show(
+        [row("only", "talk", "short", first + " ".repeat(spaces) + after)],
+        "joined",
+        {
+          size: { columns, rows: 20 },
+        },
+      );
+      const lines = s.screen.log().slice(0, -2);
+      const drawn = lines.map((line, i) => (i ? line.replace(/^ *│/u, "") : line).trim());
+      expect(drawn.slice(over > 0 ? 2 : 1)).toEqual(after.split("\n").slice(1));
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: let a word leave the spaces that its line starts with.
+it.effect.prop(
+  "ML14 the first word of a line stays behind its indentation, in the first line of a text too",
+  { columns: integer(26, 120), indent: integer(1, 6), length: integer(1, 60), later: boolean },
+  ({ columns, indent, length, later }) =>
+    Effect.gen(function* () {
+      const line = " ".repeat(indent) + "w".repeat(length);
+      const s = yield* show([row("only", "talk", "short", (later ? "x\n" : "") + line)], "joined", {
+        size: { columns, rows: 20 },
+      });
+      const drawn = s.screen.log()[later ? 1 : 0]!;
+      const words = later ? drawn.replace(/^ *│ {2}/u, "") : drawn.slice(ada);
+      expect(words).toBe(line.slice(0, words.length));
+      expect(words).toMatch(/^ +w/u);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: print the details without a bar.
+it.effect.prop(
+  "ML15 every line under My requests starts with its bar, the details too",
+  {
+    text,
+    details: Arbitrary.array(text, { minLength: 1, maxLength: 4 }),
+    columns: integer(8, 90),
+    how: drawings,
+  },
+  ({ text, details, columns, how }) =>
+    Effect.gen(function* () {
+      const size = { columns, rows: 60 };
+      const s = yield* open(undefined, { label: "r", size }, {}, undefined, {
+        inspect: () => Effect.succeed([{ id: "one", text: "@job " + text, detail: details }]),
+      });
+      const screen = monitor(size, how);
+      yield* s.send(back, type("m"));
+      let next = 0;
+      // The heading names the list, also in a window that cuts it.
+      const heading = "My requests · all jobs".slice(0, columns - 1);
+      while (!screen.view()[0]?.startsWith(heading)) {
+        yield* s.next;
+        for (; next < s.output.length; next++) screen.write(s.output[next]!);
+      }
+      const lines = screen.view().slice(1, -1);
+      expect(lines.length).toBeGreaterThan(details.length);
+      for (const line of lines) expect(line).toMatch(barred);
     }).pipe(Effect.scoped),
   depth,
 );

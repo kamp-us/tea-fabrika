@@ -9,20 +9,27 @@ const filler = /[\u115f\u1160\u3164\uffa0]/u;
 const nothing = /^[\p{Mark}\p{Default_Ignorable_Code_Point}\u1161-\u11ff]$/u;
 const double =
   /^[\p{Emoji_Presentation}\u1100-\u115e\u2e80-\u303e\u3041-\ua4cf\uac00-\ud7a3\uf900-\ufaff\uff01-\uff60]$/u;
-const alone = (char: string) =>
-  filler.test(char) ? 2 : nothing.test(char) ? 0 : double.test(char) ? 2 : 1;
+// Signs that some terminals draw two cells wide: emoji in their plain form, trigrams, tone marks and old scripts.
+const sometimes =
+  /^[\p{Emoji}\u2630-\u2637\u302e\u302f\ua960-\ua97c\u{17000}-\u{18cd5}\u{1d300}-\u{1d356}]$/u;
+/** The fewest cells that a terminal gives a code point, and the most. */
+const least = (char: string) =>
+  filler.test(char) || nothing.test(char) ? 0 : double.test(char) ? 2 : 1;
+const widest = (char: string) =>
+  filler.test(char) || double.test(char) || (char > "\x7f" && sometimes.test(char)) ? 2 : 1;
 /**
- * How a terminal draws a text, as pieces with the cells each takes. `joined` draws a joined character as one and a
- * filler as nothing. `apart` draws every code point for itself and a filler two cells wide. Real terminals do either.
+ * How a terminal draws a text, as pieces with the cells each takes. `joined` draws a joined character as one, and a
+ * mark or a filler as nothing. `apart` draws every code point for itself, and gives each mark, vowel sign, joiner and
+ * soft hyphen a cell of its own. Real terminals do either, or something between them.
  */
 const drawing = {
   joined: (text: string) =>
     Array.from(new Intl.Segmenter().segment(text), ({ segment }) => {
       const [first = ""] = segment;
       const wide = /[\p{Emoji_Presentation}\ufe0f]/u.test(segment);
-      return { text: segment, width: wide ? 2 : filler.test(first) ? 0 : alone(first) };
+      return { text: segment, width: wide ? 2 : least(first) };
     }),
-  apart: (text: string) => Array.from(text, (char) => ({ text: char, width: alone(char) })),
+  apart: (text: string) => Array.from(text, (char) => ({ text: char, width: widest(char) })),
 };
 export type Drawing = keyof typeof drawing;
 export const cellsOf = (text: string, how: Drawing = "joined") =>
