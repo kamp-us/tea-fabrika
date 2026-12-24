@@ -9,7 +9,7 @@ import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 
 import { NodeServices } from "@effect/platform-node";
-import { make } from "@kalfa/container";
+import { type Containers, make } from "@kalfa/container";
 import { AgentId, Change, HumanId, KeyId, ProjectId, Signed } from "@kalfa/identity";
 import { Ledger } from "@kalfa/ledger";
 import * as SQLite from "@kalfa/ledger/sqlite";
@@ -109,8 +109,10 @@ export interface Given {
   readonly told?: (words: string) => void;
   readonly signIn?: SignIn;
   readonly unpublished?: Mac.Sessions["unpublished"];
-  /** Runs a chat instead of the script, over this image and by this call. The caller brings the call, so this gives no way in. */
-  readonly chat?: { readonly image: string; readonly make: typeof Mac.make };
+  /** Runs a chat instead of the script, with this image in the settings. */
+  readonly chat?: { readonly image: string };
+  /** Puts something of the caller's between this side and the container tool. */
+  readonly over?: (real: Containers) => Containers;
 }
 
 /** One more process of the project's side over this folder. */
@@ -188,7 +190,8 @@ export const side = Effect.fnUntraced(function* (dir: string, given: Given) {
   const failures: Cause.Cause<unknown>[] = [];
   const starts: string[] = [];
 
-  const real = yield* make({ tool: given.tool });
+  const made = yield* make({ tool: given.tool });
+  const real = given.over?.(made) ?? made;
   const containers: typeof real = {
     ...real,
     make: (spec) =>
@@ -240,7 +243,7 @@ export const side = Effect.fnUntraced(function* (dir: string, given: Given) {
         })),
       ),
   });
-  const host = yield* (given.chat?.make ?? Mac.make)(
+  const host = yield* Mac.make(
     seen(book, end),
     {
       lookup: (input) => {

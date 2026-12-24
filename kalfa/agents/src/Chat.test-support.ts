@@ -1,25 +1,51 @@
-/** Test code only: a chat whose image is not the reviewed one, and what the chat image holds, by hand and by its own files. */
+/** Test code only: both ways that start a chat, and what the chat image holds, by hand and by its own files. */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { Effect } from "effect";
 
-import { checkOf } from "./internal/chat.ts";
-import type * as Mac from "./mac.ts";
-import { guard } from "./mac/guard.ts";
-import { joined } from "./mac/joined.ts";
-import { summonsHere } from "./program/host.ts";
+import type { Install } from "./Mac.test-support.ts";
+import * as Mac from "./mac.ts";
 
-/** `Mac.make`, for laws alone: it takes the image with this digest for the reviewed one. */
-export const makeWith = (digest: string): typeof Mac.make =>
-  Effect.fnUntraced(function* (book, host, sessions) {
-    const summons = yield* summonsHere(book);
-    return yield* joined(book, yield* guard(book, host, sessions, checkOf(digest)), summons);
+/** The reviewed image, by hand. In memory any image can have this name. A real container gets a stand-in under it. */
+export const REVIEW =
+  "kalfa-chat:1@sha256:414174f81e7c7b34beec9858997b84740669c3dc19cd198711350c3e2fee4b57";
+
+/** `makeApart` as an installed project uses it, with the project's half beside it. The asker hears what it is told. */
+const makeApart: Install = (book, host, { current, mayUse, ...local }, ...more) =>
+  Effect.gen(function* () {
+    const asked = new Map<string, Mac.Origin>();
+    const side = yield* Mac.projectSide({
+      current: ({ origin, action, reference }) => {
+        if (reference !== null) asked.set(reference, origin);
+        return Effect.map(current(origin, action), ({ senders, owner, payer }) => ({
+          origin,
+          senders,
+          owner,
+          payer,
+        }));
+      },
+      mayUse,
+    });
+    const project: Mac.ProjectSide = {
+      ...side,
+      refuse: ({ reference, why }) =>
+        current(asked.get(reference)!, "state").pipe(
+          Effect.flatMap(({ refuse }) => refuse({ _tag: "separation", why })),
+          Effect.orDie,
+        ),
+    };
+    return yield* Mac.makeApart(book, host, local, project, ...more);
   });
+/** What the package exports to run a chat: in the project's own process, and apart from it as every installed project does. */
+export const ways: Readonly<Record<string, Install>> = {
+  "in the project's process": Mac.make,
+  "in a process apart": makeApart,
+};
 
 /** The person's one line. */
 export const ASKER =
-  "The agent did not start: its image is not the one for a chat, which keeps a login safe.";
+  "The agent did not start: its image is not the one for a chat, which keeps a login safe. Once this project's agents run in that image, it goes on by itself.";
 export const WORK = "/opt/kalfa-chat/work";
 export const ADAPTER = "/opt/claude-agent-acp/0.109.1/node_modules/.bin/claude-agent-acp";
 

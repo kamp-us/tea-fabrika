@@ -565,8 +565,9 @@ it.effect("V9 no command but a list is run again because the service went", () =
           return answers ? reply : down(now);
         });
         yield* Effect.exit(inTime(one.call("open")));
-        // The one stop more is of the guest's end. A container that is made again is another one, so it gets a look too.
-        const most = step === "stop" || step === "inspect stopped" ? 2 : 1;
+        // The one stop more is of the guest's end. A container that this open made again is another one, so it gets its own look.
+        const again = step === "inspect stopped" && w.steps().includes("create container");
+        const most = step === "stop" || again ? 2 : 1;
         expect(w.steps().filter((now) => now === step).length, step).toBeLessThanOrEqual(most);
       }
       const one = yield* setting();

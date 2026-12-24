@@ -20,7 +20,8 @@ import type { Process, Program } from "@kalfa/program";
 import { Effect, type Scope } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
 
-import type { ChatGuest, Check } from "./internal/chat.ts";
+import type { ChatGuest, check } from "./internal/chat.ts";
+import type { guard, guardApart } from "./mac/guard.ts";
 
 type Turns = Parameters<typeof makeTurns>[1];
 type Answers = Effect.Success<ReturnType<typeof make>>;
@@ -99,8 +100,11 @@ it("type: K5 a chat row holds nothing, only the check makes a chat's guest, and 
   expectTypeOf<ChatGuest["start"]>().not.toBeFunction();
   expectTypeOf<keyof Omit<ChatGuest, "start">>().toExtend<symbol>();
   // The check asks nothing of whoever runs it, so there is no service that could hold another value.
-  expectTypeOf<Effect.Services<ReturnType<Check>>>().toEqualTypeOf<never>();
-  expectTypeOf<Parameters<Check>>().toEqualTypeOf<[selected: string]>();
+  expectTypeOf<Effect.Services<ReturnType<typeof check>>>().toEqualTypeOf<never>();
+  // Whoever puts it to use hands it nothing either.
+  expectTypeOf<Parameters<typeof guard>["length"]>().toEqualTypeOf<3>();
+  expectTypeOf<Parameters<typeof guardApart>["length"]>().toEqualTypeOf<4>();
+  expectTypeOf<Parameters<typeof check>>().toEqualTypeOf<[selected: string]>();
 });
 
 it("type: S7 finish says removed or why the home stays, and kept gives what finish takes", () => {

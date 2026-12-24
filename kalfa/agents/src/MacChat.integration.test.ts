@@ -13,7 +13,7 @@ import { make, Spec } from "@kalfa/container";
 import { able, tool } from "@kalfa/container/test/image";
 import { Duration, Effect, Schedule, Scope, Stream } from "effect";
 
-import { ADAPTER, ASKER, makeWith, WORK } from "./Chat.test-support.ts";
+import { ADAPTER, ASKER, REVIEW, WORK } from "./Chat.test-support.ts";
 import {
   buildChanged,
   buildChatOver,
@@ -21,12 +21,11 @@ import {
   MARKS,
   removeImage,
 } from "./ChatImage.test-support.ts";
-import { checkOf } from "./internal/chat.ts";
+import { check } from "./internal/chat.ts";
 import { side } from "./Mac.process.test-support.ts";
 
 const exec = promisify(execFile);
 const law = it.live.runIf(able);
-const digestOf = (image: string) => image.split("@")[1]!;
 const tools = able ? await buildTools("kalfa-agents-chat-tools:1") : "";
 const chat = able ? await buildChatOver("kalfa-agents-chat-test:1", tools) : "";
 const session = { role: "builder", job: "a chat" };
@@ -47,12 +46,23 @@ const desk = Effect.gen(function* () {
   yield* Effect.addFinalizer(() =>
     Effect.forEach(homes.values(), (spec) => Effect.orDie(containers.remove(spec))),
   );
-  /** One process of the project's side. A chat takes the image with `pin` for the reviewed one. */
-  const start = Effect.fnUntraced(function* (image: string, pin?: string) {
+  /**
+   * One process of the project's side, with a script, or with a chat in this image. The chat's settings name the image itself,
+   * or the reviewed one. In that case every container of it is made from this image, as if that were the reviewed build.
+   */
+  const start = Effect.fnUntraced(function* (image: string, chat?: "by its name" | "as reviewed") {
     const now = yield* side(dir, {
       image,
       tool,
-      ...(pin === undefined ? {} : { chat: { image, make: makeWith(pin) } }),
+      ...(chat ? { chat: { image: chat === "as reviewed" ? REVIEW : image } } : {}),
+      over: (real) => {
+        const as = (spec: Spec) => (spec.image === REVIEW ? { ...spec, image } : spec);
+        return {
+          ...real,
+          make: (spec) => real.make(as(spec)),
+          open: (spec) => real.open(as(spec)),
+        };
+      },
     });
     const { name, digest } = now.homeName(session);
     const labels = { "kalfa.session": digest, "kalfa.project": "p1" };
@@ -109,7 +119,7 @@ law(
         const { start, marks } = yield* desk;
         const reference = yield* Effect.scoped(
           Effect.gen(function* () {
-            const now = yield* start(chat, digestOf(chat));
+            const now = yield* start(chat, "as reviewed");
             const reference = yield* now.send(session, "first");
             expect(yield* now.outcome(reference), now.refusals.join()).toBe("ended");
             return reference;
@@ -117,7 +127,7 @@ law(
         );
         yield* Effect.scoped(
           Effect.gen(function* () {
-            const now = yield* start(chat, digestOf(chat));
+            const now = yield* start(chat, "as reviewed");
             yield* now.reopen(session, reference);
             expect(yield* now.prompt(session, "second")).toBe("ended");
             expect(now.refusals).toEqual([]);
@@ -138,8 +148,8 @@ law(
         const tag = "kalfa-agents-chat-again:1";
         yield* Effect.addFinalizer(() => Effect.ignore(Effect.tryPromise(() => removeImage(tag))));
         const again = yield* Effect.promise(() => buildChanged(tag, chat, "LABEL built=again"));
-        expect(digestOf(again)).not.toBe(digestOf(chat));
-        const now = yield* start(again, digestOf(chat));
+        expect(again.split("@")[1]).not.toBe(chat.split("@")[1]);
+        const now = yield* start(again, "by its name");
         yield* refused(now);
         expect(yield* inspected(now.name), "no container was made").toBeUndefined();
       }),
@@ -173,7 +183,7 @@ for (const [n, [what, step]] of WRONG.entries())
             Effect.ignore(Effect.tryPromise(() => removeImage(tag))),
           );
           const image = yield* Effect.promise(() => buildChanged(tag, chat, step));
-          yield* Effect.scoped(Effect.flatMap(start(image, digestOf(image)), refused));
+          yield* Effect.scoped(Effect.flatMap(start(image, "as reviewed"), refused));
           expect(yield* marks).toEqual([]);
         }),
       ),
@@ -186,7 +196,7 @@ law(
     run(
       Effect.gen(function* () {
         const { start, refused, marks } = yield* desk;
-        yield* Effect.scoped(Effect.flatMap(start(tools, digestOf(tools)), refused));
+        yield* Effect.scoped(Effect.flatMap(start(tools, "as reviewed"), refused));
         expect(yield* marks).toEqual([]);
         // Another job in the same image, by a harness of the project's own.
         const other = yield* desk;
@@ -201,7 +211,7 @@ law(
           }),
         );
         // The same job is Claude's own command from now on.
-        const now = yield* other.start(tools, digestOf(tools));
+        const now = yield* other.start(tools, "as reviewed");
         expect((yield* Effect.exit(now.reopen(session, reference)))._tag).toBe("Failure");
         expect(now.refusals).toEqual([ASKER]);
         expect(yield* other.inspected(now.name)).toBe("stopped");
@@ -230,7 +240,7 @@ law(
         yield* containers.make(spec);
         yield* Effect.scoped(
           Effect.gen(function* () {
-            const look = yield* checkOf(digestOf(chat))(chat);
+            const look = yield* check(REVIEW);
             const ready = yield* look(yield* containers.open(spec));
             // Behind our back.
             for (const word of ["stop", "start"])
@@ -244,7 +254,7 @@ law(
         // The same without the restart, so the silence above was the restart's.
         yield* Effect.scoped(
           Effect.gen(function* () {
-            const look = yield* checkOf(digestOf(chat))(chat);
+            const look = yield* check(REVIEW);
             const ready = yield* look(yield* containers.open(spec));
             const { input, output } = yield* ready.start;
             const ask = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" }) + "\n";
