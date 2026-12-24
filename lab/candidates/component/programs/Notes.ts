@@ -32,7 +32,7 @@ export const Plain = Component.define({
       return $.evolve({ ids, notes: (all) => [...all, note] }).emit(Events.saved({ note }))
     },
     find: ($, { text }) =>
-      $.emit(Events.found({ text, notes: $.model.notes.filter((note) => !note.archived && note.text.includes(text)) })),
+      $.emit(Events.found({ text, notes: $.model.notes.filter((note) => !note.archived && note.text.toLowerCase().includes(text.toLowerCase())) })),
     archive: ($, { id }) => {
       const note = $.model.notes.find((each) => each.id === id && !each.archived)
       if (note === undefined) return $.emit(Events.missing({ id }))

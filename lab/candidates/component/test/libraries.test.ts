@@ -42,3 +42,32 @@ it("two libraries, or a library and a program, that pick one name are refused wh
   expect(() => Other(Plain)).toThrow('"Notes" already has "notes" in its Model')
   expect(() => Undo.of(Undo.of(Plain))).toThrow('"Notes" already has "undo" in its Model')
 })
+
+it.effect("one library twice: two limits, and each keeps its own count", () => Effect.gen(function*() {
+  const minute = { max: 1, per: "1 minute" } as const
+  const Notes = RateLimit.of(RateLimit.of(Plain, "save", minute), "find", minute)
+  yield* life(new Map(), Effect.gen(function*() {
+    const notes = yield* Process.make(Notes, { id: "n" })
+    const find = Message.find({ text: "" })
+    const said = yield* Effect.forEach([save("one"), find, save("two"), find], (message) => notes.send(message))
+    expect(said.map(([event]) => event!._tag)).toEqual(["saved", "found", "limited", "limited"])
+  }))
+  expect(() => RateLimit.of(RateLimit.of(Plain, "save", minute), "save", minute)).toThrow('already has "limit/save"')
+}))
+
+it.effect("the order of wrapping changes what a library sees, never which state is whose", () => Effect.gen(function*() {
+  const store: Journal.MemoryStore = new Map()
+  yield* life(store, Effect.gen(function*() {
+    const notes = yield* Process.make(Audit.of(Undo.of(Plain)), { id: "n" })
+    yield* notes.send(save("one"))
+    yield* notes.send(Undo.Message.undo())
+    expect((yield* notes.model).trail.map((line) => line.took)).toEqual(["save", "undo"])
+  }))
+  yield* life(store, Effect.gen(function*() {
+    // The other way round on the same data. The trail and the history are both found, and an audit inside does not see an undo.
+    const notes = yield* Process.make(Undo.of(Audit.of(Plain)), { id: "n" })
+    yield* notes.send(Undo.Message.redo())
+    expect((yield* notes.model).notes.length).toBe(1)
+    expect((yield* notes.model).trail.map((line) => line.took)).toEqual(["save", "undo"])
+  }))
+}))
