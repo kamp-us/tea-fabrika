@@ -5,7 +5,7 @@
 import { Cause, Duration, Effect, Exit, Fiber, JsonPatch, Schedule, Schema, Scope, Semaphore, Stream } from "effect";
 import { Journal, State, Step, type Store } from "../state/index.ts";
 import * as Command from "./Command.ts";
-import type * as Program from "./Program.ts";
+import * as Program from "./Program.ts";
 
 export class InvalidInput extends Schema.TaggedError<InvalidInput>()("InvalidInput", { input: Schema.String, message: Schema.String }) {}
 /** This id was used before, for another message. */
@@ -102,10 +102,11 @@ export const make = Effect.fnUntraced(function* <P extends Program.Any, Names ex
   const context = yield* Effect.context<Needs>();
   const scope = yield* Scope.Scope;
   const tags = new Map(program.events.map((event) => [tagOf(event), event] as const));
-  const today = new Map(Object.entries(program.renamedEvents).flatMap(([name, old]) => old.map((each) => [each, name] as const)));
+  const today = new Map(Object.entries(program.renamedEvents));
   const journal: Journal.Journal<any> = yield* Journal.open(id, {
     states: [...implementation.states, Command.pending, heard],
     retired: implementation.retired,
+    renamed: Program.renamedStates(implementation.states, commands, implementation.renamed),
     settings,
   });
 
@@ -149,6 +150,7 @@ export const make = Effect.fnUntraced(function* <P extends Program.Any, Names ex
   });
 
   // Outside work: every request that waits is run here, and its answer becomes a step.
+  const commandOf = (name: string) => commands.get(name) ?? commands.get(implementation.renamed[name] ?? "");
   const queues = new Map<string, Semaphore.Semaphore>();
   const insist = <A>(what: string, effect: Effect.Effect<A, unknown>) =>
     effect.pipe(
@@ -158,7 +160,7 @@ export const make = Effect.fnUntraced(function* <P extends Program.Any, Names ex
       Effect.catchCause((cause) => Effect.logError(`process "${id}": ${what}, and the process has stopped`, cause)),
     );
   const perform = Effect.fnUntraced(function* (request: string, asked: NonNullable<ReturnType<typeof Command.pending>["~value"]> extends (_: infer A) => any ? Exclude<A, undefined> : never) {
-    const command = commands.get(asked.command)!;
+    const command = commandOf(asked.command)!;
     const cell = Command.pending(request);
     const payload = yield* Effect.orDie(decode(command.payload, asked.payload));
     let answer = asked.answer;
@@ -210,7 +212,7 @@ export const make = Effect.fnUntraced(function* <P extends Program.Any, Names ex
     for (const [request, fiber] of running) if (!waiting.has(request)) yield* Effect.forkIn(Fiber.interrupt(fiber), scope);
     for (const [request, asked] of waiting) {
       if (running.has(request)) continue;
-      const command = commands.get(asked.command);
+      const command = commandOf(asked.command);
       if (command === undefined) continue;
       let queue = queues.get(command.name);
       if (queue === undefined) queues.set(command.name, (queue = Semaphore.makeUnsafe(1)));
@@ -224,10 +226,10 @@ export const make = Effect.fnUntraced(function* <P extends Program.Any, Names ex
   for (const [request, asked] of yield* waitingNow) {
     const refuse = (reason: "unknown" | "unreadable", message: string) => new Journal.Refused({ journal: id, name: asked.command, reason, message });
     if (implementation.retired.includes(asked.command)) yield* journal.step(State.remove(Command.pending(request)));
-    else if (!commands.has(asked.command))
-      return yield* refuse("unknown", `process "${id}" waits for the command "${asked.command}", and this code does not have it. Is it gone on purpose? List it as \`retired\`.`);
+    else if (commandOf(asked.command) === undefined)
+      return yield* refuse("unknown", `process "${id}" waits for the command "${asked.command}", and this code does not have it. Was it renamed? Say \`renamed: { "${asked.command}": "<its new name>" }\`. Is it gone on purpose? List it as \`retired\`.`);
     else
-      yield* Effect.mapError(decode(commands.get(asked.command)!.payload, asked.payload), (error) =>
+      yield* Effect.mapError(decode(commandOf(asked.command)!.payload, asked.payload), (error) =>
         refuse("unreadable", `process "${id}" asked for "${asked.command}" with a payload this code cannot read: ${error.message}`));
   }
   for (const start of starts)

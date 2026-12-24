@@ -36,7 +36,7 @@ export const make = <From extends Any, To extends Any>(
   Effect.gen(function* () {
     const wires = Object.entries(routes as { readonly [tag: string]: string });
     const known = new Set((from.program as Program.Any).events.map(tagOf));
-    const today = new Map(Object.entries((from.program as Program.Any).renamedEvents).flatMap(([name, old]) => old.map((each) => [each, name] as const)));
+    const today = new Map(Object.entries((from.program as Program.Any).renamedEvents));
     let passed = 0;
     yield* from.journal.refresh;
     const born = from.journal.born();

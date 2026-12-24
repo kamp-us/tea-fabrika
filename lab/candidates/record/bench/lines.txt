@@ -1,6 +1,6 @@
-the state library          661   (State.ts 106, Step.ts 50, Journal.ts 441, Store.ts 44, internal.ts 16, index.ts 4)
+the state library          663   (State.ts 103, Step.ts 50, Journal.ts 446, Store.ts 44, internal.ts 16, index.ts 4)
 the store on SQL            43
-the program library        372   (Program.ts 115, Process.ts 253, index.ts 4)
+the program library        380   (Program.ts 121, Process.ts 255, index.ts 4)
   commands                  95
   connections               64
 Sequence                    12
@@ -11,12 +11,14 @@ Audit                       28
 Notes                       48
 Watch                       48
 Brief                       33
-the kernel in all         1235
+the kernel in all         1245
 
 names the three programs use:
   Command.make             Watch
   Command.request          Watch
+  Connection.make          main
   Every.make               Watch
+  Process.make             main
   Program.implement        Brief, Notes, Watch
   Program.include          Notes
   Program.make             Brief, Notes, Watch
@@ -30,4 +32,4 @@ names the three programs use:
   State.set                Brief, Notes, Watch
   Undo.Protocol            Notes
   Undo.make                Notes
-  16 names
+  18 names

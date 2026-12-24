@@ -68,6 +68,8 @@ export interface Options<S extends ReadonlyArray<State.Source>> {
   readonly states: S;
   /** Saved states that this code no longer has, on purpose. Their data stays where it is. */
   readonly retired?: ReadonlyArray<string> | undefined;
+  /** Saved states that have a new name: `{ old: "new" }`. The value moves along, and so does everything that undo knows. */
+  readonly renamed?: { readonly [old: string]: State.NamesOf<S[number]> } | undefined;
   readonly settings?: Partial<Settings> | undefined;
 }
 export interface Settings {
@@ -142,20 +144,24 @@ const writeRecord = Schema.encodeSync(RecordText);
 const forward = State.make("", { schema: Schema.Json }).annotate(State.ForwardOnly, true).annotations;
 
 /** Every state of a list of sources by name, old names too. It throws when two states want one name. */
-export const declare = (sources: ReadonlyArray<State.Source>, retired: ReadonlyArray<string> = []) => {
+export const declare = (sources: ReadonlyArray<State.Source>, retired: ReadonlyArray<string> = [], renamed: { readonly [old: string]: string } = {}) => {
   const names = new Map<string, State.Declaration>();
   for (const source of sources) {
     for (const state of "states" in source ? source.states : [source]) {
-      for (const name of [state.name, ...state.renamedFrom]) {
-        const other = names.get(name);
-        if (other !== undefined && other !== state) {
-          const taken = other.name === name ? `another state is named "${name}"` : `"${name}" is an old name of the state "${other.name}"`;
-          throw new StateMistake({ state: state.name, message: `state "${state.name}" cannot be used here: ${taken}. Give each state, and each library instance, a name of its own.` });
-        }
-        names.set(name, state);
-      }
+      const other = names.get(state.name);
+      if (other !== undefined && other !== state)
+        throw new StateMistake({ state: state.name, message: `another state is named "${state.name}". Give each state, and each library instance, a name of its own.` });
+      names.set(state.name, state);
     }
   }
+  const olds: Array<readonly [string, State.Declaration]> = [];
+  for (const [old, name] of Object.entries(renamed)) {
+    const state = names.get(name);
+    if (state === undefined) throw new StateMistake({ state: name, message: `"${old}" is renamed to "${name}", and no state is named that.` });
+    if (names.has(old)) throw new StateMistake({ state: old, message: `"${old}" is an old name of the state "${name}", and another state takes it. A state that was renamed keeps its old name until each saved journal has moved.` });
+    olds.push([old, state]);
+  }
+  for (const [old, state] of olds) names.set(old, state);
   for (const name of retired)
     if (names.has(name)) throw new StateMistake({ state: name, message: `"${name}" is listed as retired, and is still in use.` });
   return names;
@@ -167,7 +173,7 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
 ): Effect.fn.Return<Journal<State.NamesOf<S[number]>>, StepError, Store> {
   const store = yield* Store;
   const settings = { ...defaults, ...options.settings };
-  const states = declare(options.states, options.retired);
+  const states = declare(options.states, options.retired, options.renamed);
   const retired = new Set(options.retired);
   const lock = yield* Semaphore.make(1);
 
@@ -220,7 +226,7 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
     };
     const state = states.get(name);
     if (state?.name !== name)
-      return refuse("unknown", `the state "${name}" is saved here, and this code does not list it. Was it renamed? Say \`renamedFrom: ["${name}"]\` on the new state. Is it gone on purpose? List it as \`retired\`. Else this is older code, or another program's journal.`);
+      return refuse("unknown", `the state "${name}" is saved here, and this code does not list it. Was it renamed? Say \`renamed: { "${name}": "<its new name>" }\`. Is it gone on purpose? List it as \`retired\`. Else this is older code, or another program's journal.`);
     if (kept.version > state.version)
       return refuse("newer", `the state "${name}" was saved at version ${kept.version}, and this code knows version ${state.version}. Run the newer code.`);
     const { decode, strict } = codec(state.schema);

@@ -10,7 +10,7 @@ const root = join(import.meta.dirname, "..");
 const lab = join(root, "../..");
 type Change = readonly [file: string, from: string, to: string];
 const mutants: ReadonlyArray<readonly [hole: string, ...changes: ReadonlyArray<Change>]> = [
-  ["1. two states may share a name", ["state/Journal.ts", "if (other !== undefined && other !== state) {", "if (other === null) {"]],
+  ["1. two states may share a name", ["state/Journal.ts", "if (other !== undefined && other !== state)\n", "if (other === null)\n"]],
   ["2. old code may drop what it does not know", ["state/Journal.ts", 'onExcessProperty: "error"', 'onExcessProperty: "ignore"']],
   ["2. old code may open a newer version", ["state/Journal.ts", "if (kept.version > state.version)", "if (kept.version > 1e9)"]],
   ["3. undo takes back what only moves forward", ["lib/Undo.ts", "!Context.get(write.annotations, State.ForwardOnly) && ", ""]],
@@ -34,7 +34,7 @@ const mutants: ReadonlyArray<readonly [hole: string, ...changes: ReadonlyArray<C
   ["requests of one command run side by side", ["program/Command.ts", 'mode: "queue",\n  onFailure', 'mode: "concurrent",\n  onFailure']],
   ["the later answer of two copies is taken too", ["program/Process.ts", "if ((yield* State.get(cell)) === undefined) return { value: undefined };", ""]],
   ["outside work that dies is not tried again", ["program/Process.ts", "Effect.retry({ schedule: retry, while: (cause) => !(Cause.squash(cause) instanceof Journal.Refused) }),", ""]],
-  ["a request this code does not know is passed over", ["program/Process.ts", "else if (!commands.has(asked.command))\n", "else if (!commands.has(asked.command)) continue;\n    else if (!commands.has(asked.command))\n"]],
+  ["a request this code does not know is passed over", ["program/Process.ts", "else if (commandOf(asked.command) === undefined)\n", "else if (commandOf(asked.command) === undefined) continue;\n    else if (commandOf(asked.command) === undefined)\n"]],
   ["all wires between two processes share a place", ["program/Process.ts", "heard([from.process, from.born, from.wire])", 'heard([from.process, from.born, ""])']],
   ["a wiped sender is taken for the old one", ["program/Process.ts", "heard([from.process, from.born, from.wire])", 'heard([from.process, "", from.wire])']],
   ["the receiver does not look at its place", ["program/Process.ts", 'if (last !== undefined && (last.seq > from.seq || (last.seq === from.seq && last.index >= from.index))) return { value: "old" as const };', ""]],

@@ -1,13 +1,16 @@
 /** Code that changes under saved data. Nothing here asks the author to remember a number. */
 import { it } from "@effect/vitest";
 import { Effect, Schema, SchemaTransformation, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
+import * as Every from "../lib/Every.ts";
 import * as Sequence from "../lib/Sequence.ts";
 import * as Undo from "../lib/Undo.ts";
 import { Command, Process, Program } from "../program/index.ts";
 import { Journal, State, Store } from "../state/index.ts";
 import { life, quiet } from "./kit.ts";
 
+class Said extends Schema.TaggedClass<Said>()("said", { n: Schema.Int }) {}
 const V1 = Schema.Struct({ id: Schema.Int, text: Schema.String });
 const V2 = Schema.Struct({ ...V1.fields, pinned: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))) });
 const notes1 = State.make("notes", { schema: Schema.Array(V1), defaultValue: () => [] });
@@ -18,8 +21,9 @@ const run = <const S extends ReadonlyArray<State.Source>, A, E>(
   disk: Store.Disk,
   states: S,
   body: (journal: Journal.Journal<State.NamesOf<S[number]>>) => Effect.Effect<A, E>,
-  retired?: ReadonlyArray<string>,
-) => life(disk, Effect.flatMap(Journal.open("j", { states, retired }), body));
+  options: Pick<Journal.Options<S>, "renamed" | "retired"> = {},
+) => life(disk, Effect.flatMap(Journal.open("j", { states, ...options }), body));
+const fromNotes = { renamed: { notes: "entries" } } as const;
 const refused = (reason: string, name: string) => ({ _tag: "Refused", reason, name });
 
 const seeded = Effect.gen(function* () {
@@ -61,25 +65,24 @@ describe("states", () => {
     Effect.gen(function* () {
       const disk = yield* seeded;
       const forgot = State.make("entries", { schema: Schema.Array(V1), defaultValue: () => [] });
-      const entries = State.make("entries", { schema: Schema.Array(V1), defaultValue: () => [], renamedFrom: ["notes"] });
+      const entries = State.make("entries", { schema: Schema.Array(V1), defaultValue: () => [] });
       const error = yield* Effect.flip(run(disk, [forgot], (journal) => journal.query(State.get(forgot))));
       expect(error).toMatchObject(refused("unknown", "notes"));
-      expect(String(error.message)).toContain('renamedFrom: ["notes"]');
-      yield* run(disk, [entries], (journal) => journal.step(State.update(entries, (all) => [...all, { id: 2, text: "milk" }])));
-      expect((yield* run(disk, [entries], (journal) => journal.query(State.get(entries)))).length).toBe(2);
+      expect(String(error.message)).toContain('renamed: { "notes": ');
+      yield* run(disk, [entries], (journal) => journal.step(State.update(entries, (all) => [...all, { id: 2, text: "milk" }])), fromNotes);
+      expect((yield* run(disk, [entries], (journal) => journal.query(State.get(entries)), fromNotes)).length).toBe(2);
       // And the old code cannot go on with the old name as if nothing had been written since.
       expect(yield* Effect.flip(run(disk, [notes1], (journal) => journal.query(State.get(notes1))))).toMatchObject(refused("unknown", "entries"));
     }));
 
-  it.effect("a rename is a fact of the journal: once a step was kept under the new name, `renamedFrom` can go, with a snapshot or without", () =>
+  it.effect("a rename is a fact of the journal: once a step was kept under the new name, `renamed` can go, with a snapshot or without", () =>
     Effect.gen(function* () {
       for (const snapshotEvery of [1, 1000]) {
         const disk = yield* seeded;
-        const moving = State.make("entries", { schema: Schema.Array(V1), defaultValue: () => [], renamedFrom: ["notes"] });
         const moved = State.make("entries", { schema: Schema.Array(V1), defaultValue: () => [] });
         yield* life(disk, Effect.gen(function* () {
-          const journal = yield* Journal.open("j", { states: [moving], settings: { snapshotEvery } });
-          yield* journal.step(State.update(moving, (all) => [...all, { id: 2, text: "milk" }]));
+          const journal = yield* Journal.open("j", { states: [moved], ...fromNotes, settings: { snapshotEvery } });
+          yield* journal.step(State.update(moved, (all) => [...all, { id: 2, text: "milk" }]));
         }));
         expect((yield* run(disk, [moved], (journal) => journal.query(State.get(moved)))).length).toBe(2);
         // The old name is free again, and another state may take it.
@@ -93,10 +96,10 @@ describe("states", () => {
     Effect.gen(function* () {
       const disk = yield* seeded;
       const other = State.make("other", { schema: Schema.Int, defaultValue: () => 0 });
-      const moving = State.make("entries", { schema: Schema.Array(V1), defaultValue: () => [], renamedFrom: ["notes"] });
+      const moving = State.make("entries", { schema: Schema.Array(V1), defaultValue: () => [] });
       yield* run(disk, [notes1, other], (old) =>
         Effect.gen(function* () {
-          yield* run(disk, [moving, other], (journal) => journal.step(State.set(other, 1)));
+          yield* run(disk, [moving, other], (journal) => journal.step(State.set(other, 1)), fromNotes);
           expect(yield* Effect.flip(old.query(State.get(notes1)))).toMatchObject(refused("unknown", "entries"));
         }));
     }));
@@ -116,27 +119,28 @@ describe("states", () => {
   it.effect("tx finding 1: a failed first step after a rename loses nothing", () =>
     Effect.gen(function* () {
       const disk = yield* seeded;
-      const entries = State.make("entries", { schema: Schema.Array(V1), defaultValue: () => [], renamedFrom: ["notes"] });
+      const entries = State.make("entries", { schema: Schema.Array(V1), defaultValue: () => [] });
       yield* run(disk, [entries], (journal) =>
         Effect.gen(function* () {
           yield* Effect.exit(journal.step(Effect.andThen(State.get(entries), Effect.fail("not allowed"))));
           yield* journal.step(State.update(entries, (all) => [...all, { id: 2, text: "milk" }]));
           expect((yield* journal.query(State.get(entries))).map((note) => note.text)).toEqual(["tea", "milk"]);
-        }));
+        }), fromNotes);
     }));
 
   it.effect("tx: a family can be renamed like any other state", () =>
     Effect.gen(function* () {
       const disk = new Store.Disk();
       const told = State.family("told", { schema: Schema.Int });
-      const said = State.family("said", { schema: Schema.Int, renamedFrom: ["told"] });
+      const said = State.family("said", { schema: Schema.Int });
       yield* run(disk, [told], (journal) => journal.step(State.set(told("a"), 7)));
-      expect(yield* run(disk, [said], (journal) => journal.query(State.get(said("a"))))).toBe(7);
+      expect(yield* run(disk, [said], (journal) => journal.query(State.get(said("a"))), { renamed: { told: "said" } })).toBe(7);
     }));
 
   it("service, tx: an old name cannot be taken by a new state while the renamed one still claims it", () => {
-    const entries = State.make("entries", { schema: Schema.Array(V1), renamedFrom: ["notes"] });
-    expect(() => Journal.declare([entries, notes1])).toThrow(/old name of the state "entries"/);
+    const entries = State.make("entries", { schema: Schema.Array(V1) });
+    expect(() => Journal.declare([entries, notes1], [], { notes: "entries" })).toThrow(/old name of the state "entries"/);
+    expect(() => Journal.declare([entries], [], { notes: "entires" })).toThrow(/no state is named that/);
   });
 
   it.effect("T7c a list becomes a map by id, in the schema alone; old code is refused after the first write", () =>
@@ -169,7 +173,7 @@ describe("states", () => {
     Effect.gen(function* () {
       const disk = yield* seeded;
       expect(yield* Effect.flip(run(disk, [], () => Effect.void))).toMatchObject(refused("unknown", "notes"));
-      yield* run(disk, [], () => Effect.void, ["notes"]);
+      yield* run(disk, [], () => Effect.void, { retired: ["notes"] });
       expect(yield* run(disk, [notes1], (journal) => journal.query(State.get(notes1)))).toEqual([{ id: 1, text: "tea" }]);
     }));
 
@@ -194,19 +198,33 @@ describe("states", () => {
       expect(yield* run(disk, [text], (journal) => journal.query(State.get(text)))).toBe("one text");
     }));
 
-  it.effect("ideal change 4: a sequence that is renamed by its caller is refused, and gives no id twice", () =>
+  it.effect("ideal change 4: a library instance gets a better name, with its state and its command: no id twice, no second clock", () =>
     Effect.gen(function* () {
       const disk = new Store.Disk();
-      const ids = Sequence.make("ids");
-      yield* run(disk, [ids], (journal) => journal.step(Sequence.next(ids)));
-      expect(yield* Effect.flip(run(disk, [Sequence.make("note-ids")], () => Effect.void))).toMatchObject(refused("unknown", "Sequence/ids"));
+      const Ids = Program.make("ids", { inputs: { next: {} }, events: [Said] });
+      const make = <const Name extends string>(name: Name, renamed: Record<string, any> = {}) => {
+        const ids = Sequence.make(name);
+        const next = Effect.map(Sequence.next(ids), (n) => new Said({ n }));
+        return Program.implement(Ids, { uses: [ids, Every.make(name, "1 minute", next)], handlers: { next: () => next }, renamed });
+      };
+      const said = (impl: Program.Implementation<typeof Ids, any, never>, minutes: number) =>
+        life(disk, Effect.gen(function* () {
+          const process = yield* Process.make(impl, { id: "p" });
+          yield* quiet;
+          for (let n = 0; n < minutes; n++) yield* Effect.andThen(TestClock.adjust("1 minute"), quiet);
+          return (yield* Stream.runCollect(process.events())).map(({ event }) => (event as Said).n);
+        }));
+      expect(yield* said(make("ids"), 1)).toEqual([1, 2]);
+      expect(yield* Effect.flip(said(make("better"), 0))).toMatchObject({ _tag: "Refused", reason: "unknown" });
+      const renamed = { "Sequence/ids": "Sequence/better", "Every/ids": "Every/better" };
+      expect(yield* said(make("better", renamed), 2)).toEqual([1, 2, 3, 4]);
+      expect(yield* said(make("better", renamed), 1)).toEqual([1, 2, 3, 4, 5]);
     }));
 });
 
-class Said extends Schema.TaggedClass<Said>()("said", { n: Schema.Int }) {}
 class Spoke extends Schema.TaggedClass<Spoke>()("spoke", { n: Schema.Int }) {}
-const talker = <E extends typeof Said | typeof Spoke>(Event: E, renamedEvents?: Record<string, ReadonlyArray<string>>) =>
-  Program.implement(Program.make("talker", { inputs: { say: { n: Schema.Int } }, events: [Event], ...(renamedEvents ? { renamedEvents } : {}) }), {
+const talker = <E extends typeof Said | typeof Spoke>(Event: E, renamedEvents?: Record<string, "spoke">) =>
+  Program.implement(Program.make("talker", { inputs: { say: { n: Schema.Int } }, events: [Event], ...(renamedEvents ? { renamedEvents: renamedEvents as any } : {}) }), {
     uses: [],
     handlers: { say: ({ n }: { n: number }) => Effect.succeed(new Event({ n }) as any) },
   });
@@ -224,7 +242,7 @@ describe("events and requests that were kept", () => {
           return [again._tag, (yield* Stream.runCollect(talks.events())).map(({ event }) => event._tag)];
         }));
       expect(yield* seen(talker(Spoke))).toEqual(["Failure", ["UnreadableEvent", "spoke"]]);
-      expect(yield* seen(talker(Spoke, { spoke: ["said"] }))).toEqual(["Success", ["spoke", "spoke"]]);
+      expect(yield* seen(talker(Spoke, { said: "spoke" }))).toEqual(["Success", ["spoke", "spoke"]]);
     }));
 
   it.effect("sql, service, workflow: a request of the old version is refused by name at the start, never forgotten", () =>
@@ -246,13 +264,14 @@ describe("events and requests that were kept", () => {
 
 describe("undo across a change of code", () => {
   const Undoes = Program.make("n", { inputs: { add: { text: Schema.String }, fail: {} } }).pipe(Program.include(Undo.Protocol));
-  const impl = (name: string, renamedFrom: ReadonlyArray<string> = []) => {
-    const list = State.make(name, { schema: Schema.Array(Schema.String), defaultValue: () => [], renamedFrom });
+  const impl = (name: string, renamed: Record<string, string> = {}) => {
+    const list = State.make(name, { schema: Schema.Array(Schema.String), defaultValue: () => [] });
     const undo = Undo.make("n");
     return {
       list,
       impl: Program.implement(Undoes, {
         uses: [list, undo],
+        renamed,
         handlers: {
           add: ({ text }) => Effect.as(State.update(list, (all) => [...all, text]), []),
           fail: () => Effect.andThen(State.get(list), Effect.die("no")),
@@ -266,7 +285,7 @@ describe("undo across a change of code", () => {
       Effect.gen(function* () {
         const disk = new Store.Disk();
         const old = impl("notes");
-        const now = impl("entries", ["notes"]);
+        const now = impl("entries", { notes: "entries" });
         yield* life(disk, Effect.gen(function* () {
           const process = yield* Process.make(old.impl, { id: "n" });
           yield* process.send("add", { text: "one" });

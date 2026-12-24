@@ -21,8 +21,8 @@ export interface Program<out Name extends string, out Inputs extends Schemas, ou
   readonly inputs: Inputs;
   readonly events: ReadonlyArray<Event>;
   readonly error: Failure;
-  /** Old event names, by today's name. */
-  readonly renamedEvents: { readonly [today: string]: ReadonlyArray<string> };
+  /** Today's name of each event that was renamed, by its old name. */
+  readonly renamedEvents: { readonly [old: string]: string };
 }
 export type Any = Program<string, any, any, any>;
 export type EventOf<P extends Any> = P["events"][number]["Type"];
@@ -47,7 +47,7 @@ export const make = <
     readonly inputs: Inputs;
     readonly events?: Events;
     readonly error?: Failure;
-    readonly renamedEvents?: { readonly [today: string]: ReadonlyArray<string> };
+    readonly renamedEvents?: { readonly [old: string]: NoInfer<Events[number]["Type"]["_tag"]> };
   },
 ): Program<Name, { readonly [K in keyof Inputs]: ToSchema<Inputs[K]> }, Events[number], Failure> => ({
   ...Pipeable.Prototype,
@@ -114,9 +114,14 @@ export interface Implementation<out P extends Any, in out Names extends string, 
   readonly handlers: { readonly [input: string]: (payload: any) => Effect.Effect<Said<any>, any, any> };
   readonly starts: ReadonlyArray<Effect.Effect<Said<any>, never, any>>;
   readonly retired: ReadonlyArray<string>;
+  readonly renamed: { readonly [old: string]: string };
   readonly "~Names"?: (_: Names) => Names;
   readonly "~Needs"?: Needs;
 }
+
+/** A new name may be that of a command alone. The rest are states. */
+export const renamedStates = (states: ReadonlyArray<State.Declaration>, commands: ReadonlyMap<string, unknown>, renamed: { readonly [old: string]: string }) =>
+  Object.fromEntries(Object.entries(renamed).filter(([, name]) => !commands.has(name) || states.some((state) => state.name === name)));
 
 /**
  * Gives a program its handlers. `uses` lists by name every state, command and library instance they touch, in any
@@ -131,16 +136,19 @@ export const implement = <P extends Any, const U extends ReadonlyArray<Use>>(
     readonly start?: Effect.Effect<Said<EventOf<P>>, never, InStep<U[number]>>;
     /** Names of saved states and commands this code no longer has, on purpose. */
     readonly retired?: ReadonlyArray<string>;
+    /** Saved states, commands and library instances that have a new name: `{ old: "new" }`. Undo goes on over it. */
+    readonly renamed?: { readonly [old: string]: State.NamesOf<U[number]> | CommandsIn<U[number]>["name"] };
   },
 ): Implementation<P, State.NamesOf<U[number]>, CommandsIn<U[number]>["~Needs"]> => {
   const uses: ReadonlyArray<any> = options.uses;
   const states = uses.flatMap((use) => ("declaration" in use ? [use.declaration] : (use.states ?? [])));
-  Journal.declare(states, options.retired);
   const commands = new Map<string, Command.Any>();
   for (const command of uses.flatMap((use) => ("run" in use ? [use] : (use.commands ?? []))) as ReadonlyArray<Command.Any>) {
     if (commands.has(command.name) && commands.get(command.name) !== command) throw new Error(`"${program.name}" uses two commands named "${command.name}"`);
     commands.set(command.name, command);
   }
+  const renamed: { readonly [old: string]: string } = options.renamed ?? {};
+  Journal.declare(states, options.retired, renamedStates(states, commands, renamed));
   return {
     program,
     states,
@@ -148,5 +156,6 @@ export const implement = <P extends Any, const U extends ReadonlyArray<Use>>(
     handlers: options.handlers as any,
     starts: [...uses.flatMap((use) => ("start" in use ? [use.start] : [])), ...(options.start === undefined ? [] : [options.start])],
     retired: options.retired ?? [],
+    renamed,
   };
 };

@@ -180,9 +180,9 @@ it.effect("C-k, service: two live copies of the sender: every event is heard onc
 it.effect("C-l: an event renamed while an old one waits is handed over when the program says so, and else an error is logged", () =>
   Effect.gen(function* () {
     class Spoke extends Schema.TaggedClass<Spoke>()("spoke", { n: Schema.Int }) {}
-    const talk = (renamedEvents: Record<string, ReadonlyArray<string>>) =>
+    const talk = (renamedEvents: Record<string, "spoke">) =>
       Program.implement(Program.make("sender", { inputs: { say: n }, events: [Spoke, Noted], renamedEvents }), { uses: [], handlers: { say: ({ n }) => Effect.succeed(new Spoke({ n })) } });
-    const seen = (renamedEvents: Record<string, ReadonlyArray<string>>) =>
+    const seen = (renamedEvents: Record<string, "spoke">) =>
       Effect.gen(function* () {
         const logged: Array<unknown> = [];
         const disk = new Store.Disk();
@@ -195,7 +195,7 @@ it.effect("C-l: an event renamed while an old one waits is handed over when the 
         })).pipe(Effect.provide(Logger.layer([Logger.make((entry) => void logged.push(entry.message))])));
         return [heard, logged.length];
       });
-    expect(yield* seen({ spoke: ["said"] })).toEqual([["take 1"], 0]);
+    expect(yield* seen({ said: "spoke" })).toEqual([["take 1"], 0]);
     expect(yield* seen({})).toEqual([[], 1]);
   }));
 

@@ -36,7 +36,6 @@ export interface Declaration {
   readonly name: string;
   readonly schema: Schema.Codec<any, any>;
   readonly defaultValue: () => unknown;
-  readonly renamedFrom: ReadonlyArray<string>;
   readonly version: number;
   readonly annotations: Context.Context<never>;
   /** The declaration this state came from: itself, or its family. */
@@ -53,8 +52,6 @@ export interface Options<S extends Schema.Codec<any, any>> {
   readonly schema: S;
   /** What is read before the first write. It is not saved. Left out, the state is `undefined` until it is written. */
   readonly defaultValue?: () => S["Type"];
-  /** Names this state had before. Its saved value moves along. */
-  readonly renamedFrom?: ReadonlyArray<string>;
   /** Raise it when a new schema leaves saved data out on purpose, or gives the same data a new meaning. */
   readonly version?: number;
 }
@@ -63,7 +60,6 @@ type ValueOf<O extends Options<any>> = O extends { readonly defaultValue: () => 
 const describe = (name: string, options: Options<any>, annotations: Context.Context<never>) => ({
   schema: options.schema,
   defaultValue: options.defaultValue ?? (() => undefined),
-  renamedFrom: options.renamedFrom ?? [],
   version: options.version ?? 0,
   annotations,
 });
