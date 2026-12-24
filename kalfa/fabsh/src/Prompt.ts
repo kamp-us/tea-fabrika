@@ -6,11 +6,14 @@ import { fault } from "./internal/location.ts";
 import { answerLine, read } from "./internal/read.ts";
 import { Fault, Line, Range } from "./Syntax.ts";
 
+/** Who takes an answer: the end of a job, the restart of a service, or a script's own question. */
+const Kind = Schema.Literals(["job", "restart", "script"]);
+export type Kind = typeof Kind.Type;
 const Submission = Schema.Struct({
   source: Schema.String,
   question: Schema.optionalKey(Schema.NonEmptyString),
-  /** Only read what waits at this typed input. Nothing is sent. */
-  look: Schema.optionalKey(Schema.Literal(true)),
+  /** Whose question it is. An id alone does not say, so a typed input that answers one needs this. */
+  kind: Schema.optionalKey(Kind),
 });
 const Choice = Schema.Struct({ name: Schema.String, room: Schema.String, origin: Range });
 const Choices = Schema.Array(Choice);
@@ -19,6 +22,20 @@ const Question = Schema.Struct({
   line: Schema.NonEmptyString,
   details: Schema.NonEmptyArray(Schema.NonEmptyString),
 });
+export type Question = typeof Question.Type;
+/** What waits at a typed input. A look only reads, so none of these says that something was sent. */
+const Looked = Schema.TaggedUnion({
+  open: { question: Question },
+  choose: { why: Schema.NonEmptyString, questions: Schema.NonEmptyArray(Question) },
+  /** Nothing waits here for this person any more. */
+  over: { why: Schema.NonEmptyString },
+  /** Nobody can say right now. */
+  away: { why: Schema.NonEmptyString },
+});
+export type Looked = typeof Looked.Type;
+export type Look = (
+  input: Pick<typeof Submission.Type, "source" | "question">,
+) => Effect.Effect<Looked>;
 /** One private line for the asker. A later line with the same id takes its place. */
 const Said = Schema.Struct({ id: Schema.NonEmptyString, text: Schema.NonEmptyString });
 const Receipt = {
@@ -74,6 +91,8 @@ export class LineHost extends Context.Service<
       node: Line | undefined,
     ) => Effect.Effect<typeof Plan.Type>;
     readonly admit: (local: Program.DeliveryId, request: Schema.Json) => Effect.Effect<Reply>;
+    /** Read what waits at a typed input. */
+    readonly look?: (line: typeof Request.Type, node: Line) => Effect.Effect<Looked>;
   }
 >()("@kalfa/fabsh/LineHost") {}
 
@@ -142,6 +161,8 @@ const Message = Schema.Struct({
 const Answer = Schema.Struct({
   id: Program.DeliveryId,
   reply: Reply,
+  /** The imports that the next line sees. */
+  choices: Schema.optionalKey(Choices),
   retry: Schema.optionalKey(Retry),
 });
 const selections = State.make("imports", { schema: Choices, defaultValue: () => [] });
@@ -172,6 +193,7 @@ const fabsh = Program.make("fabsh").pipe(
     yield* last.set({
       id: (yield* Program.Step).id,
       reply,
+      choices: yield* selections,
       ...(resume ? { retry: resume } : {}),
     });
   }),
@@ -215,6 +237,18 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
     Effect.forkScoped,
   );
   const offers = new Map<string, string>();
+  let choices: typeof Choices.Type = [];
+  const look: Look = Effect.fnUntraced(function* ({ source, question }) {
+    const { nodes, faults } = read(source, entry);
+    const node = nodes[0];
+    if (faults[0] || node?._tag !== "input" || !host.look)
+      return {
+        _tag: "away",
+        why: faults[0]?.explanation ?? "The accepting computer refused this request.",
+      };
+    const line = { id: fresh(), source, entry, choices, ...(question ? { question } : {}) };
+    return yield* host.look(line, node);
+  });
   const attempts = new Map<
     Program.DeliveryId,
     {
@@ -232,7 +266,7 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
     const decoded = decode(input);
     if (decoded._tag === "None")
       return refused(fault("invalid", "Submit a single line.", { start: 0, end: 0 }));
-    const { source, look: looking } = decoded.value;
+    const { source, kind } = decoded.value;
     const parsed = read(source, entry);
     const post = parsed.nodes[0];
     const posting = post?._tag === "post" && !parsed.faults.length;
@@ -268,7 +302,13 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
     // Sending the same typed input again reads its question again. Only a new line answers it.
     const again =
       typed && saved?.reply._tag === "confirmationRequired" ? saved.reply.question?.id : undefined;
-    const about = again ?? question;
+    if (again) {
+      const looked = yield* look({ source, question: again });
+      if (looked._tag === "open")
+        return { _tag: "confirmationRequired", question: looked.question };
+      const { why } = looked;
+      return refused(fault("question", why, { start: 0, end: source.length }));
+    }
     const answer = yield* Deferred.make<typeof Answer.Type>();
     const id = prior?.id ?? fresh();
     const delivery = fresh();
@@ -283,14 +323,16 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
           ...(posting ? { source: "", post: true as const } : { source }),
           entry,
           id,
-          ...(about ? { question: about } : {}),
-          ...(looking || again ? { look: true as const } : {}),
+          ...(question ? { question } : {}),
+          ...(kind ? { kind } : {}),
           ...(saved?.retry ? { retry: saved.retry } : {}),
         },
         { id: delivery },
       ),
     );
-    const { reply } = yield* wait(answer).pipe(Effect.ensuring(Effect.sync(() => live.delete(id))));
+    const answered = yield* wait(answer).pipe(Effect.ensuring(Effect.sync(() => live.delete(id))));
+    const { reply } = answered;
+    choices = answered.choices ?? choices;
     if (reply._tag === "confirmationRequired" && reply.question)
       offers.set(answerLine(read(reply.question.line, entry)), reply.question.id);
     else if (
@@ -314,6 +356,7 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
   };
   return {
     submit,
+    look,
     line: (source: string, key?: Program.DeliveryId) => submit({ source }, key),
     postId,
     lineId,

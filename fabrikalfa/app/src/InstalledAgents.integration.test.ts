@@ -146,7 +146,7 @@ const otherBuild = async (home: string) => {
 
 // Plants: say it at each try; say nothing of the other build; call a project that is away another build.
 it("P4 with no project, or with one of another build at the other end, it is ready and says once what it waits for", async () => {
-  const home = await computer("agents-other", withAgents());
+  const home = await computer("other", withAgents());
   // Its image is a line of its own, and another law's.
   const about = () => waiting(host).filter((say) => !/image|container/u.test(say));
   const host = run(home, SERVE);
