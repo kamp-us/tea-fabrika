@@ -146,14 +146,13 @@ const following = Arbitrary.map(
   },
 );
 const history = Arbitrary.map(
-  Arbitrary.all([
-    one(["", "", "sending", "following"]),
-    Arbitrary.all({ sending, following }),
-    Arbitrary.all([start, before, ending]),
-    after,
-  ]),
-  ([which, about, [begin, first, end], then]): History =>
-    which === "" ? [...begin, ...first, end, ...then] : [...about[which], ...then],
+  Arbitrary.all([start, before, ending, after]),
+  ([begin, first, end, then]): History => [...begin, ...first, end, ...then],
+);
+/** The same around the two moments that a free draw seldom hits. */
+const narrow = Arbitrary.map(
+  Arbitrary.all([one(["sending", "following"]), Arbitrary.all({ sending, following }), after]),
+  ([which, about, then]): History => [...about[which], ...then],
 );
 
 /** The ways through that a draw may miss. */
@@ -301,6 +300,7 @@ const play = Effect.fnUntraced(function* (
       const text = yield* line.text;
       const label = `${name} ${line.job} ${where}: ${text}`;
       if (line.final !== undefined && text === line.final) continue;
+      expect(line.final, label).not.toBe("");
       if (text.includes(" merged")) {
         expect(merged, label).toBeDefined();
         seen.add(line.final === undefined ? "merged" : "merged after all");
@@ -349,7 +349,8 @@ const play = Effect.fnUntraced(function* (
         )
           expect(question, name).toContain(mayMerge);
         const text = yield* over(w, sites[job], action);
-        if ((yield* text) === "") {
+        const isSilent = (yield* text) === "";
+        if (isSilent) {
           // Of its own request that may still merge a person is always asked.
           const can = merged ? [] : yield* able(job);
           expect(
@@ -357,7 +358,9 @@ const play = Effect.fnUntraced(function* (
             name,
           ).toEqual([]);
           seen.add("nothing to tell");
-        } else lines.push({ job, text });
+        }
+        // Where there was nothing to tell, there never is.
+        lines.push({ job, text, ...(isSilent ? { final: "" } : {}) });
         rows = (yield* w.rows).length;
         yield* hold("at its end");
       } else if (what === "push") {
@@ -493,9 +496,19 @@ const plainly = {
   parts: ["a", "b"],
   bytes: [0],
 };
+const drawn = {
+  arbitrary: { seed: 3846, runs: runsFor({ fast: 40, full: 100 }) },
+  timeout: 60_000,
+};
 it.effect.prop(
   "HL1 the same over drawn histories: looks of both jobs that go on or are over, lost and late requests, a person by hand, a push and its return, a merge, a close, and either end at any call, with the project dying at any call",
   { ...draws, drawn: history },
   ({ drawn, ...draw }) => play(draw, drawn, new Set()),
-  { arbitrary: { seed: 3846, runs: runsFor({ fast: 40, full: 160 }) }, timeout: 60_000 },
+  drawn,
+);
+it.effect.prop(
+  "HL1 the same over drawn histories that begin as a request is on its way at the end, or as the job that made an entry goes on after the end of the one that followed it",
+  { ...draws, drawn: narrow },
+  ({ drawn, ...draw }) => play(draw, drawn, new Set()),
+  drawn,
 );

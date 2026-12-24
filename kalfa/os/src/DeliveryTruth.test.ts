@@ -3,8 +3,7 @@ import { expect, it } from "@effect/vitest";
 import { Errors } from "@kalfa/codehost";
 import { EntryId } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
-import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Effect, Logger, Option, Schema } from "effect";
+import { Effect, Logger, Option } from "effect";
 
 import { actions } from "./Confirmation.test-support.ts";
 import { depth, draws, queued, robot, stranger, world } from "./Deliveries.test-support.ts";
@@ -26,7 +25,7 @@ import {
   type Site,
   type World,
 } from "./DeliveryEnds.test-support.ts";
-import { type Action, delivery, desk } from "./DeliveryRows.test-support.ts";
+import { delivery, desk } from "./DeliveryRows.test-support.ts";
 import { id, read } from "./Send.test-support.ts";
 
 /** The change's first commit is patch set 1. Each push after it is the next one. */
