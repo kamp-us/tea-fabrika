@@ -56,35 +56,53 @@ and in the room `@mine find --text ""`. The note about the README is there, and 
 
 ```text
 brief as today
-@mine: found -> @today.heard { text: text, notes: notes }
-@mine find --text ""
-@today changed --path README.md --change one
+@mine: kept -> @today.heard
+@mine save --text "docs/plan.md is old"
+@today changed --path docs/plan.md --change one
 @today changed --path src/main.ts --change one
-@today changed --path README.md --change one
+@today changed --path docs/plan.md --change one
 ```
 
-`brief` knows the notes of the last full list, so the third line has to come before the fourth. The first path has a note, the
-second has none, and the third line about a path says that nothing is new. For now a person types the path and a name for the
-change.
+`notes` tells whoever listens which notes are active, after each line that it takes. That is `kept`, and it leaves no line in the
+room. A connection starts with the next one, so `brief` knows your notes once you save, find or archive something.
+
+The first path has a note, the second has none, and the third line about a path says that nothing is new. **You type the path and
+a name for the change yourself.** That stands in for `watch`.
+
+**Today `brief` can hear a new note up to 10 seconds late,** and until then it answers from the notes it knew before. That is a
+fault in kalfa and not in these programs.
 
 ## Change a program
 
-A change needs a new build. Give the changed program a new name and keep the old one: a job whose program version is missing
-from the build takes no messages until that version is back.
+Leave the project running while you write. Give the changed program a new name and keep the old one: a job whose program version
+is missing from the build takes no messages until that version is back. Begin with a copy of `notes2.fab.ts`, which is `notes`
+with one more input, `take`, for the notes of an older job.
 
-`notes2` is `notes` after such a change. It can take over the notes of an older job:
+1. Save the change as `notes3.fab.ts` in this folder, with `Program.make("notes3", ...)`, and add it to `exports` in
+   `package.json`.
+2. Look at what changed: `git diff --no-index notes2.fab.ts notes3.fab.ts`. Check the types with `pnpm exec tsc --noEmit -p .`.
+3. Build as above, into a new folder such as `~/first-kalfa-2`.
+4. Press Ctrl-D in the room and type `stop` in the other two tabs. Point the project at the new build, and start the three tabs
+   again:
+
+   ```sh
+   ln -sfn ~/first-kalfa-2 ~/first-project/kalfa
+   ```
+
+Then start the changed program beside the old one and move the active notes over. Archived notes stay with the old job:
 
 ```text
-notes2 as better
-@mine: found -> @better.take { notes: notes }
+notes3 as better
+@mine: kept -> @better.take
 @mine find --text ""
 @better find --text ""
 ```
 
-When `brief` listens to the old notes, connect the new job, then take the old connection out. Otherwise a late answer of the
-old job puts its shorter list back for a while. The line needs its fields too:
+When `brief` listens to the old notes, connect the new job, then take the old connection out:
 
 ```text
-@better: found -> @today.heard { text: text, notes: notes }
-disconnect @mine: found -> @today.heard { text: text, notes: notes }
+@better: kept -> @today.heard
+disconnect @mine: kept -> @today.heard
 ```
+
+To go back, stop all three, point the link at the first build and start again. The old job still has its notes.

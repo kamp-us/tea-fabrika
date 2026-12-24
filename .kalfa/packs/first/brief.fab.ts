@@ -12,7 +12,7 @@ const Told = Schema.Struct({
   change: Schema.NonEmptyString,
   notes: Schema.Array(Schema.Int),
 });
-/** Every active note, as of the last full list. */
+/** Every active note, as of the last list that came. */
 const notes = State.make("notes", { schema: Schema.Array(Note), defaultValue: () => [] });
 /** The last change told of each path, and its notes then. */
 const told = State.make("told", { schema: Schema.Array(Told), defaultValue: () => [] });
@@ -38,9 +38,9 @@ export const declaration = Program.make("brief", {
   outputs: {},
   startup: { actions: [] },
   inputs: {
-    heard: Schema.Struct({ text: Schema.String, notes: Schema.Array(Note) }).annotate({
+    heard: Schema.Struct({ notes: Schema.Array(Note) }).annotate({
       actions: ["heard"],
-      description: "Take the full list of active notes. A search for some text is left out.",
+      description: "Take the list of active notes.",
     }),
     changed: Schema.Struct({ path: Path, change: Schema.NonEmptyString }).annotate({
       actions: ["changed"],
@@ -51,7 +51,7 @@ export const declaration = Program.make("brief", {
 });
 export const implementation = Program.implement(declaration, {
   inputs: {
-    heard: (found) => (found.text === "" ? notes.set(found.notes) : Program.gen(function* () {})),
+    heard: (kept) => notes.set(kept.notes),
     changed: ({ path, change }) =>
       Program.gen(function* () {
         const about = (yield* notes).filter((note) => note.text.includes(path));

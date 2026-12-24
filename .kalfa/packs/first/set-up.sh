@@ -42,8 +42,9 @@ cp "$here/project.toml" "$root/project/kalfa.toml"
 commit=$(git -C "$here" rev-parse HEAD)
 step project configure start.fab kalfa.toml "$commit" "$(/usr/bin/shasum -a 256 "$root/project/kalfa.toml" | cut -d' ' -f1)"
 
-# One word for each terminal tab.
-write() { printf '#!/bin/sh\ncd "%s" && export HOME="$PWD" PATH="%s:%s"\n%s\n' "$root/$2" "$kalfa" "$PATH" "$3" > "$root/$1"; chmod 700 "$root/$1"; }
+# One word for each terminal tab. They all run the kalfa behind one link, so a new build takes one line.
+ln -s "$kalfa" "$root/kalfa"
+write() { printf '#!/bin/sh\ncd "%s" && export HOME="$PWD" PATH="%s:%s"\n%s\n' "$root/$2" "$root/kalfa" "$PATH" "$3" > "$root/$1"; chmod 700 "$root/$1"; }
 write 1-project project '[ -e connection.json ] && exec kalfa project serve
 exec kalfa project serve invitation.json answer.json members.json'
 write 2-me me "[ -e connection.json ] || cp ../project/connection.json . || { echo 'Start 1-project first, and wait for ready.'; exit 1; }

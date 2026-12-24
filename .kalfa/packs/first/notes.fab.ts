@@ -17,6 +17,8 @@ const events = {
     ),
   ),
   archived: Program.say(Note, ({ id, text }) => say([`archived note ${id}`, text])),
+  /** Every active note, after each line that this program took. It leaves no line in the room: it is for other programs. */
+  kept: Program.say(Schema.Struct({ notes: Schema.Array(Note) }), () => "quiet"),
   missing: Program.say(Schema.Struct({ id: Schema.Int }), ({ id }) =>
     say([`no active note ${id}`]),
   ),
@@ -43,6 +45,12 @@ export const declaration = Program.make("notes", {
   },
   needs: [],
 });
+/** Tells whoever listens which notes are active now. */
+const tell = Program.gen(function* () {
+  yield* Program.emit(declaration, "kept", {
+    notes: (yield* notes).filter((note) => !note.archived),
+  });
+});
 export const implementation = Program.implement(declaration, {
   inputs: {
     save: ({ text }) =>
@@ -51,6 +59,7 @@ export const implementation = Program.implement(declaration, {
         const note: Note = { id: before.length + 1, text, archived: false };
         yield* notes.set([...before, note]);
         yield* Program.emit(declaration, "saved", note);
+        yield* tell;
       }),
     find: ({ text }) =>
       Program.gen(function* () {
@@ -58,6 +67,7 @@ export const implementation = Program.implement(declaration, {
           (note) => !note.archived && note.text.toLowerCase().includes(text.toLowerCase()),
         );
         yield* Program.emit(declaration, "found", { text, notes: held });
+        yield* tell;
       }),
     archive: ({ id }) =>
       Program.gen(function* () {
@@ -67,6 +77,7 @@ export const implementation = Program.implement(declaration, {
         const archived = { ...note, archived: true };
         yield* notes.set(before.map((each) => (each.id === id ? archived : each)));
         yield* Program.emit(declaration, "archived", archived);
+        yield* tell;
       }),
   },
 });
