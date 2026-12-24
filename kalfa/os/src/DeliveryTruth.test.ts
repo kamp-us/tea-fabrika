@@ -2,6 +2,7 @@
 import { expect, it } from "@effect/vitest";
 import { EntryId } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Effect, Logger, Schema } from "effect";
 
 import { actions } from "./Confirmation.test-support.ts";
@@ -73,8 +74,8 @@ const nth = Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, max
 /** One thing, and up to two more that happen beside it, each before a call that it makes. */
 const step = Arbitrary.all([one(live), one([...beside, "nothing"]), nth]);
 type Step = readonly [(typeof live)[number], (typeof beside)[number] | "nothing", number];
-/** What the end of the job falls into: a look of it that goes on over the end, or nothing. */
-type During = readonly ["ready" | "observe" | "again" | "nothing", number];
+/** What the end of the job falls into: a look of it that goes on over the end, or nothing. Somebody may queue the change just before that. */
+type During = readonly ["ready" | "observe" | "again" | "nothing", number, "hand"?];
 type History = readonly [
   readonly Step[],
   Action,
@@ -84,7 +85,14 @@ type History = readonly [
 const history = Arbitrary.all([
   Arbitrary.array(step, { minLength: 1, maxLength: 7 }),
   one(actions),
-  Arbitrary.all([one(["ready", "observe", "again", "nothing", "nothing"]), nth]),
+  Arbitrary.map(
+    Arbitrary.all([
+      one(["ready", "observe", "again", "nothing", "nothing"]),
+      nth,
+      one(["", "hand"]),
+    ]),
+    ([which, at, hand]): During => (hand ? [which, at, hand] : [which, at]),
+  ),
   Arbitrary.array(Arbitrary.all([one(after), one(besideRound), nth]), {
     minLength: 0,
     maxLength: 6,
@@ -104,20 +112,10 @@ const paths: readonly History[] = actions.flatMap((action): readonly History[] =
     ]),
   ),
   // Somebody's entry gets in before its request, and its job ends before it reads the reply.
-  ...[9, 10, 11, 12, 13].map((at): History => [
-    [
-      ["push", "nothing", 0],
-      ["return", "nothing", 0],
-      ["ready", "hand", at],
-    ],
+  ...Array.from({ length: 8 }, (_, n): History => [
+    [],
     action,
-    ["nothing", 0],
-    plain("round", "merge"),
-  ]),
-  ...[9, 10, 11, 12, 13].map((at): History => [
-    plain("hand"),
-    action,
-    ["ready", at],
+    ["ready", 9 + n, "hand"],
     plain("round", "merge"),
   ]),
   // Its end is on record and its request never came, and a look of it is slower than the job.
@@ -134,7 +132,7 @@ const paths: readonly History[] = actions.flatMap((action): readonly History[] =
  */
 const play = Effect.fnUntraced(function* (
   draw: Parameters<typeof world>[0],
-  [before, action, [during, point], then]: History,
+  [before, action, [during, point, hand], then]: History,
 ) {
   const w = yield* world(draw);
   const at = yield* allowed(w);
@@ -147,8 +145,8 @@ const play = Effect.fnUntraced(function* (
   };
   const owns: string[] = [];
   for (const b of [bindings.ready, bindings.again]) owns.push((yield* known(b, at.c1)).own);
-  const name = JSON.stringify([before, action, [during, point], then]);
-  let [isLate, isOtherOver] = [false, false];
+  const name = JSON.stringify([before, action, [during, point, hand], then]);
+  let isOtherOver = false;
   /** Its request that was sent and never answered. The host keeps nothing of one that it refused, so nobody can tell that one from one still on its way. */
   let onWay: string | undefined;
   /** What a person or the host does. One that cannot be done now changes nothing. */
@@ -174,6 +172,7 @@ const play = Effect.fnUntraced(function* (
     what: "ready" | "lost" | "late" | "observe" | "again" | "other",
     step: Effect.Effect<unknown>,
     nth: number,
+    first: Effect.Effect<unknown> = Effect.void,
   ) {
     const which = what === "lost" || what === "late" ? "ready" : what;
     if (which === "other" && isOtherOver) return;
@@ -181,7 +180,10 @@ const play = Effect.fnUntraced(function* (
     w.meet({
       ...(what === "lost" ? { lose: "landed", loseOut: "never" } : {}),
       ...(what === "late" && !onWay ? { lose: "never" } : {}),
-      before: () => (calls++ === nth ? Effect.asVoid(step) : Effect.void),
+      before: () => {
+        const at = calls++;
+        return Effect.asVoid(at === nth ? step : at === nth - 1 ? first : Effect.void);
+      },
     });
     const exit = yield* Effect.result(w.look(bindings[which]));
     if (what === "late" && !onWay && w.sends() > 0) onWay = owns[0];
@@ -208,19 +210,18 @@ const play = Effect.fnUntraced(function* (
         expect(question, name).toContain(mayMerge);
     }
     says = yield* over(w, at, action);
-    isLate = during !== "nothing";
   }).pipe(Effect.orDie);
-  if (during !== "nothing") yield* looks(during, end, point);
+  if (during !== "nothing") yield* looks(during, end, point, happen(hand ?? "nothing"));
   yield* end;
   const line = says!;
 
   const seen = new Set<string>();
-  let last = yield* line;
-  /** Holds the words against the host. `isOver`: they said that it is over before this. */
+  const wasSaid = (yield* line) !== "";
+  let last = "";
+  /** Holds the words against the host. */
   const hold = Effect.fnUntraced(function* (where: string, isRound: boolean) {
     const label = `${name} at ${where}`;
     const wasOver = last !== "" && !last.includes(mayMerge);
-    const wasSaid = last !== "";
     last = yield* line;
     const isTold = last.includes(mayMerge);
     expect(last !== "", label).toBe(wasSaid);
@@ -255,24 +256,27 @@ const play = Effect.fnUntraced(function* (
     for (const _again of [1, 2]) yield* settled(w);
     yield* hold(where, true);
   }
-  return { seen, isLate };
+  return { seen };
 }, Effect.scoped);
 
 // Plants: say `over` of an entry that a delivery only followed; keep telling of the entry that was asked about when it turned out to be another;
 // let a look that is slower than its job save the last row.
 it.effect.prop(
   "HL1 after every round the line says that a change may still merge exactly while the host holds an entry of it or a request may still make one",
-  { ...draws, drawn: Arbitrary.array(history, { minLength: 12, maxLength: 16 }) },
-  ({ drawn, ...draw }) =>
+  draws,
+  (draw) =>
     Effect.gen(function* () {
       const all = new Set<string>();
-      for (const each of [...paths, ...drawn])
-        for (const what of (yield* play(draw, each)).seen) all.add(what);
-      expect([...all].sort()).toEqual(
-        expect.arrayContaining(["may merge", "merged", "over", "nothing to tell"].sort()),
-      );
+      for (const each of paths) for (const what of (yield* play(draw, each)).seen) all.add(what);
+      expect([...all].sort()).toEqual(["may merge", "merged", "nothing to tell", "over"]);
     }),
   { ...depth, timeout: 60_000 },
+);
+it.effect.prop(
+  "HL1 the same over drawn histories: pushes and returns, entries of the job, of another job and of a person, lost and late replies, and a merge or the end at any call",
+  { ...draws, drawn: history },
+  ({ drawn, ...draw }) => Effect.asVoid(play(draw, drawn)),
+  { arbitrary: { seed: 3846, runs: runsFor({ fast: 40, full: 160 }) }, timeout: 60_000 },
 );
 
 // Plant: take an end that says nothing of the entry for that entry's end.
@@ -531,9 +535,11 @@ it.effect.prop(
         const ended = yield* asked(w, "answered");
         const says = yield* over(w, ended.at, "kill");
         const line = yield* says;
+        const alone = yield* allowed(w);
+        yield* unreadable(w, w.bindingOf(alone), "answered");
         yield* unreadable(w, bad.b, type);
         for (const action of actions) {
-          expect(yield* questionOf(w, bad.at, action)).toBe("failed");
+          for (const at of [bad.at, alone]) expect(yield* questionOf(w, at, action)).toBe("failed");
           expect(yield* questionOf(w, follower, action)).toBe("failed");
           expect(yield* questionOf(w, free.at, action)).toContain(mayMerge);
           expect(yield* questionOf(w, none, action)).toBe("");
