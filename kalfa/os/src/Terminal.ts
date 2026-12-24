@@ -675,7 +675,7 @@ export const inTerminal = Effect.fnUntraced(function* (
     refresh: prompt.line,
     ...(prompt.look ? { look: prompt.look } : {}),
     submit: (source, id, question, kind) =>
-      // The prompt may know of a question that no frame has shown yet. So a `--yes` names the one that Enter confirmed, or none.
+      // The prompt may know of a question that no frame has shown yet. So only a `--yes` that Enter confirmed goes out as its answer.
       (prompt.submit && (question || saysYes(source))
         ? prompt.submit(
             { source, ...(question ? { question } : {}), ...(kind ? { kind } : {}) },
