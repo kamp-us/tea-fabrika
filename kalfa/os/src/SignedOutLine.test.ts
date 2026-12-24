@@ -2,7 +2,6 @@
 // no row says it, and only a prompt that says it can read the word hears it.
 import { expect, it } from "@effect/vitest";
 import { SignIn } from "@kalfa/identity";
-import { Revision } from "@kalfa/ledger";
 import { Format } from "@kalfa/transport";
 import * as Memory from "@kalfa/transport/memory";
 import { Duration, Effect, Option, Result, Schema } from "effect";
