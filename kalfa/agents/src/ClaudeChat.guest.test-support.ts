@@ -45,7 +45,10 @@ export type Step =
   | { readonly ask: readonly [method: string, params: object] }
   /** The adapter ends and starts again, and takes the same session up. */
   | { readonly again: "session/resume" | "session/load" }
-  /** Claude Code itself is ended by this signal, as by a fault of its own. */
+  /**
+   * Meant to end Claude Code by this signal, as by a fault of its own. It looks for a program named `claude`. The image's
+   * start file runs `unchanged`, so there it may end nothing, and nothing checks that. Open.
+   */
   | { readonly crash: "SIGSEGV" | "SIGABRT" }
   /** Claude Code's own command line, by the image's start file, or by the adapter where there is none. */
   | {
