@@ -10,6 +10,14 @@ const upTo = (most: number, least = 0) =>
 
 // ---- A1: cutting
 
+/** What a code block can stand in: the mark of a list, the mark of a quote, or an indent. */
+const Within = Schema.Literals(["- ", "* ", "+ ", "-\t", "1. ", "12) ", ">", "> ", "  "]);
+/** How the first line of such a block starts, and how each line after it does. */
+const startsOf = (within: readonly (typeof Within.Type)[]) => ({
+  first: within.join(""),
+  rest: within.map((mark) => (mark.startsWith(">") ? mark : mark.replaceAll(/\S/gu, " "))).join(""),
+});
+
 const Kind = Schema.Literals(["heading", "code", "nested", "inline", "long", "lines"]);
 const Block = Schema.Struct({
   kind: Kind,
@@ -18,6 +26,8 @@ const Block = Schema.Struct({
   wide: Schema.Boolean,
   /** Whether a code block ends with a longer fence than it starts with. */
   longer: Schema.Boolean,
+  /** What a nested code block stands in, from the outside in. */
+  within: Schema.Array(Within).check(Schema.isMaxLength(2)),
   /** Whether a blank line follows. */
   gap: Schema.Boolean,
 });
@@ -37,7 +47,7 @@ function draw(blocks: readonly (typeof Block.Type)[]) {
     text += words + "\n";
     blank = false;
   };
-  for (const { kind, size, fence, wide, longer, gap } of blocks) {
+  for (const { kind, size, fence, wide, longer, within, gap } of blocks) {
     const words = (wide ? "\u{1F680}ü " : "word ").repeat(size);
     if (kind === "heading") line("#".repeat(size) + " Title", 4);
     // Code on one line opens no block, however many backticks it has.
@@ -45,9 +55,10 @@ function draw(blocks: readonly (typeof Block.Type)[]) {
     if (kind === "long") line(words.repeat(4), 2);
     if (kind === "lines") for (let i = 0; i < size; i++) line("- " + words, 2);
     if (kind === "code" || kind === "nested") {
-      const pad = kind === "nested" ? "      " : "";
+      const nested = within.length ? startsOf(within) : { first: "      ", rest: "      " };
+      const { first, rest: pad } = kind === "nested" ? nested : { first: "", rest: "" };
       // Only a fence of backticks may have none in the words after it.
-      line(pad + fence + (fence.startsWith("~") ? "md `x`" : "md"), 2);
+      line(first + fence + (fence.startsWith("~") ? "md `x`" : "md"), 2);
       line("## Not a heading", 1);
       line("", 1);
       // A shorter fence, another kind of fence and a fence with words after it do not end the block.
@@ -107,6 +118,88 @@ it("vector: a text that fits is one part, and one long line is cut without break
   expect(split("abcdef\n\n", 6)).toEqual(["abcde", "f\n\n"]);
   // With no other limit, a part has at most 60,000 characters.
   expect(split("a".repeat(60_001)).map((part) => part.length)).toEqual([60_000, 1]);
+});
+
+// ---- L1: code blocks
+
+const Fenced = Schema.Struct({
+  /** From the outside in. None is a line of its own. */
+  within: Schema.Array(Within).check(Schema.isMaxLength(4)),
+  mark: Schema.Literals(["`", "~"]),
+  length: upTo(6, 3),
+  longer: upTo(2),
+  words: Schema.Literals(["", "ts", " md title"]),
+  /** What stands in the code and does not end it: any of the lines that `inside` makes. */
+  holds: Schema.Array(upTo(8)).check(Schema.isMaxLength(5)),
+  /** What follows. The last ones hold a fence that opens nothing. */
+  after: Schema.Literals([
+    "",
+    "\n",
+    "Words.\n",
+    "- an item\n",
+    "> a quote\n",
+    "Use ``` here.\n",
+    "-```ts\n",
+    "1.```\n",
+    "1234567890. ```\n",
+    "- ```x``` is code\n",
+  ]),
+});
+/** One line of code that no reader may take for the end of its block, or for a heading of the text. */
+const inside = (fence: string, at: number) =>
+  [
+    "const a = 1;",
+    "",
+    "# Plan",
+    "# Files this plan relies on",
+    fence.slice(1),
+    (fence.startsWith("~") ? "`" : "~").repeat(fence.length),
+    fence + "ts",
+    "- " + fence,
+    "> " + fence,
+  ][at]!;
+
+// Plants: a fence alone on its line opens; no quote before the end; an end after a list mark; an end at any depth of quotes; any number
+// of digits; a list mark without a blank.
+it.prop(
+  "L1 everything outside a code block is found, wherever the block starts and whatever follows it",
+  { blocks: Schema.Array(Fenced).check(Schema.isMinLength(1), Schema.isMaxLength(5)) },
+  ({ blocks }) => {
+    let text = "# Plan\nx\n";
+    const headings: number[] = [];
+    const code: number[] = [];
+    for (const { within, mark, length, longer, words, holds, after } of blocks) {
+      const { first, rest } = startsOf(within);
+      const fence = mark.repeat(length);
+      text += first + fence + words + "\n";
+      for (const at of holds) {
+        code.push(text.length);
+        text += rest + inside(fence, at) + "\n";
+      }
+      code.push(text.length);
+      text += rest + fence + mark.repeat(longer) + "\n" + after;
+      headings.push(text.length);
+      text += "## Next\n";
+    }
+    text += "\n# Files this plan relies on\n\n- a/b.ts\n";
+    const shown = JSON.stringify(text);
+    expect(readAnswer(text), shown).toEqual({
+      _tag: "plan",
+      text,
+      files: { _tag: "listed", files: [{ path: "a/b.ts", isNew: false }] },
+    });
+    // A cut goes to the last heading in reach, and to a line of code only when nothing else is there.
+    for (const at of headings) expect(split(text, at)[0]!.length, shown).toBe(at);
+    for (const at of code) expect(split(text, at)[0]!.length, shown).not.toBe(at);
+  },
+  { arbitrary: { runs: runsFor({ fast: 300, full: 5_000 }) } },
+);
+
+it("L1 vector: the list of files after a code block on a list line", () => {
+  const plan = "# Plan\n\n- ```sh\n  run\n  ```\n\n# Files this plan relies on\n\n- a/b.ts\n";
+  expect(readAnswer(plan)).toMatchObject({
+    files: { _tag: "listed", files: [{ path: "a/b.ts", isNew: false }] },
+  });
 });
 
 it("vector: a longer fence ends a code block, and code within one line starts none", () => {

@@ -16,6 +16,7 @@ import {
   type Said,
   type Shown,
 } from "./ReviewRows.ts";
+import { versionOf } from "./RoleBriefs.test-support.ts";
 import { memory, project } from "./Tracker.test-support.ts";
 
 type Rows = Effect.Success<typeof memory>["host"]["reviews"];
@@ -58,7 +59,7 @@ const compared: Readonly<Record<string, Partial<Basis>>> = {
   "one job less": { jobs: [basis.jobs[0]!] },
   "one job more": { jobs: [...basis.jobs, Build.JobName.make("docs")] },
   "outside commits": { outside: 1 },
-  "the reviewer's brief": { brief: "v1" },
+  "the reviewer's brief": { brief: versionOf("You review, with care.") },
 };
 /** What is only shown, or says the same in another order. */
 const shownOnly: Readonly<Record<string, Partial<Basis>>> = {
@@ -327,13 +328,20 @@ it.effect(
       const lines = {
         cut: "No verdict. The reviewer's turn was cut off.",
         stopped: "No verdict. The reviewer stopped before it was done.",
-        unclear: "No verdict. The reviewer gave no clear verdict.",
+        unclear:
+          "No verdict. The reviewer's answer was not in the asked form, so nothing was judged.",
       } as const;
       for (const why of ["cut", "stopped", "unclear"] as const)
         expect(yield* of(why, { _tag: "none", why }, {})).toEqual({
           state: "Failed",
           summary: lines[why],
         });
+      const began = "# Verdict: approved, and `well` done";
+      // Plants: leave the beginning out of the row; print it with no words before it.
+      expect(yield* of("began", { _tag: "none", why: "unclear", began }, {})).toEqual({
+        state: "Failed",
+        summary: lines.unclear + "\nIt began with: " + began,
+      });
       for (const why of unpaid) expect(yield* of(why, { _tag: "none", why }, {})).toBeUndefined();
     }),
 );

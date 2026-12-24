@@ -60,11 +60,9 @@ git checkout -q -f -B work "$(git rev-list --max-parents=0 HEAD)"
 git clean -q -fdx
 `;
 
-/** Our repository, the sessions beside it, and what the next turns do in theirs. */
-export const world = Effect.gen(function* () {
+/** Runs programs as an agent does in its home: `shell` a script that must end well, `read` one program within a limit. */
+export const shells = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const fs = yield* FileSystem.FileSystem;
-  const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: MARK }));
   const start = (
     [program, ...args]: readonly [string, ...string[]],
     options: ChildProcess.CommandOptions,
@@ -110,6 +108,14 @@ export const world = Effect.gen(function* () {
           code === 0 && out.length <= bytes ? Effect.succeed(out) : Effect.fail(new Closed()),
         ),
       );
+  return { shell, read };
+});
+
+/** Our repository, the sessions beside it, and what the next turns do in theirs. */
+export const world = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: MARK }));
+  const { shell, read } = yield* shells;
 
   const ours = { cwd: `${root}/ours`, home: "/nonexistent" };
   yield* shell("mkdir -p made ours sessions", { ...ours, cwd: root });

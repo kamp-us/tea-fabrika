@@ -1,4 +1,5 @@
 /** What the agents process runs each agent session with. Only that process reads these rows, so a project without agents still starts. */
+import { command } from "@kalfa/agents/claude";
 import { Setting, SettingGroup } from "@kalfa/config";
 import { Spec } from "@kalfa/container";
 import { Effect, Option, Schema } from "effect";
@@ -29,7 +30,7 @@ const AgentSettings = {
     Setting.files(["repo"]),
     Setting.fileOnly,
     Setting.withDescription(
-      "The image each agent session runs in, by its name on this computer and its digest, as name@sha256:... It is never downloaded.",
+      "The image each agent session runs in, by its name on this computer and its digest, as name@sha256:... It is never downloaded. Change agents.harnesses with it: the path of a program can hold its version.",
     ),
   ),
   size: Setting.make("agents.size", size).pipe(
@@ -58,7 +59,7 @@ const AgentSettings = {
     Setting.files(["repo"]),
     Setting.fileOnly,
     Setting.withDescription(
-      'The programs an agent may run as, each by its name and its command inside the image, as claude = ["/usr/local/bin/claude-agent-acp"].',
+      `The programs an agent may run as, each by its name and its command inside the image, as claude_code = ${JSON.stringify(command)}. Change it together with agents.image, which holds the programs.`,
     ),
   ),
 };
