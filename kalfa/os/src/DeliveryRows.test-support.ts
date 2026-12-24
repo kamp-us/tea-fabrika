@@ -19,10 +19,24 @@ export const c6 = commitOf("c6");
 type Lab = Effect.Success<ReturnType<typeof lab>>;
 type To = Effect.Success<ReturnType<Lab["fake"]>>["to"];
 export type End =
-  | { readonly _tag: "replaced" | "own"; readonly commit: string }
+  | {
+      readonly _tag: "replaced";
+      readonly commit: string;
+      readonly change: number;
+      readonly patchSet: number;
+    }
+  | { readonly _tag: "own"; readonly commit: string }
   | { readonly _tag: "withdrawn"; readonly account: string | null }
   | { readonly _tag: "failed"; readonly why: "conflict" | "checks" }
   | { readonly _tag: "stopped" | "over" };
+
+/** Another commit took the place of the asked one. */
+export const replaced: End = {
+  _tag: "replaced",
+  commit: commitOf("c7"),
+  change: 14,
+  patchSet: 2,
+};
 
 let serial = 0;
 /** One delivery of a process: a way to save each of its rows, and the id of its own request at the code host. */

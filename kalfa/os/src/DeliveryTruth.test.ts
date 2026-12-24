@@ -28,7 +28,13 @@ import {
 import { type Action, delivery, desk } from "./DeliveryRows.test-support.ts";
 import { id, read } from "./Send.test-support.ts";
 
-const replaced = (commit: string) => ({ _tag: "replaced", commit });
+/** The change's first commit is patch set 1. Each push after it is the next one. */
+const replaced = (commit: string) => ({
+  _tag: "replaced",
+  commit,
+  change: expect.any(Number),
+  patchSet: 2,
+});
 /** Another delivery of the same job for the same commit. */
 const again = (w: World, at: Site, kind: "ready" | "observe" = "ready") =>
   w.bindingOf(at, kind, { request: EntryId.make("again" + at.n) });

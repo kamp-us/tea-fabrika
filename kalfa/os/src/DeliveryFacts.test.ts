@@ -5,7 +5,7 @@ import { Arbitrary, Effect, Result, Schema } from "effect";
 
 import { job, line } from "./Confirmation.test-support.ts";
 import { controls } from "./Control.ts";
-import { c6, commitOf, delivery, desk, deliveries, type End } from "./DeliveryRows.test-support.ts";
+import { c6, commitOf, delivery, desk, deliveries, replaced } from "./DeliveryRows.test-support.ts";
 import { id, read } from "./Send.test-support.ts";
 import { standingOf } from "./Send.ts";
 import { depth, draws } from "./Tree.test-support.ts";
@@ -18,7 +18,6 @@ type State = "unknown" | "queued" | "withdrawing";
  */
 type Told = readonly [State, row: number, entry: "own" | string] | null;
 type Case = readonly [string, (d: Rows) => readonly Effect.Effect<string>[], Told];
-const replaced: End = { _tag: "replaced", commit: commitOf("c7") };
 
 /** Written by hand: each mix of rows, and what they say. A row is counted from 1. */
 const table: readonly Case[] = [

@@ -195,6 +195,20 @@ it.live.prop(
           const given = opened.pop();
           expect(given === undefined).toBe(!slot);
           if (!given) return;
+          if (turn && !harnesses) {
+            // An agent from before the project took its harnesses away: its person still finds it, and ends it.
+            yield* (yield* membership(given.ledger)).submit(decode(signed.joined));
+            const { harness: _, model: __, _tag, ...pair } = ask;
+            const { name, ...stop } = pair;
+            expect(yield* link.exchange({ _tag: "agent", name })).toEqual({
+              _tag: "agentFound",
+              had: false,
+              agent: { id: signed.id },
+            });
+            expect(yield* link.exchange({ _tag: "stopAgent", ...stop, how: "stop" })).toEqual({
+              _tag: "agentEnded",
+            });
+          }
           const { home: own, services, ledger } = given;
           const process = Context.get(services, Process);
           if (!turn) {

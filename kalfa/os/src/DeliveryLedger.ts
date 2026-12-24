@@ -23,8 +23,8 @@ const delivery = {
 const change = ChangeRequest.ChangeNumber;
 /** How a delivery ends without a merge of its commit. */
 export const End = Schema.TaggedUnion({
-  /** Somebody outside its job put this commit in its place. */
-  replaced: { commit: CommitId },
+  /** Somebody outside its job put this commit in its place, as this patch set. A commit that is put back is a new patch set. */
+  replaced: { commit: CommitId, change: ChangeRequest.ChangeNumber, patchSet: positive },
   /** Its own job did, and that push says so itself. */
   own: { commit: CommitId },
   /** The host's account that took it out or closed the change. Null: the host does not say. */
@@ -132,6 +132,37 @@ export const saved = (tx: Transaction, owner: EntryId) =>
       /** The end, once nothing of this delivery can merge any more. */
       end: Option.isSome(left) ? Option.map(leaving, ({ end }) => end) : Option.none<End | Quiet>(),
     };
+  });
+
+type Owner = Pick<Row, "project" | "name" | "id">;
+const isBy = (row: Owner, { project, name, id }: Owner) =>
+  row.project === project && row.name === name && row.id === id;
+const readRow = Schema.decodeUnknownResult(Row, strict);
+/** How the delivery that one message began has ended, or none while it can still end in another way. */
+export const endOf = (view: Pick<Transaction, "read" | "head">, at: Owner & Pick<Row, "request">) =>
+  Result.gen(function* () {
+    type Ended = End | { readonly _tag: "landed"; readonly commit: CommitId };
+    let leaving = Option.none<Ended>();
+    for (const { type, body } of yield* rows(view, stream)) {
+      if (type !== "leaving" && type !== "left" && type !== "landed") continue;
+      const row = yield* readRow(body);
+      if (!isBy(row, at) || row.request !== at.request) continue;
+      if (Row.guards.leaving(row)) leaving = Option.some(row.end);
+      else if (Row.guards.landed(row))
+        return Option.some<Ended>({ _tag: "landed", commit: row.merged });
+      else if (Row.guards.left(row)) return leaving;
+    }
+    return Option.none<Ended>();
+  });
+/** Whether this very process sent the request to queue that has this id on the host, for whichever of its deliveries. */
+export const isOwnAsk = (view: Pick<Transaction, "read" | "head">, at: Owner, ask: string) =>
+  Result.gen(function* () {
+    for (const { type, body } of yield* rows(view, stream)) {
+      if (type !== "asked") continue;
+      const row = yield* readRow(body);
+      if (Row.guards.asked(row) && row.ask === ask && isBy(row, at)) return true;
+    }
+    return false;
   });
 
 const isTag = Schema.is(Schema.Literals(["found", "landed"]));

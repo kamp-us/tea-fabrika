@@ -13,6 +13,7 @@ import {
   deliveries,
   desk,
   type End,
+  replaced,
 } from "./DeliveryRows.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
@@ -82,7 +83,7 @@ const before: readonly (readonly [
   ],
   [
     "on its way out",
-    (d) => [...queued(d), d.leaving({ _tag: "replaced", commit: commitOf("c7") }, [d.own])],
+    (d) => [...queued(d), d.leaving(replaced, [d.own])],
     {
       stop: { asked: [taking], ended: taking },
       kill: { asked: [taking], ended: taking },
@@ -288,7 +289,6 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   { ...depth, timeout: 60_000 },
 );
-const replaced = { _tag: "replaced", commit: commitOf("c7") } as const;
 
 // Plant: leave out the check of the room.
 it.effect.prop(

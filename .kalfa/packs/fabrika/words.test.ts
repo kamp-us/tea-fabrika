@@ -1201,3 +1201,92 @@ it.prop(
   },
   depth,
 );
+
+/** Each thing that keeps a delivery waiting, with the one line for it. The lines are from the plan of ticket 3847 and its first amendment. */
+const lacks: readonly (readonly [missing: Schema.Json, line: string])[] = [
+  [{ _tag: "review", paths: [secret], person: true }, "a review by a person the merge rule names"],
+  [{ _tag: "review", paths: [secret], person: false }, "a review the merge rule counts"],
+  [{ _tag: "checks", names: ["tests", "lint"] }, "required checks to pass: tests, lint"],
+  [{ _tag: "commit" }, "an open change request whose newest commit is this one"],
+  [{ _tag: "merge" }, "the conflict with the target branch to be fixed"],
+  [{ _tag: "rule", paths: [secret] }, "a merge rule that names who reviews changes to CI"],
+  [{ _tag: "permission" }, "the right to queue changes here"],
+  [{ _tag: "proof" }, "the code host to confirm what became of this change"],
+  [
+    { _tag: "other", commit, merged: false },
+    "the queue to finish with another commit of this change",
+  ],
+  [
+    { _tag: "other", commit, merged: true },
+    "a change request with this commit, since another one merged",
+  ],
+];
+const holdsOf = (look: Schema.Json) => Program.waitsFrom(deliver.declaration, { commit, look });
+
+it("F3 each thing that a delivery lacks has its line in the table", () => {
+  for (const [missing, line] of lacks)
+    expect(holdsOf({ _tag: "waiting", missing: [missing], more: 0 }), line).toEqual([line]);
+});
+
+// Plants: swap the two texts of `review` or of `other`; print the paths; keep repeats.
+it.prop(
+  "F3 a waiting delivery says each line of the table once, in order, and no path, commit or number of what was left out",
+  {
+    all: Schema.Array(Schema.Literals(lacks.map((_, i) => i))),
+    path: Schema.String,
+    more: Schema.Literals([0, 1, 77]),
+  },
+  ({ all, path, more }) => {
+    const missing = all.map((i) => {
+      const one = lacks[i]![0];
+      return isObject(one) && "paths" in one ? { ...one, paths: [path, secret] } : one;
+    });
+    expect(holdsOf({ _tag: "waiting", missing, more })).toEqual([
+      ...new Set(all.map((i) => lacks[i]![1])),
+    ]);
+  },
+  depth,
+);
+
+// Plants: show any name; leave the one that is no name out and show the others.
+it.prop(
+  "F3 the missing checks are named only when each name is a plain one, as `ci` names a failed job",
+  {
+    names: Schema.Array(Job).check(Schema.isMaxLength(4)),
+    drawn: Schema.String,
+    at: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4 })),
+  },
+  ({ names, drawn, at }) => {
+    const said = (some: readonly string[]) =>
+      holdsOf({ _tag: "waiting", missing: [{ _tag: "checks", names: some }], more: 0 });
+    const line = "required checks to pass";
+    expect(said(names)).toEqual([names.length ? line + ": " + names.join(", ") : line]);
+    for (const bad of [
+      "",
+      "two words",
+      "src/" + secret,
+      "PRIVATE\nline",
+      "@octocat",
+      "a".repeat(101),
+      "a, b",
+      drawn + " ",
+    ])
+      expect(said(names.toSpliced(at, 0, bad)), JSON.stringify(bad)).toEqual([line]);
+  },
+  depth,
+);
+
+// Plant: give a line for `queued`, whose place in the queue has words of its own.
+it("F3 a delivery that is queued, over or not looked at yet waits for nothing here", () => {
+  for (const look of [
+    null,
+    { _tag: "queued", commit, missing: [] },
+    { _tag: "queued", commit, missing: [{ _tag: "proof" }] },
+    { _tag: "landed", commit },
+    { _tag: "replaced", commit, change: 1, patchSet: 2 },
+    { _tag: "own", commit },
+    { _tag: "withdrawn", account: "octocat" },
+    { _tag: "failed", why: "checks" },
+  ])
+    expect(holdsOf(look), JSON.stringify(look)).toEqual([]);
+});

@@ -422,6 +422,57 @@ it.effect.prop(
   depth,
 );
 
+// Plants: forget what was told when the project opens again; save a patch set as told and tell it in a later step.
+it.effect(
+  "RP8 scenario: one push takes the place of a commit that two requests follow, the project closes after an end is saved and before it is told, and `replaced` is told once; a third request that hears of it later ends without a word and shows its end",
+  () =>
+    live(
+      Effect.gen(function* () {
+        const f = yield* scene();
+        const { change, c1, push } = yield* f.change({ [workflow]: "on: push\n" });
+        yield* f.approve(change, c1);
+        let reached = false;
+        f.onWithdraw(() =>
+          Effect.gen(function* () {
+            reached = true;
+            return yield* Effect.never;
+          }),
+        );
+        const { to, target, c2 } = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const app = yield* f.open("caller");
+            const { to, target } = yield* app.start("deliver as merger");
+            yield* ask(app, to, "d1", c1);
+            yield* app.shows(target, queued(c1));
+            yield* ask(app, to, "d2", c1, "observe");
+            yield* app.shows(target, queued(c1));
+            const c2 = yield* push;
+            yield* Effect.repeat(Effect.sleep("5 millis"), { until: () => reached }).pipe(
+              Effect.timeout("8 seconds"),
+            );
+            return { to, target, c2 };
+          }),
+        );
+        f.onWithdraw(undefined);
+        const end = { _tag: "replaced", commit: c2, change: change.number, patchSet: 2 };
+        const said = [{ data: { commit: c2 }, identity: { _tag: "stamped", senders: [f.caller] } }];
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const app = yield* f.open("caller");
+            yield* app.shows(target, end);
+            expect(yield* app.saidOf(target, 1, "replaced")).toEqual(said);
+          }),
+        );
+        const app = yield* f.open("caller");
+        yield* ask(app, to, "d3", c1, "observe");
+        yield* app.shows(target, end);
+        yield* Effect.sleep(Duration.times(poll, 8));
+        expect(yield* app.saidOf(target, 1, "replaced")).toEqual(said);
+        expect((yield* app.rows).filter((type) => type === "left")).toHaveLength(3);
+      }),
+    ),
+);
+
 // Plants: tell the replacement before the entry is out; start again with nothing saved; look at the process no more after the project closed.
 it.effect.prop(
   "RP8 scenario: a person pushes while the change is queued, the project closes before or after the entry is out, and `replaced` is told once under its asker",
@@ -467,10 +518,8 @@ it.effect.prop(
         expect(yield* app.saidOf(target, 1, "replaced")).toEqual([
           { data: { commit: c2 }, identity: { _tag: "stamped", senders: [f.caller] } },
         ]);
-        expect(yield* app.shown(target)).toEqual({
-          commit: c1,
-          look: { _tag: "replaced", commit: c2 },
-        });
+        const end = { _tag: "replaced", commit: c2, change: change.number, patchSet: 2 };
+        expect(yield* app.shown(target)).toEqual({ commit: c1, look: end });
         expect(yield* f.merge).toBeUndefined();
         expect(yield* f.headOf(main)).not.toBe(c1);
         expect(yield* app.landings(target, 0)).toEqual([]);
