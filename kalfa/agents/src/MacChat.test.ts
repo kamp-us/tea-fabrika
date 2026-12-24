@@ -1,7 +1,7 @@
 // The start check of a chat (ticket 4710): Claude Code starts only in the reviewed image, only with that image's own files,
 // and only by one line. A computer in memory stands in for the containers, and a scripted peer for the adapter.
 // `MacChat.integration.test.ts` has the same check in a real container.
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { inspect } from "node:util";
 
 import { expect, it } from "@effect/vitest";
@@ -108,7 +108,7 @@ for (const [way, make] of Ways) {
   );
 }
 
-// Plants: let the check take another digest, and export that or a call around it from an entry; read the value from the environment.
+// Plants: let the check take another digest; export a call around it, or around the check itself, from an entry; read the value from the environment.
 it("P2 nothing in the package makes a check for another image, so no entry can give one", async () => {
   const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
   const inside = await import("./internal/chat.ts");
@@ -122,6 +122,11 @@ it("P2 nothing in the package makes a check for another image, so no entry can g
     for (const [name, value] of Object.entries(all))
       expect(own.has(value), `${entry} exports ${name}`).toBe(false);
   }
+  // Nothing else reaches the module, so no entry can give a call around the check either. A law is no entry.
+  const users = readdirSync(new URL(".", import.meta.url), { recursive: true, encoding: "utf8" })
+    .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts"))
+    .filter((file) => /["/]chat\.ts"/.test(read("./" + file)));
+  expect(users.toSorted()).toEqual(["mac/guard.ts", "mac/homes.ts"]);
   // The value is there once, as text, and the module has nothing to ask for another one.
   const text = read("./internal/chat.ts");
   expect(text.split(REVIEWED)).toHaveLength(2);

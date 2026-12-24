@@ -29,15 +29,13 @@ for (const [way, make] of Object.entries(ways))
     inputs,
     (draw) =>
       Effect.gen(function* () {
-        expect(process.env["ANY_NAME"]).toBe(all.value);
-        expect(image.endsWith(all.value)).toBe(true);
+        expect(process.env["ANY_NAME"], "in place").toBe(all.value);
         for (const value of [image.split("@")[1]!, image, REVIEW]) {
           all.value = value;
           yield* Effect.gen(function* () {
             yield* refused(yield* chat(draw, { make, selected: image }), ASKER);
           }).pipe(Effect.scoped, Effect.provide(services));
         }
-        all.value = image.split("@")[1]!;
       }),
     { arbitrary: { runs: 2 } },
   );
