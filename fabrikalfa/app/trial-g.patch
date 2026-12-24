@@ -1,0 +1,86 @@
+diff --git a/.kalfa/packs/fabrika/build.fab b/.kalfa/packs/fabrika/build.fab
+index f8c19988..9b87b1a0 100644
+--- a/.kalfa/packs/fabrika/build.fab
++++ b/.kalfa/packs/fabrika/build.fab
+@@ -1,6 +1,7 @@
+ // A direct build needs a fitting plan. It cannot pay a planner.
+ from ./work use pickup, check_plan, build_change
+ use @config
++use @writer
+ 
+ args   --ticket pickup.ticket
+        --by build_change.by
+diff --git a/.kalfa/packs/fabrika/land.fab b/.kalfa/packs/fabrika/land.fab
+index c89e0bd8..1698f50c 100644
+--- a/.kalfa/packs/fabrika/land.fab
++++ b/.kalfa/packs/fabrika/land.fab
+@@ -1,5 +1,6 @@
+ from ./work use prepare_change, build_change, finish_change
+ use @config
++use @writer
+ 
+ args    --ticket --planner --builder --reviewer
+         --reviewMaxAge = @config.reviewMaxAge
+diff --git a/.kalfa/packs/fabrika/work/build_change.fab b/.kalfa/packs/fabrika/work/build_change.fab
+index 1e76b813..5d485859 100644
+--- a/.kalfa/packs/fabrika/work/build_change.fab
++++ b/.kalfa/packs/fabrika/work/build_change.fab
+@@ -1,6 +1,6 @@
+ // The startup write and every subsequent fix have the same path to a push.
+ from . use edit, verify, push, check_push
+-from .. use changerequest
++use @writer
+ 
+ args   --ticket edit.ticket
+        --by edit.by
+@@ -11,7 +11,6 @@ inputs write editor.write
+ edit --ticket $ticket --by $by as editor
+ verify as verifier
+ push --reviewMaxAge $reviewMaxAge as publisher
+-changerequest as writer
+ check_push as receipts
+ 
+ @editor: edited     -> @verifier.check
+diff --git a/fabrikalfa/app/src/BuildChange.test-support.ts b/fabrikalfa/app/src/BuildChange.test-support.ts
+index bda8634f..22038e36 100644
+--- a/fabrikalfa/app/src/BuildChange.test-support.ts
++++ b/fabrikalfa/app/src/BuildChange.test-support.ts
+@@ -452,7 +452,7 @@ const sceneOf = Effect.fnUntraced(function* (
+   const start = (life: Life, name = "tea", ticket = 1) =>
+     life.start(
+       path,
+-      `${script} --ticket ${ticket} ${script === "land" ? "--planner @scribe --builder @scribe --reviewer @scribe" : "--by @scribe"} as ${name}`,
++      `${script} --ticket ${ticket} ${script === "land" ? "--planner @scribe --builder @scribe --reviewer @scribe" : "--by @scribe"} with { writer: @${name === "again" && process.env["PROBE"]!.includes("-newpen") ? "pen2" : "pen"} } as ${name}`,
+       "start-" + name,
+     );
+   /** A step of the `build_change` in this job. */
+diff --git a/fabrikalfa/app/src/Probe.integration.test.ts b/fabrikalfa/app/src/Probe.integration.test.ts
+index 0e0c48d0..deb58f69 100644
+--- a/fabrikalfa/app/src/Probe.integration.test.ts
++++ b/fabrikalfa/app/src/Probe.integration.test.ts
+@@ -99,6 +99,10 @@ it.effect(which, () =>
+       const cut = Effect.gen(function* () {
+         const life = yield* f.open;
+         yield* f.files(life);
++        say("typed", yield* life.type("from /packs/fabrika use changerequest", "use-pen"));
++        if (which.includes("-summon")) say("typed summon", yield* life.type("summon changerequest as pen", "pen").pipe(Effect.exit));
++        else say("typed", yield* life.type("changerequest as pen", "pen"));
++        yield* passes(3);
+         const job = yield* f.start(life);
+         const clock = yield* Effect.forkScoped(passes(1000));
+         yield* live(Effect.repeat(Effect.sleep("20 millis"), { until: git.isHeld }));
+@@ -112,12 +116,14 @@ it.effect(which, () =>
+         const { job, life, clock } = yield* cut;
+         yield* Fiber.interrupt(clock);
+         yield* kill(life);
++        if (which.includes("-newpen")) say("kill the writer", (yield* life.type("kill @pen --yes", "kill-pen"))._tag);
+         yield* live(Effect.sleep("500 millis"));
+         git.release();
+         say("first job", yield* life.ends(job));
+         out("-- released, first job over");
+         yield* world(f);
+         yield* publication(f, life);
++        if (which.includes("-newpen")) { say("typed", (yield* life.type("changerequest as pen2", "pen2"))._tag); yield* passes(3); }
+         yield* second(f, life);
+         return;
+       }
