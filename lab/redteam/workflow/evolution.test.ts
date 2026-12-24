@@ -15,7 +15,7 @@ it("T7e old code meets a new FIELD (the builder tested a new container): it read
   const V2 = Schema.Struct({ id: Schema.Number, text: Schema.String, tag: Schema.optional(Schema.String) })
   const P = program("p", { inputs: { go: none }, events: {} })
   const version = (note: any, value: any) =>
-    P.toLayer({ go: () => step("go", Effect.asVoid(state("notes", Schema.Array(note), () => []).update((all) => [...all, value]))) })
+    P.toLayer({ go: () => step("go", Effect.asVoid(state("notes", Schema.Array(note) as any, (): any => []).update((all: any) => [...all, value]))) })
   const file = tmpFile()
   await life(file, version(V2, { id: 1, text: "new", tag: "keep me" }), (l) => l.run(P.send("p", "m1", "go", {})))
   await life(file, version(V1, { id: 2, text: "old" }), (l) => l.run(P.send("p", "m2", "go", {})))
@@ -83,6 +83,7 @@ it("an input kind removed or renamed while a message of it waits: the message is
   const New = program("p", { inputs: { start: none }, events: {} })
   // life 1: the message is stored, and the process dies before it runs (cut right after the save's COMMIT)
   const one = await start(file, Old.toLayer({ go: () => add("a", 1) }), 60_000) // no polling, so statement 5 is ours
+  await sleep(300) // the engine's own reads at start are over
   one.tap.armed = 5
   await outcome(one.run(Old.post("p", "m1", "go", {})), 300)
   expect(sql(file, "SELECT processed FROM cluster_messages")).toEqual([{ processed: 0 }])
@@ -126,4 +127,27 @@ it("a wire made while a run sleeps gets events said BEFORE it was made", async (
   })
   await life(file, Layer.mergeAll(programs, wire), () => until(() => rows(file)["b/heard"] === 1))
   expect(rows(file)["b/heard"]).toBe(1)
+})
+
+it("an event that reaches a receiver which cannot take it yet is lost for good, and nobody is told", async () => {
+  const heard = state("heard", Schema.Number, () => 0)
+  const A = program("a", { inputs: { go: none }, events: { out: none } })
+  const B = program("b", { inputs: { hear: none }, events: {} })
+  const from = Layer.mergeAll(
+    A.toLayer({ go: () => step("say", A.say("out", {})) }),
+    connect({ program: A, process: "a", event: "out" }, { program: B, process: "b", input: "hear" })
+  )
+  const file = tmpFile()
+  // life 1: the receiver has a bug
+  await life(file, Layer.mergeAll(from, B.toLayer({ hear: () => step("hear", Effect.die("a bug")) })), async (l) => {
+    expect(await outcome(l.run(A.send("a", "m1", "go", {})))).toMatch(/^ok/) // the sender hears nothing of it
+    await until(() => sql(file, "SELECT count(*) AS n FROM cluster_messages WHERE processed = 0")[0].n === 0)
+    await sleep(100)
+  })
+  // life 2: the bug is fixed
+  await life(file, Layer.mergeAll(from, B.toLayer({ hear: () => step("hear", Effect.asVoid(heard.update((n) => n + 1))) })), async (l) => {
+    await l.run(A.send("a", "m1", "go", {}))
+    await sleep(500)
+  })
+  expect(rows(file)["b/heard"]).toBeUndefined()
 })

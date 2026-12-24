@@ -17,13 +17,13 @@ export interface Life {
   readonly cut: () => void
   readonly tap: Tap
 }
-export const start = async (file: string, programs: Layer.Layer<any, any, any>, poll = 50): Promise<Life> => {
+export const start = async (file: string, programs: Layer.Layer<never, any, any>, poll = 50): Promise<Life> => {
   const t = tap(file)
-  const world = await boot(programs.pipe(L.provideMerge(engine(file, poll))) as Layer.Layer<any>, t)
+  const world = await boot(programs.pipe(L.provideMerge(engine(file, poll))) as any, t)
   return { run: world.run, stop: world.stop, cut: () => cut(t), tap: t }
 }
 /** One life, ended by a cut. */
-export const life = async <A>(file: string, programs: Layer.Layer<any, any, any>, f: (l: Life) => Promise<A>): Promise<A> => {
+export const life = async <A>(file: string, programs: Layer.Layer<never, any, any>, f: (l: Life) => Promise<A>): Promise<A> => {
   const l = await start(file, programs)
   try {
     return await f(l)
