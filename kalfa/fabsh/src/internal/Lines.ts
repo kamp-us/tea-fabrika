@@ -21,7 +21,7 @@ const reset = "\x1b[0m";
 // Signs that some terminals draw two cells wide though `displayWidth` says less: fillers, emoji in their plain form,
 // trigrams, tone marks, old Hangul and other old scripts.
 const wide =
-  /[\u115f\u1160\u2630-\u2637\u268a-\u268f\u302a-\u302f\u3164\ua960-\ua97c\uffa0\p{Emoji}\u{16fe0}-\u{18dff}\u{1aff0}-\u{1affe}\u{1d300}-\u{1d376}\u{1f200}-\u{1f265}]/u;
+  /[\u302a-\u302f\u115f\u1160\u2630-\u2637\u268a-\u268f\u3164\ua960-\ua97c\uffa0\p{Emoji}\u{16fe0}-\u{18dff}\u{1aff0}-\u{1affe}\u{1d300}-\u{1d376}\u{1f200}-\u{1f265}]/u;
 /**
  * The most cells a terminal gives a character. Some draw a mark, a joiner or a soft hyphen in a cell of its own, so
  * each code point counts as one at least. A count that is too high breaks a line early and loses nothing.

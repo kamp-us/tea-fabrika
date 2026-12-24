@@ -11,7 +11,7 @@ const double =
   /^[\p{Emoji_Presentation}\u1100-\u115e\u2e80-\u303e\u3041-\ua4cf\uac00-\ud7a3\uf900-\ufaff\uff01-\uff60]$/u;
 // Signs that some terminals draw two cells wide: emoji in their plain form, trigrams, tone marks and old scripts.
 const sometimes =
-  /^[\p{Emoji}\u2630-\u2637\u302e\u302f\ua960-\ua97c\u{17000}-\u{18cd5}\u{1d300}-\u{1d356}]$/u;
+  /^[\u302e\u302f\p{Emoji}\u2630-\u2637\ua960-\ua97c\u{17000}-\u{18cd5}\u{1d300}-\u{1d356}]$/u;
 /** The fewest cells that a terminal gives a code point, and the most. */
 const least = (char: string) =>
   filler.test(char) || nothing.test(char) ? 0 : double.test(char) ? 2 : 1;
