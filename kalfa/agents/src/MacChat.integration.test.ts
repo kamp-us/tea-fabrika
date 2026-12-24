@@ -67,7 +67,7 @@ const desk = Effect.gen(function* () {
       ),
     );
   /** What is on the volume, read past the agents: the marks of every start there. */
-  const marks = Effect.scoped(
+  const marks = Effect.suspend(() =>
     Effect.forEach(homes.values(), (spec) =>
       Effect.gen(function* () {
         const guest = yield* containers.open(spec);
@@ -78,7 +78,10 @@ const desk = Effect.gen(function* () {
         return new TextDecoder().decode(said).split("\n").filter(Boolean);
       }),
     ),
-  ).pipe(Effect.map((all) => all.flat()));
+  ).pipe(
+    Effect.scoped,
+    Effect.map((all) => all.flat()),
+  );
   /** One prompt that is refused with the person's one line, and leaves nothing running. */
   const refused = Effect.fnUntraced(function* (now: Effect.Success<ReturnType<typeof start>>) {
     yield* now.send(session, "run touch /session/ran");

@@ -243,7 +243,8 @@ it.effect(
           (tag) => noteLine(build, Builds.Note.cases[tag].make({ job, reason })).say,
         ),
       );
-      const agents = Sentence.literals.filter((say) => /container service|image/u.test(say));
+      // One more names an image that is there and is not the reviewed one, which no folder mends.
+      const agents = Sentence.literals.filter((say) => /container service/u.test(say));
       expect(agents).toHaveLength(2);
       for (const say of [...builds, ...agents]) {
         // Whoever reads these may sit elsewhere, so they say what goes on without them.

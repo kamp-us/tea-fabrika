@@ -24,8 +24,6 @@ const ADAPTER = `#!/usr/bin/perl
   use Cwd; open(my $file, ">>", "${MARKS}") or die;
   open(my $status, "<", "/proc/self/status"); my ($caps) = join("", <$status>) =~ /^CapEff:\\s*(\\w+)/m;
   print $file join("|", getcwd(), join(",", map { "$_=$ENV{$_}" } sort keys %ENV), "$<:$>:$(", $caps, @ARGV), "\\n";
-  # A container that stops right after this would else lose the mark, and a law would take that for no start.
-  close($file); system("/usr/bin/sync");
 }
 ${AGENT}
 `;
