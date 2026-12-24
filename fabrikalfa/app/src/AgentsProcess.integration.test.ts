@@ -395,35 +395,47 @@ for (const [what, cut] of Object.entries(cuts))
     90_000,
   );
 
-for (const cut of [false, true])
+// A conversation is one session, and a new agents process knows nothing of it, so its next question goes through `resume` of the host.
+// Plant: take a mention for a job there, whose session a person has to open again.
+for (const [who, cut, harness] of [
+  ["both processes", false, null],
+  ["both processes", true, null],
+  ["both processes", false, "my_own"],
+  ["both processes", true, "my_own"],
+  ["the agents process", false, "my_own"],
+  ["the project", false, "my_own"],
+] as const)
   it.live(
-    "Q1 a second mention after both processes went away and came back" +
+    `Q1 a second mention${harness ? " through the installed slot" : ""} after ${who} went away and came back` +
       (cut ? ", and after a first turn that was cut" : "") +
       ", gets one answer of its own in the same session",
     () =>
       Effect.gen(function* () {
         const w = yield* world;
-        const first = { mention: true };
+        if (harness) approve(w.folder, ["claude_code", harness]);
+        const first = { mention: true, harness };
         const one = cut
           ? [["command", MENTIONS, "cut"]]
           : [
               ["command", MENTIONS, "answered"],
               ["agent", SAYS],
             ];
-        let agents = yield* w.open("agents");
+        let agents = yield* w.open("agents", { harness });
         let project = yield* w.open("project", first);
         yield* w.prompted;
         if (cut) {
           yield* agents.kill;
-          agents = yield* w.open("agents");
+          agents = yield* w.open("agents", { harness });
         }
         yield* w.answer;
         yield* w.until("the first end", () => JSON.stringify(w.room()) === JSON.stringify(one));
         yield* looks;
-        yield* project.kill;
-        yield* agents.kill;
-        agents = yield* w.open("agents");
-        project = yield* w.open("project", first);
+        if (who !== "the agents process") yield* project.kill;
+        if (who !== "the project") {
+          yield* agents.kill;
+          agents = yield* w.open("agents", { harness });
+        }
+        if (who !== "the agents process") project = yield* w.open("project", first);
         yield* w.again;
         const both = JSON.stringify([...one, ["command", MENTIONS, "answered"], ["agent", SAYS]]);
         yield* w.until("the second answer", () => JSON.stringify(w.room()) === both);
@@ -432,6 +444,7 @@ for (const cut of [false, true])
         yield* agents.kill;
         expect(JSON.stringify(w.room())).toBe(both);
         expect(w.prompts()).toBe(2);
+        if (harness) expect(w.harnesses()).toEqual([harness, harness]);
         // The second life goes on with the talk of the first.
         expect(w.calls().filter((call) => call === "session/new")).toHaveLength(1);
         const { told } = yield* w.saved;
