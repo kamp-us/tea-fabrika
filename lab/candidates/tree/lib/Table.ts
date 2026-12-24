@@ -35,6 +35,7 @@ export const Entry = Schema.Struct({
   life: Schema.Int,
   status: Schema.Literals(["starting", "live", "down", "ended"]),
   handled: Schema.Int,
+  ready: Schema.optionalKey(Schema.String),
   stop: Schema.optionalKey(Schema.Struct({ reason: Life.Reason, kill: Schema.Boolean }))
 })
 /**
@@ -241,6 +242,7 @@ export const TableLayer: Layer.Layer<Program.Implementation<"table">, never, Ins
         if (found?.life === life && found.status === "starting") {
           yield* save({ ...found, status: "live" })
           yield* Table.emit("ready", { key, pid: pidOf(found) })
+          if (found.ready !== undefined) yield* tell(found.parent, found.ready, { process: found.name, pid: pidOf(found) })
         }
       }),
       // The whole of an end is this one step.

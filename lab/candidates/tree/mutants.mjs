@@ -28,6 +28,7 @@ const mutants = [
   ["anybody can end a child", "lib/Table.ts", "if (!mine && from !== app) return", "if (false) return"],
   ["the last reason stands, not the first", "lib/Table.ts", "{ reason: found.stop.reason, kill", "{ reason, kill"],
   ["children end first to last", "lib/Table.ts", "(yield* entries).findLast(", "(yield* entries).find("],
+  ["a flow does not wait for the child before", "lib/Flow.ts", "if ((yield* State.get(asked)) === 0) yield* start", "while ((yield* State.get(asked)) < children.length) yield* start"],
   ["a name is not freed", "lib/Table.ts", "      yield* names.release(found.name, found.key)\n", ""],
   ["the last step is not the last", "kalfa/Process.ts", "at.ended ? Effect.succeed(Effect.never) :", ""],
   ["the store does not check the place", "test/host.ts", "if (lines.length !== at) return", "if (false) return"],

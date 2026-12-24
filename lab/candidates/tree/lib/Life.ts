@@ -34,6 +34,15 @@ export type Reason = typeof Reason.Type
 /** Who to tell, and by which input, when a life ends. */
 const Watch = Schema.Struct({ ref: Schema.String, input: Schema.String })
 
+/**
+ * The message a parent gets when a child it started is ready.
+ *
+ * @stability experimental
+ * @category models
+ * @since 0.1.0
+ */
+export const Ready = Schema.Struct({ process: Schema.String, pid: Schema.String })
+
 /** @internal What a program can ask of the tree. */
 export const Request = Schema.Union([
   Schema.TaggedStruct("start", {
@@ -43,7 +52,9 @@ export const Request = Schema.Union([
     held: Schema.Boolean,
     within: Schema.Finite,
     link: Schema.Boolean,
-    watch: Schema.optionalKey(Watch)
+    watch: Schema.optionalKey(Watch),
+    /** The parent's input that hears when the child is ready. */
+    ready: Schema.optionalKey(Schema.String)
   }),
   Schema.TaggedStruct("restart", { name: Schema.String, watch: Schema.optionalKey(Watch) }),
   Schema.TaggedStruct("release", { name: Schema.String }),
@@ -186,6 +197,7 @@ export const startRequest = <P extends Program.Any>(
     readonly held?: boolean
     readonly link?: boolean
     readonly watch?: typeof Watch.Type
+    readonly ready?: string
   }
 ): Effect.Effect<Extract<Request, { _tag: "start" }>> =>
   Effect.map(
@@ -201,7 +213,8 @@ export const startRequest = <P extends Program.Any>(
       held: options.held ?? false,
       within: options.within ?? 5_000,
       link: options.link ?? false,
-      ...(options.watch === undefined ? {} : { watch: options.watch })
+      ...(options.watch === undefined ? {} : { watch: options.watch }),
+      ...(options.ready === undefined ? {} : { ready: options.ready })
     })
   )
 

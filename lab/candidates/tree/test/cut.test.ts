@@ -5,15 +5,22 @@
 import { Effect, Layer, Option, Schedule } from "effect"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
+import * as Flow from "../lib/Flow.ts"
 import * as Life from "../lib/Life.ts"
 import * as Supervisor from "../lib/Supervisor.ts"
 import * as Tree from "../lib/Tree.ts"
-import { Boss, faults, Keeper, KeeperLayer, Ticker, TickerLayer, Watcher, WatcherLayer, Worker, WorkerLayer } from "./actors.ts"
+import { Boss, Crash, CrashLayer, faults, Keeper, KeeperLayer, Ticker, TickerLayer, Watcher, WatcherLayer, Worker, WorkerLayer } from "./actors.ts"
 import { again, type Cut, cuts, Disk, run, settle, world } from "./host.ts"
 
-const programs = [Worker, Watcher, Keeper, Ticker, Boss] as const
+const Good = Flow.make("good")
+const Bad = Flow.make("bad")
+const Taken = Flow.make("taken")
+const programs = [Worker, Watcher, Keeper, Ticker, Boss, Crash, Good, Bad, Taken] as const
 const layer = Layer.mergeAll(
-  WorkerLayer, WatcherLayer, KeeperLayer, TickerLayer,
+  WorkerLayer, WatcherLayer, KeeperLayer, TickerLayer, CrashLayer,
+  Flow.layer(Good, [Supervisor.child(Worker, { name: "a" }), Supervisor.child(Worker, { name: "b" })]),
+  Flow.layer(Bad, [Supervisor.child(Worker, { name: "a" }), Supervisor.child(Worker, { name: "b" }), Supervisor.child(Crash, { name: "c" })]),
+  Flow.layer(Taken, [Supervisor.child(Worker, { name: "a" }), Supervisor.child(Worker, { name: "d" })]),
   Supervisor.layer(Boss, {
     children: [Supervisor.child(Worker, { name: "a" }), Supervisor.child(Worker, { name: "b" })],
     restart: Schedule.max([Schedule.spaced("10 seconds"), Schedule.recurs(2)])
@@ -146,6 +153,24 @@ describe("a cut at every storage call changes nothing that anybody sees", () => 
     ], 0, (disk) => {
       expect(seen(disk).ends.map(([key]) => key)).toEqual(["boss#1", "b#3", "a#2"])
       expect(disk.states("a#4").total).toBe(5)
+    }))
+
+  it("flow: children start in order, each when the one before is ready", () =>
+    everywhere([start(Good, "good")], 0, (disk) => {
+      const table = disk.lines("table").flatMap(({ events }) => events)
+        .filter(({ event, tag }) => (tag === "accepted" || tag === "ready") && event.key !== "good#1").map(({ event, tag }) => `${tag} ${event.key}`)
+      expect(table).toEqual(["accepted a#2", "ready a#2", "accepted b#3", "ready b#3"])
+      expect(seen(disk).said["good#1"]).toEqual([{ tag: "started", event: {} }])
+    }))
+
+  it("flow: when one cannot start, the ones before it end, last first, and a borrowed name is left alone", () =>
+    everywhere([
+      start(Worker, "d"),
+      (tree) => Effect.exit(tree.start(Bad, { name: "bad", id: "bad" })),
+      (tree) => Effect.exit(tree.start(Taken, { name: "taken", id: "taken" }))
+    ], 0, (disk) => {
+      expect(seen(disk).ends.map(([key]) => key)).toEqual(["bad#2", "c#5", "b#4", "a#3", "taken#6", "a#7"])
+      expect(seen(disk).record).toEqual([["d#1", 1, "app", "live"]])
     }))
 
   it("finish: the last step is the last line, with work of its own beside the handlers", () =>

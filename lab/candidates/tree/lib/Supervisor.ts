@@ -21,7 +21,7 @@ import * as Monitor from "./Monitor.ts"
 export interface Child {
   readonly name: string
   /** @internal */
-  readonly request: (watch: { readonly ref: string; readonly input: string }) => Effect.Effect<Life.Request>
+  readonly request: (watch: { readonly ref: string; readonly input: string }, ready?: string) => Effect.Effect<Life.Request>
 }
 
 /**
@@ -33,7 +33,8 @@ export interface Child {
  */
 export const child = <P extends Program.Any>(program: P, options: Life.StartOptions<P>): Child => ({
   name: options.name,
-  request: (watch) => Life.startRequest(program, { ...options, held: true, watch } as never)
+  request: (watch, ready) =>
+    Life.startRequest(program, { ...options, held: true, watch, ...(ready === undefined ? {} : { ready }) } as never)
 })
 
 const inputs = {

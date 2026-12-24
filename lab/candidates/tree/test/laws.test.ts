@@ -1,9 +1,10 @@
 /** The laws of a process's life, one by one, on a host that is not cut. Ids such as G5b.1 are the audit's. */
-import { Effect, Fiber, Layer, Option, Schedule, type Scope } from "effect"
+import { Effect, Fiber, Layer, Option, Schedule, Schema, type Scope } from "effect"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
-import type { Journal } from "../kalfa/index.ts"
+import { Journal, Program } from "../kalfa/index.ts"
 import * as Life from "../lib/Life.ts"
+import * as Monitor from "../lib/Monitor.ts"
 import * as Supervisor from "../lib/Supervisor.ts"
 import * as Tree from "../lib/Tree.ts"
 import { Boss, Crash, CrashLayer, faults, Keeper, KeeperLayer, Slow, SlowLayer, started, Watcher, WatcherLayer, Worker, WorkerLayer } from "./actors.ts"
@@ -191,6 +192,27 @@ describe("links, monitors and signals (G5b)", () => {
       expect(heard("k#2")).toEqual(["exit w#1.1 normal"])
       expect(yield* live("e")).toBe("e#3.1")
     }))
+  law("G5b.4 G5b.9 a link to nobody, and to a life that is over, ties nothing under that name later", 0, ({ live, post, start, tree }) =>
+    Effect.gen(function*() {
+      yield* start(Watcher, "e")
+      yield* post(Watcher, "e", "tie", { name: "w" })
+      for (let i = 0; i < 2; i++) {
+        const pid = yield* start(Worker, "w")
+        yield* tree.signal(pid, "kill")
+        yield* settle
+        expect([yield* live("w"), yield* live("e")]).toEqual([undefined, "e#1.1"])
+      }
+    }))
+  it("G5b.21 a watcher that does not list a down message does not compile", () => {
+    const Deaf = Program.make("deaf", { inputs: { go: { n: Schema.Int }, empty: {} } }).pipe(Life.acting)
+    // @ts-expect-error "go" takes no Down.
+    const wrong = () => Monitor.monitor(Deaf, "go", "w")
+    // A hole: an input with no fields takes any object, so this compiles, and tells the program nothing.
+    const hole = () => Monitor.monitor(Deaf, "empty", "w")
+    // @ts-expect-error The program is not `Life.acting`, so nobody would carry its requests.
+    const mute: Layer.Layer<never, never, never> = Program.make("mute", { inputs: { go: {} } }).toLayer({ go: () => Life.stop("w") })
+    void [wrong, hole, mute]
+  })
   law("G5b.6 unlink from either end stops it", always, ({ live, post, start }) =>
     Effect.gen(function*() {
       yield* start(Worker, "w")
@@ -209,7 +231,10 @@ describe("links, monitors and signals (G5b)", () => {
       yield* post(Watcher, "e", "watch", { name: "a" })
       yield* post(Worker, "a", "boom")
       expect([heard("k#4"), heard("e#5")]).toEqual([["exit a#2.1 defect"], ["down a a#2.1 defect:Bug"]])
-      yield* TestClock.adjust("10 seconds")
+      yield* TestClock.adjust("9999 millis")
+      yield* settle
+      expect(yield* live("a")).toBeUndefined() // G5c.5
+      yield* TestClock.adjust("1 millis")
       yield* settle
       expect(yield* live("a")).toBe("a#2.2")
       yield* tree.signal("a#2.2", "kill")
@@ -236,6 +261,7 @@ describe("links, monitors and signals (G5b)", () => {
       yield* start(Watcher, "f")
       yield* post(Watcher, "e", "watch", { name: "gone" })
       expect(heard("e#2")).toEqual(["down gone - noproc"])
+      const untouched = disk.lines("w#1").length
       yield* post(Watcher, "e", "watch", { name: "w" })
       yield* post(Watcher, "f", "watch", { name: "w" })
       yield* post(Watcher, "f", "unwatch", { ref: disk.states("e#2").refs[1] })
@@ -243,6 +269,8 @@ describe("links, monitors and signals (G5b)", () => {
       yield* tree.stop("w")
       yield* settle
       expect([heard("e#2").at(-1), heard("f#3")]).toEqual(["down w w#1.1 shutdown", []])
+      // G5b.17: the watched process was not told of any of it.
+      expect(disk.lines("w#1").length).toBe(untouched)
       // Nothing of a monitor that fired or was stopped is left behind.
       expect(Object.entries(disk.states("table")).filter(([key, value]) => key.startsWith("monitor") && value !== undefined)).toEqual([])
     }))
@@ -264,6 +292,7 @@ describe("supervisors (G5c)", () => {
     Effect.gen(function*() {
       yield* start(Worker, "w")
       yield* start(Guard, "guard")
+      yield* post(Watcher, "eye", "hire", { name: "kid", link: false })
       yield* post(Watcher, "eye", "watch", { name: "w" })
       const poison = yield* post(Watcher, "eye", "boom")
       expect(yield* live("eye")).toBeUndefined()
@@ -279,6 +308,10 @@ describe("supervisors (G5c)", () => {
       yield* settle
       expect([yield* live("eye"), heard("eye#3")]).toEqual(["eye#3.3", ["down w w#1.1 shutdown"]])
       void poison
+      // G5a.7: the parent's new life may still end the child that an older one started.
+      expect(yield* live("kid")).toBe("kid#4.1")
+      yield* post(Watcher, "eye", "dismiss", { name: "kid" })
+      expect(yield* live("kid")).toBeUndefined()
     }))
   law("G5c.3 one child's restarts are its own, and a spent child leaves the others running", always, ({ disk, live, post, start }) =>
     Effect.gen(function*() {
@@ -331,6 +364,24 @@ describe("supervisors (G5c)", () => {
 })
 
 describe("the host comes and goes", () => {
+  it("G5a.23 G5a.29 a line that landed and whose answer was lost is the store's trouble: no end is told, and nothing is done twice", () => {
+    faults.boom = 0
+    const disk = new Disk()
+    let lost = false
+    return run(on(disk, ({ live, post, start }) => Effect.gen(function*() {
+      yield* start(Worker, "w")
+      const sent = yield* post(Worker, "w", "add", { n: 1 })
+      expect(lost).toBe(true)
+      yield* TestClock.adjust("1 second")
+      yield* settle
+      expect(yield* Fiber.join(sent)).toMatchObject({ _tag: "Success", value: [{ _tag: "added", total: 1 }] })
+      expect([yield* live("w"), disk.states("w#1").total]).toEqual(["w#1.1", 1])
+    }), "child", (process, line) => {
+      if (lost || process !== "w#1" || !line.includes("added")) return Effect.void
+      lost = true
+      return Effect.fail(new Journal.JournalError({ cause: "no answer" }))
+    }))
+  })
   it("G5b.13 what a dead process said still arrives after a stop of the host, before the news of its end", () => {
     faults.boom = 0
     const disk = new Disk()
