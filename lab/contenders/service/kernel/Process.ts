@@ -112,6 +112,8 @@ export const make = <P extends Program.Any, R>(
     });
     const append = (next: Records.Record) => Effect.uninterruptible(store.append(id, line(next)));
 
+    const stamp = () => ({ _tag: "step" as const, key: crypto.randomUUID(), base: model.length });
+
     yield* catchUp;
     const names = [program.name, ...program.formerly];
     if (model.program !== undefined && !names.includes(model.program))
@@ -119,7 +121,7 @@ export const make = <P extends Program.Any, R>(
     if (model.program !== program.name) yield* append({ _tag: "process", program: program.name });
     const retired = program.retired.filter((name) => model.states.has(name));
     if (retired.length > 0)
-      yield* append({ _tag: "step", writes: Object.fromEntries(retired.map((name) => [name, null])), events: [] });
+      yield* append({ ...stamp(), writes: Object.fromEntries(retired.map((name) => [name, null])), events: [] });
     yield* catchUp;
 
     const buffer = (writable: boolean, input?: string) =>
@@ -140,6 +142,7 @@ export const make = <P extends Program.Any, R>(
     ): Effect.Effect<Exit.Exit<A, E>, StoreError | Corrupt> =>
       Effect.gen(function* () {
         const own = buffer(true, input?.id);
+        const stamped = stamp();
         const exit: Exit.Exit<A, E> = yield* implementation.around(body).pipe(
           Effect.provideService(Buffer, own),
           Effect.provideContext(around),
@@ -151,7 +154,7 @@ export const make = <P extends Program.Any, R>(
           own.closed = true;
           if (input !== undefined || changes.length > 0 || own.events.length > 0)
             yield* append({
-              _tag: "step",
+              ...stamped,
               ...consumed,
               writes: Object.fromEntries(changes.map((change) => [change.name, change.after])),
               events: own.events,
@@ -164,10 +167,13 @@ export const make = <P extends Program.Any, R>(
             return yield* Effect.failCause(exit.cause as Cause.Cause<never>);
           if (input !== undefined && Option.isSome(failed)) {
             const error = yield* Effect.orDie(Schema.encodeEffect(json(program.error))(failed.value));
-            yield* append({ _tag: "step", ...consumed, writes: {}, events: [], failure: { _tag: "failed", error } });
+            yield* append({ ...stamped, ...consumed, writes: {}, events: [], failure: { _tag: "failed", error } });
           }
         }
         yield* catchUp;
+        // Another runner of this process saved a step first, so this one does not count. An input is still pending
+        // and the loop takes it again. A step with no input is run again here.
+        if (model.dropped.has(stamped.key) && input === undefined) return yield* step(body, around);
         return exit;
       });
 
@@ -181,7 +187,7 @@ export const make = <P extends Program.Any, R>(
             : yield* Schema.decodeUnknownEffect(json(schema))(input.payload).pipe(Effect.mapError(String), Effect.exit);
         if (Exit.isSuccess(payload) && handler !== undefined) return yield* step(handler(payload.value), context, input);
         const issue = Option.getOrElse(Exit.findErrorOption(payload), () => "refused");
-        yield* append({ _tag: "step", input: input.id, writes: {}, events: [], failure: { _tag: "refused", issue } });
+        yield* append({ ...stamp(), input: input.id, writes: {}, events: [], failure: { _tag: "refused", issue } });
         yield* catchUp;
       });
 

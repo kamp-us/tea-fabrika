@@ -15,8 +15,14 @@ export const Input = Schema.TaggedStruct("input", {
 });
 export type Input = typeof Input.Type;
 
-/** One step, whole: the input it consumed, every write (null takes a state out), and every event. */
+/**
+ * One step, whole: the input it consumed, every write (null takes a state out), and every event. `base` is how long
+ * the log was when the step began. A step counts only if no other step that counts was added since then, so two
+ * runners of one process cannot both win: every reader of the log drops the same loser.
+ */
 export const Step = Schema.TaggedStruct("step", {
+  key: Schema.String,
+  base: Schema.Int,
   input: Schema.optionalKey(Schema.String),
   writes: Schema.Record(Schema.String, Schema.NullOr(Saved)),
   events: Schema.Array(Said),
@@ -44,6 +50,10 @@ export interface Model {
   length: number;
   program: string | undefined;
   states: ReadonlyMap<string, Saved>;
+  /** The index of the last step that counted. */
+  lastStep: number;
+  /** The keys of the steps that lost. */
+  readonly dropped: Set<string>;
   readonly pending: Array<Input>;
   readonly seen: Set<string>;
   readonly results: Map<string, Step>;
@@ -55,6 +65,8 @@ export const empty = (): Model => ({
   length: 0,
   program: undefined,
   states: new Map(),
+  lastStep: -1,
+  dropped: new Set(),
   pending: [],
   seen: new Set(),
   results: new Map(),
@@ -77,6 +89,8 @@ export const fold = (model: Model, record: Record): void => {
       model.answers.set(`${record.input}/${record.key}`, record.value);
       return;
     case "step": {
+      if (record.base <= model.lastStep) return void model.dropped.add(record.key);
+      model.lastStep = index;
       const states = new Map(model.states);
       for (const [name, saved] of Object.entries(record.writes))
         if (saved === null) states.delete(name);

@@ -39,7 +39,8 @@ it.effect("Law 1: a stop at any step is the same run as no stop", () =>
             }),
           );
         }
-        return disk.get("notes-1");
+        // A step's key is a random name for that one try. Everything else must match.
+        return disk.get("notes-1")?.map((line) => ({ ...JSON.parse(line), key: undefined }));
       });
     const straight = yield* run(new Set());
     expect(straight).toHaveLength(1 + 2 * script.length);

@@ -154,3 +154,41 @@ it.effect("T8 two declarations with one name and different shapes stop the step,
     expect((disk.get("id-1") ?? []).filter((line) => line.includes('"step"'))).toEqual([]);
   }),
 );
+
+it.effect("T4 two runners of one process: every input is taken once, no write is lost, and the loser's step does not count", () =>
+  Effect.gen(function* () {
+    const disk = Store.makeDisk();
+    const reached = yield* Deferred.make<void>();
+    const open = yield* Deferred.make<void>();
+    const parked = Gate.of({
+      at: (at) => (at === "between" ? Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(open)) : Effect.void),
+    });
+    yield* life(
+      disk,
+      Effect.gen(function* () {
+        // The first runner is stuck inside the step, as a machine that froze. A second runner takes over the process.
+        const frozen = yield* Effect.provideService(Process.make(PairLive, "pair-1"), Gate, parked);
+        yield* frozen.send("both", { end: "well" }, { id: "m1" });
+        yield* Deferred.await(reached);
+        const second = yield* Effect.provideService(Process.make(PairLive, "pair-1"), Gate, gateOpen);
+        expect(yield* second.call("both", { end: "well" }, { id: "m1" })).toEqual([{ name: "wrote", payload: { a: 1, b: 1 } }]);
+        // The frozen one wakes up and saves its step. Every reader of the log drops it.
+        yield* Deferred.succeed(open, undefined);
+        yield* Effect.forEach(Array.from({ length: 50 }, (_, n) => n), (n) => (n % 2 ? frozen : second).call("both", { end: "well" }), {
+          concurrency: "unbounded",
+        });
+        let seen = 0;
+        while (seen < 100) {
+          seen = yield* frozen.read(ticks);
+          yield* Effect.yieldNow;
+        }
+        for (const process of [frozen, second]) {
+          expect(yield* process.read(Effect.all([a, b, ticks]))).toEqual([51, 51, 100]);
+          expect(yield* process.events).toHaveLength(51);
+        }
+      }),
+    );
+    const steps = (disk.get("pair-1") ?? []).map((line) => JSON.parse(line)).filter((record) => record._tag === "step");
+    expect(steps.filter((record) => record.input === "m1")).toHaveLength(2); // both saved it, one counts
+  }),
+);
