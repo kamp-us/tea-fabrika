@@ -57,7 +57,7 @@ const checker = (repository: Path) =>
   });
 export const checksOf = (repository: Path) => `checks:${repository}` as const;
 export const stepsOf = (program: string) => `steps:${program}` as const;
-/** The script may start its own steps, and pass their events along its own lines, with nobody behind it. */
+/** The script may start its own steps, and pass their events to its own steps, with nobody behind it. */
 const stepRunner = Schema.Struct({
   subject,
   relation: Schema.Literal("step_runner"),

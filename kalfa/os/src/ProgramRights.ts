@@ -18,7 +18,7 @@ export const programOf = (registration: string) =>
   registration.startsWith(installed) ? registration.slice(installed.length) : undefined;
 
 export interface ProgramRights {
-  /** Whether a script may start its own steps and pass their events along its own lines. */
+  /** Whether a script may start its own steps and pass their events to its own steps. */
   readonly runsSteps: (registration: string) => boolean;
   /** Every row that a script, and each script it calls, needs and does not have, as text for a report. */
   readonly missing: (script: Pick<typeof Choice.Type, "registration" | "owned">) => string[];

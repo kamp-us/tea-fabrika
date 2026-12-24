@@ -726,7 +726,8 @@ export function commands(
               !replay &&
               Option.isNone(tx.get(stream, keyOf(send)))
             ) {
-              // The row it needs may come back at a later open, so the send waits, as it does for a pause.
+              // The row it needs may come back at a later open, so the send waits, as it does for a pause. A second lock: the script's own turn
+              // already waited for the row in `verify`.
               if (own && sender(tx).acts === "waits")
                 return Result.succeed(tx.head(pauses).revision);
               const sourceName = origin ?? resolve(tx, to.name).holder?.parent?.process;
@@ -1548,6 +1549,7 @@ export const proven = (
   project: string,
 ) => {
   const people = Option.getOrUndefined(stamp(metadata.identity))?.senders;
+  // Asking that each sender is a program is a second lock: `Writers.ts` saves a row with the project's stamp only when one program sent it.
   return people
     ? Equal.equals(senders, readersOf(people))
     : senders.every(Reader.guards.program) &&

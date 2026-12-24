@@ -294,6 +294,7 @@ function standing(tx: Transaction, host: Host, catalog: Catalog, job: Job): Stan
   const launch = script && kindOf(catalog, script);
   if (!launch || launch === "native") return "no";
   if (launch === "gone") return "waits";
+  // A second lock: `begins` asked the same before the script's step was started.
   if (!isStep(script, launch, holder)) return "no";
   const theirs = standing(tx, host, catalog, above);
   return theirs === "may" && !own ? "waits" : theirs;
