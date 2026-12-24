@@ -14,3 +14,7 @@ subscription.
 | contender cluster | Fable 5.2 | 6.41 |
 | contender eventlog | Fable 5.2 | 8.72 |
 | contender sql | Fable 5.2 | 7.92 |
+| contender ideal | Fable 5.2 | 8.81 |
+| contender service | Fable 5.2 | 9.55 |
+| contender workflow | Fable 5.2 | 8.98 |
+| **Round 1, twelve workers** | | **120.67** |
