@@ -291,7 +291,8 @@ const tasks: Record<string, Record<string, () => Promise<unknown>>> = {
         .replace(/sequence SET[^`]*`/gi, "`");
       assert.match(
         source,
-        /["'`](notes\/)?cards["'`]|\b(TABLE|TO)\s+"?cards\b/i,
+        // `component` keeps its state as fields of one Model.
+        /["'`](notes\/)?cards["'`]|\b(TABLE|TO)\s+"?cards\b|model: Schema[^]*?\bcards: Schema\./i,
         "no saved state named `cards` in the source",
       );
     },
@@ -526,6 +527,7 @@ tasks["states"] = {
     assert.deepEqual(await texts(w), OLD.slice(0, 2));
   },
 };
+tasks["slip"] = tasks["receipt"]!;
 tasks["follow"] = {
   "follow: save and archive reach brief, after a restart too": async () => {
     const f = fresh();

@@ -14,9 +14,10 @@ while read -r m t i; do
   fi
   [ -d "$BENCH/snap/$i/1" ] || continue
   # The first attempt is the first copy that differs from the unchanged program.
+  b=$m; [ "$t" = slip ] && b=$m-slip
   f=; for n in $(ls "$BENCH/snap/$i" | sort -n); do
     s=$BENCH/snap/$i/$n
-    if ! diff -rq "$BENCH/base/$m/programs" "$s/programs" >/dev/null || ! diff -q "$BENCH/base/$m/wiring.ts" "$s/wiring.ts" >/dev/null; then f=$n; break; fi
+    if ! diff -rq "$BENCH/base/$b/programs" "$s/programs" >/dev/null || ! diff -q "$BENCH/base/$b/wiring.ts" "$s/wiring.ts" >/dev/null; then f=$n; break; fi
   done
   [ -z "$f" ] || [ -e "$here/results/graded/$i.first.json" ] || echo "$m $t $BENCH/snap/$i/$f $i.first"
   [ -e "$here/results/graded/$i.last.json" ] && continue

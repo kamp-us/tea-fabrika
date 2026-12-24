@@ -117,3 +117,22 @@ on their own. Smaller ones are said to be noise.
    without `./check`. The README, the programs and the libraries are all that teach the model, and there is one attempt
    and no feedback. A closed trial is A, C or D, never B, and is counted apart from the open ones. The total stays 117.
 9. After round 3: `table.mjs` shows open, closed and uncounted trials apart. No grade changed.
+10. After the report, on a request from the session that wrote the mission: **round 4**, with four more models at fixed
+    commits: `reading` (`claude/lab-x-reading` at 759e4c8), `atlas` (its `synthesis/`, `claude/lab-x-atlas` at 3c15d9e),
+    `record` (`claude/lab-k-record` at 07537a0) and `component` (`claude/lab-k-component` at 55a6060). Written before any
+    of its trials ran.
+    - Each new model gets `rename-state` 3 times and `states`, `follow` and `receipt` once, open book: 24 trials.
+      `reading` also gets the three closed trials. The other three have no README yet, so a closed book would test
+      nothing. In the open trials their folder has a stub that says so. That is a handicap the older models did not have.
+    - A new task, `slip`: `receipt` again, with every word about undo taken out, over a Notes that has undo and does
+      **not** use a sequence (ids are the count of notes plus 1), so no line in the file shows how to keep one out of
+      undo. Two trials for each model that has undo (12 models): 24 trials. It asks one question: does the new
+      count stay out of undo? The task says that no two slips have the same number, so a wrong answer is wrong.
+    - The models fall in three groups. **By itself:** the library marks its state, or cannot be taken back (`reading`,
+      `atlas`, `record`, `component`, `eventlog`). **Listed in:** undo covers only what is listed (`today`, `sql`).
+      **Listed out:** the program must name the sequence (`tx`, `cluster`, `workflow`, `service`, `ideal`).
+    - I expect: by itself 10 of 10, listed in 4 of 4, listed out about 6 of 10. (70% sure of the order)
+    - `atlas` and `record` refuse to open saved data that holds a name nobody lists. I expect no silent loss from a
+      rename there (80%), and most of the first attempts right (60%).
+    - `component` keeps its state as fields of one Model, so there the new name is a field. Its own way to rename keeps
+      the old name in storage. That counts as right, and is reported.

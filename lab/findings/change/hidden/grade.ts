@@ -15,8 +15,10 @@ import { join } from "node:path";
 const here = import.meta.dirname;
 const bench = process.env.BENCH!;
 const [model, task, folder] = process.argv.slice(2) as [string, string, string];
-const base = join(bench, "base", model);
-const seed = join(bench, "seed", model);
+// `slip` starts from another Notes, so it has its own unchanged program and its own old data.
+const from = task === "slip" ? `${model}-slip` : model;
+const base = join(bench, "base", from);
+const seed = join(bench, "seed", from);
 if (!existsSync(seed)) {
   mkdirSync(seed, { recursive: true });
   execFileSync("node", ["--no-warnings", join(here, "seed.ts"), base, seed], { stdio: "inherit" });

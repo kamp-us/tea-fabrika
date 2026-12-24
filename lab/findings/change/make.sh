@@ -5,16 +5,19 @@ set -e
 here=$(cd "$(dirname "$0")" && pwd); lab=$(cd "$here/../.." && pwd)
 BENCH=${BENCH:?set BENCH to a folder outside the repository}
 model=$1; task=$2; to=$3; book=${4:-open}
-src=$lab/contenders/$model; [ "$model" = today ] && src=$BENCH/src-today
-mkdir -p "$to"; cp "$src/README.md" "$to/"
-for d in kernel kernel.ts kalfa journals.ts lib libs programs host; do [ -e "$src/$d" ] && cp -r "$src/$d" "$to/"; done
+src=$lab/contenders/$model; [ -d "$src" ] || src=$BENCH/src-$model
+mkdir -p "$to"; cp "$src/README.md" "$to/" 2>/dev/null || cp "$here/tasks/no-readme.md" "$to/README.md"
+for d in kernel kernel.ts kalfa journals.ts lib libs program programs state store-sql host; do [ -e "$src/$d" ] && cp -r "$src/$d" "$to/"; done
 cp "$here/kit/$model/"*.ts "$here/kit/common/"* "$to/"
 nm=$BENCH/node_modules; [ "$model" = today ] && nm=$BENCH/src-today/node_modules
 ln -sfn "$nm" "$to/node_modules"
-[ "$task" = base ] || cat "$here/tasks/head.md" "$here/tasks/$task.md" "$here/tasks/tail$([ "$book" = closed ] && echo -closed).md" > "$to/TASK.md"
+# `slip` runs over a Notes that takes its ids from the count of notes. slip.py makes it.
+case $task in slip|slip-base) python3 "$here/slip.py" "$model" "$to";; esac
+tail=tail; if [ "$book" = closed ]; then tail=tail-closed; elif [ "$task" = slip ]; then tail=tail-slip; fi
+[[ "$task" = base || "$task" = slip-base ]] || cat "$here/tasks/head.md" "$here/tasks/$task.md" "$here/tasks/$tail.md" > "$to/TASK.md"
 id=$(basename "$to")
 if [ "$book" = closed ]; then
-  for d in kernel kernel.ts kalfa journals.ts host; do [ ! -e "$to/$d" ] || rm -r "${to:?}/$d"; done
+  for d in kernel kernel.ts kalfa journals.ts program state store-sql host; do [ ! -e "$to/$d" ] || rm -r "${to:?}/$d"; done
   rm "$to/tsconfig.json" "$to/try.ts"
   # For `today` the model is a package, so its package goes, and Effect stays.
   if [ "$model" = today ]; then rm "$to/node_modules"; mkdir "$to/node_modules"; ln -s "$BENCH/node_modules/effect" "$to/node_modules/effect"; fi
