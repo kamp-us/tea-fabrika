@@ -236,8 +236,8 @@ not apply it. What the surface lacks beyond that:
 
 The machine cost is fine. **The cost is what they must understand when something goes wrong.** To explain the failures
 above, a user needs shards, runner addresses, machine ids, the lock's time limit, the registration limit, the poll,
-reply retention, entity sleep, and that a step is a database transaction. None of these words is in the prototype's
-README as something to know. What they see is a hang, or one `Defect in entity, restarting` line.
+reply retention, entity sleep, and that a step is a database transaction. The prototype's README names only the last of
+these as a cost. What they see is a hang, or one `Defect in entity, restarting` line.
 
 The builder's tests all set the poll to 100 ms. The kernel leaves the default at 10 s, so the timing seen in tests is
 not what a user of `layer({ filename })` gets.
