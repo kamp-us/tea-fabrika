@@ -694,6 +694,21 @@ it.effect.prop(
   runs,
 );
 
+// Plant: stop in a home that no container was ever opened in.
+it.effect.prop(
+  "P3 a chat whose home was never opened asks the tool nothing, also where nobody could answer",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* chat(draw);
+      f.box.rebuild(newer);
+      f.box.cli.up = false;
+      yield* refused(f, Mac.words.image);
+      expect([f.box.cli.commands, told(f.errors)]).toEqual([[], []]);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
 // Plants: stop before a scripted harness starts; stop at its no by the image too.
 it.effect.prop(
   "P4 a scripted harness asks the container command nothing, at a reopening and where its image is not there",
