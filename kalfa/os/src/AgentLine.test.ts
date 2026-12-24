@@ -355,11 +355,44 @@ const watchedPrompt = Effect.fnUntraced(function* (
         send(typing(ask(name)), enter),
         wait("the question", () => seen.rows().includes("? Tab  " + yes(name))),
       ),
-    /** The room has changed, and no question is on the screen any more. */
-    gone: Effect.andThen(
-      s.wake(),
-      wait("the question to go", () => !seen.rows().some((one) => one.startsWith("? "))),
-    ),
+    /**
+     * Types this, and presses Enter until the prompt sends the answer. While it looks again at its questions it takes no
+     * `--yes` and keeps the line, as after any news from the room.
+     */
+    enters: Effect.fnUntraced(function* (text: string, name: string) {
+      const from = at.asked.length;
+      const sent = () =>
+        at.asked
+          .slice(from)
+          .some((op) => op._tag === "prepareControl" && op.source.trim() === yes(name));
+      yield* send(typing(text), enter);
+      yield* until(
+        Effect.tap(Effect.map(s.latest, sent), (is) => (is ? Effect.void : send(enter))),
+        (is) => is,
+      );
+      if (!sent()) return yield* Effect.die("never sent: " + yes(name));
+    }),
+    /**
+     * The question about this job left the prompt for good, and is not only off the screen for a moment. At each look the
+     * prompt asks the project again about every question it still has. Two looks in a row did not ask about this one.
+     */
+    gone: Effect.fnUntraced(function* (name: string) {
+      let without = 0;
+      yield* until(
+        Effect.gen(function* () {
+          const from = at.asked.length;
+          const since = () => at.asked.slice(from);
+          yield* s.wake();
+          yield* wait("the next look", () => since().some(({ _tag }) => _tag === "followJobs"));
+          const again = since().some(
+            (op) => op._tag === "prepareControl" && op.source === ask(name),
+          );
+          without = again ? 0 : without + 1;
+        }),
+        () => without === 2,
+      );
+      yield* wait("the question to go", () => !seen.rows().some((one) => one.startsWith("? ")));
+    }),
     /** Holds back what the project answers when it is first asked to end this name. */
     holdReply: (name: string) =>
       Effect.tap(gate, ({ pass }) =>
@@ -684,17 +717,17 @@ const late: Record<
     yield* ui.send(typing(ui.yes(name).slice(0, -1)));
     yield* ui.wait("the typed line", () => ui.draft() === ui.yes(name).slice(0, -1));
     yield* next;
-    yield* ui.gone;
-    yield* ui.send(typing("s"), enter);
+    yield* ui.gone(name);
+    yield* ui.enters("s", name);
   }),
   "sent again after its reply was lost": Effect.fnUntraced(function* (ui, name, next) {
     yield* ui.drawn(name);
     yield* ui.loseReply(ui.yes(name));
-    yield* ui.send(typing(ui.yes(name)), enter);
+    yield* ui.enters(ui.yes(name), name);
     yield* ui.wait("the pending line", () => ui.seen.rows().at(-1)!.endsWith("pending"));
     yield* next;
-    yield* ui.gone;
-    yield* ui.send(typing(ui.yes(name)), enter);
+    yield* ui.gone(name);
+    yield* ui.enters(ui.yes(name), name);
   }),
   "over a pipe": Effect.fnUntraced(function* (ui, name, next) {
     yield* ui.send(typing(ui.ask(name)), enter);
@@ -702,18 +735,24 @@ const late: Record<
       ui.seen.rows().some((one) => one.endsWith("  ?  " + ui.yes(name))),
     );
     yield* next;
-    // No row goes away here. The prompt has looked again once it answers another line.
-    yield* ui.wake();
-    yield* ui.answered;
-    yield* ui.send(typing(ui.yes(name)), enter);
+    yield* ui.gone(name);
+    yield* ui.enters(ui.yes(name), name);
   }),
   "before it is there": Effect.fnUntraced(function* (ui, name, next) {
     const reply = yield* ui.holdReply(name);
     yield* ui.send(typing(ui.ask(name)), enter);
     yield* reply.reached;
     yield* next;
-    yield* ui.send(typing(ui.yes(name)), enter);
-    yield* ui.handled;
+    yield* ui.send(typing(ui.yes(name)));
+    yield* ui.wait("the typed line", () => ui.draft() === ui.yes(name));
+    // Its answer is held back, so an empty prompt says that the line went out. The news from the room can cost an Enter.
+    yield* until(
+      Effect.andThen(
+        ui.send(enter),
+        Effect.map(ui.latest, () => !ui.draft()),
+      ),
+      (is) => is,
+    );
     yield* reply.release;
   }),
 };
@@ -753,7 +792,7 @@ for (const [how, play] of Object.entries(late))
               ]);
               expect(yield* holder).toBe(second);
               // That was the answer to the old question. The same line is a new command now.
-              yield* ui.send(typing(ui.yes(name)), enter);
+              yield* ui.enters(ui.yes(name), name);
               yield* over(name);
               yield* ui.end;
               yield* Fiber.join(ui.fiber);
