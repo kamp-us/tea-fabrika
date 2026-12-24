@@ -243,6 +243,7 @@ const containers = (
       };
       return guest as Guest;
     }),
+    stop: () => Effect.void,
   } satisfies Containers;
 };
 /** The type of each thing in a cause, and never its text: that could hold a prompt. */

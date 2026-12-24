@@ -60,7 +60,7 @@ export interface Homes {
 /** What starts in a home: a harness that the caller gave, or a chat. */
 export interface Start<A> {
   /**
-   * Asked before anything is made or started. It gives what looks at the container right after its start test, before any other
+   * Asked before anything is made or started. After its no, a container that this home has already is stopped. It gives what looks at the container right after its start test, before any other
    * program, and that says what may start.
    */
   readonly admit: Effect.Effect<
@@ -215,7 +215,14 @@ export const makeHomes = Effect.fnUntraced(function* (
     const digest = yield* digestOf(origin);
     return yield* Effect.gen(function* () {
       if (live.has(digest)) return yield* new Unready();
-      const look = yield* admit;
+      // What an earlier process left running in this home ends before the no. If that cannot be seen, that is the answer.
+      const look = yield* admit.pipe(
+        Effect.tapError(() =>
+          Effect.flatMap(placed(digest), (home) =>
+            home ? containers.stop(specOf(digest, home.project)) : Effect.void,
+          ),
+        ),
+      );
       if (!(yield* get("began", digest))) {
         // A refused `make` may have made some of it, and nobody else knows.
         if (!(yield* get("making", digest))) yield* save("making", digest, { project });
