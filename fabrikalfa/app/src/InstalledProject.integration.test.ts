@@ -1,7 +1,7 @@
 // Ticket 4307, part 3: what the project of an installed kalfa opens on, what it leaves out or refuses, and who may write there. Every law types
 // at a room prompt of this project's own kalfa, built and copied away. The whole way of a change to `main` is in InstalledQueue.integration.test.ts.
 import { existsSync } from "node:fs";
-import { rename } from "node:fs/promises";
+import { mkdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 
@@ -294,6 +294,99 @@ it.each([
   240_000,
 );
 
+/** Every setting that a program for changes, the queue process or the build host uses and `ci` does not, wrong, in each place it can stand. */
+const UNUSED = {
+  file: `[delivery]
+ci = "scripts/**"
+[ci.local]
+poll-interval = "soon"
+log-bytes = 0
+log-wait = "soon"
+retry-interval = "soon"
+[codehost.local]
+poll-interval = "soon"
+[codehost.list]
+most = 0
+`,
+  own: `[delivery]
+ci = ["scripts/**"]
+[ci.local]
+poll-interval = "soon"
+log-bytes = 0
+log-wait = "soon"
+retry-interval = "soon"
+[codehost.local]
+poll-interval = "soon"
+`,
+  env: {
+    KALFA_DELIVERY_CI: "x",
+    KALFA_CI_LOCAL_POLL_INTERVAL: "x",
+    KALFA_CI_LOCAL_LOG_BYTES: "x",
+    KALFA_CI_LOCAL_LOG_WAIT: "x",
+    KALFA_CI_LOCAL_RETRY_INTERVAL: "x",
+    KALFA_CODEHOST_LOCAL_POLL_INTERVAL: "x",
+  },
+};
+const PLAIN = without(FILE, "[ci.local]", "[codehost.local]");
+// Amendment 10 of ticket 4307. Plants: read the settings of all programs for `ci` alone; read the build host's for it; read the code host's
+// before asking whether the queue process ran.
+it.each([
+  { which: "has the jobs alone", text: JOBS, left: noChanges },
+  {
+    which: "is whole and whose queue process never ran",
+    text: PLAIN,
+    left: leftOutFor(
+      "No queue process has put the merge rules of the project's file in place yet",
+      "start the build host, then start the queue process, or restart it if it runs, then start the project again",
+    ),
+  },
+])(
+  "O1 a wrong setting that `ci` does not use closes no project whose file $which, wherever it stands",
+  async ({ text, left }) => {
+    const t = await team("unused-" + left.length + text.length);
+    const own = async (body: string) => {
+      await mkdir(join(t.mini, ".kalfa"), { recursive: true });
+      await writeFile(join(t.mini, ".kalfa", "kalfa.toml"), body);
+    };
+    const opensWithCI = async (where: string) => {
+      const project = await t.opens();
+      expect(project.said.slice(0, -1), where).toEqual(left);
+      expect(project.said.at(-1), where).toMatchObject({ state: "program", name: "ci" });
+      await project.stop();
+    };
+    try {
+      await t.configure(text + UNUSED.file, CI);
+      await opensWithCI("the project's file");
+      await t.configure(text, CI);
+      await own(UNUSED.own);
+      await opensWithCI("a person's own file");
+      await own("");
+      Object.assign(t.env, UNUSED.env);
+      await opensWithCI("the environment");
+      for (const name of Object.keys(UNUSED.env)) delete t.env[name];
+      // What `ci` does use refuses, as it did before.
+      t.env["KALFA_CI_CONFLICTS"] = "x";
+      expect(await t.refuses()).toContain("ci.conflicts");
+      delete t.env["KALFA_CI_CONFLICTS"];
+      if (text !== PLAIN) return;
+
+      // Once the queue process ran, all programs start, and a setting that one of them uses is not left out.
+      await t.configure(FILE, CI);
+      await hostsRun(t.mini);
+      await own('[codehost.local]\npoll-interval = "soon"\n');
+      await t.configure(PLAIN, CI);
+      expect(await t.refuses()).toContain("codehost.local.poll-interval");
+      await own("[ci.local]\nlog-bytes = 0\n");
+      const project = await t.opens();
+      expect(project.said).toMatchObject([{ state: "program", name: "ci" }]);
+      await project.stop();
+    } finally {
+      t.close();
+    }
+  },
+  240_000,
+);
+
 // Nothing of this app runs before the project has a file. Plant, in Mini.ts of kalfa/os: refuse a project that has none.
 it("O1 a project that was never configured opens and says nothing but `ready`, with its room and the lines in it", async () => {
   const t = await team("bare");
@@ -319,7 +412,7 @@ it("O1 a project that was never configured opens and says nothing but `ready`, w
 }, 120_000);
 
 const RULES = "No queue process has put the merge rules of the project's file in place yet";
-const START = "start the queue process, then start the project again";
+const START = "start the queue process, or restart it if it runs, then start the project again";
 // Plants: refuse to open; give `ci` another file of builds.
 it.runIf(able)(
   "B a project whose queue process never ran opens with `ci` alone and says which processes to start, a check finishes, and once the queue process ran the rest loads",

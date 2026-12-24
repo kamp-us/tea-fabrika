@@ -55,7 +55,9 @@ export const team = async (label: string) => {
     string,
     string,
   ];
-  const room = installed({ temp: home, install: kalfa, env: { PATH: process.env["PATH"] } });
+  /** The variables that every kalfa of this project starts with. A law may add one. */
+  const env: Record<string, string | undefined> = { PATH: process.env["PATH"] };
+  const room = installed({ temp: home, install: kalfa, env });
   await room.setUp(mini, a, b);
   let up: Awaited<ReturnType<typeof room.service>> | undefined;
   /** The programs the pack always leaves out, once the project has a file. Before that it has no pack. */
@@ -88,6 +90,7 @@ export const team = async (label: string) => {
   };
   return {
     mini,
+    env,
     /** Approves this file of the project, with a start file that starts nothing unless it is told what. */
     configure: (text: string, start = "") => {
       always = leftOut;

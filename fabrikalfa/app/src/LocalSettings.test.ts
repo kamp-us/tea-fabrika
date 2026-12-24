@@ -23,7 +23,7 @@ import {
   Schema,
 } from "effect";
 
-import { checkHosts, readRows, startable, targetOf } from "./LocalSettings.ts";
+import { checkHosts, type ProjectRows, readRows, startable, targetOf } from "./LocalSettings.ts";
 import {
   between,
   commands,
@@ -338,6 +338,15 @@ it.effect.prop(
   { arbitrary: { runs: runsFor({ fast: 60, full: 200 }) } },
 );
 
+/** What the hosts of a project hold as it starts. */
+type Holds = Parameters<typeof checkHosts>[1];
+/** Decides what the project of this file starts, on hosts that hold this about its rows. */
+const starts = (text: string, holds: (rows: ProjectRows) => Omit<Holds, "repository">, home = "") =>
+  startable("/p", (rows) => Effect.as(checkHosts(rows, { repository, ...holds(rows) }), rows)).pipe(
+    Effect.provide(disk(text, home)),
+    Effect.exit,
+  );
+
 /** Each table that the change programs alone need, and ways to write it wrong. The first way holds nothing, and it is still there. */
 const WRONG = {
   commands: [["[ci.local.commands]"], ["[ci.local.commands]", "lint = []"]],
@@ -371,23 +380,15 @@ it.effect.each(
       for (const builder of STATES)
         for (const queue of STATES) {
           const on = `build host: ${builder}, queue process: ${queue}`;
-          const said = yield* Effect.exit(
-            startable("/p", (rows) =>
-              Effect.as(
-                checkHosts(rows, {
-                  repository,
-                  commands: Effect.succeed(ran(builder, rows.commands, fewer)),
-                  rules: {
-                    read: (_path, target) => {
-                      const mine = rows.rules.get(target)!;
-                      return Effect.succeed(ran(queue, mine, { ...mine, needs: [] }));
-                    },
-                  },
-                }),
-                rows,
-              ),
-            ).pipe(Effect.provide(disk(text))),
-          );
+          const said = yield* starts(text, (rows) => ({
+            commands: Effect.succeed(ran(builder, rows.commands, fewer)),
+            rules: {
+              read: (_path, target) => {
+                const mine = rows.rules.get(target)!;
+                return Effect.succeed(ran(queue, mine, { ...mine, needs: [] }));
+              },
+            },
+          }));
           const fault = Option.getOrUndefined(Exit.findErrorOption(said));
           if (how[0] === "absent") {
             const lacks = tables.filter((_, at) => how[at] === "absent").map((part) => KEYS[part]);
@@ -409,13 +410,12 @@ it.effect.each(
               builder === "another" ? "Restart the build host." : "estart the queue process.",
             );
           } else if (queue === "never") {
-            const todo = "start the queue process, then start the project again";
             expect(said, on).toMatchObject({
               value: {
                 _tag: "CiAlone",
                 lacking: {
                   what: RULES,
-                  todo: builder === "never" ? "start the build host, then " + todo : todo,
+                  todo: builder === "never" ? "start the build host, then " + START : START,
                   inFile: false,
                 },
               },
@@ -428,47 +428,86 @@ it.effect.each(
     }),
 );
 const RULES = "No queue process has put the merge rules of the project's file in place yet";
-// Plant: look at the first branch alone.
-it.effect("O3 a queue process that put one of two rules in place ran by another file", () =>
-  Effect.gen(function* () {
-    const release = Ref.BranchName.make("release/1");
-    for (const [has, isRefused] of [
-      [[main], true],
-      [[release], true],
-      [[], false],
-    ] as const) {
-      const said = yield* Effect.exit(
-        startable("/p", (rows) =>
-          checkHosts(rows, {
-            repository,
-            commands: Effect.succeedSome(rows.commands),
-            rules: {
-              read: (_path, target) =>
-                Effect.succeed(
-                  has.some((branch) => branch === target)
-                    ? Option.fromUndefinedOr(rows.rules.get(target))
-                    : Option.none(),
-                ),
-            },
-          }),
-        ).pipe(
-          Effect.provide(
-            disk(
-              textOf({
-                main: [...GOOD.main, '[codehost.rules."release/1"]', ...GOOD.main.slice(1)],
-              }),
-            ),
-          ),
-        ),
+// It may run now by the older file of a rule that was renamed since, and then a second one would not start.
+const START = "start the queue process, or restart it if it runs, then start the project again";
+// The file has two rules, and the queue process put these branches' rules in place, by the names they had then. Plant: look at the first
+// branch alone; say to start a queue process that ran.
+it.effect.each([
+  { has: ["main"], missing: "release/1" },
+  { has: ["release/1"], missing: "main" },
+  { has: [], missing: undefined },
+  { has: ["trunk"], missing: undefined },
+])(
+  "O3 a queue process that put one of two rules in place ran by another file, and one whose rules all have other names leaves `ci`: $has",
+  ({ has, missing }) =>
+    Effect.gen(function* () {
+      const said = yield* starts(
+        textOf({ main: [...GOOD.main, '[codehost.rules."release/1"]', ...GOOD.main.slice(1)] }),
+        (rows) => ({
+          commands: Effect.succeedSome(rows.commands),
+          rules: {
+            read: (_path, target) =>
+              Effect.succeed(
+                has.some((branch) => branch === target)
+                  ? Option.fromUndefinedOr(rows.rules.get(target))
+                  : Option.none(),
+              ),
+          },
+        }),
       );
-      const missing = [main, release].find((branch) => !has.some((one) => one === branch));
-      if (isRefused)
+      if (missing)
         expect(Option.getOrUndefined(Exit.findErrorOption(said))?.message).toBe(
-          `There is no merge rule for ${missing} yet. Start the queue process.`,
+          `There is no merge rule for ${missing} yet. Restart the queue process.`,
         );
-      else expect(said).toMatchObject({ value: { _tag: "CiAlone" } });
-    }
-  }),
+      else
+        expect(said).toMatchObject({
+          value: { _tag: "CiAlone", lacking: { what: RULES, todo: START, inFile: false } },
+        });
+    }),
+);
+
+const CI = "delivery.ci";
+// Amendment 10 of ticket 4307. The other settings that `ci` does not use are read after this decision, and the installed O1 and B hold them.
+// Plant: read `delivery.ci` before asking whether the queue process ran.
+it.effect.each([
+  { place: "the project's file", more: ["[delivery]", 'ci = "scripts/**"'], home: "", env: {} },
+  {
+    place: "a person's own file",
+    more: [],
+    home: '[delivery]\nci = ["scripts/**"]\n',
+    env: {},
+  },
+  { place: "the environment", more: [], home: "", env: { KALFA_DELIVERY_CI: "x" } },
+])(
+  "O3 a wrong setting that `ci` does not use refuses a project whose queue process ran, and no other: $place",
+  ({ more, home, env }) =>
+    Effect.gen(function* () {
+      for (const commands of ["good", "absent"])
+        for (const builds of [false, true])
+          for (const queue of [false, true]) {
+            const on = `commands: ${commands}, build host ran: ${builds}, queue process ran: ${queue}`;
+            const said = yield* starts(
+              textOf({ ...(commands === "absent" && { commands: [] }), more }),
+              (rows) => ({
+                commands: Effect.succeed(builds ? Option.some(rows.commands) : Option.none()),
+                rules: {
+                  read: (_path, target) =>
+                    Effect.succeed(
+                      queue ? Option.fromUndefinedOr(rows.rules.get(target)) : Option.none(),
+                    ),
+                },
+              }),
+              home,
+            );
+            if (commands === "good" && queue)
+              expect(Option.getOrUndefined(Exit.findErrorOption(said))?.message, on).toContain(CI);
+            else expect(said, on).toMatchObject({ value: { _tag: "CiAlone" } });
+          }
+    }).pipe(
+      Effect.provide(
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: "/person", ...env } })),
+      ),
+    ),
 );
 
 const branchNames = Arbitrary.array(
