@@ -113,6 +113,7 @@ describe("the same, when the author forgets the list", () => {
     }))
   it.effect("tx gives an id twice", () =>
     Effect.gen(function*() {
-      assert.deepStrictEqual((yield* tx([])).ids, [1, 2, 2])
+      const report = yield* tx([])
+      assert.deepStrictEqual({ ids: report.ids, fourth: report.fourth }, { ids: [1, 2, 2], fourth: "RateLimited" })
     }))
 })
