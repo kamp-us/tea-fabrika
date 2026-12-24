@@ -30,7 +30,7 @@ before its commit was saved, and it holds the same bytes as `dcf89aa1e`.
   not refused. There the start file's flag alone keeps the settings of that folder out, and a law holds that.
 - **Send a person's words in one text, with a fixed text in front.** Claude Code reads a command only where a text starts
   with it, or in the last text of more than one. With the image's files out, the one shape that our client sends got nothing
-  out, and a command alone did. In the image one command is known to run, `/mcp`, and no law shows what the fixed text adds there.
+  out, and a command alone did. In the image Claude Code still answers a few commands by itself (see below), and no law sends those with the fixed text in front.
 - Give all sessions of one login the same volume at `/session`. A copy of the login ends the other one at its first renewal.
 
 ## What holds it
@@ -38,7 +38,7 @@ before its commit was saved, and it holds the same bytes as `dcf89aa1e`.
 | What                                                                       | Where                                                                 |
 | -------------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | The model is offered no tool, and a call that it makes anyway does not run | `permissions.deny`                                                    |
-| Commands of Claude Code are off, but `/mcp` still runs                     | `--disable-slash-commands` in [`claude`](./claude)                    |
+| Commands of Claude Code are off, but a few still run (see below)           | `--disable-slash-commands` in [`claude`](./claude)                    |
 | No settings file of a person or a project is read                          | `--setting-sources=` in `claude`, last, so it counts                  |
 | Every file that Claude Code looks for in a home is the image's             | `HOME`, `CLAUDE_CONFIG_DIR`, `ANTHROPIC_CONFIG_DIR`                   |
 | The login goes to the model's server alone                                 | `ANTHROPIC_BASE_URL` and the six empty proxy lines                    |
@@ -74,11 +74,14 @@ say why, and a tool on offer is enough for that. With all of the image's files o
 **These lines stay, although no case shows what they add:** `allowManagedPermissionRulesOnly`,
 `disableSkillShellExecution`, `strictPluginOnlyCustomization`, `allowManagedMcpServersOnly`, `allowedMcpServers`,
 `disableClaudeAiConnectors`, `syncClaudeAiSkills`, `syncClaudeAiPlugins`, `autoMemoryEnabled`, `disableArtifact`,
-`disableRemoteControl`, `forceLoginMethod`, `otelHeadersHelper`, `defaultMode`, `disableBypassPermissionsMode`,
-`HOME`, `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_DISABLE_FILE_MENTIONS`, and `managed-mcp.json`. For `allowedMcpServers` and
+`forceLoginMethod`, `otelHeadersHelper`, `defaultMode`, `disableBypassPermissionsMode`,
+`CLAUDE_CODE_DISABLE_FILE_MENTIONS`, and `managed-mcp.json`. For `allowedMcpServers` and
 `disableSkillShellExecution` a row did turn red, but only because the session or the message failed. The plan says
 that such a line goes. Keeping them is a departure: they protect, and a new version, or something that the account
 brings along, may get past another layer.
+
+**Three lines have a record outside the laws.** A closed home (`HOME`, `CLAUDE_CONFIG_DIR`) stopped the file of a command, as the
+second row above says. `disableRemoteControl` is the line that Claude Code named when it refused `/remote-control` (saved output).
 
 Some rows of the laws are inconclusive. Their comments in
 [`ClaudeChat.cases.test-support.ts`](../../src/ClaudeChat.cases.test-support.ts) say what each one does not show. **A crash is one
@@ -89,9 +92,16 @@ Only three places can be written: `/session/claude/login`, `/session/claude/proj
 
 ## What it does not hold
 
-- **`/mcp` runs, although commands are off.** Claude Code answers it by itself: `No MCP servers are configured.` No mark came
-  back. The law of commands is red for it. Whether other commands run that no row sends is not known.
-- **Two talks in one container run as one user.** They stay apart because a chat has no tool, and no command is known to read a file.
+- **Three commands get an answer that is not the model's, although commands are off.** No mark came back by any of them.
+  - `/mcp` says `No MCP servers are configured.` Seen on the reviewed image, and the law "C1 no mark comes back by a command, a
+    link, a long talk or the talk beside it" is red for it.
+  - `/usage` shows the kind of plan and a table of its use. So whoever may write to the agent and read its answer may see that of
+    the owner. Seen on an earlier build only.
+  - `/remote-control` is refused by `disableRemoteControl`. Seen on an earlier build only.
+  - That earlier build got 132 commands. The rows for `/config`, `/output-style`, `/insights`, `/autocompact`, `/resume` and
+    `/heapdump` look for marks and files, and not for who answered.
+- **Two talks in one container run as one user.** They stay apart because a chat has no tool, no file
+  comes with a mention, and no command is known to read one.
 - **Nothing checks at a start that this is the image.** That is a later step of the plan.
 - **The client can name a model server by `providers/set`.** The adapter then asks that server once for its models, with no
   login and no word of the talk, and Claude Code refuses the rest. Our client never sends it.

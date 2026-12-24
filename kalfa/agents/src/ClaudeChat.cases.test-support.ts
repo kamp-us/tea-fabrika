@@ -671,6 +671,7 @@ export const signing: ReadonlyArray<Row> = [
     steps: [{ ...signIn, planted: json(settings) }, hello],
     also: signedIn,
   })),
+  // Inconclusive: no saved output has it red. So the pass does not show what keeps the proxy out of a sign-out.
   {
     name: "a sign-out, with a proxy in its folder",
     steps: [{ cli: ["auth", "logout"], planted: json(proxy) }, hello],

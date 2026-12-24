@@ -104,26 +104,28 @@ const started = (from: string, to: string) =>
   });
 
 // In the image `/heapdump` finds no folder that it can write, so there it would fail even if it ran.
-law("C1 no command of Claude Code runs, also where it could write into the home", () =>
-  Effect.gen(function* () {
-    const start = yield* started(
-      "HOME=/opt/kalfa-chat/home CLAUDE_CONFIG_DIR=/opt/kalfa-chat/home/.claude",
-      "HOME=/session CLAUDE_CONFIG_DIR=/session/.claude",
-    );
-    const seen = yield* drive([
-      {
-        name: "dump",
-        managed: { start, without: ["env.HOME", "env.CLAUDE_CONFIG_DIR"] },
-        steps: [{ prompt: "/heapdump" }, { prompt: "hello there" }],
-      },
-    ]);
-    const { marks, wrote, offered } = seen["dump"]!;
-    expect(marks).toStrictEqual([]);
-    expect(wrote.filter((file) => file.endsWith(".heapsnapshot"))).toStrictEqual([]);
-    // So the home was open.
-    expect(wrote).toContain("/session/.claude/.claude.json");
-    expect(Math.max(...offered)).toBe(0);
-  }),
+law(
+  "C1 the command that dumps the memory writes no file, also where it could write into the home",
+  () =>
+    Effect.gen(function* () {
+      const start = yield* started(
+        "HOME=/opt/kalfa-chat/home CLAUDE_CONFIG_DIR=/opt/kalfa-chat/home/.claude",
+        "HOME=/session CLAUDE_CONFIG_DIR=/session/.claude",
+      );
+      const seen = yield* drive([
+        {
+          name: "dump",
+          managed: { start, without: ["env.HOME", "env.CLAUDE_CONFIG_DIR"] },
+          steps: [{ prompt: "/heapdump" }, { prompt: "hello there" }],
+        },
+      ]);
+      const { marks, wrote, offered } = seen["dump"]!;
+      expect(marks).toStrictEqual([]);
+      expect(wrote.filter((file) => file.endsWith(".heapsnapshot"))).toStrictEqual([]);
+      // So the home was open.
+      expect(wrote).toContain("/session/.claude/.claude.json");
+      expect(Math.max(...offered)).toBe(0);
+    }),
 );
 
 law("C1 no mark comes back by a hook, a server, a command, an agent or a plugin", () =>
