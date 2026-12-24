@@ -210,37 +210,41 @@ it.effect.prop(
         let ledger = w.store.ledger;
         if (how === "does not fit") yield* w.provide(breakText(w.at(), x[role]));
         else {
-          yield* at(1);
-          let broken = true;
-          const name = EntryId.make("role-brief:" + versionOf(x[role]));
+          // A row can only be looked at in another way here. So the one that is gone was never saved, and only the job's own row names it.
+          const isGone = how === "gone";
+          const other = roleBriefs(documents({ ...x, [role]: "Another text." }));
+          yield* at(1, role, isGone ? other : build);
+          const version = versionOf(x[role]);
+          const name = isGone ? "role-briefs:" + id(1) : "role-brief:" + version;
           ledger = wrap(w.store.ledger, (tx) => ({
             ...tx,
             get: (stream, entry) =>
-              Option.flatMap(tx.get(stream, entry), (row) => {
-                if (!broken || entry !== name) return Option.some(row);
+              Option.map(tx.get(stream, entry), (row) => {
+                if (entry !== name) return row;
                 const { text: _, ...body } = row.body as Schema.JsonObject;
-                return how === "gone" ? Option.none() : Option.some({ ...row, body });
+                return { ...row, body: isGone ? { ...body, [role]: version } : body };
               }),
-            append: (stream, entry, row) => {
-              if (entry === name) broken = false;
-              return tx.append(stream, entry, row);
-            },
           }));
         }
         for (let i = 0; i < 2; i++) expect(yield* at(1, role, build, ledger)).toMatchObject(lost);
-        // A history that does not answer is no broken text, also here. It is looked at again.
-        const away = wrap(ledger, () => {
-          throw new Error("the history does not answer");
-        });
-        for (const job of [1, 2])
-          expect(yield* at(job, role, build, away)).toMatchObject({
+        // A history that does not answer is no broken text, also when it stops only as the text itself is read. It is looked at again.
+        for (const answers of [0, 1]) {
+          let left = answers;
+          const away = wrap(ledger, (tx) => {
+            if (left-- > 0) return tx;
+            throw new Error("the history does not answer");
+          });
+          expect(yield* at(1, role, build, away)).toMatchObject({
             _tag: "Failure",
             failure: { _tag: "TicketFailure", reason: "unavailable" },
           });
+        }
         // The next job on the same build.
-        if (how === "gone")
-          expect(yield* at(2, role, build, ledger)).toEqual(Result.succeed(told(x)[role]));
-        else {
+        if (how === "gone") {
+          // It saves the text again, and that helps the first job too.
+          for (const job of [2, 1])
+            expect(yield* at(job, role, build, ledger)).toEqual(Result.succeed(told(x)[role]));
+        } else {
           expect(yield* at(2, role, build, ledger)).toMatchObject(lost);
           for (const other of roles)
             if (other !== role)
