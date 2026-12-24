@@ -14,7 +14,7 @@ import { commands } from "./Send.ts";
 import { answer, asker, type Chain, rig, until } from "./SendExport.test-support.ts";
 import { sentence } from "./SendResult.ts";
 import { depth, draws } from "./Tree.test-support.ts";
-import { SendDoor } from "./Tree.ts";
+import { SendDoor, Tree } from "./Tree.ts";
 import { stamped } from "./Writers.ts";
 
 type Rig = Effect.Success<ReturnType<typeof rig>>;
@@ -58,7 +58,7 @@ const looks = Effect.fnUntraced(function* (f: Rig, source: Store, chain: Chain =
 
 /** Counts the rows each transaction takes from the Ledger, and how often it asks how far a stream goes. It hands on all the Ledger gives. */
 const counted = (ledger: Store) => {
-  const cost = { rows: 0, heads: 0 };
+  const cost = { rows: 0, heads: 0, reads: new Map<string, number>() };
   return {
     cost,
     ledger: Ledger.of({
@@ -70,6 +70,7 @@ const counted = (ledger: Store) => {
               ...tx,
               read: (...args) => {
                 const page = tx.read(...args);
+                cost.reads.set(args[0], (cost.reads.get(args[0]) ?? 0) + 1);
                 cost.rows += page.entries.length;
                 return page;
               },
@@ -347,6 +348,52 @@ for (const how of ["stop", "kill", "normal", "late", "refusedLate"] as const)
       }).pipe(Effect.scoped),
     slow,
   );
+
+// Plants: work the ended jobs out for each message; work them out when no message has an outcome; tell every message what the first one's job left running.
+it.effect.prop(
+  "NL5 a list of sent messages reads the tree and the endings as often for many as for a few, and tells each what it tells alone",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* rig(draw);
+      const { ledger, cost } = counted(f.ledger);
+      const { p, run } = yield* looks(f, ledger);
+      const { send } = yield* f.sender([f.guest]);
+      const spent = Effect.fnUntraced(function* <A, E>(look: Effect.Effect<A, E, SendDoor>) {
+        cost.reads.clear();
+        const sent = yield* run(look);
+        return { sent, reads: [Tree.stream, "os/endings"].map((at) => cost.reads.get(at) ?? 0) };
+      });
+      const list = spent(p.find(f.room));
+      const quiet = yield* f.begin();
+      yield* f.end(quiet, "stop");
+      yield* list;
+      const none = yield* list;
+      expect(none.sent).toEqual([]);
+      expect(none.reads[1]).toBe(0);
+      // The relay hands its note to this job.
+      const to = yield* f.begin();
+      const relay = yield* f.begin(f.room, nameOf("relay"));
+      yield* f.settled(relay, "r", yield* send(relay, "r", "ok", "note"));
+      yield* f.end(relay, "stop");
+      const few = yield* list;
+      // The message, and the note it had the relay hand on.
+      expect(few.sent).toHaveLength(2);
+      expect(few.reads.every((count) => count > 0)).toBe(true);
+      const more = 2 + (draw.id % 4);
+      for (let n = 0; n < more; n++) yield* f.settled(to, "m" + n, yield* send(to, "m" + n));
+      const many = yield* list;
+      expect(many.sent).toHaveLength(2 + more);
+      const alone = yield* Effect.forEach(many.sent, (row) => spent(p.result(row.send)));
+      expect(many.sent.map(({ outcome }) => outcome)).toEqual(alone.map((one) => one.sent));
+      expect(many.sent.map(({ outcome }) => outcome?.risks)).toEqual([
+        ["Admitted work may continue."],
+        ...Array.from({ length: 1 + more }, () => undefined),
+      ]);
+      for (const one of [few, ...alone]) expect(many.reads).toEqual(one.reads);
+    }).pipe(Effect.scoped),
+  slow,
+);
 
 // Plants: keep the answer to who may read; keep the list of a person who lost the room and show it.
 it.effect.prop(

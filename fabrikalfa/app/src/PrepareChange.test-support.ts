@@ -14,7 +14,7 @@ import * as Ref from "@kalfa/git/Ref";
 import { Repository } from "@kalfa/git/Repository";
 import { EntryId, Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { AcceptedEdits, BranchHosts, ChangeHosts, QueueHosts, SendDoor } from "@kalfa/os";
+import { AcceptedEdits, BranchHosts, ChangeHosts, QueueHosts, SendDoor, Tree } from "@kalfa/os";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Process, Program, Tool } from "@kalfa/program";
@@ -389,16 +389,12 @@ export const desk = Effect.fnUntraced(function* (file: string, pack: Pack, says:
       const planner = yield* life.stepOf(job, 3);
       yield* life.send(planner, "again", { _tag: "check", data: { brief: toJson(ASSIGNED) } });
     }),
-    /** Types the answer, once the planner asked its question. */
-    choose: Effect.fnUntraced(function* (life: Life, job: typeof Target.Type, choice: string) {
-      const planner = yield* life.stepOf(yield* life.stepOf(job, 3), 0);
-      yield* until(
-        "the question",
-        Effect.map(life.said(PLANNER, planner), (all) =>
-          all.find((event) => event._tag !== "ended" && event.name === "asks"),
-        ),
-      );
-      yield* life.type(`@start answer --choice ${choice}`, "choice");
+    /** Types the answer with the id of the question that waits, as a person does. */
+    choose: Effect.fnUntraced(function* (life: Life, choice: string) {
+      const line = `@start answer --choice ${choice}`;
+      const { id } = yield* life.asks(line);
+      const reply = yield* life.type(line, "choice", id);
+      if (reply._tag !== "accepted") return yield* Effect.die(reply);
     }),
   };
 });
@@ -410,12 +406,13 @@ export type Left = "none" | "open" | "queued" | "merged" | "closed";
 
 export const world = Effect.fnUntraced(function* (
   pack: Pack,
-  /** The branch that the first job's script writes to. */
-  branch: string,
+  /** The branch that the first job's script writes to, or none when the app names it. Then the saved row of the first push says which. */
+  named: string | undefined,
   /** What the planner's agent answers. */
   says: string,
 ) {
   const s = yield* folder;
+  let branch = named;
   // The clock here runs ahead of the machine, so a limit on a Git command would be over before the command is.
   const settings = { ...gitSettings, limits: { ...gitSettings.limits, time: "12 hours" } };
   const git = Context.get(
@@ -428,22 +425,29 @@ export const world = Effect.fnUntraced(function* (
   const { local } = code;
   const writer = Context.get(local, CodeHost.CommitWriter);
   const opener = Context.get(local, CodeHost.OpenWriter);
-  /** While one of these is closed a push has no end. `push`: nothing of it is at the code host. `opened`: all of it is, but no answer came. */
-  const gates = { push: yield* Latch.make(true), opened: yield* Latch.make(true) };
+  /** While one of these is closed a push has no end. `look`: nothing of it is saved. `push`: nothing of it is at the code host. `opened`: all of it is, but no answer came. */
+  const gates = {
+    look: yield* Latch.make(true),
+    push: yield* Latch.make(true),
+    opened: yield* Latch.make(true),
+  };
   /** What the first job had built and checked before it asks for its change. */
   const edits = editsOf(git);
+  const branches = BranchHosts.local(
+    repository,
+    git,
+    Effect.succeed(
+      CodeHost.CommitWriter.of({ write: (push) => gates.push.whenOpen(writer.write(push)) }),
+    ),
+  );
+  /** The branch that the project's file says a change goes to, from the next time it opens. */
+  let target = "main";
   const hosts = Context.make(QueueHosts, code.hosts).pipe(
     Context.add(AcceptedEdits, edits.service),
-    Context.add(
-      BranchHosts,
-      BranchHosts.local(
-        repository,
-        git,
-        Effect.succeed(
-          CodeHost.CommitWriter.of({ write: (push) => gates.push.whenOpen(writer.write(push)) }),
-        ),
-      ),
-    ),
+    Context.add(BranchHosts, {
+      ...branches,
+      head: (...at) => gates.look.whenOpen(branches.head(...at)),
+    }),
     Context.add(
       ChangeHosts,
       ChangeHosts.local(repository, git, {
@@ -474,17 +478,22 @@ export const world = Effect.fnUntraced(function* (
       opened: () => opened!,
     }).install.pipe(Effect.provideService(Repository, git));
     const poll = Duration.seconds(1);
-    const changes = yield* installChanges(pack, {
-      repository,
-      poll,
-      relationships: [
-        {
-          subject: "program:fabrika/changerequest",
-          relation: "pusher",
-          object: `branches:${repository}/fabrikalfa/**`,
-        },
-      ],
-    });
+    /** The project's file is read again each time it opens, so this is too. */
+    const changing = Effect.suspend(() =>
+      installChanges(pack, {
+        repository,
+        target: Ref.BranchName.make(target),
+        poll,
+        relationships: [
+          {
+            subject: "program:fabrika/changerequest",
+            relation: "pusher",
+            object: `branches:${repository}/fabrikalfa/**`,
+          },
+        ],
+      }),
+    ).pipe(Effect.provideContext(hosts), Effect.provideService(Tree, yield* Tree));
+    const changes = yield* changing;
     const reads = yield* installChangeReads(pack, { repository, poll });
     const programs = new Map<Program.Any, string>([
       [changes.program, changes.version],
@@ -502,7 +511,7 @@ export const world = Effect.fnUntraced(function* (
         return Context.mergeAll(
           yield* install(at, host),
           yield* planner.services(host),
-          yield* changes.services(host),
+          yield* (yield* changing).services(host),
           yield* reads.services(host),
         );
       }).pipe(Effect.orDie);
@@ -556,6 +565,45 @@ export const world = Effect.fnUntraced(function* (
       Effect.map(ticketOf(life), ({ assignee }) => assignee),
     );
   });
+  /** Starts a job of its own script, which holds the ticket unless it is told not to. */
+  const begins = Effect.fnUntraced(function* (life: Life, name = "first_job", holds = true) {
+    const job = yield* life.start(FIRST, "first as " + name, name);
+    const take = Effect.gen(function* () {
+      const about = yield* ticketOf(life);
+      const before = (yield* rowsOf(life.ledger, "reservations/" + project)).length;
+      yield* life.send(job, name + "-take", { _tag: "take", data: { brief: toJson(about) } });
+      yield* until(
+        "the reservation",
+        Effect.map(rowsOf(life.ledger, "reservations/" + project), (rows) => rows[before]),
+      );
+    });
+    if (holds) yield* take;
+    return { job, take, writer: yield* life.stepOf(job, 1) };
+  });
+  /** An accepted edit of this job and turn on `on`, as a request names it. With no text there are no commits. */
+  const built = Effect.fnUntraced(function* (
+    job: string,
+    turn: string,
+    on: CommitId,
+    text?: string,
+  ) {
+    const asker = { job, turn };
+    const tea = [{ message: "Add " + text, edit: write("tea", text ?? "") }];
+    return { ...asker, commits: text ? yield* edits.accept(asker, on, tea) : [] };
+  });
+  const stops = Effect.fnUntraced(function* (
+    life: Life,
+    { name }: typeof Target.Type,
+    called = "first_job",
+  ) {
+    yield* life.type(`kill @${called} --yes`, "kill-" + called);
+    yield* until(
+      "the end of " + called,
+      Effect.map(rowsOf(life.ledger, ProcessLedger.streamOf(name)), (rows) =>
+        rows.find(({ type }) => type === "released"),
+      ),
+    );
+  });
   /** The first job: it holds the ticket, asks for a change unless there is none to be, and is stopped. */
   const works = Effect.fnUntraced(function* (
     life: Life,
@@ -563,17 +611,9 @@ export const world = Effect.fnUntraced(function* (
     /** The row of its push that it is stopped after. `decision` is saved last before the code host is asked, and the writer reads files before it. */
     after: "decision" | "settled" | "answered" = "answered",
   ) {
-    const job = yield* life.start(FIRST, "first as first_job", "first");
-    const about = yield* ticketOf(life);
-    yield* life.send(job, "take", { _tag: "take", data: { brief: toJson(about) } });
-    yield* until(
-      "the reservation",
-      Effect.map(rowsOf(life.ledger, "reservations/" + project), ([row]) => row),
-    );
+    const { job } = yield* begins(life);
     if (left !== "none") {
-      const asker = { job: job.id, turn: "1" };
-      const tea = [{ message: "Add tea", edit: write("tea", "1") }];
-      const data = { ...asker, base: s.base, commits: yield* edits.accept(asker, s.base, tea) };
+      const data = { base: s.base, ...(yield* built(job.id, "1", s.base, "1")) };
       yield* life.send(job, "propose", { _tag: "propose", data });
       yield* until(
         "the push",
@@ -582,23 +622,23 @@ export const world = Effect.fnUntraced(function* (
           (rows) => rows.find(({ type }) => type === after),
         ),
       );
+      branch ??= (yield* outcomes(life)).find(({ _tag }) => _tag === "asked")?.["branch"] as string;
     }
-    yield* life.type("kill @first_job --yes", "kill");
-    yield* until(
-      "the end of the first job",
-      Effect.map(rowsOf(life.ledger, ProcessLedger.streamOf(job.name)), (rows) =>
-        rows.find(({ type }) => type === "released"),
-      ),
-    );
+    yield* stops(life, job);
   });
-  const commit = Effect.sync(() => s.bare("rev-parse", branch));
+  /** What the project saved of every publish, oldest first. */
+  const outcomes = (life: Life) =>
+    Effect.map(rowsOf(life.ledger, "os/branch-outcomes"), (rows) =>
+      rows.map(({ body }) => body as Schema.JsonObject),
+    );
+  const commit = Effect.sync(() => s.bare("rev-parse", branch!));
   /** What a person or the queue did to the change since. */
   const moves = Effect.fnUntraced(function* (left: Left) {
     if (left === "none" || left === "open") return;
     const filter = new ChangeRequest.Filter({
       source: new ChangeRequest.SourceBranch({
         repository: Option.some(repository),
-        name: Ref.BranchName.make(branch),
+        name: Ref.BranchName.make(branch!),
       }),
     });
     const [change] = yield* Context.get(local, CodeHost.CodeHost).get(
@@ -617,7 +657,24 @@ export const world = Effect.fnUntraced(function* (
     open,
     file: files,
     works,
+    begins,
+    built,
+    stops,
+    outcomes,
     moves,
+    /** Saves one more row of a publish while the project is closed. */
+    saves: Effect.fnUntraced(function* (type: string, body: Schema.JsonObject) {
+      const ledger = yield* Ledger.pipe(
+        Effect.provide(Sqlite.layer(Sqlite.fromNodeSqlite(yield* database(file)))),
+      );
+      yield* ledger.append("os/branch-outcomes", EntryId.make(type), { type, body });
+    }, Effect.scoped),
+    /** Changes the target in the project's file, as a person does while the project is down. */
+    aims: (at: string) => {
+      target = at;
+    },
+    base: s.base,
+    bare: s.bare,
     gates,
     /** Every row that the project's file has of paid turns. */
     turns: (life: Life) => rowsOf(life.ledger, "os/turns"),

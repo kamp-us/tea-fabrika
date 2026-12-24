@@ -31,7 +31,7 @@ import {
   rows,
   strict,
   take,
-  type TreeChange,
+  TreeChange,
   stream as treeStream,
   unavailable,
 } from "./TreeLedger.ts";
@@ -204,6 +204,7 @@ function plan(
   access: Access,
   me: string,
   installed: readonly Added[],
+  faulty: readonly string[],
   save: (stream: string, entry: NewEntry) => void,
 ) {
   const { view } = state;
@@ -229,12 +230,13 @@ function plan(
     };
     const ownerOf = (object: string) => saved(state, object, "owner")[0];
 
-    const programs = new Set<string>();
+    const subjectOfProgram = (path: string) => "program:" + path.replace(/^\/packs\//u, "");
+    const programs = new Set(faulty.map(subjectOfProgram));
     const outdated: string[] = [];
     for (const added of installed) {
       const { parent, entry } = added;
       const path = pathOf(view, parent) + "/" + entry.name;
-      if (entry.kind === "program") programs.add("program:" + path.replace(/^\/packs\//u, ""));
+      if (entry.kind === "program") programs.add(subjectOfProgram(path));
       const old = view.rooms.get(parent)?.entries.get(entry.name);
       if (old?.kind === entry.kind && old.id === entry.id) continue;
       if (old?.kind === "program" && entry.kind === "program") outdated.push(path);
@@ -395,11 +397,18 @@ function idleIn(state: State, project: Project, me: string) {
   return found;
 }
 
+const isRename = Schema.is(TreeChange.cases.renamed);
 /** Writes the tree and its rights in the name of the project's own command key. */
 export const saver = Effect.fnUntraced(function* (project: ProjectId, sender: Sender) {
   const fill = yield* identityOf([sender]);
   const sentAt = yield* Clock.currentTimeMillis;
   return (tx: Transaction) => (stream: string, entry: NewEntry) => {
+    // An open prompt shows the path of a room under /users/ and learns of no rename. It has to follow one first (4728).
+    if (stream === treeStream && isRename(entry.body)) {
+      const { view } = Result.getOrThrow(fold(tx, project));
+      if (topOf(view, entry.body.parent) === "users")
+        throw new Error("A room under /users/ cannot be renamed.");
+    }
     const metadata = { tree: { project, sentAt } };
     const identity = Option.getOrThrow(fill({ ...entry, metadata }));
     const id = EntryId.make(SecureRandom.uuidV4Unsafe());
@@ -414,6 +423,8 @@ interface Given {
   readonly sender: Sender;
   /** The rooms and programs that this build's packs bring. */
   readonly installed: readonly Added[];
+  /** The packs' scripts that a person has to correct, by path. The file may name them, and the project saves none of them. */
+  readonly faulty?: readonly string[];
 }
 /**
  * Reads the approved file and the saved project, and saves what differs in one transaction, together with the approval.
@@ -421,7 +432,7 @@ interface Given {
  */
 export const applyAccess = Effect.fn("os.access.apply")(function* (
   ledger: Ledger["Service"],
-  { file, project, sender, installed }: Given,
+  { file, project, sender, installed, faulty = [] }: Given,
 ) {
   const access = yield* readAccess(file);
   const { revision, digest, text } = file;
@@ -440,7 +451,9 @@ export const applyAccess = Effect.fn("os.access.apply")(function* (
         const before = told(state, me);
         const pending: Parameters<ReturnType<typeof save>>[] = [];
         // Nothing is saved before the whole file was judged.
-        const outdated = yield* plan(state, access, me, installed, (...row) => pending.push(row));
+        const outdated = yield* plan(state, access, me, installed, faulty, (...row) =>
+          pending.push(row),
+        );
         for (const row of pending) save(tx)(...row);
         if (last?.revision !== revision || last.digest !== digest)
           save(tx)(accessStream, { type: "approved", body: { revision, digest, repository } });

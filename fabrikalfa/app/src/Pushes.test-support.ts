@@ -82,7 +82,7 @@ check_push as receipts
 @receipts: pushed   -> pushed
 @receipts: stuck    -> stuck
 `;
-/** The lines that `build_change` will have between the three. */
+/** The lines that `build_change` has between the three. */
 const WIRED = `${head}${steps}@publisher: push    -> @writer.push
 @writer: pushed      -> @receipts.pushed
 @writer: refused     -> @receipts.refused
@@ -323,6 +323,7 @@ export const scene = Effect.gen(function* () {
           },
           changes: yield* installChanges(pack, {
             repository,
+            target: Ref.BranchName.make("main"),
             relationships: [
               {
                 subject: "program:fabrika/changerequest",
@@ -630,7 +631,7 @@ export const scene = Effect.gen(function* () {
     { ledger }: Pick<Life, "ledger">,
     job: Job,
     line: readonly { readonly commit: CommitId; readonly tree: TreeId }[],
-    { parent = root.id, checked = true }: { parent?: CommitId; checked?: boolean } = {},
+    { parent = root.id, checked = true }: { parent?: CommitId; checked?: boolean | "failed" } = {},
   ) {
     const n = ++made;
     const request = "write-" + n;
@@ -657,7 +658,13 @@ export const scene = Effect.gen(function* () {
     });
     yield* save(ledger, "accepted", { request, edit: edit as unknown as Schema.JsonObject });
     const check = "check-" + n;
-    if (checked) yield* save(ledger, "verified", { request: check, edit: request });
+    // The project keeps a no apart from the edits, by the id of its check.
+    if (checked === "failed")
+      yield* ledger.append("checks/" + project, EntryId.make(check), {
+        type: "failed",
+        body: { _tag: "failed", request: check, why: "changed" },
+      });
+    else if (checked) yield* save(ledger, "verified", { request: check, edit: request });
     return { edit, check } satisfies Made;
   });
   return {

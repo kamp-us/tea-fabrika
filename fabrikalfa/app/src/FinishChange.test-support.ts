@@ -23,13 +23,15 @@ const real = {
 const steps = ["ci", "review", "deliver"] as const;
 export type Step = (typeof steps)[number];
 
-/** `c1` to `c5` are commits of the change, each newer than the one before. `m1` is the merge. */
+/** `c1` to `c7` are commits of the change, each newer than the one before. `m1` is the merge. */
 export const commits = {
   c1: "1".repeat(40),
   c2: "2".repeat(40),
   c3: "3".repeat(40),
   c4: "4".repeat(40),
   c5: "5".repeat(40),
+  c6: "6".repeat(40),
+  c7: "7".repeat(40),
   m1: "a".repeat(40),
 } as const;
 export type Commit = keyof typeof commits;
@@ -48,9 +50,10 @@ export const desk = Effect.fnUntraced(function* (file: string) {
   const pack = yield* assemble("fabrika", [
     ...steps.map((step, n) => {
       const version = ProgramVersion.make(String(n + 1).repeat(64));
-      const program = standIn(real[step], (id, input, body) =>
-        calls.set(id, `${step}.${input} ${nameOf(body)}`),
-      );
+      const program = standIn(real[step], (id, input, body) => {
+        calls.set(id, `${step}.${input} ${nameOf(body)}`);
+        return undefined;
+      });
       const load = Effect.succeed({ ...program, version });
       return { path: step + ".fab.ts", version, load };
     }),

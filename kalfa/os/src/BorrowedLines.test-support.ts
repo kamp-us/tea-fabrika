@@ -1,6 +1,6 @@
 import type { Sender } from "@kalfa/identity";
 import { type Entry, EntryId, type Ledger, type NewEntry } from "@kalfa/ledger";
-import { Process, Program } from "@kalfa/program";
+import { Process, Program, State } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import {
   type Array,
@@ -16,13 +16,14 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
+import type { Edge } from "./ConnectionWords.ts";
 import { Script } from "./index.ts";
 import { version } from "./Pack.test-support.ts";
 import { roomName } from "./Pause.ts";
-import { lab, type More } from "./PromptBinding.test-support.ts";
+import { lab, type More, Watch, watch } from "./PromptBinding.test-support.ts";
 import { approve, save } from "./Restart.ts";
 import { comes, published, saves, stream } from "./ScriptOrder.test-support.ts";
-import { read } from "./Send.test-support.ts";
+import { read, reasked } from "./Send.test-support.ts";
 import { keyOf, ScriptHost } from "./Send.ts";
 
 type Draw = Parameters<typeof lab>[0];
@@ -68,6 +69,10 @@ const input = word.annotate({ actions: [] });
 const final = word.annotate({ final: true });
 const blank = { args: {}, outputs: {}, startup: { actions: [] }, needs: [] };
 
+const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
+/** How long the timer of a `ticker` runs: longer than a law takes to change who may do what. */
+export const timer = Duration.toMillis(recheck) * 96;
+
 /** Test programs with the decided inputs and events, and what each was told, in order. */
 export const programs = () => {
   const heard: { readonly id: string; readonly input: string; readonly update: number }[] = [];
@@ -93,6 +98,12 @@ export const programs = () => {
       },
       events: { synced: word, failed: word, answer: word, closed: final },
     });
+  const crashes = () =>
+    Effect.suspend(() => {
+      if (!crashing.on) return Effect.void;
+      crashing.on = false;
+      return Effect.die(new Error("the provider broke"));
+    });
   const implement = (provider: ReturnType<typeof providerOf>) =>
     Program.implement(provider, {
       inputs: {
@@ -117,12 +128,7 @@ export const programs = () => {
             }
             return yield* Program.emit(provider, "closed", data);
           }),
-        crash: () =>
-          Effect.suspend(() => {
-            if (!crashing.on) return Effect.void;
-            crashing.on = false;
-            return Effect.die(new Error("the provider broke"));
-          }),
+        crash: crashes,
       },
     });
   const [provider, owned] = [providerOf("provider"), providerOf("own_provider")];
@@ -145,23 +151,74 @@ export const programs = () => {
         Program.emit(noted, "synced", { update, note: "note " + update }),
       failed: (data: typeof word.Type) => Program.emit(noted, "failed", data),
       quit: (data: typeof word.Type) => Program.emit(noted, "closed", data),
+      crash: crashes,
     },
   } as never);
-  /** Whether a script's own service was there, each time the provider below showed something. */
-  const shown: boolean[] = [];
+  /** Whether a script's own service was there, and the one it declared itself, each time the provider below showed something. */
+  const shown: { readonly script: boolean; readonly own: boolean }[] = [];
   /** A provider that shows something, so whoever reads what it says runs its code. */
-  const showing = Program.make("showing", { ...provider, outputs: { n: Schema.Int } });
+  const showing = Program.make("showing", {
+    ...provider,
+    outputs: { n: Schema.Int },
+    needs: [{ service: Watch, contract: watch }],
+  });
   const shows = Program.implement(showing, {
     inputs: {
       ...quiet,
       synced: (data: typeof word.Type) => Program.emit(showing, "synced", data),
     },
     outputs: () =>
-      Effect.map(Effect.serviceOption(ScriptHost), (host) => {
-        shown.push(Option.isSome(host));
+      Effect.gen(function* () {
+        const script = Option.isSome(yield* Effect.serviceOption(ScriptHost));
+        shown.push({ script, own: Option.isSome(yield* Effect.serviceOption(Watch)) });
         return { n: 1 };
       }),
   } as never);
+  /** Other providers: one never says `synced`, and one takes no `apply`. */
+  const lacking = (name: string, input: string, event: string) => {
+    const without = (all: object, key: string) =>
+      Object.fromEntries(Object.entries(all).filter(([name]) => name !== key));
+    const declaration = Program.make(name, {
+      ...provider,
+      inputs: without(provider.inputs, input) as typeof provider.inputs,
+      events: without(provider.events, event) as typeof provider.events,
+    });
+    const inputs = Object.fromEntries(
+      Object.keys(declaration.inputs).map((input) => [input, () => Effect.void]),
+    );
+    return { declaration, implementation: Program.implement(declaration, { inputs } as never) };
+  };
+  /** Which update each run of the wait words below was about. */
+  const asked: number[] = [];
+  const Due = State.make("due", { schema: Schema.NullOr(Schema.Int), defaultValue: () => null });
+  /** A program that says `synced` when its timer fires, and says while it waits which update that is for. */
+  const ticker = Program.make("ticker", {
+    ...blank,
+    inputs: { later: input, synced: input },
+    events: { synced: word },
+    outputs: {
+      due: Program.sayWait(Schema.NullOr(Schema.Int), (update) => {
+        if (update === null) return [];
+        asked.push(update);
+        return ["update " + update];
+      }),
+    },
+  });
+  const ticks = Program.implement(ticker, {
+    inputs: {
+      later: ({ update }) =>
+        Effect.andThen(Due.set(update), Effect.asVoid(Process.startTimer(timer))),
+      synced: (data) => Program.emit(ticker, "synced", data),
+    },
+    timeout: () =>
+      Effect.gen(function* () {
+        const update = yield* Due;
+        yield* Due.set(null);
+        yield* Program.emit(ticker, "synced", { update: update! });
+      }),
+    outputs: () => Effect.map(Due, (due) => ({ due })),
+  });
+  const ticking = { declaration: ticker, implementation: ticks };
   /** A step that says one word for each word it is told. */
   const says = <const E extends string>(name: string, inputs: string, event: E) => {
     const declaration = Program.make(name, {
@@ -199,6 +256,19 @@ export const programs = () => {
     },
     events: {},
   });
+  /** A step that takes an age, as one that asks for a default does. */
+  const agedStep = Program.make("aged", {
+    ...blank,
+    args: { age: Schema.Duration },
+    inputs: { pass: input },
+    events: { passed: word },
+  });
+  const aged = {
+    declaration: agedStep,
+    implementation: Program.implement(agedStep, {
+      inputs: { pass: (data) => Program.emit(agedStep, "passed", data) },
+    }),
+  };
   const noting = {
     declaration: noteLog,
     implementation: Program.implement(noteLog, {
@@ -223,9 +293,14 @@ export const programs = () => {
     says,
     steps,
     noting,
+    aged,
+    ticking,
+    asked,
     noted: { declaration: noted, implementation: notes },
     showing: { declaration: showing, implementation: shows },
     shown,
+    mute: lacking("mute", "synced", "synced"),
+    deaf: lacking("deaf", "apply", ""),
   };
 };
 
@@ -239,7 +314,6 @@ export type Point = {
   readonly of: string;
 };
 
-const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
 const real = Effect.promise(() => new Promise<void>((done) => setTimeout(done, 2)));
 /** One look of every watch, with the work it starts. */
 export const round = Effect.andThen(
@@ -260,6 +334,12 @@ const byProject = (body: Schema.Json, project: string): Schema.Json =>
     key === "identity" && value?._tag === "stamped"
       ? { _tag: "project", project, program: "root" }
       : value,
+  );
+
+/** The same row, with a field that no kalfa knows in every state of a script that it holds. */
+const garble = (body: Schema.Json): Schema.Json =>
+  JSON.parse(JSON.stringify(body), (key, value) =>
+    key === "script" && value?.progress ? { ...value, garbled: true } : value,
   );
 
 /** Whether a look of the watcher runs, and not a turn of the script. */
@@ -315,9 +395,7 @@ export const world = Effect.fnUntraced(function* (
   scripts: Readonly<Record<string, string>> = {},
   /** How long a provider is away after each crash. */
   waits: readonly number[] = [],
-  roles: Readonly<Record<string, string>> = { provider: "provider" },
   switches = false,
-  roleRoom = "public",
 ) {
   const made = programs();
   let stop:
@@ -349,8 +427,14 @@ export const world = Effect.fnUntraced(function* (
   });
   /** The words with these numbers are saved as the project's own, as what a service does by itself after the project started it. */
   const unsigned = new Set<number>();
+  /** Updates whose timer names nobody who asked for it, as an older build saved it. */
+  const nameless = new Set<number>();
+  /** The jobs whose saved record this host cannot read. */
+  const garbled = new Set<string>();
   /** What each answer to a typed line read. */
   const surveyed: string[][] = [];
+  /** While this is set, no room saves anything more, so none takes a word. */
+  let asleep: Deferred.Deferred<void> | undefined;
   /** While this is set, the host does not get to close the process of that name. */
   let closing: { readonly name: string; readonly opened: Deferred.Deferred<void> } | undefined;
   const more: More = {
@@ -363,15 +447,19 @@ export const world = Effect.fnUntraced(function* (
       "tickets/own_provider": { declaration: made.owned, implementation: made.ownedProvides },
       "tickets/relay": made.says("relay", "pass", "passed"),
       "tickets/note_log": made.noting,
+      "tickets/aged": made.aged,
+      "tickets/ticker": made.ticking,
     },
     services: {
       provider: service(20),
       later: service(21),
       noted: service(22, made.noted),
       showing: service(23, made.showing),
+      mute: service(26, made.mute),
+      deaf: service(24, made.deaf),
+      ticker: service(27, made.ticking),
+      hearing: service(25, made.says("hearing", "pass", "heard")),
     },
-    roles,
-    roleRoom,
     scriptHost: (host) => ({
       ...host,
       ledger: {
@@ -435,7 +523,15 @@ export const world = Effect.fnUntraced(function* (
                 ...tx,
                 read: (name, ...rest) => {
                   names.push(name);
-                  return tx.read(name, ...rest);
+                  const page = tx.read(name, ...rest);
+                  if (
+                    ![...garbled].some(
+                      (id) => name.startsWith("journal/") && name.endsWith("#" + id),
+                    )
+                  )
+                    return page;
+                  const entries = page.entries.map((row) => ({ ...row, body: garble(row.body) }));
+                  return { ...page, entries };
                 },
                 get: (name, key) => {
                   names.push(name);
@@ -464,10 +560,19 @@ export const world = Effect.fnUntraced(function* (
     remote: (runner) => ({
       ...runner,
       append: (name: string, key: EntryId, entry: NewEntry, options) => {
+        if (asleep && name.startsWith("journal/rooms/"))
+          return Effect.andThen(Deferred.await(asleep), Effect.interrupt);
         const about = JSON.stringify(entry.body);
         const nobody =
-          name.startsWith("journal/") && [...unsigned].some((n) => about.includes(`"update":${n}`));
-        const body = nobody ? byProject(entry.body, f.project) : entry.body;
+          name.startsWith("journal/") &&
+          [...unsigned].some((n) =>
+            [`"update":${n}`, `"due":${n}`].some((part) => about.includes(part)),
+          );
+        const old = [...nameless].some((n) => about.includes(`"due":${n}`));
+        const named = old
+          ? reasked({ body: entry.body } as Entry, () => "nobody").body
+          : entry.body;
+        const body = nobody ? byProject(named, f.project) : named;
         const saved = runner.append(name, key, { ...entry, body }, options);
         return name.startsWith("journal/") && JSON.stringify(entry.body).includes('"step_ok"')
           ? around("step", name.slice(name.indexOf("#") + 1), saved)
@@ -624,6 +729,8 @@ export const world = Effect.fnUntraced(function* (
     ...f,
     made,
     unsigned,
+    nameless,
+    garbled,
     surveyed,
     /** Who the inputs of `tell` come from. */
     asker: { id: f.root },
@@ -732,6 +839,17 @@ export const world = Effect.fnUntraced(function* (
         save(tx, holder, row);
         approve(tx, holder, row);
       }),
+    /** Save that the life of a process ended by a crash, as its host does. No life comes after it here. */
+    away: (to: To) =>
+      f.saving.transaction((tx) => {
+        const { life } = Result.getOrThrow(ProcessLedger.registration(tx, to.name, to.id));
+        const reason = { _tag: "defect", class: "Crash" };
+        const body = { _tag: "exited", pid: life.started!.pid, reason, down: true };
+        const key = EntryId.make("away-" + to.id);
+        Result.getOrThrow(
+          tx.append(ProcessLedger.streamOf(to.name), key, { type: "exited", body }),
+        );
+      }),
     /** Break a provider, and wait until it is away. */
     crash: Effect.fnUntraced(function* (to: To, by?: Chain) {
       made.crashing.on = true;
@@ -776,6 +894,10 @@ export const world = Effect.fnUntraced(function* (
         Effect.map(over(to), (done) => (done ? Option.some(true) : Option.none())),
       );
     }),
+    /** From here on no room takes a word, until the host opens again. */
+    sleep: Effect.sync(() => {
+      asleep = Deferred.makeUnsafe<void>();
+    }),
     /** From here on the host stops at this point. The answer waits until it is there. */
     stopAt: (point: Point) =>
       Effect.suspend(() => {
@@ -801,16 +923,14 @@ export const world = Effect.fnUntraced(function* (
     }),
     /** Open the host again after a stop. */
     revive: Effect.suspend(() => {
-      const held = stop;
+      const held = stop ? stop.go : asleep;
       stop = undefined;
+      asleep = undefined;
       // What waits at a stop breaks off once the host is closing. Otherwise the host gives it five real seconds to end first.
       return f.reopen(
         undefined,
         held &&
-          Effect.andThen(
-            Effect.repeat(Effect.yieldNow, { times: 200 }),
-            Deferred.interrupt(held.go),
-          ),
+          Effect.andThen(Effect.repeat(Effect.yieldNow, { times: 200 }), Deferred.interrupt(held)),
       );
     }),
   };
@@ -827,6 +947,35 @@ export const roomFor = Effect.fnUntraced(function* (
     for (const relation of ["reader", "writer", "user"]) yield* f.grant(id, relation, who);
   return { room: id, path: "/public/" + id };
 });
+/** The room's own process that started this one. */
+export const flowIn = (f: World, job: To) =>
+  f.ledger.transaction(
+    (tx) =>
+      Result.getOrThrow(ProcessLedger.registration(tx, job.name, job.id)).original!.parent!.id!,
+  );
+/** Save one more typed line in the room of this flow, made from its first one, without any check. An older build could have saved it. */
+export const saveLine = Effect.fnUntraced(function* (
+  f: World,
+  flow: string,
+  key: string,
+  change: (first: Edge) => Edge,
+) {
+  const stream = "os/connections/" + flow;
+  const [row] = yield* read(f.ledger, stream);
+  const body = row!.body as never as { send: { issuer: string }; result: { edge: Edge } };
+  const send = { ...body.send, local: Program.DeliveryId.make(key) };
+  const result = { ...body.result, edge: change(body.result.edge) };
+  yield* f.saving.append(stream, keyOf(send as never), {
+    type: row!.type,
+    body: { ...body, send, entry: key, contributors: f.owner, result } as never,
+  });
+});
+/** The same for a line that is a loop by itself, which no build of today accepts. */
+export const spoil = (f: World, flow: string) =>
+  saveLine(f, flow, "bad", ({ to, ...edge }) => {
+    const { id, actor } = to as Pick<Edge["from"], "id" | "actor">;
+    return { ...edge, to, from: { ...edge.from, id, actor, event: "synced" } };
+  });
 export type Ends = Effect.Success<ReturnType<World["endsOf"]>>;
 
 /**

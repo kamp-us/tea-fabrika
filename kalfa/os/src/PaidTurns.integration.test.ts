@@ -15,6 +15,7 @@ import { type ControlAuthority, SendDoor, type TurnHosts } from "./index.ts";
 import { delivery, disk, fileOf, seed, started } from "./node.test-support.ts";
 import { Computer, openWith, type PayingHost } from "./node.ts";
 import { OpenFailed } from "./OpenFailed.ts";
+import { limits } from "./Pack.test-support.ts";
 import { ids } from "./PaidTurns.test-support.ts";
 import { prepare, type ProjectHosts, type ProjectPrograms } from "./Project.ts";
 import { read } from "./Send.test-support.ts";
@@ -195,7 +196,7 @@ for (const silent of [false, true])
           hosts: [buyer, buyer],
           ...(silent ? {} : { turns: () => Effect.succeed(facts(budget)) }),
         };
-        const prepared = yield* prepare(programs, { restart: ProcessLedger.restartAfter([]) });
+        const prepared = yield* prepare(programs, limits([]));
         yield* Effect.gen(function* () {
           const p = yield* open([f.host], (host) =>
             prepared.install("here", host).pipe(Effect.orDie),

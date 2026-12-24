@@ -534,6 +534,41 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "T10 a line answered to its person alone is shown as it was typed, with its answer right under it, each time and in its turn",
+  { name: identifier, said: Arbitrary.array(identifier, { minLength: 0, maxLength: 3 }) },
+  ({ name, said }) =>
+    Effect.gen(function* () {
+      const line = "stop @" + name;
+      const [first, ...rest] = said;
+      const s = yield* open(
+        (source) =>
+          Effect.succeed(
+            source === line
+              ? { _tag: "local", ...(first ? { said: [first, ...rest] as const } : {}) }
+              : {
+                  _tag: "refused",
+                  fault: {
+                    code: "no",
+                    explanation: "Not taken.",
+                    related: [],
+                    range: { start: 0, end: 0 },
+                  },
+                },
+          ),
+        { canPrompt: false },
+      );
+      for (const source of [line, "refused", line]) yield* s.send(type(source), enter);
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+      const rows = strip(s.output.join("")).match(/(?<= [>·] {2}).*/gu);
+      // With no answer it is a local line of another kind, such as an empty one, and shows nothing as before.
+      const own = first ? [line, ...said] : [];
+      expect(rows).toEqual([...own, "refused", "Not taken.", ...own]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
   "T3 input end and empty Ctrl+D drain Enters behind blocked admission",
   { name: identifier },
   ({ name }) =>
@@ -1106,6 +1141,43 @@ it.effect.prop(
       }
       for (const view of ["normal", "pending", "history"] as const)
         expect(frames[0]![view]).not.toBe(frames[1]![view]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "R2 property: a cut name keeps two rooms with one name apart, and two names of one room",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      const long = "same".repeat(12);
+      const path = (middle: string) => "/users/" + name + "/agents/" + long + middle + long;
+      const frames: Record<"normal" | "pending" | "history", string>[] = [];
+      for (const [id, destination] of [
+        ["one", path("a")],
+        ["two", path("a")],
+        ["one", path("b")],
+      ] as const) {
+        const own = { ...room, room: id };
+        const tab = yield* open(undefined, { label: "same", destination }, {}, undefined, own);
+        yield* tab.send(type("ready"));
+        const normal = cells(yield* tab.until("ready"), small.columns).line;
+        yield* tab.show({ ...own, id: "id", reader: "a", _tag: "pending" });
+        const pending = cells(yield* tab.until("pending"), small.columns).line;
+        yield* tab.send(back);
+        const history = strip(yield* tab.next);
+        expect(history).toContain("Posting in ");
+        frames.push({ normal, pending, history });
+        yield* tab.end;
+        yield* Fiber.join(tab.fiber);
+      }
+      const different = (view: "normal" | "pending" | "history") =>
+        new Set(frames.map((frame) => frame[view])).size;
+      expect({
+        normal: different("normal"),
+        pending: different("pending"),
+        history: different("history"),
+      }).toEqual({ normal: 3, pending: 3, history: 3 });
     }).pipe(Effect.scoped),
   depth,
 );

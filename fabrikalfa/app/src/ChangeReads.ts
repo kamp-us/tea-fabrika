@@ -11,7 +11,7 @@ import * as reader from "@kalfa/fabrika/work/read_change_request";
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import type { ProjectId } from "@kalfa/identity";
-import type { Ledger, Transaction } from "@kalfa/ledger";
+import { EntryId, type Ledger, type Transaction } from "@kalfa/ledger";
 import {
   answering,
   BranchHosts,
@@ -40,6 +40,7 @@ import {
   Schema,
 } from "effect";
 
+import { placeOf, work } from "./ChangePlaces.ts";
 import type { buildPacks } from "./Packs.ts";
 import { holdings, within } from "./Reservations.ts";
 
@@ -47,8 +48,6 @@ type Look = reader.Look;
 type Why = reader.Why;
 type Number = typeof ChangeRequest.ChangeNumber.Type;
 type Id = typeof Process.Id.Type;
-/** The kind of work a job reserves to change a ticket's code. */
-const work = "land";
 
 /** One change request of a branch, as the code host has it now. */
 interface Change {
@@ -142,7 +141,10 @@ const settle = (looked: Looked): Look => {
   return { _tag: state, ...at, others: rest.map(({ change }) => change).toReversed() };
 };
 
-const Args = Schema.Struct({ repository: Schema.String, branch: Schema.String });
+const Args = Schema.Struct({
+  repository: Schema.optionalKey(Schema.String),
+  branch: Schema.optionalKey(Schema.String),
+});
 const readArgs = Schema.decodeUnknownResult(Args);
 const isRefusal = Schema.is(
   Schema.TaggedStruct("event", {
@@ -169,7 +171,7 @@ interface Ask {
 }
 
 /** What the project itself saved, all from one transaction: a request that moves on meanwhile is seen in one of its places. */
-const recordsIn = (tx: Transaction, { project, writer, ticket, asker }: Ask) =>
+const recordsIn = (tx: Transaction, { project, repository, writer, ticket, asker }: Ask) =>
   Result.gen(function* () {
     const reserved = yield* holdings(tx, project);
     const { holder, jobs } = yield* reserved.jobsOf(ticket, work);
@@ -191,6 +193,10 @@ const recordsIn = (tx: Transaction, { project, writer, ticket, asker }: Ask) =>
       ]),
     );
     const { sent, held } = sentTo(tx, writer);
+    const jobReads = {
+      within: stepsOf,
+      takes: (job: Id) => Result.succeed(reserved.heldBy(job, work)),
+    };
     const known = new Map<string, readonly number[]>();
     /** The tickets a request was made for: those its job held, once its sender is proven to be of that job. */
     const ticketsOf = (job: string | undefined, issuer: Id) =>
@@ -201,22 +207,27 @@ const recordsIn = (tx: Transaction, { project, writer, ticket, asker }: Ask) =>
         return found;
       });
     const all = [];
-    for (const { to, id, issuer, refused } of sent) {
-      const args = yield* readArgs(to.args);
+    for (const { to, id, issuer, refused, kind } of sent) {
+      // A process that was started with nothing at all may have saved no arguments.
+      const args = yield* readArgs(to.args ?? {});
       const key = JSON.stringify([to.name, to.id, id]);
       const row = requests.get(key);
       requests.delete(key);
       const tickets = yield* ticketsOf(row?.job, issuer);
+      // The same place that the publish took or will take, so work of a writer that was told nothing is found too.
+      const asked = { args, name: to.name, id: to.id, request: EntryId.make(id), row };
+      const place = yield* placeOf(tx, { project, repository }, asked, jobReads);
       all.push({
         to,
         id,
-        args,
+        kind,
+        place,
         isOurs: own.has(issuer),
         changes: [...(row?.changes ?? [])],
         asked: row?.job !== undefined,
         isForeign: tickets.some((each) => each !== ticket),
         // Its writer can still refuse it by itself, which only its journal says.
-        over: row?.answered || refused || (!row?.job && to.standing === "gone"),
+        over: row?.answer !== undefined || refused || (!row?.job && to.standing === "gone"),
       });
     }
     // Nobody can say who asked for a row without its request.
@@ -228,7 +239,7 @@ const recordsIn = (tx: Transaction, { project, writer, ticket, asker }: Ask) =>
        * Of the job that asks alone, since nothing turns its sends away. One of an earlier job can go through only until that job is gone,
        * which `ending` waits for. After that its row stays here and nothing takes it up any more.
        */
-      held: held.filter(({ issuer }) => present.has(issuer)).map(({ to }) => to.name),
+      held: held.filter(({ issuer }) => present.has(issuer)),
     };
   });
 
@@ -238,7 +249,12 @@ const records = Effect.fnUntraced(function* (ledger: Ledger["Service"], ask: Ask
     .transaction((tx) => recordsIn(tx, ask))
     .pipe(Effect.flatMap(Effect.fromResult));
   if (!read) return;
-  const { all, ending, held } = read;
+  const { ending } = read;
+  // In the writer a wake has no actions, so it cannot start a push, and no row would ever say that it is over.
+  const isRequest = ({ kind }: Pick<(typeof read.held)[number], "kind">) =>
+    Effect.map(kind, (what) => what === "request");
+  const all = yield* Effect.filter(read.all, isRequest);
+  const held = yield* Effect.filter(read.held, isRequest);
   const refusals = new Map<string, ReadonlySet<string>>();
   for (const { to } of all)
     if (!refusals.has(to.id)) {
@@ -250,13 +266,13 @@ const records = Effect.fnUntraced(function* (ledger: Ledger["Service"], ask: Ask
     ...each,
     over: each.over || (!each.asked && !!refusals.get(each.to.id)?.has(each.id)),
   }));
-  const isAt = ({ args }: (typeof requests)[number]) => args.repository === ask.repository;
+  const isAt = ({ place }: (typeof requests)[number]) => place.repository === ask.repository;
   const names = Arr.dedupe(
-    requests.filter((each) => each.isOurs && isAt(each)).map(({ args }) => args.branch),
+    requests.filter((each) => each.isOurs && isAt(each)).map(({ place }) => place.branch),
   );
-  // A branch whose name is no branch name was refused before any write.
+  // A request with no branch, or with a name that is no branch name, was refused before any write.
   const branches = names.filter(isBranch).map((branch): Saved => {
-    const here = requests.filter((each) => isAt(each) && each.args.branch === branch);
+    const here = requests.filter((each) => isAt(each) && each.place.branch === branch);
     const ours = here.filter(({ isOurs }) => isOurs);
     const foreign = here.filter((each) => each.isForeign);
     return {
@@ -272,7 +288,7 @@ const records = Effect.fnUntraced(function* (ledger: Ledger["Service"], ask: Ask
   return {
     holds: true,
     ending,
-    coming: Arr.dedupe([...held, ...coming]),
+    coming: Arr.dedupe([...held.map(({ to }) => to.name), ...coming]),
     elsewhere: requests.some((each) => each.isOurs && each.asked && !isAt(each)),
     branches,
   };

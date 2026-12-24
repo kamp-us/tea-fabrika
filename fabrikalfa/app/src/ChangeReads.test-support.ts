@@ -1,5 +1,7 @@
 // What the change read laws share: jobs that hold tickets as Tracker itself saved it, the rows that a send, a writer and a publish leave,
 // written here one at a time in the shapes the product saves, and the local code host over memory Git and SQLite.
+import { createHash } from "node:crypto";
+
 import { ChangeRequest, Check, CodeHost, type Errors, type RefRule, Write } from "@kalfa/codehost";
 import * as Local from "@kalfa/codehost/local";
 import * as changerequest from "@kalfa/fabrika/changerequest";
@@ -10,21 +12,32 @@ import { Repository } from "@kalfa/git/Repository";
 import { Path } from "@kalfa/git/Tree";
 import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
-import { BranchHosts, ChangeHosts, QueueHosts } from "@kalfa/os";
+import { BranchHosts, ChangeHosts, QueueHosts, Script } from "@kalfa/os";
 import { Journal, Process, Program } from "@kalfa/program";
-import { JournalLedger, ProcessLedger } from "@kalfa/program/ledger";
+import { InboxLedger, JournalLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Layer, Option, Result, Schema, Stream } from "effect";
 
 import { look } from "./ChangeReads.ts";
 import { gitSettings } from "./Changes.test-support.ts";
 import { database } from "./CI.test-support.ts";
-import { deliveryHost, main, robot, seeder } from "./Delivery.test-support.ts";
+import { deliveryHost, main, robot, seeder, starter } from "./Delivery.test-support.ts";
 import { repository, scene } from "./Merges.test-support.ts";
 import { key, project, request } from "./Tracker.test-support.ts";
 import { fact } from "./Work.test-support.ts";
 
 type Id = typeof Process.Id.Type;
 const text = (value: string) => new TextEncoder().encode(value);
+/** What a waiting row keeps of its message, worked out here by hand: a digest of the whole send, with the keys of every object in order. */
+const printOf = (value: Schema.Json) =>
+  createHash("sha256")
+    .update(
+      JSON.stringify(value, (_key, v: unknown) =>
+        v !== null && typeof v === "object" && !Array.isArray(v)
+          ? Object.fromEntries(Object.entries(v).toSorted(([a], [b]) => (a < b ? -1 : 1)))
+          : v,
+      ),
+    )
+    .digest("hex");
 const written = "/packs/fabrika/changerequest";
 const version = "installed";
 const program = Result.getOrThrow(
@@ -82,7 +95,7 @@ export const become = (db: Local.Database, change: Change, state: Schema.JsonObj
   });
 const rule: RefRule.RefRule = {
   checks: [Check.CheckName.make("ci")],
-  needs: [{ paths: [".github/**"], approvals: 1, from: [robot.id], person: true }],
+  needs: [{ paths: [".github/**"], approvals: 1, from: [starter.id, robot.id], person: true }],
 };
 /** Asks the host to queue a change at this commit. */
 export const queueAs = (
@@ -189,28 +202,40 @@ export const world = Effect.gen(function* () {
     id: "00000000-0000-4000-8000-000000000010",
     pid: "pid-10",
   };
-  /** One `changerequest` process for a branch. */
+  /** One `changerequest` process for a branch, or for the one it gets from its own id. Its rows name that branch, also when `args` does not. */
   const writer = Effect.fnUntraced(function* (
-    branch: string,
-    other: { readonly version?: string; readonly repository?: string } = {},
+    to: string | ((id: Id) => string),
+    other: {
+      readonly version?: string;
+      readonly repository?: string;
+      /** What it was started with, in place of the repository, the branch and the target. Null is a start that saved no arguments. */
+      readonly args?: Schema.JsonObject | null;
+      /** Another program, as a step that this process of a script started. */
+      readonly step?: { readonly program: string; readonly of: Actor; readonly slot: number };
+    } = {},
   ) {
+    const { step } = other;
     const n = ++serial;
-    const id = Process.Id.make("00000000-0000-4000-a000-" + String(n).padStart(12, "0"));
+    const id = Process.Id.make(
+      String(n).padStart(8, "0") + "-0000-4000-a000-" + String(n).padStart(12, "0"),
+    );
+    const branch = typeof to === "string" ? to : to(id);
     const who = {
-      name: Process.Name.make("writer" + n),
+      name: step ? Script.childName(step.of.id, step.slot) : Process.Name.make("writer" + n),
       id,
       pid: Process.Pid.make("pid-writer" + n),
       branch,
       version: other.version ?? version,
       args: { repository: other.repository ?? repository, branch, target: "main" },
     };
+    const starter = step ? { process: step.of.name, id: step.of.id, pid: step.of.pid } : parent;
     const common = {
       process: who.name,
       id,
       place: s.origin.computer,
-      program: written,
+      program: step?.program ?? written,
       journal: who.name + "#" + id,
-      parent,
+      parent: starter,
     };
     yield* fact(ledger, who, {
       ...common,
@@ -218,31 +243,47 @@ export const world = Effect.gen(function* () {
       version: who.version,
       room: s.origin.room,
       shutdown: 1,
-      request: JSON.stringify([parent.id, "start" + n]),
-      args: who.args,
+      request: JSON.stringify([starter.id, "start" + n]),
+      ...(other.args === null ? {} : { args: other.args ?? who.args }),
     });
     const start = (pid: typeof who.pid) => fact(ledger, who, { ...common, _tag: "started", pid });
     yield* start(who.pid);
     /** The same process under a new pid, as a restart starts it. */
-    return { ...who, rise: start(Process.Pid.make(who.pid + "-again")) };
+    /** Its first publish on a branch takes that branch for good. */
+    const claims = (branch: string, repository = who.args.repository) =>
+      append("os/branch-outcomes", "claimed" + ++serial, "claimed", {
+        _tag: "claimed",
+        project,
+        repository,
+        branch,
+        name: who.name,
+        id,
+      });
+    return { ...who, claims, rise: start(Process.Pid.make(who.pid + "-again")) };
   });
   type Writer = Effect.Success<ReturnType<typeof writer>>;
 
   /** One request to a writer. Each call below saves one more row of its life. */
-  const ask = (to: Writer, issuer: Id, job: string) => {
+  const ask = (
+    to: Writer,
+    issuer: Id,
+    job: string,
+    commits: readonly { readonly tree: string; readonly message: string }[] = [],
+    message: Schema.JsonObject = { _tag: "propose", data: { job, turn: "turn" } },
+  ) => {
     const send = request("change" + ++serial, issuer);
     const id = key(send);
     const [sender] = s.origin.senders;
     const reader = { _tag: "human", id: sender.actsFor };
-    const claim = {
+    const claimed = {
       send: { issuer: send.issuer, local: send.local },
       project,
       home: s.origin.computer,
       requester: reader,
       senders: [reader],
       to: { name: to.name, id: to.id, computer: s.origin.computer, room: s.origin.room },
-      fingerprint: "a".repeat(64),
     };
+    const claim = { ...claimed, fingerprint: printOf({ ...claimed, message }) };
     const saved = Effect.fnUntraced(function* (tag: string, body: Schema.JsonObject) {
       yield* append("os/branch-outcomes", tag + ++serial, tag, {
         _tag: tag,
@@ -254,6 +295,16 @@ export const world = Effect.gen(function* () {
         request: id,
         ...body,
       });
+    });
+    const sent = append("os/sends", id, "decision", {
+      ...claim,
+      decision: {
+        _tag: "accepted",
+        stream: InboxLedger.streamOf(to.name),
+        entry: id,
+        revision: 1,
+        position: 1,
+      },
     });
     const answered = (answer: Schema.JsonObject) =>
       saved("answered", { content: "content", answer, cause: null });
@@ -302,16 +353,22 @@ export const world = Effect.gen(function* () {
       to,
       /** Its writer is down, so it is saved as still to be accepted. */
       held: append("os/pending", id, "pending", claim),
-      accepted: append("os/sends", id, "decision", {
-        ...claim,
-        decision: {
-          _tag: "accepted",
-          stream: "inbox/" + to.name,
-          entry: id,
-          revision: 1,
-          position: 1,
-        },
+      /** The message itself goes in the writer's inbox with it. */
+      accepted: Effect.gen(function* () {
+        const stream = InboxLedger.streamOf(to.name);
+        const { revision, position } = yield* append(stream, id, "addressed", {
+          send: claim.send,
+          to: claim.to,
+          senders: claim.senders,
+          message,
+        });
+        yield* append("os/sends", id, "decision", {
+          ...claim,
+          decision: { _tag: "accepted", stream, entry: id, revision, position },
+        });
       }),
+      /** The same without the message, which the product never saves alone. */
+      sent,
       /** Nobody took it: its writer or its sender is closed. */
       denied: append("os/sends", id, "decision", {
         ...claim,
@@ -330,8 +387,8 @@ export const world = Effect.gen(function* () {
         title: null,
         branchIs: "new",
         parent: root.id,
-        edit: null,
-        commits: [],
+        edit: commits.length ? "edit" : null,
+        commits: commits.map((each) => ({ ...each, accepted: "e".repeat(40) })),
       }),
       settled: (commit: CommitId) => saved("settled", { step: 1, commit, recovered: false }),
       opened: (change: number) => saved("opened", { change, recovered: false }),
@@ -350,22 +407,37 @@ export const world = Effect.gen(function* () {
     };
   };
 
+  /** The message a program is started with, from the one who started it. Its host sends the same one later, when it has news. */
+  const wake = (to: Writer, issuer: Id) => ask(to, issuer, issuer, [], { _tag: "@wake", data: {} });
+
   // ---- the code host
 
   /** Puts one more commit on a branch, and makes the branch when there is none. */
-  const commit = Effect.fnUntraced(function* (branch: string) {
+  const commit = Effect.fnUntraced(function* (
+    branch: string,
+    more: {
+      readonly folder?: string;
+      readonly ci?: "Passed" | "Failed";
+      /** It takes the place of the newest one, as a forced push does. */
+      readonly amends?: true;
+    } = {},
+  ) {
     const name = Ref.BranchName.make(branch);
     const head = yield* host.headOf(name);
-    const parent = head ?? root.id;
+    const newest = head ?? root.id;
+    const parent = more.amends ? (yield* git.readCommit(newest)).parents[0]! : newest;
     const n = ++serial;
-    const tree = yield* git.editTree(parent, new Map([[Path.make("src/" + n), text("" + n)]]));
+    const tree = yield* git.editTree(
+      parent,
+      new Map([[Path.make((more.folder ?? "src/") + n), text("" + n)]]),
+    );
     const message = "commit " + n;
     const made = { tree, parents: [parent], author: seeder, message };
     const { id } = yield* git.writeCommit(made);
     yield* git.moveRef({ ref: Ref.toRef(name), from: Option.fromUndefinedOr(head), to: id });
     yield* Check.postCheck(repository, id, {
       name: Check.CheckName.make("ci"),
-      state: "Passed",
+      state: more.ci ?? "Passed",
     }).pipe(Effect.provideContext(local));
     return id;
   });
@@ -404,11 +476,16 @@ export const world = Effect.gen(function* () {
   return {
     ...s,
     ledger,
+    git,
+    local,
+    hosts,
+    writes: program,
     root: root.id,
     endings,
     exited,
     writer,
     ask,
+    wake,
     commit,
     open,
     close: (change: Change) => become(db, change, { _tag: "Closed" }),
@@ -416,6 +493,7 @@ export const world = Effect.gen(function* () {
     mergeByHand: (change: Change, as: CommitId) =>
       become(db, change, { _tag: "Merged", mergedAs: as }),
     queue: (change: Change, commit: CommitId) => queueAs(local, "queue" + ++serial, change, commit),
+    approve: (change: Change, commit: CommitId) => host.approve(change, commit),
     merge: host.merge,
     looks,
   };

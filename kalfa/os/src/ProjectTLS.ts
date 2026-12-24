@@ -381,6 +381,7 @@ export function projectService(
   return {
     root: host.root,
     register: host.register,
+    installAgents: host.installAgents,
     setup: (options: Endpoint) => start("setup", options),
     listen: (options: Endpoint) => start("start", options),
     replace: (options: Endpoint, previous: string) => start({ previous }, options),

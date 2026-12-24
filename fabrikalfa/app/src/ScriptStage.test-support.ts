@@ -47,10 +47,16 @@ export const run = <A, E>(
     wholeMillis,
   );
 
+/** Waits in real time until the clock may go on. A law whose hosts run programs keeps it still for those, or their time limits would be over at once. */
+export const Rest = Context.Reference<Effect.Effect<void>>("@kampus/fabrikalfa/test/Rest", {
+  defaultValue: () => Effect.void,
+});
 /** Moves the test clock on, a second at a time, with a moment for real work after each. A script looks for its steps' news every ten seconds. */
 export const passes = (seconds: number) =>
   Effect.gen(function* () {
+    const rest = yield* Rest;
     for (let n = 0; n < seconds; n++) {
+      yield* rest;
       yield* TestClock.adjust("1 second");
       yield* TestClock.withLive(Effect.sleep("2 millis"));
     }
@@ -68,13 +74,16 @@ export const until = Effect.fnUntraced(function* <A, E, R>(
   return yield* Effect.die(what + " never came");
 });
 
+/** An event and its fields. */
+export type Said = readonly [event: string, data: unknown];
 /**
  * A program with the arguments, inputs and events of the real one, so a script cannot tell them apart. It passes on every request it gets, with
- * the request's own id and the program's arguments, and says an event when a law sends it `say_` and the event's name.
+ * the request's own id and the program's arguments, and says at once what it gets back for it. It also says an event when a law sends it `say_`
+ * and the event's name.
  */
 export const standIn = (
   { name, args, inputs, events }: Program.Declaration,
-  asked: (id: Program.DeliveryId, input: string, body: unknown, args: unknown) => void,
+  asked: (id: Program.DeliveryId, input: string, body: unknown, args: unknown) => Said | undefined,
 ) => {
   const asks = Object.entries(inputs).filter(([input]) => !input.startsWith("@"));
   const says = Object.entries(events).map(([event, data]) => ({
@@ -99,7 +108,10 @@ export const standIn = (
         asks.map(([input]) => [
           input,
           (body: unknown, given: { readonly args?: unknown }) =>
-            Effect.map(Program.Step, ({ id }) => asked(id, input, body, given.args)),
+            Effect.flatMap(Program.Step, ({ id }) => {
+              const says = asked(id, input, body, given.args);
+              return says ? Program.emit(declaration, ...says) : Effect.void;
+            }),
         ]),
       ),
       ...Object.fromEntries(
@@ -131,8 +143,6 @@ export interface StartFile {
   readonly installation: Effect.Success<ReturnType<typeof prepareStartup>>;
   readonly source: string;
   readonly answers: Answers;
-  /** The project's own programs that a script may borrow, by role. */
-  readonly actors: NonNullable<Parameters<typeof Script.prepare>[3]>;
 }
 
 /** One project file with these scripts of the pack ready to start. A person types the first one. */
@@ -167,10 +177,7 @@ export const stage = Effect.fnUntraced(function* <E, R>(
     const prepared = new Map<string, Effect.Success<ReturnType<typeof Script.prepare>>>();
     for (const path of scripts) {
       const at = path.lastIndexOf("/");
-      prepared.set(
-        path,
-        yield* Script.prepare(pack, path.slice(0, at), path.slice(at + 1), startFile?.actors),
-      );
+      prepared.set(path, yield* Script.prepare(pack, path.slice(0, at), path.slice(at + 1)));
     }
     return { installed: yield* install(by), prepared };
   }).pipe(Effect.provideService(Tree, tree), Effect.scoped);
@@ -226,7 +233,9 @@ export const stage = Effect.fnUntraced(function* <E, R>(
           packs: new Map([["fabrika", pack]]),
           script: ({ name }) =>
             Effect.succeed(
-              [...prepared].find(([path]) => path.endsWith("/" + name))![1].declaration,
+              // One that is prepared here and is a step of another is one program with that step.
+              Program.binding([...known].find(([path]) => path.endsWith("/" + name))![1][0])
+                .declaration!,
             ),
         })
         .prompt("/public"),

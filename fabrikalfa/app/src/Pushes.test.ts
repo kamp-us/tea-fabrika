@@ -469,18 +469,21 @@ it.effect(
   60_000,
 );
 
-// Plants (P2): wait for every edit that came before; leave out who may still be told; leave out what a step set aside; leave out whose step.
+// Plants (P2): wait for every edit that came before; leave out who may still be told; leave out what a step set aside; leave out whose step; ask about the first of them alone.
 it.effect.each([
   "its sender may not use the project any more",
+  "two of them at once, whose sender may not use the project any more",
   "its step set it aside",
   "it is another job's",
   "it is not the saved request any more",
 ] as const)("P2 an older edit that will never go holds no newer one back: %s", (how) =>
   law((s) =>
     Effect.gen(function* () {
+      const two = how === "two of them at once, whose sender may not use the project any more";
+      const lost = two || how === "its sender may not use the project any more";
       const line = yield* s.commits(s.root, ["a", "b", "c"]);
       yield* s.hold;
-      const [h, older, last] = yield* living(s.life, (life) =>
+      const [h, olders, last] = yield* living(s.life, (life) =>
         Effect.gen(function* () {
           const other = how === "it is another job's" ? yield* hands(s, life, 2) : undefined;
           const h = yield* hands(s, life, 1);
@@ -489,22 +492,24 @@ it.effect.each([
           yield* h.next("publisher");
           yield* s.held;
           const older = yield* upTo((other ?? h).job, 2);
-          if (how !== "its sender may not use the project any more") {
+          const olders = two ? [older, yield* upTo(h.job, 2)] : [older];
+          if (!lost) {
             if (how !== "it is not the saved request any more")
               s.lets((edit) => (edit === older.edit.request ? "never" : 0));
             yield* (other ?? h).submit(older);
             yield* quiet;
           }
           const [last] = (yield* s.inbox(life, h.steps.publisher.name)).slice(-1);
-          return [h, older, last!] as const;
+          return [h, olders, last!] as const;
         }),
       );
       if (how === "its step set it aside") yield* s.setAside(last);
       if (how === "it is not the saved request any more") s.mangles(last);
-      if (how === "its sender may not use the project any more")
+      if (lost)
         yield* living(s.another, (life) =>
           Effect.gen(function* () {
-            yield* life.sendTo(h.job, "publisher", "by-hand", submitOf(older));
+            for (const [k, older] of olders.entries())
+              yield* life.sendTo(h.job, "publisher", `by-hand-${k}`, submitOf(older));
             yield* quiet;
             yield* life.revoke;
           }),
@@ -570,6 +575,10 @@ it.effect(
         const { edit } = good;
         const cases: readonly (readonly [string, typeof good, (() => void)?])[] = [
           ["never checked", yield* s.verified(life, h.job, line, { checked: false })],
+          [
+            "checked, and not verified",
+            yield* s.verified(life, h.job, line, { checked: "failed" }),
+          ],
           ["no such check", { ...good, check: "check-0" }],
           ["the check of another edit", { ...good, check: second.check }],
           ["no such edit", { ...good, edit: { ...edit, request: "write-0" } }],

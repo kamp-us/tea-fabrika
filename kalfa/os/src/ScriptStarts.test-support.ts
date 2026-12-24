@@ -107,7 +107,48 @@ export const startsPack = Effect.fnUntraced(function* (
       (event) => `@${event} -> fresh`,
     ),
   ].join("\n");
-  const names = "once, task, repeat, unlimited, plain, told";
+  // Its role has no program when it loads, so only a caller's own step says what its limit counts.
+  const passes = [
+    "from /packs/sample/private use worker",
+    "use @from",
+    "worker as to",
+    ...events("to", "failed").slice(0, 2),
+    "@to: done -> fresh",
+    `@from: failed -> @to.fail max ${own} then -> @to.stop`,
+  ].join("\n");
+  const lends = [
+    "from . use passes",
+    "from /packs/sample/private use worker",
+    "inputs fail left.fail",
+    "worker as left",
+    ...["failed", "fresh", "done"].map((event) => `@left: ${event} -> fresh`),
+    "passes with { from: @left } as a",
+    "passes with { from: @left } as b",
+    ...["a", "b"].flatMap((name) =>
+      ["failed", "fresh"].map((event) => `@${name}: ${event} -> fresh`),
+    ),
+  ].join("\n");
+  // It lends a step of its own to a script that has a line on that role.
+  const borrower = [
+    "from /packs/sample/private use worker",
+    "use @side",
+    "inputs fail own.fail",
+    "worker as own",
+    "@own: failed -> @side.retry max 2 then -> fresh",
+    "@own: fresh -> fresh",
+    "@own: done -> fresh",
+  ].join("\n");
+  const lender = [
+    "from . use borrower",
+    "from /packs/sample/private use worker",
+    "inputs fail child.fail",
+    "worker as mine",
+    "borrower with { side: @mine } as child",
+    ...["mine: failed", "mine: fresh", "mine: done", "child: fresh"].map(
+      (event) => `@${event} -> fresh`,
+    ),
+  ].join("\n");
+  const names = "once, task, repeat, unlimited, plain, told, passes, lends, lender";
   const pack = yield* runtime
     .assemble("sample", [
       native("private/worker", { declaration, implementation }),
@@ -118,6 +159,10 @@ export const startsPack = Effect.fnUntraced(function* (
       script("plain", task()),
       script("teller", teller),
       script("told", told),
+      script("passes", passes),
+      script("lends", lends),
+      script("borrower", borrower),
+      script("lender", lender),
       script("catalog", "from . use " + names),
     ])
     .pipe(Effect.provide(Digest.layerWebCrypto));
@@ -139,6 +184,8 @@ export const startsPack = Effect.fnUntraced(function* (
     own,
     /** The root's own cap, and one whole cap for each of its two tasks. */
     repeated: own + 2 * count,
+    /** One whole limit in each of the two calls. */
+    lent: 2 * own,
     calls,
     use: "from /packs/sample use " + names,
   };

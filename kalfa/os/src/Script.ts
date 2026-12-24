@@ -5,7 +5,6 @@ import {
   inspectScript,
   type Default,
   type Fault,
-  type ScriptFile,
 } from "@kalfa/fabsh";
 import type { TreeRefused } from "@kalfa/kernel";
 import { Process, type Program } from "@kalfa/program";
@@ -13,6 +12,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Match, Result, Schema } from "effect";
 
 import { type Lent, lentAs, type Shape, sliceFor } from "./Bindings.ts";
+import { borrows } from "./BorrowedLines.ts";
 import type { declaration as Launch, implementation as runner } from "./InterpreterBuild.ts";
 import { type Inspection, type mount, mismatch, type PackRefused } from "./Pack.ts";
 import { runsWith } from "./RunsWith.ts";
@@ -56,7 +56,6 @@ interface Plan extends Child {
   /** What the script asks for when a start leaves an argument out. */
   readonly defaults: readonly Default[];
   readonly choice: typeof Choice.Type;
-  readonly actors: ScriptFile["actors"];
   readonly source: string;
   readonly imports: ReadonlyMap<string, Child | Plan>;
   readonly bind: (children: readonly Child[], versions: Map<Program.Any, string>) => Plan;
@@ -68,8 +67,9 @@ interface Plan extends Child {
     room: string,
     args: unknown,
     borrowed: readonly Lent[],
-    /** The roles whose program an explicit `with` chose over the project's. */
+    /** The roles an explicit `with` chose. The launch only keeps them: nothing reads them. */
     chosen?: readonly string[],
+    judged?: boolean,
   ) => Result.Result<Spec, Fault>;
 }
 
@@ -79,7 +79,11 @@ const launches = new WeakMap<
   {
     readonly spec: Plan["spec"];
     /** Whether a start with these values and lent processes can run. `spec` refuses for the same reasons. */
-    readonly check: (args: unknown, borrowed: readonly Lent[]) => Result.Result<unknown, Fault>;
+    readonly check: (
+      args: unknown,
+      borrowed: readonly Lent[],
+      judged?: boolean,
+    ) => Result.Result<unknown, Fault>;
     readonly contract: Result.Result.Success<ReturnType<typeof inspectScript>>;
     readonly choice: typeof Choice.Type;
     readonly selections: (typeof Launch.Type)["selections"];
@@ -90,6 +94,8 @@ const launches = new WeakMap<
   }
 >();
 export const scriptStart = (program: object) => launches.get(program);
+/** The checked file behind a script's program. */
+export const contractOf = (program: object) => scriptStart(program)?.contract;
 
 const ownedOf = (children: readonly Child[]) =>
   children.flatMap(({ registration, version, choice }, index): (typeof Owned.Type)[] => {
@@ -111,7 +117,6 @@ const prepare = Effect.fn("os.script.prepare")(function* (
   pack: Mount,
   path: string,
   name: string,
-  actors: ScriptFile["actors"] = new Map(),
 ): Effect.fn.Return<Plan, Failure, Tree> {
   const preparedTree = yield* Tree;
   const versions = new Map<Program.Any, string>();
@@ -152,7 +157,8 @@ const prepare = Effect.fn("os.script.prepare")(function* (
       versions.set(choice.program, choice.version);
       programs.set(local, { ...choice, registration: key, room: inspection.room });
     }
-    const file = { source: reading.source, handle, name, programs, actors: new Map(actors) };
+    // Each job brings the programs of its roles, so a script loads with none.
+    const file = { source: reading.source, handle, name, programs, actors: new Map() };
     const contract = yield* Effect.fromResult(inspectScript(file));
     const children = contract.slots.map((slot) => programs.get(slot.start.program.text)!);
     const choice = {
@@ -208,8 +214,11 @@ const prepare = Effect.fn("os.script.prepare")(function* (
     }).pipe(Effect.provideService(Tree, preparedTree));
     // One start asks this at the prompt, in the room and in its runner. The file was checked once above, and nothing about it
     // can change here, so only its roles are new. The last answer is kept, since one start asks with the same roles each time.
+    // `judged` is for a caller that has the lines checked with the programs of the job's own processes: see `wrongLines`, `loopBeside` and
+    // `listen`. A line on a role can make a loop with the program the file was checked with, and none with those.
     let last: { readonly roles: string; readonly paths: ReturnType<typeof checkPaths> } | undefined;
-    const check = (args: unknown, borrowed: readonly Lent[]) => {
+    const check = (args: unknown, borrowed: readonly Lent[], judged = false) => {
+      if (judged && borrows(contract.paths)) return checkGiven(contract, args);
       const bindings = bindingsOf(borrowed);
       const roles = JSON.stringify([...bindings]);
       if (last?.roles !== roles) last = { roles, paths: checkPaths(contract.paths, { bindings }) };
@@ -235,7 +244,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         Schema.toCodecJson(Schema.Struct(contract.declaration.args)),
         { onExcessProperty: "error" },
       )(launch.args).pipe(runsWith());
-      const checked = yield* Effect.fromResult(check(args, launch.borrowed));
+      const checked = yield* Effect.fromResult(check(args, launch.borrowed, true));
       const owner = yield* ProcessLedger.Recipient;
       if (!owner) return yield* mismatch();
       const shape = shapeOf(contract, children);
@@ -249,7 +258,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         if (child.nested && child.validate) {
           const borrowed = sliceFor(child.uses ?? [], bindings, shape, owner, launch.borrowed);
           const nested = yield* Effect.fromResult(
-            child.nested(childName(owner, slot), launch.room, given, borrowed),
+            child.nested(childName(owner, slot), launch.room, given, borrowed, [], true),
           );
           const inner = yield* child.validate(nested.args, metadata);
           for (const [at, args] of inner.values) values.set(slot + "/" + at, args);
@@ -270,9 +279,12 @@ const prepare = Effect.fn("os.script.prepare")(function* (
     const bind: Plan["bind"] = (children, catalogVersions) => {
       if (!Equal.equals(ownedOf(children), choice.owned))
         throw new Error("invalid supervised script binding");
-      const spec: Plan["spec"] = (name, room, args, borrowed, chosen = []) =>
+      const spec: Plan["spec"] = (name, room, args, borrowed, chosen = [], judged = false) =>
         Result.gen(function* () {
-          const checked = yield* check(args, borrowed);
+          const checked = yield* check(args, borrowed, judged);
+          // Only the programs of the job's own processes show a loop over them, and nothing here has those.
+          if (!judged && borrows(contract.paths))
+            throw new Error("nobody checked this script's lines on its roles");
           return {
             name,
             room,
@@ -294,15 +306,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         Effect.flatMap(ScriptHost, ({ resolveChild }) =>
           validate(resolveChild ? children.map(resolveChild) : children, launch, metadata),
         );
-      const program = implementation(
-        registration,
-        contract,
-        children,
-        checkLaunch,
-        (program, at) =>
-          [...actors.values()].find((a) => a.registration === program && a.version === at)
-            ?.declaration,
-      );
+      const program = implementation(registration, contract, children, checkLaunch);
       catalogVersions.set(program, version);
       launches.set(program, {
         contract,
@@ -322,7 +326,6 @@ const prepare = Effect.fn("os.script.prepare")(function* (
           worstCase: contract.worstCase,
           caps: contract.caps,
         },
-        actors: contract.actors,
         uses: contract.uses,
         defaults: contract.defaults,
         shape: shapeOf(contract, children),
@@ -353,5 +356,5 @@ const prepare = Effect.fn("os.script.prepare")(function* (
 /** Capture the trusted interpreter and its version before a caller selects a pack. */
 export const prepareWithInterpreter =
   ({ version, implementation }: Interpreter) =>
-  (pack: Mount, path: string, name: string, actors: ScriptFile["actors"] = new Map()) =>
-    prepare({ version, implementation }, pack, path, name, actors);
+  (pack: Mount, path: string, name: string) =>
+    prepare({ version, implementation }, pack, path, name);

@@ -151,15 +151,25 @@ it.effect.prop(
         expect(yield* w.rowsOf()).toMatchObject([{ type: "session", body: row }]);
         // The next prompt of the same session, from another step of the job.
         expect(yield* ask(commit, { n: 2 })).toEqual({ reference: "turn-2" });
-        // The home was filled once, so other files would never get there.
         const changed = [
-          ask(w.commits[pick], { n: 3 }),
           ask(commit, { n: 4, edits: !edits }),
           // Its removal after the merge goes by the job.
           ask(commit, { n: 5, job: id(2) }),
+          ask(w.commits[pick], { n: 7, job: id(2) }),
+          ask(w.commits[pick], { n: 8, edits: !edits }),
         ];
         for (const run of changed) expect(yield* reason(run)).toBe("denied");
         expect(w.issued).toHaveLength(2);
+        // Work to publish stands on the commit it began from. A session without any may go on to another one.
+        const onward = ask(w.commits[pick], { n: 3 });
+        if (edits) {
+          expect(yield* reason(onward)).toBe("denied");
+          expect(w.issued).toHaveLength(2);
+        } else {
+          expect(yield* onward).toEqual({ reference: "turn-3" });
+          // Only a move changes the files.
+          expect(w.issued.at(-1)).toEqual({ origin, saved: row });
+        }
         expect(yield* w.rowsOf()).toHaveLength(1);
         for (const [what, from] of Object.entries(elsewhere)) {
           expect(yield* w.at().of(from).pipe(w.provide), what).toEqual(Option.none());
@@ -183,22 +193,24 @@ it.effect.prop(
   depth,
 );
 
-it.effect("F2 two at once for one session with two commits: one is asked, the other refused", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const w = yield* world;
-      const answers = yield* Effect.all(
-        [
-          w.ask(origin, w.commits[0], { n: 1 }).pipe(Effect.result),
-          w.ask(origin, w.commits[1], { n: 2 }).pipe(Effect.result),
-        ],
-        { concurrency: "unbounded" },
-      );
-      expect(answers.map(({ _tag }) => _tag).toSorted()).toEqual(["Failure", "Success"]);
-      expect(w.issued).toHaveLength(1);
-      expect(yield* w.rowsOf()).toHaveLength(1);
-    }),
-  ),
+it.effect(
+  "F2 two at once for one session with two commits and work to publish: one is asked, the other refused",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const w = yield* world;
+        const answers = yield* Effect.all(
+          [
+            w.ask(origin, w.commits[0], { n: 1 }).pipe(Effect.result),
+            w.ask(origin, w.commits[1], { n: 2 }).pipe(Effect.result),
+          ],
+          { concurrency: "unbounded" },
+        );
+        expect(answers.map(({ _tag }) => _tag).toSorted()).toEqual(["Failure", "Success"]);
+        expect(w.issued).toHaveLength(1);
+        expect(yield* w.rowsOf()).toHaveLength(1);
+      }),
+    ),
 );
 
 it.effect("F2 the project finds the job, whatever the session calls its own", () =>
@@ -384,6 +396,232 @@ it.effect("F2 a row that is not this session's, or cannot be read, is never its 
         );
       }
       expect(w.issued).toHaveLength(1);
+    }),
+  ),
+);
+
+// ---- F3: the same session at another commit
+
+const turns = ["one", "two", "three"] as const;
+const Move = Schema.Struct({
+  turn: Schema.Literals(turns),
+  commit: Schema.Literals([0, 1, 2, 3]),
+  /** Whether the turn before it has ended by now. */
+  over: Schema.Boolean,
+  /** How the fill ends. `lost` is a fill that is done, and a row that is not saved. */
+  fill: Schema.Literals(["done", "done", "refused", "dies", "stopped", "lost"]),
+});
+const starts = Schema.Array(Move).check(Schema.isMinLength(2), Schema.isMaxLength(7));
+
+// Plants: save the row before the fill; ask nobody whether the turn before has ended; fill again for a row that is there; take a turn whose files
+// are gone; let edits move; give the first commit for ever; take the same turn with another commit.
+it.effect.prop(
+  "F3 a session's folder is filled for each turn once, and never while the turn before it may run",
+  { edits: Schema.Boolean, moves: starts },
+  ({ edits, moves }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const w = yield* world;
+        const [begin] = w.commits;
+        yield* w.ask(origin, begin, { edits });
+        // Another session of the same agent, whose files never change by this.
+        const beside = elsewhere["another job name"]!;
+        yield* w.ask(beside, begin, { n: 2, edits });
+        /** The rows as they should be, oldest first. */
+        const saved: { turn: string; commit: CommitId }[] = [];
+        /** What the folder holds. Nothing when nobody knows. */
+        let folder: CommitId | undefined = begin;
+        /** Whether a fill for a later turn began and was not saved. Then the newest saved turn is over, and nobody sends it again. */
+        let isLeft = false;
+        for (const [n, { turn, commit: at, over, fill }] of moves.entries()) {
+          const commit = w.commits[at];
+          const last = saved.at(-1);
+          const before = saved.find((one) => one.turn === turn);
+          const isNew = !edits && !before && (!last || over);
+          const filled: CommitId[] = [];
+          const asked: string[] = [];
+          const run = w.at().move(
+            origin,
+            { commit, turn },
+            {
+              isOver: (which) =>
+                Effect.sync(() => {
+                  asked.push(which);
+                  return over;
+                }),
+              fill: (to) =>
+                Effect.gen(function* () {
+                  // No row says that the files are there before they are.
+                  const rows = yield* w.rowsOf();
+                  expect(rows).toHaveLength(2 + saved.length);
+                  filled.push(to);
+                  if (fill === "refused") return yield* Effect.fail({ reason: "refused" });
+                  if (fill === "dies") return yield* Effect.die("the disk");
+                  if (fill === "stopped") return yield* Effect.interrupt;
+                }),
+            },
+          );
+          const failing = wrap(w.store.ledger, (tx) => ({
+            ...tx,
+            append: () => {
+              throw new Error("the disk is full");
+            },
+          }));
+          const exit = yield* Effect.exit(
+            w.provide(run, w.branches, fill === "lost" ? failing : w.store.ledger),
+          );
+          const shown = JSON.stringify([n, turn, at]);
+          expect(filled, shown).toEqual(isNew ? [commit] : []);
+          // The turn that is asked about is the newest one, and no turn is asked about itself.
+          expect(asked, shown).toEqual(!edits && !before && last ? [last.turn] : []);
+          if (filled.length) folder = fill === "done" ? commit : undefined;
+          const isDone = isNew && fill === "done";
+          if (isDone) saved.push({ turn, commit });
+          if (filled.length) isLeft = !isDone;
+          const isThere = !edits && last?.turn === turn && last.commit === commit;
+          expect(exit._tag, shown).toBe(isDone || isThere ? "Success" : "Failure");
+          // A yes means that the folder holds this turn's commit, for a turn that can still be sent.
+          if (exit._tag === "Success" && !isLeft) expect(folder, shown).toBe(commit);
+          const now = Option.getOrThrow(yield* w.provide(w.at().of(origin)));
+          expect(now, shown).toMatchObject({ commit: saved.at(-1)?.commit ?? begin, edits });
+          expect(Option.getOrThrow(yield* w.provide(w.at().of(beside))).commit).toBe(begin);
+        }
+        const { start, work } = origin;
+        expect((yield* w.rowsOf()).slice(2).map(({ type, body }) => ({ type, body }))).toEqual(
+          saved.map((row) => ({ type: "moved", body: { _tag: "moved", start, work, ...row } })),
+        );
+      }),
+    ),
+  { arbitrary: { runs: runsFor({ fast: 60, full: 600 }) } },
+);
+
+it.effect.prop(
+  "F3 two at once for one session: one fill at a time, the same turn is filled once, and another turn waits",
+  { same: Schema.Boolean, first: Schema.Literals([0, 1]), before: Schema.Boolean },
+  ({ same, first, before }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const w = yield* world;
+        yield* w.ask(origin, w.commits[0], { edits: false });
+        const filled: string[] = [];
+        let running = 0;
+        const over = new Set<string>();
+        const move = (turn: string, commit: CommitId, by = w.at()) =>
+          w.provide(
+            by.move(
+              origin,
+              { commit, turn },
+              {
+                isOver: (which) => Effect.sync(() => over.has(which)),
+                fill: () =>
+                  Effect.gen(function* () {
+                    running++;
+                    expect(running).toBe(1);
+                    for (let n = 0; n < 20; n++) yield* Effect.yieldNow;
+                    filled.push(turn);
+                    running--;
+                  }),
+              },
+            ),
+          );
+        if (before) {
+          yield* move("zero", w.commits[3]);
+          over.add("zero");
+        }
+        filled.length = 0;
+        const pair: readonly (readonly [string, CommitId])[] = [
+          ["one", w.commits[1]],
+          same ? ["one", w.commits[1]] : ["two", w.commits[2]],
+        ];
+        // Each program of the project makes its own `files`.
+        const answers = yield* Effect.all(
+          (first ? pair.toReversed() : pair).map(([turn, commit]) =>
+            Effect.result(move(turn, commit, w.at())),
+          ),
+          { concurrency: "unbounded" },
+        );
+        expect(filled).toHaveLength(1);
+        const failures = answers.flatMap((one) => (one._tag === "Failure" ? [one.failure] : []));
+        expect(failures).toMatchObject(same ? [] : [{ reason: "unavailable" }]);
+        const commit = same || filled[0] === "one" ? w.commits[1] : w.commits[2];
+        expect(Option.getOrThrow(yield* w.provide(w.at().of(origin))).commit).toBe(commit);
+      }),
+    ),
+  { arbitrary: { runs: runsFor({ fast: 8, full: 40 }) } },
+);
+
+it.effect("F3 what cannot be moved, and why", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const w = yield* world;
+      const filled: unknown[] = [];
+      const how = {
+        isOver: () => Effect.succeed(true),
+        fill: (to: CommitId) => Effect.sync(() => void filled.push(to)),
+      };
+      const move = (commit: CommitId, turn = "one", files = w.at()) =>
+        reason(w.provide(files.move(origin, { commit, turn }, how)));
+      // Nobody asked for this session, in this project.
+      expect(yield* move(w.commits[1])).toBe("denied");
+      yield* w.ask(origin, w.commits[0], { edits: false });
+      expect(yield* move(w.commits[1], "one", w.at(other))).toBe("denied");
+      for (const commit of [nowhere, w.tree, "main"])
+        expect(yield* move(commit as CommitId)).toBe("invalid");
+      expect(yield* move(w.commits[1], "")).toBe("invalid");
+      expect(filled).toEqual([]);
+      yield* w.provide(w.at().move(origin, { commit: w.commits[1], turn: "one" }, how));
+      // One reference is one turn, so it never has another commit.
+      expect(yield* move(w.commits[2])).toBe("denied");
+      yield* w.provide(w.at().move(origin, { commit: w.commits[2], turn: "two" }, how));
+      // The files of the first turn are gone, so nobody sends it now.
+      expect(yield* move(w.commits[1])).toBe("denied");
+      expect(filled).toEqual([w.commits[1], w.commits[2]]);
+      const edit = elsewhere["another role"]!;
+      yield* w.ask(edit, w.commits[0], { n: 2 });
+      const moved = w.at().move(edit, { commit: w.commits[1], turn: "one" }, how);
+      expect(yield* reason(w.provide(moved))).toBe("denied");
+      expect(filled).toHaveLength(2);
+    }),
+  ),
+);
+
+it.effect("F3 a moved row that is not this session's, or cannot be read, is never its answer", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const w = yield* world;
+      yield* w.ask(origin, w.commits[0], { edits: false });
+      const how = { isOver: () => Effect.succeed(true), fill: () => Effect.void };
+      yield* w.provide(w.at().move(origin, { commit: w.commits[1], turn: "one" }, how));
+      const row = (yield* w.rowsOf()).find(({ type }) => type === "moved")!;
+      const body = row.body as Schema.JsonObject;
+      const work = elsewhere["another role"]!.work;
+      for (const entry of [
+        { ...row, body: { ...body, work } },
+        { ...row, body: { ...body, commit: "main" } },
+        { ...row, body: { ...body, more: 1 } },
+        { ...row, type: "session" },
+      ]) {
+        const ledger = wrap(w.store.ledger, (tx) => ({
+          ...tx,
+          get: (stream, at) => (at === row.id ? Option.some(entry) : tx.get(stream, at)),
+        }));
+        const given = [w.branches, ledger] as const;
+        expect(yield* reason(w.provide(w.at().of(origin), ...given))).toBe("unavailable");
+        const next = w.at().move(origin, { commit: w.commits[2], turn: "two" }, how);
+        expect(yield* reason(w.provide(next, ...given))).toBe("unavailable");
+      }
+      // A trace tells nothing of a move either.
+      const spans: Tracer.Span[] = [];
+      const tracer = Tracer.make({
+        span: (options) => {
+          const span = new Tracer.NativeSpan(options);
+          spans.push(span);
+          return span;
+        },
+      });
+      const last = w.at().move(origin, { commit: w.commits[2], turn: "two" }, how);
+      yield* w.provide(last).pipe(Effect.withTracer(tracer));
+      expect(spans).toEqual([]);
     }),
   ),
 );

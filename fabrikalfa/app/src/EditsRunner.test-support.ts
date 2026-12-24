@@ -119,10 +119,13 @@ export const guards = Effect.map(memory, (store) => ({
     const files = store.host.files(host);
     const kept = Effect.provideService(Ledger, store.ledger);
     return {
+      ...files,
       pin: (...args: Parameters<typeof files.pin>) => kept(files.pin(...args)),
       of: (...args: Parameters<typeof files.of>) => kept(files.of(...args)),
       ask: <A, E, R>(...args: Parameters<typeof files.ask<A, E, R>>) =>
         kept(files.ask<A, E, R>(...args)),
+      move: <E, F, R, S>(...args: Parameters<typeof files.move<E, F, R, S>>) =>
+        kept(files.move<E, F, R, S>(...args)),
       brief: (...args: Parameters<typeof files.brief>) => kept(files.brief(...args)),
       briefOf: (...args: Parameters<typeof files.briefOf>) => kept(files.briefOf(...args)),
     };

@@ -243,6 +243,19 @@ function fold(tx: View, project: ProjectId) {
 /** What a project's saved reservations say. They are checked and folded once here, so ask all your questions of one of these. */
 export const holdings = (view: View, project: ProjectId) =>
   Result.map(fold(view, project), ({ held, slots }) => ({
+    /** Each reservation of this work that a job holds now, when this process is that job or a step inside it. */
+    around: (id: typeof Process.Id.Type, work: string) =>
+      Result.gen(function* () {
+        const all: Slot[] = [];
+        for (const slot of slots.values())
+          if (
+            slot.work === work &&
+            (yield* isWithin(view, slot.holder, id)) &&
+            !(yield* free(view, slot, Infinity))
+          )
+            all.push(slot);
+        return all;
+      }),
     /**
      * Every job that ever held this ticket's work, each with how it stands, and the one that holds it now. A job can have ended, so that
      * another holds its ticket, before it is `gone`: until then its steps can still send.

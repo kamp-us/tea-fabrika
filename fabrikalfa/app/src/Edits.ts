@@ -9,6 +9,7 @@ import { Errors } from "@kalfa/codehost";
 import { Setting } from "@kalfa/config";
 import * as edit from "@kalfa/fabrika/work/edit";
 import * as verify from "@kalfa/fabrika/work/verify";
+import * as Bundle from "@kalfa/git/Bundle";
 import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import * as Repository from "@kalfa/git/Repository";
@@ -18,6 +19,7 @@ import { type AgentId, Sender } from "@kalfa/identity";
 import { child, EntryId, EntryName, Ledger, type Transaction } from "@kalfa/ledger";
 import {
   AcceptedEdits,
+  acceptedOn,
   askers,
   BranchHosts,
   Pack,
@@ -242,10 +244,13 @@ const Row = Schema.TaggedUnion({
   stuck: { request: EntryId, why: edit.Why },
   verified: { request: EntryId, edit: EntryId },
 });
+/** A check that said no. */
+const Failed = Schema.TaggedStruct("failed", { request: EntryId, why: verify.Why });
 type Row = typeof Row.Type;
 type Asked = typeof Row.cases.asked.Type;
 type Ended = typeof Row.cases.accepted.Type | typeof Row.cases.stuck.Type;
 const decode = Schema.decodeUnknownResult(Row, strict);
+const decodeFailed = Schema.decodeUnknownResult(Failed, strict);
 const isSame = Schema.toEquivalence(edit.Edit);
 /** The requests as they are saved, to hold against the ones this use carries. */
 const SentWrite = Schema.TaggedStruct("write", { data: edit.declaration.inputs.write });
@@ -261,22 +266,59 @@ const sentAs = edit.write.input.fields.ask.match({
 });
 const sameCheck = Schema.toEquivalence(SentCheck);
 
+const WORK = Ref.RefName.make("refs/heads/work");
 const stream = (project: Checked["project"]) => "edits/" + project;
+/** The checks that said no. They stand apart from the edits, so that nobody who reads those can take a no for a yes. */
+const failures = (project: Checked["project"]) => "checks/" + project;
 /** Every saved edit of a project. */
 const saved = (tx: View, project: Checked["project"]) =>
   Result.gen(function* () {
     const asked: Asked[] = [];
     const taken = new Set<string>();
     const ended = new Map<string, Ended>();
-    const verified = new Set<string>();
     for (const { body } of yield* entriesOf(tx, stream(project))) {
       const row = yield* Result.mapError(decode(body), unavailable);
       if (Row.guards.asked(row)) asked.push(row);
       else if (Row.guards.taken(row)) taken.add(row.request);
-      else if (Row.guards.verified(row)) verified.add(row.request);
-      else ended.set(row.request, row);
+      else if (!Row.guards.verified(row)) ended.set(row.request, row);
     }
-    return { asked, taken, ended, verified };
+    return { asked, taken, ended };
+  });
+/**
+ * Every agent that was asked to build in a project, for which ticket, and the tree of each commit its turn made once that was accepted. The
+ * commits before those are in the edits of the turns that made them.
+ */
+export const buildersOf = (tx: View, project: Checked["project"]) =>
+  Result.gen(function* () {
+    const { asked, ended } = yield* saved(tx, project);
+    const requests = new Set<string>(asked.map(({ request }) => request));
+    // A stuck one without its request was refused before anyone was asked, so it has no builder.
+    if ([...ended.values()].some((end) => Row.guards.accepted(end) && !requests.has(end.request)))
+      return yield* Result.fail(unavailable("an edit without its request"));
+    return asked.map(({ request, agent, ticket, parent }) => {
+      const end = ended.get(request);
+      return {
+        agent: agent.id,
+        ticket,
+        trees: end?._tag === "accepted" ? after(end.edit, parent).map(({ tree }) => tree) : [],
+      };
+    });
+  });
+/**
+ * The turns of the same job that came after this one and may have run. The project took such a turn before its prompt was sent, so a turn with no
+ * `taken` row has touched no worktree. Neither has a refused one.
+ */
+const newerThan = (
+  { asked, taken, ended }: Result.Result.Success<ReturnType<typeof saved>>,
+  { job, request }: Asked,
+) =>
+  asked.slice(asked.findIndex((row) => row.request === request) + 1).filter((row) => {
+    const end = ended.get(row.request);
+    return (
+      row.job === job &&
+      taken.has(row.request) &&
+      !(end && Row.guards.stuck(end) && end.why === "refused")
+    );
   });
 /** What the rows say of one job. It has one builder at work, so its turns come one after the other. */
 const jobIn = (
@@ -321,6 +363,18 @@ const save = <R extends Row>(tx: Transaction, project: Checked["project"], row: 
     ),
     () => row,
   );
+/** How this check ended, if it did: why it said no, or nothing for a yes. It has one row, in one of the two streams. */
+const verdictOf = (tx: Transaction, project: Checked["project"], check: EntryId) =>
+  Option.match(tx.get(failures(project), check), {
+    onSome: ({ body }) =>
+      Result.map(Result.mapError(decodeFailed(body), unavailable), ({ why }) =>
+        Option.some<typeof verify.Why.Type | undefined>(why),
+      ),
+    onNone: () =>
+      Result.succeed(
+        Option.as(tx.get(stream(project), child(EntryName.make("verified"), check)), undefined),
+      ),
+  });
 
 /** What a publish hears of an accepted edit. The program's own words for it say how a commit is written, and leave the tree open. */
 const Named = Schema.Struct({
@@ -399,6 +453,14 @@ interface Desk {
   readonly ledger: Ledger["Service"];
   readonly turns: Pick<ReturnType<PayingHost["turns"]>, "ask">;
   readonly asker: (name: string, version: string) => ReturnType<typeof askers>;
+  /** Every check of a process that is there, in the order they were asked, also one that was answered long ago. */
+  readonly waiting: Effect.Effect<
+    readonly {
+      readonly recipient: typeof Process.Id.Type;
+      readonly id: typeof Program.DeliveryId.Type;
+    }[],
+    Effect.Error<ReturnType<ReturnType<typeof acceptedOn>>>
+  >;
   readonly bind: PayingHost["bind"];
   readonly jobOf: PayingHost["jobOf"];
 }
@@ -427,7 +489,17 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
       Result.map(tickets.current(tx, { project, ticket, work: "land" }), Option.getOrUndefined);
 
     /** What the worktree of a turn holds now, or why it cannot be said. Only a worktree that cannot be read is looked at again. */
-    const look = (reference: string, parent: CommitId) =>
+    const look = <A>(
+      reference: string,
+      parent: CommitId,
+      judge: (
+        bundle: Uint8Array,
+      ) => Effect.Effect<
+        A,
+        Effect.Error<ReturnType<typeof Worktree.check>>,
+        Effect.Services<ReturnType<typeof Worktree.check>>
+      >,
+    ) =>
       Effect.gen(function* () {
         const { folder, scratch, read } = yield* builders.home(yield* builders.origin(reference));
         const bundle = yield* Worktree.take(
@@ -437,7 +509,7 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
             ),
           { folder, scratch, parent, limit },
         );
-        return yield* Worktree.check({ bundle, parent, limit });
+        return yield* judge(bundle);
       }).pipe(
         Effect.provideContext(hosts),
         Effect.retry({
@@ -454,6 +526,43 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
           WorktreeRefused: ({ reason }) => Effect.succeed(Result.fail<Unfit>(reason)),
         }),
       );
+
+    /** All that the worktree of a turn holds. */
+    const contents = (reference: string, parent: CommitId) =>
+      look(reference, parent, (bundle) => Worktree.check({ bundle, parent, limit }));
+    /** Whether the worktree of a turn still has this commit in its line, whatever stands on it. */
+    const stands = (reference: string, parent: CommitId, commit: CommitId) =>
+      look(
+        reference,
+        parent,
+        Effect.fnUntraced(function* (bundle) {
+          // Our repository has the commits after this, also when one of them is not fit.
+          yield* Worktree.check({ bundle, parent, limit }).pipe(
+            Effect.catchIf(
+              (error) => error._tag === "WorktreeRefused" && !unread.has(error.reason),
+              () => Effect.void,
+            ),
+          );
+          const tip = Result.getOrUndefined(Bundle.header(bundle, WORK))?.commit;
+          return (
+            Schema.is(CommitId)(tip) &&
+            (yield* git
+              .isAncestor(commit, tip)
+              .pipe(Effect.catchTag("NoSuchCommit", () => Effect.succeed(false))))
+          );
+        }, Effect.withTracerEnabled(false)),
+      );
+
+    /** Whether one of these turns had the same worktree as the turn of this reference. */
+    const isIn = Effect.fnUntraced(
+      function* (reference: string, turns: readonly Asked[]) {
+        const homeOf = (turn: string) => Effect.map(builders.origin(turn), Agent.key);
+        const home = yield* homeOf(reference);
+        for (const turn of turns) if ((yield* homeOf(turn.reference)) === home) return true;
+        return false;
+      },
+      Effect.catchTag("NoSession", () => Effect.succeed(false)),
+    );
 
     /** Keeps the commits in our repository, where the builder cannot write. A ref that a stopped try left is moved. */
     const keep = Effect.fnUntraced(function* (request: EntryId, to: CommitId) {
@@ -645,7 +754,7 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
         return yield* Effect.gen(function* () {
           const cut = cutBy(yield* run(asked));
           if (cut) return yield* stuck(cut);
-          const found = yield* look(reference, parent);
+          const found = yield* contents(reference, parent);
           if (Result.isFailure(found)) return yield* stuck(unfit[found.failure]);
           const judged = yield* (before ? rules.fix : rules.first)
             .judge(found.success, parent)
@@ -728,7 +837,36 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
         : ({ _tag: "stuck", why: over.why } as const);
     });
 
-    /** Why the edit is not verified, or nothing once its check is saved. No row is written for a no: the next request looks again. */
+    /** How the worktree no longer holds this edit as its turn left it, or nothing when it does. */
+    const changeOf = Effect.fnUntraced(function* (claimed: edit.Edit, row: Asked) {
+      const { reference, parent } = row;
+      const now = yield* contents(reference, parent);
+      if (Result.isFailure(now) && unread.has(now.failure)) return "worktree";
+      // The worktree is looked at from the commit its turn stood on. The ones before that are held by the row.
+      const own = after(claimed, parent);
+      const isInLine =
+        Result.isSuccess(now) &&
+        own.every(({ commit }, at) => now.success.commits[at]?.id === commit);
+      if (
+        isInLine &&
+        now.success.index === claimed.tree &&
+        now.success.files === claimed.tree &&
+        now.success.commits.length === own.length
+      )
+        return undefined;
+      // The rows are read after the look, so a turn whose work it saw is there. What such a turn left is judged at its own end and its own
+      // check. Here only the commits of this edit must still start the line.
+      const newer = newerThan(yield* on((tx) => saved(tx, project)), row);
+      if (!(yield* isIn(reference, newer))) return "changed";
+      if (Result.isSuccess(now)) return isInLine ? undefined : "changed";
+      const line = yield* stands(reference, parent, lastOf(claimed));
+      if (Result.isFailure(line)) return "worktree";
+      return line.success ? undefined : "changed";
+    });
+    /**
+     * Why the edit is not verified, or nothing once it is. How a check ended is saved before it is told, a no too, so the same check hears the same
+     * after a restart. A new check of the edit looks again.
+     */
     const check = Effect.fnUntraced(function* (
       { id, edit: claimed }: Check,
       step: typeof Process.Id.Type,
@@ -737,8 +875,7 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
       /** The saved row of this edit while its ticket stands as it was, else what is wrong with it. */
       const standing = (tx: Transaction) =>
         Result.gen(function* () {
-          const { asked, ended, verified } = yield* saved(tx, project);
-          if (verified.has(request)) return "verified" as const;
+          const { asked, ended } = yield* saved(tx, project);
           const row = asked.find((other) => other.request === claimed.request);
           const end = ended.get(claimed.request);
           if (
@@ -760,42 +897,75 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
             ? row
             : ("moved" as const);
         });
+      const before = yield* on((tx) => verdictOf(tx, project, request));
+      if (Option.isSome(before)) return before.value;
       const found = yield* on(standing);
-      if (found === "verified") return undefined;
-      if (found === "other" || found === "moved") return found;
-      const now = yield* look(found.reference, found.parent);
-      if (Result.isFailure(now)) return unread.has(now.failure) ? "worktree" : "changed";
-      const { commits, index, files } = now.success;
-      // The worktree is looked at from the commit its turn stood on. The ones before that are held by the row.
-      const own = after(claimed, found.parent);
-      if (
-        index !== claimed.tree ||
-        files !== claimed.tree ||
-        commits.length !== own.length ||
-        own.some(({ commit }, at) => commits[at]?.id !== commit)
-      )
-        return "changed";
-      // The look takes time, and the ticket can change meanwhile. So the row is saved only with the ticket as it is then.
+      const change = typeof found === "string" ? found : yield* changeOf(claimed, found);
+      // The look takes time, and the ticket can change meanwhile. So the row says how the ticket is then.
       return yield* on((tx) =>
         Result.gen(function* () {
+          const ended = yield* verdictOf(tx, project, request);
+          if (Option.isSome(ended)) return ended.value;
           const still = yield* standing(tx);
-          if (still === "verified") return undefined;
-          if (still === "other" || still === "moved") return still;
-          yield* save(tx, project, Row.cases.verified.make({ request, edit: still.request }));
-          return undefined;
+          const why = change ?? (typeof still === "string" ? still : undefined);
+          if (why)
+            yield* tx.append(failures(project), request, {
+              type: "failed",
+              body: Schema.encodeSync(Failed)(Failed.make({ request, why })),
+            });
+          else {
+            const edit = EntryId.make(claimed.request);
+            yield* save(tx, project, Row.cases.verified.make({ request, edit }));
+          }
+          return why;
         }),
       );
+    });
+
+    /**
+     * Waits until each earlier check of the same step has its row, in this life or an older one: verified late, an edit would have been pushed with
+     * the next one already. The order is the one the project saved, since a new life can hand the checks over in another. One that is `over`
+     * needs no row.
+     */
+    const inOrder = Effect.fnUntraced(function* (
+      id: Check["id"],
+      step: typeof Process.Id.Type,
+      over: ReadonlySet<string>,
+    ) {
+      for (;;) {
+        const own = (yield* desk.waiting).filter(({ recipient }) => recipient === step);
+        const at = own.findIndex((other) => other.id === id);
+        const before = own.slice(0, Math.max(0, at)).map((other) => EntryId.make(other.id));
+        const isDone = on((tx) =>
+          Result.map(
+            Result.all(before.map((other) => verdictOf(tx, project, other))),
+            Array.every((ended, n) => Option.isSome(ended) || over.has(before[n]!)),
+          ),
+        );
+        // No earlier one is added to the list, but one can leave it. To read it costs far more than these rows, so it is read again now and then.
+        for (let looks = 0; looks < 60; looks++) {
+          if (yield* isDone) return;
+          yield* Effect.sleep(poll);
+        }
+      }
     });
 
     /** Works one program's requests to their answers, each on a fiber of its own. */
     const serve = <I extends Write | Check, F extends { readonly _tag: string }>(
       { name, version }: Installed,
       isSent: (message: Schema.Json, input: I) => boolean,
-      work: (input: I, step: typeof Process.Id.Type, bound: Request) => Effect.Effect<unknown, F>,
+      work: (
+        input: I,
+        step: typeof Process.Id.Type,
+        bound: Request,
+        over: ReadonlySet<string>,
+      ) => Effect.Effect<unknown, F>,
     ) =>
       Effect.gen(function* () {
         const scope = yield* Effect.scope;
         const waiting = new Set<string>();
+        /** The requests that this life is done with. One that nobody waits for, or that is not the saved one, leaves no row. */
+        const over = new Set<string>();
         const read = desk.asker(name, version);
         return Effect.fnUntraced(function* (input: I) {
           const { id, token } = input;
@@ -818,7 +988,7 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
             const bound: Request = [name, version, id, asker.message];
             // The work goes to its end, whoever may hear of it.
             reply ??= yield* Effect.flatMap(
-              work(input, step, bound),
+              work(input, step, bound, over),
               Schema.decodeUnknownEffect(Schema.Json),
             );
             if (asker._tag === "Lost") return false;
@@ -841,7 +1011,12 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
               ),
             ),
             Effect.repeat({ while: (over) => !over, schedule: Schedule.spaced(poll) }),
-            Effect.ensuring(Effect.sync(() => waiting.delete(token.id))),
+            Effect.ensuring(
+              Effect.sync(() => {
+                waiting.delete(token.id);
+                over.add(id);
+              }),
+            ),
             Effect.forkIn(scope),
           );
         });
@@ -857,14 +1032,14 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
             data: Tool.succeed(input.token, outcome),
           })),
       );
-      const checking = yield* serve<Check, Effect.Error<ReturnType<typeof check>>>(
+      const checking = yield* serve<Check, Effect.Error<ReturnType<typeof check | typeof inOrder>>>(
         programs.verify,
         (message, { edit }) =>
           Option.exists(readCheck(message), (sent) =>
             sameCheck(sent, { _tag: "check", data: { edit } }),
           ),
-        (input, step) =>
-          Effect.map(check(input, step), (why) => ({
+        (input, step, _, over) =>
+          Effect.map(Effect.andThen(inOrder(input.id, step, over), check(input, step)), (why) => ({
             _tag: "@verified",
             data: Tool.succeed(
               input.token,
@@ -880,6 +1055,10 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
     });
   };
 });
+
+/** Every check that the project saved for a `verify` process that is there. */
+export const checksOn = (ledger: Ledger["Service"], checking: Parameters<typeof acceptedOn>[1]) =>
+  acceptedOn(ledger, checking)((message) => Option.isSome(readCheck(message)));
 
 /** Runs both programs on this app's builders and its own Git. */
 export const installEdits = Effect.fn("fabrikalfa.edits.install")(function* <E>(
@@ -904,6 +1083,7 @@ export const installEdits = Effect.fn("fabrikalfa.edits.install")(function* <E>(
         turns: host.turns(hosts),
         asker: (name, version) =>
           askers(host.ledger, { project, place: computer }, { name, version }),
+        waiting: checksOn(host.ledger, checking),
         bind: host.bind,
         jobOf: host.jobOf,
       })({ edit: writing, verify: checking }),

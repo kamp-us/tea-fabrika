@@ -39,13 +39,9 @@ it.effect.prop(
       ]);
       for (const change of pack.changes) yield* f.change(change);
       const { tree, sendDoor } = yield* f.bind(f.chain);
-      const actor = { declaration, registration: root + "/provider", version: of, room: "public" };
-      const plan = yield* Script.prepare(
-        pack,
-        root,
-        "catalog",
-        new Map([["provider", actor]]),
-      ).pipe(Effect.provideService(Tree, tree));
+      const plan = yield* Script.prepare(pack, root, "catalog").pipe(
+        Effect.provideService(Tree, tree),
+      );
       const file = yield* fileOf;
       let ledger: Ledger["Service"];
       const host = (at: string) =>

@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 
 import { Duration, Effect, Fiber, Match, Queue, type Scope, Stream, Terminal } from "effect";
 
+import type { roomAgents } from "./AgentLine.ts";
 import type { Link } from "./Connection.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import { access, type ConnectionFailed, failed } from "./ProjectFile.ts";
@@ -40,6 +41,8 @@ interface Host {
   readonly door: SendDoor["Service"];
   /** What a member may restart, where a person can approve that. */
   readonly restarts?: ReturnType<typeof roomRestarts>;
+  /** The agents of the person this computer signs for. */
+  readonly agents?: ReturnType<typeof roomAgents>;
   readonly remote: (link: Link) => NonNullable<Fabsh["remote"]>;
   readonly shell: (options: Fabsh) => Parameters<typeof terminal>[0];
 }
@@ -100,7 +103,8 @@ export const prompts = (host: Host): Prompt<Terminal.Terminal> => {
       if (state._tag === "live") {
         const link = { ...state.link, exchange };
         const own = host.remote(link);
-        const remote = host.restarts?.(state.link, link, own, () => wake(pinned)) ?? own;
+        const restarts = host.restarts?.(state.link, link, own, () => wake(pinned)) ?? own;
+        const remote = host.agents?.(state.link, link, restarts) ?? restarts;
         const shell = host.shell({ remote });
         const result = yield* terminal(
           {

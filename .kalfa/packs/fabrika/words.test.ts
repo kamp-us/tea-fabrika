@@ -113,6 +113,7 @@ const publish = {
   stale: "it does not build on the commit it should",
   moved: "the branch was moved, and nobody has answered that yet",
   edit: "this is not a verified edit of this job",
+  ticket: "this job does not hold the ticket",
   gone: "the accepted edit can no longer be read",
   empty: "there is nothing to publish",
   path: "a file path is not allowed",
@@ -203,24 +204,32 @@ const unplanned = [
   "The builder's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/builder.md, build kalfa again, restart the project, then start this job again.",
   "The reviewer's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/reviewer.md, build kalfa again, restart the project, then start this job again.",
 ];
-/** Why a review ended without a verdict. The words are the approved table of ticket 3842, with the three of its first amendment in the middle. */
+/**
+ * Why a review ended without a verdict. The words are the approved table of ticket 3842, with the three of its first amendment in the middle,
+ * one of its fourth, and the lines for `ticket`, `large` and `unclear` as approved later. The last three are the ones `edit` has for a bad
+ * role brief.
+ */
 const undecided = [
-  "the reviewer wrote part of this change",
+  "the reviewer worked on this ticket's code, so another agent has to review it",
   "could not tell who wrote this change",
   "the reviewer is no longer here",
-  "no ticket is reserved for this work",
+  "a review needs exactly one ticket reserved for this work",
   "the ticket has no plan that fits",
   "a newer commit is on this change",
+  "this commit is not on an open change of this ticket",
   "this commit has no passing build",
-  "the change is too large to review",
+  "the change is too large, or has a file that cannot be read as text",
   "the person who asked may not use this agent here. Ask someone who may",
   "nobody pays for this agent here. Its owner is not in this project, or may not use this room",
   "the agent could not start. Look at its computer, then run review again",
   "the reviewer's turn was cut off",
   "the reviewer stopped before it was done",
-  "the reviewer gave no clear verdict",
+  "the reviewer's answer was not in the asked form, so nothing was judged",
   "the ticket, plan or required jobs changed during the review",
   "the verdict could not be published",
+  "the planner's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/planner.md, build kalfa again, restart the project, then start this job again.",
+  "the builder's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/builder.md, build kalfa again, restart the project, then start this job again.",
+  "the reviewer's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/reviewer.md, build kalfa again, restart the project, then start this job again.",
 ];
 const by = (account: string | null) =>
   canceled(
@@ -620,6 +629,7 @@ const vectors: readonly (readonly [path: string, name: string, data: Schema.Json
   ...undecided.map((why) => ["review", "stuck", { why }, notice("stuck: " + why)] as const),
   // The first is near a reason, and the second was dropped for lines that name a cause.
   ...[
+    "the reviewer wrote part of this change",
     "the reviewer's turn was cut off.",
     "the turn was not allowed",
     "constructor",
@@ -841,7 +851,8 @@ const kept: Readonly<Record<string, readonly string[]>> = {
   "tickets/sync_log": ["why"],
   "work/reserve": ["title", "body", "words", "reference", "reason", "id", "text", "why"],
   "work/check_plan": ["title", "body", "source", "inputs", "result", "text", "why"],
-  // Their reasons are a closed list, so no `why` of theirs can hold a free text. Nor can a commit: law P1 in `work/Edit.test.ts`.
+  // Their reasons are a closed list, so no `why` of theirs can hold a free text. A commit holds none either, by law P1 in `work/Edit.test.ts`.
+  // Only a secret that is itself 40 lowercase hex digits still fits there, and W4 keeps that one out of a line.
   deliver: [],
   "work/edit": ["job", "turn", "request", "tree"],
   "work/verify": ["job", "turn", "request", "tree", "check"],
@@ -1190,3 +1201,92 @@ it.prop(
   },
   depth,
 );
+
+/** Each thing that keeps a delivery waiting, with the one line for it. The lines are from the plan of ticket 3847 and its first amendment. */
+const lacks: readonly (readonly [missing: Schema.Json, line: string])[] = [
+  [{ _tag: "review", paths: [secret], person: true }, "a review by a person the merge rule names"],
+  [{ _tag: "review", paths: [secret], person: false }, "a review the merge rule counts"],
+  [{ _tag: "checks", names: ["tests", "lint"] }, "required checks to pass: tests, lint"],
+  [{ _tag: "commit" }, "an open change request whose newest commit is this one"],
+  [{ _tag: "merge" }, "the conflict with the target branch to be fixed"],
+  [{ _tag: "rule", paths: [secret] }, "a merge rule that names who reviews changes to CI"],
+  [{ _tag: "permission" }, "the right to queue changes here"],
+  [{ _tag: "proof" }, "the code host to confirm what became of this change"],
+  [
+    { _tag: "other", commit, merged: false },
+    "the queue to finish with another commit of this change",
+  ],
+  [
+    { _tag: "other", commit, merged: true },
+    "a change request with this commit, since another one merged",
+  ],
+];
+const holdsOf = (look: Schema.Json) => Program.waitsFrom(deliver.declaration, { commit, look });
+
+it("F3 each thing that a delivery lacks has its line in the table", () => {
+  for (const [missing, line] of lacks)
+    expect(holdsOf({ _tag: "waiting", missing: [missing], more: 0 }), line).toEqual([line]);
+});
+
+// Plants: swap the two texts of `review` or of `other`; print the paths; keep repeats.
+it.prop(
+  "F3 a waiting delivery says each line of the table once, in order, and no path, commit or number of what was left out",
+  {
+    all: Schema.Array(Schema.Literals(lacks.map((_, i) => i))),
+    path: Schema.String,
+    more: Schema.Literals([0, 1, 77]),
+  },
+  ({ all, path, more }) => {
+    const missing = all.map((i) => {
+      const one = lacks[i]![0];
+      return isObject(one) && "paths" in one ? { ...one, paths: [path, secret] } : one;
+    });
+    expect(holdsOf({ _tag: "waiting", missing, more })).toEqual([
+      ...new Set(all.map((i) => lacks[i]![1])),
+    ]);
+  },
+  depth,
+);
+
+// Plants: show any name; leave the one that is no name out and show the others.
+it.prop(
+  "F3 the missing checks are named only when each name is a plain one, as `ci` names a failed job",
+  {
+    names: Schema.Array(Job).check(Schema.isMaxLength(4)),
+    drawn: Schema.String,
+    at: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4 })),
+  },
+  ({ names, drawn, at }) => {
+    const said = (some: readonly string[]) =>
+      holdsOf({ _tag: "waiting", missing: [{ _tag: "checks", names: some }], more: 0 });
+    const line = "required checks to pass";
+    expect(said(names)).toEqual([names.length ? line + ": " + names.join(", ") : line]);
+    for (const bad of [
+      "",
+      "two words",
+      "src/" + secret,
+      "PRIVATE\nline",
+      "@octocat",
+      "a".repeat(101),
+      "a, b",
+      drawn + " ",
+    ])
+      expect(said(names.toSpliced(at, 0, bad)), JSON.stringify(bad)).toEqual([line]);
+  },
+  depth,
+);
+
+// Plant: give a line for `queued`, whose place in the queue has words of its own.
+it("F3 a delivery that is queued, over or not looked at yet waits for nothing here", () => {
+  for (const look of [
+    null,
+    { _tag: "queued", commit, missing: [] },
+    { _tag: "queued", commit, missing: [{ _tag: "proof" }] },
+    { _tag: "landed", commit },
+    { _tag: "replaced", commit, change: 1, patchSet: 2 },
+    { _tag: "own", commit },
+    { _tag: "withdrawn", account: "octocat" },
+    { _tag: "failed", why: "checks" },
+  ])
+    expect(holdsOf(look), JSON.stringify(look)).toEqual([]);
+});

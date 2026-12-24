@@ -1,7 +1,8 @@
 import { expect, it } from "@effect/vitest";
+import { read } from "@kalfa/fabsh";
 import { TreeRefused } from "@kalfa/kernel";
 import { Program } from "@kalfa/program";
-import { Deferred, Effect, Fiber, Result, Schema } from "effect";
+import { Arbitrary, Deferred, Effect, Fiber, Result, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
 import { assemble } from "./build-pack.ts";
@@ -647,6 +648,50 @@ it.effect.prop(
   depth,
 );
 
+const word = Arbitrary.schema(Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_-]{0,8}$/u)));
+it.effect.prop(
+  "S12 an import goes to the project from an agent's own room, and never from this person's own files",
+  { ...inputs, name: word, program: word },
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, session, run } = yield* personalHost(draw);
+      const home = "/users/" + f.member;
+      const agents = home + "/agents/";
+      const source = "from /bin use " + draw.program;
+      const node = read(source, "prompt").nodes[0]!;
+      const ask = (path: string) =>
+        run(
+          session.select().prepare(
+            id(),
+            path,
+            {
+              id: delivery("sent"),
+              entry: "prompt",
+              source,
+              choices: [{ room: "/bin", name: draw.program, origin: node.range }],
+            },
+            node,
+          ),
+          session.door,
+        );
+      for (const path of ["/public", agents + draw.name, agents + draw.name + "/below"])
+        expect(yield* ask(path), path).toMatchObject({
+          line: { source, choices: [{ room: "/bin", name: draw.program }] },
+        });
+      for (const path of [
+        home,
+        home + "/bin",
+        home + "/computers/" + draw.name,
+        home + "/agents",
+        home + "/agentsx/" + draw.name,
+        agents + "../bin",
+        agents + draw.name + "/../../bin",
+      ])
+        expect(yield* ask(path), path).toEqual({ _tag: "pending" });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 // P1. Plant: refuse a script with a line on a process it borrows, as the check of a started script did before it could deliver one.
 it.effect.prop(
   "P1 property: a personal script with a line on a process it borrows starts as an installed one does, with the line in it or in a script it calls, and so does one that only names the process",
@@ -673,10 +718,9 @@ teller as t
       ]).pipe(Effect.provide(Digest.layerWebCrypto));
       for (const change of pack.changes) yield* f.change(change);
       const actor = { ...f.binding, declaration: provider.declaration };
-      const named = new Map([["provider", { ...actor, room: actor.to.room }]]);
       const plans = new Map<string, Effect.Success<ReturnType<typeof Script.prepare>>>();
       for (const name of ["lined", "caller"]) {
-        const plan = yield* Script.prepare(pack, from, name, named).pipe(
+        const plan = yield* Script.prepare(pack, from, name).pipe(
           Effect.provideService(Tree, f.tree),
         );
         // The installed one, by the check its own start asks.

@@ -31,7 +31,13 @@ import { Deliveries, type Look, Publications } from "./index.ts";
 
 const other = (commit: CommitId, merged: boolean) => ({ _tag: "other", commit, merged });
 const permission = { _tag: "permission" };
-const replaced = (commit: CommitId) => ({ _tag: "replaced", commit });
+/** The change's first commit is patch set 1. Each push after it is the next one. */
+const replaced = (commit: CommitId, patchSet = 2) => ({
+  _tag: "replaced",
+  commit,
+  change: expect.any(Number),
+  patchSet,
+});
 const conflict = { _tag: "failed", why: "conflict" };
 type World = Effect.Success<ReturnType<typeof world>>;
 type Site = Effect.Success<ReturnType<World["site"]>>;

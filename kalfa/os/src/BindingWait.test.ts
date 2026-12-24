@@ -279,7 +279,6 @@ it.effect.prop(
               "@near: ended -> gone!",
             ].join("\n"),
           },
-          actors: { x: "project" },
         },
       });
       const svc = yield* f.start("svc");
@@ -349,7 +348,6 @@ it.effect.prop(
                 files: {
                   top: "use @x\nfrom . use push\npush with { changes: @x } as p\ninputs one p.go",
                 },
-                actors: { x: "project" },
               },
             });
             const svc = yield* f.start("svc", cause !== "program");

@@ -17,7 +17,8 @@ container image inspect kalfa/claude:0.109.1
 ```
 
 The last command shows the digest. Whoever opens the sessions gets the name with it, `kalfa/claude:0.109.1@sha256:…`, as
-`spec.image` of `Mac.make`. **Each new build may have another digest**, so change that value after each build.
+`spec.image` of `Mac.make`. In an installed project that is the row `agents.image`, as
+[its README](../../os/README.md#run-the-agents) says. **Each new build may have another digest**, so change that value after each build.
 
 The harness is `row()` from `@kalfa/agents/claude`. It starts `command`, a path in the image with the adapter's version in
 it. So the image and the code change together.
@@ -36,3 +37,5 @@ An agent that anybody may write to runs in [another image](./chat/README.md), ov
 Change the version in [`package.json`](./package.json) and run `npm install --package-lock-only --ignore-scripts` in this
 folder. Then change the paths in the [`Containerfile`](./Containerfile), `command` in
 [`claude.ts`](../src/claude.ts), [the chat's image](./chat/README.md), and this page. The laws C5 and I2 hold them together, and name the version too.
+
+Then change both rows in [the project's README](../../os/README.md#run-the-agents). A law of the installed `kalfa` holds the command there. No law reads the version in the image's name there, so check that one yourself.
