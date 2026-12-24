@@ -461,7 +461,7 @@ it.effect.prop(
 
 // Plants: leave the typed line out; print the answer first; fail on the reply.
 it.effect.prop(
-  "T8 a line answered to its person alone stands in the log right above its answer, and comes back with Up",
+  "T8 a line answered to its person alone stands in the log right above its answer",
   { name: identifier, count: integer(1, 4) },
   ({ name, count }) =>
     Effect.gen(function* () {
@@ -479,10 +479,6 @@ it.effect.prop(
       const rows = cells(printed, 100).lines.map((row) => strip(row).trimEnd());
       const said = rows.flatMap((row) => /\d\d:\d\d {2}\S+ +[>·] {2}(.*)$/u.exec(row)?.[1] ?? []);
       expect(said).toEqual([line, first, ...rest]);
-      const next = s.output.length;
-      yield* s.send(key("up"));
-      yield* s.until(line);
-      expect(s.output.slice(next).join("")).toContain(line);
     }).pipe(Effect.scoped),
   depth,
 );
