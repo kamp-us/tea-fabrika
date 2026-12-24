@@ -1,0 +1,20 @@
+# What Effect's own checker (@effect/tsgo 0.74.2, on TypeScript 7.0.2) says about each prototype and about this API
+# Counts by rule. unstableApiUsage and experimentalApiUsage count uses of names tagged @stability.
+tx: 1 effect(schemaNumber), 6 effect(unstableApiUsage)
+cluster: 4 effect(schemaClassMissingBrand), 47 effect(unstableApiUsage)
+workflow: 1 effect(leakingRequirements), 10 effect(schemaNumber), 13 effect(unstableApiUsage)
+eventlog: 1 effect(preferTypedSchemaDecoder), 7 effect(schemaNumber), 1 effect(schemaSyncInEffect)
+sql: 1 effect(catchConditionalRefailToCatchIf), 1 effect(preferTypedSchemaDecoder), 2 effect(schemaClassMissingBrand), 2 effect(schemaNumber), 48 effect(unstableApiUsage)
+service: 6 effect(preferTypedSchemaDecoder), 5 effect(schemaClassMissingBrand)
+atom: 2 effect(schemaNumber), 1 effect(schemaSyncInEffect), 85 effect(unstableApiUsage)
+ideal: 3 effect(preferTypedSchemaDecoder), 24 effect(schemaClassMissingBrand), 1 effect(schemaNumber), 2 effect(unstableApiUsage)
+mine: 286 effect(experimentalApiUsage), 1 effect(floatingEffect), 5 effect(missingEffectContext), 1 effect(missingEffectError), 1 effect(preferTypedSchemaDecoder), 6 effect(schemaClassMissingBrand)
+
+# The mistakes in errors/mistakes.ts, in this checker's words
+findings/reading/errors/mistakes.ts(38,5): error TS377004: This Effect requires a service that is missing from the expected Effect context: `CurrentStep`. effect(missingEffectContext)
+findings/reading/errors/mistakes.ts(41,5): error TS377004: This Effect requires a service that is missing from the expected Effect context: `CurrentStep`. effect(missingEffectContext)
+findings/reading/errors/mistakes.ts(48,5): error TS377004: This Effect requires a service that is missing from the expected Effect context: `Implementation<"undo"> | Remember`. effect(missingEffectContext)
+findings/reading/errors/mistakes.ts(52,5): error TS377004: This Effect requires a service that is missing from the expected Effect context: `Worktree`. effect(missingEffectContext)
+findings/reading/errors/mistakes.ts(73,3): error TS377003: Missing errors TooBig in the expected Effect type. effect(missingEffectError)
+findings/reading/errors/mistakes.ts(82,5): error TS377004: This Effect requires a service that is missing from the expected Effect context: `Running<"notes">`. effect(missingEffectContext)
+findings/reading/errors/mistakes.ts(103,5): error TS377001: This Effect value is neither yielded nor used in an assignment. effect(floatingEffect)
