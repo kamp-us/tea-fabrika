@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Repeats probe B. Run it from the root of a checkout of this branch: `bash kalfa/program/prototype/setup-probe-b/run.sh <new folder> [part ...]`
 # It makes one extra worktree in the new folder, puts `library.patch` there and nowhere else, and leaves this checkout as it is: the control.
-# Parts: cases life n9 trace pack typescript (after cases). No part named means all of them.
+# Parts: cases life private n9 trace pack typescript (after cases). No part named means all of them.
 set -euo pipefail
 here=kalfa/program/prototype/setup-probe-b
 patched=$(realpath -m "${1:?a new folder for the patched worktree}"); shift
-parts=${*:-cases life n9 trace pack typescript}
+parts=${*:-cases life private n9 trace pack typescript}
 export VITEST_MAX_WORKERS=2
 if [ ! -d "$patched" ]; then
   git worktree add --detach "$patched" 29564882732f35c52261b0a7784c49e70954f832
@@ -23,6 +23,7 @@ for part in $parts; do
       $node "$here/run-cases.ts" . > "$out/cases-control.txt" 2>&1 & wait
       grep -hc '^ok' "$out"/cases[123].txt; grep -h '^GAP' "$out"/cases*.txt || true ;;
     life) $node "$patched/$here/life.ts" "$patched" ;;
+    private) mkdir -p "$patched/$here/author"; cp "$here"/author/* "$patched/$here/author/"; $node "$patched/$here/private.ts" "$patched" ;;
     typescript)
       for shard in 1 2 3; do $node "$patched/$here/api-break.ts" "$patched" $shard/3 > "$out/typescript$shard.txt" 2>&1 & done; wait
       cat "$out"/typescript[123].txt ;;

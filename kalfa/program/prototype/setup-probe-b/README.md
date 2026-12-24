@@ -28,7 +28,7 @@ To repeat it, from the root of a checkout of this branch, after `pnpm install --
 
 ```sh
 bash kalfa/program/prototype/setup-probe-b/run.sh ~/probe-b-patched            # everything, about 6 minutes on 4 cores
-bash kalfa/program/prototype/setup-probe-b/run.sh ~/probe-b-patched n9         # one part: cases, life, n9, trace, pack or typescript
+bash kalfa/program/prototype/setup-probe-b/run.sh ~/probe-b-patched n9         # one part: cases, life, private, n9, trace, pack or typescript
 (cd ~/probe-b-patched/kalfa/program/prototype/setup-probe-b && node forged.ts)
 ```
 
@@ -138,6 +138,15 @@ wrong value came out in one try, but it is the way in which the forms of probe A
 
 The alias, a table in a variable with one handler deleted, compiles without a cast. The checker refuses it: ``Write the handlers in place:
 `.of({ name: handler, ... })`. The build does not follow a table made somewhere else.`` Run by hand, setup runs and then the process dies.
+
+## State is private
+
+`read_ticket` keeps its answer in a private state named `latest`. With that state renamed to `hidden`, or to `answer` like the output itself, the public
+`answer` and the public description stay the same. When the output does not read the state, a state with the output's own name and schema shows
+nothing. This holds in both forms (`private.ts`, `results/private.txt`).
+
+One catch, also in both forms: the state's name is the key of its saved value. A process that saved its answer under `latest` and starts again with
+the renamed program shows `answer: null`. This was run on the process alone. The host's own check of a new version was not in the way, and may stop it.
 
 ## What holds by structure, and what does not
 

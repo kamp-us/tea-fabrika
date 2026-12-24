@@ -1,0 +1,12 @@
+`.of` | `latest`, as it is: ok, shown [{"answer":{"_tag":"missing","why":"No local ticket"}}], the saved rows hold latest, public description the same
+`.of` | renamed to `hidden`: ok, shown [{"answer":{"_tag":"missing","why":"No local ticket"}}], the saved rows hold hidden, public description the same
+`.of` | renamed to `answer`, the name of the output: ok, shown [{"answer":{"_tag":"missing","why":"No local ticket"}}], the saved rows hold answer, public description the same
+`.of` | named `answer`, and the output does not read it: ok, shown [{"answer":null}], the saved rows hold answer, public description the same
+today | `latest`, as it is: ok, shown [{"answer":{"_tag":"missing","why":"No local ticket"}}], the saved rows hold latest, public description the same
+today | renamed to `hidden`: ok, shown [{"answer":{"_tag":"missing","why":"No local ticket"}}], the saved rows hold hidden, public description the same
+today | renamed to `answer`, the name of the output: ok, shown [{"answer":{"_tag":"missing","why":"No local ticket"}}], the saved rows hold answer, public description the same
+today | named `answer`, and the output does not read it: ok, shown [{"answer":null}], the saved rows hold answer, public description the same
+`.of` | saved by `latest`, started again with the same program: the output reads {"_id":"Option","_tag":"Some","value":{"answer":{"_tag":"missing","why":"No local ticket"}}}
+`.of` | saved by `latest`, started again with the renamed one: the output reads {"_id":"Option","_tag":"Some","value":{"answer":null}}
+today | saved by `latest`, started again with the same program: the output reads {"_id":"Option","_tag":"Some","value":{"answer":{"_tag":"missing","why":"No local ticket"}}}
+today | saved by `latest`, started again with the renamed one: the output reads {"_id":"Option","_tag":"Some","value":{"answer":null}}
