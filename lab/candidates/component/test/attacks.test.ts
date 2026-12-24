@@ -1,14 +1,14 @@
 /** Counterexamples the independent checkers found in other prototypes, ported. The name in brackets is the checker's. */
 import { it } from "@effect/vitest"
-import { Effect, Schema } from "effect"
+import { Deferred, Effect, Fiber, Schema } from "effect"
 import { Command, Component, UiSchema } from "effect/ui"
 import { expect } from "vitest"
-import { type Journal, Process } from "../kalfa/index.ts"
+import { Journal as Journal_, type Journal, Process } from "../kalfa/index.ts"
 import * as RateLimit from "../lib/RateLimit.ts"
 import * as Undo from "../lib/Undo.ts"
 import { Brief } from "../programs/Brief.ts"
 import { Message, Notes, Plain } from "../programs/Notes.ts"
-import { entries, faults, life, said } from "./kit.ts"
+import { entries, faults, journal, life, said } from "./kit.ts"
 
 const save = (text: string) => Message.save({ text })
 const settle = Effect.gen(function*() { for (let n = 0; n < 200; n++) yield* Effect.yieldNow })
@@ -219,4 +219,30 @@ it.effect("a kill at every storage call, on both sides of it: whole or absent, a
       }))
       expect(said(store, "n").length).toBe(2)
     }
+}))
+
+it.effect("an answer that was already on its way when its Command was cut is dropped", () => Effect.gen(function*() {
+  const Msg = UiSchema.TaggedEnum({ go: {}, stop: {}, got: {} })
+  const Quick = Command.make("Quick", {}, () => Effect.succeed(Msg.got()))
+  const Program = Component.define({ name: "Late", model: Schema.Int, message: Msg }).logic({
+    init: () => 0, update: { go: ($) => $.run(Quick.make()), stop: ($) => $.run(Command.interrupt(Quick)), got: ($) => $.model + 1 }
+  })
+  const real = journal(new Map())
+  const gate = yield* Deferred.make<void>()
+  let appends = 0
+  const slow = Journal_.Journal.of({ ...real, append: (id, rows, snapshot) => Effect.andThen(++appends === 2 ? Deferred.await(gate) : Effect.void, real.append(id, rows, snapshot)) })
+  yield* Effect.gen(function*() {
+    const process = yield* Process.make(Program, { id: "p" })
+    const go = yield* Effect.forkChild(process.send(Msg.go()))
+    while (appends < 2) yield* Effect.yieldNow
+    // `stop` waits in line while the step of `go` is being saved. The answer lines up behind it.
+    const stop = yield* Effect.forkChild(process.send(Msg.stop()))
+    for (let n = 0; n < 5; n++) yield* Effect.yieldNow
+    yield* Deferred.succeed(gate, undefined)
+    yield* Fiber.join(go)
+    yield* Fiber.join(stop)
+    yield* settle
+    expect(yield* process.model).toBe(0)
+    expect(yield* process.waiting).toEqual([])
+  }).pipe(Effect.scoped, Effect.provideService(Journal_.Journal, slow))
 }))

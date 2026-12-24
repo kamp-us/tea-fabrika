@@ -4,7 +4,7 @@
  */
 import { Effect, JsonPatch, Schema } from "effect"
 import { type Component, UiSchema } from "effect/ui"
-import { decodeSync, encoder } from "../kalfa/Encoding.ts"
+import { decodeSync, diff, encoder } from "../kalfa/Encoding.ts"
 import { extend, forwardOnly, isForwardOnly, structOf } from "../kalfa/Library.ts"
 
 export const Message = UiSchema.TaggedEnum({ undo: {}, redo: {} })
@@ -46,9 +46,9 @@ export const of = <Name extends string, Props, Model, Msg extends { readonly _ta
       const after = inner(message as Msg)
       const from = encode(pick(model))
       const to = encode(pick(after.model))
-      const back = JsonPatch.get(to, from) as ReadonlyArray<Schema.Json>
+      const back = diff(to, from) as ReadonlyArray<Schema.Json>
       if (back.length === 0) return after
-      const change = { what: message._tag, back, forth: JsonPatch.get(from, to) as ReadonlyArray<Schema.Json> }
+      const change = { what: message._tag, back, forth: diff(from, to) as ReadonlyArray<Schema.Json> }
       return { model: { ...after.model, undo: { past: [...past, change].slice(-limit), future: [] } }, events: after.events }
     }
   })

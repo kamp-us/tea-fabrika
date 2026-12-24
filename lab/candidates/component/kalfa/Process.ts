@@ -5,7 +5,7 @@
  */
 import { Cause, Clock, type Context, Deferred, Effect, Exit, Hash, JsonPatch, Option, Queue, Schedule, Schema, SchemaAST, type Scope, Stream, SubscriptionRef } from "effect"
 import { Command, Component, MessageLog } from "effect/ui"
-import { decode, encoder, type Json } from "./Encoding.ts"
+import { decode, diff, encoder, type Json } from "./Encoding.ts"
 import { Journal, type JournalError, type Row, type Snapshot } from "./Journal.ts"
 import * as Outside from "./Outside.ts"
 import { Step, type StepInfo, type StepService } from "./Step.ts"
@@ -307,7 +307,7 @@ export const make = <C extends Program>(program: C, options: Options<C> & NeedsP
           throw new Error(`"${definition.name}" does not take ${JSON.stringify(value)}${mine ? ", the answer of its own Command" : ""}`)
         const next = take(program, draft.model, { value }, props, seq, { id: stepId(seq, job.id), at })
         const json = encodeModel(next.model)
-        const patch = JsonPatch.get(draft.json, json)
+        const patch = diff(draft.json, json)
         const events = next.events.map(encodeEvent)
         const ends = [...(base.ends ?? []), ...cut(draft.waiting, next)]
         // Nothing changed, nothing was said, and nobody will ask about it: an idle process does not grow.
