@@ -37,7 +37,8 @@ import {
 } from "./InstalledProject.test-support.ts";
 import { noChanges, without as leftOutFor } from "./LeftOut.test-support.ts";
 
-const image = await imageOf("kalfa-app-4307-queue-test:1");
+// A name of its own: whoever builds a name again takes the image away from a file that still runs on it.
+const image = await imageOf("kalfa-app-4307-project-test:1");
 const both = { relationships: [mayPush, mayQueue] };
 const quick = { ...both, more: '[codehost.local]\npoll-interval = "50 millis"' };
 const FILE = settings(quick);

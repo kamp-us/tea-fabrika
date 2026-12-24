@@ -12,7 +12,7 @@ import { Schema } from "effect";
 import { inject } from "vitest";
 
 import { installed, sized } from "../../../kalfa/os/src/InstalledRoom.test-support.ts";
-import { serve } from "./LeftOut.test-support.ts";
+import { changesLeftOut, serve } from "./LeftOut.test-support.ts";
 
 const Row = Schema.Struct({ stream: Schema.String, type: Schema.String, body: Schema.Json });
 const decode = Schema.decodeUnknownSync(Row);
@@ -76,9 +76,10 @@ it("S11 scenario: a person summons an agent at the installed prompt, finds it ag
       await step(mini, `project configure start.fab kalfa.toml ${"c".repeat(40)} ${digest}`);
     };
     await configure(access + harness);
-    // The scripts it leaves out come first, then the pack's own `ci`. Then the project is ready.
+    // What it leaves out comes first: the scripts, then the three programs for changes. The pack's own `ci` is next, and then the project is ready.
     const open = async (args: string) => {
       const project = await serve({ service }, mini, args);
+      await changesLeftOut(project);
       expect(await project.ask("")).toBe("program");
       expect(await project.ask("")).toBe("ready");
       return project;
