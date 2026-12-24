@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./index.ts",
+    "./brief": "./brief.fab.ts",
     "./notes": "./notes.fab.ts",
     "./notes2": "./notes2.fab.ts",
     "./watch": "./watch.fab.ts"

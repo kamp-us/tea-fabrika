@@ -35,4 +35,16 @@ notes2 as better
 A change needs a new build. Give the changed program a new name and keep the old one in the pack: a job whose program
 version is missing from the build takes no messages until that version is back.
 
+`brief` puts a changed path beside the notes about it. It hears the notes through a connection:
+
+```text
+from /packs/first use brief
+brief as today
+@mine: found -> @today.heard { text: text, notes: notes }
+@mine find --text ""
+@today changed --path README.md
+```
+
+A person types the path for now.
+
 `watch` does not start yet. It asks its project for the changed files of one folder, and no project supplies that.
