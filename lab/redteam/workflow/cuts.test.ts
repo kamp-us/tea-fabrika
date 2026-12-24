@@ -1,5 +1,5 @@
-// C4 goes only to storage call 4. One `save` here is 36 statements in 8 transactions, and a `poll` that Brief hears is
-// far more. This cuts before EVERY statement, until a cut no longer lands inside the operation.
+// C4 goes only to storage call 4. One `save` here is 36 to 39 statements in 6 transactions, a `poll` that Brief hears is 83 in 15
+// (statements.ts prints them). This cuts before EVERY statement, until a cut no longer lands inside the operation.
 import { Effect, Layer, Schema } from "effect"
 import { Activity, DurableClock } from "effect/workflow"
 import { expect, it, vi } from "vitest"
