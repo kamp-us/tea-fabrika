@@ -6,6 +6,7 @@
  "models": [
   "claude-haiku-5-5"
  ],
+ "done": true,
  "turns": 7,
  "seconds": 164.763,
  "tokens": {
@@ -19,7 +20,9 @@
   "cd <ws> && node -p \"require('effect/package.json').version\" && grep -n \"export declare const optional\\|export const optional\\|optionalKey\" node_modules/effect/dist/Schema.d.ts | head -20; git -C <ws> status 2>&1 | head -2"
  ],
  "outside": [],
- "answer": "Next I'll extend `try.ts` to exercise archive, receipts, missing, undo and restart, then run `./check`.",
+ "answer": {
+  "message": "Changed only programs/notes.ts and try.ts (in <ws>).\n\n- `notes/archived` now carries `receipt`. It is optional (`optionalKey`) so archives saved before this change still decode.\n- Receipts come from a new `Sequence.make(\"receipts\")`, which counts whole commits. Undo and restart never give a number back.\n- `archive` emits `missing` first and takes a receipt only when the note exists.\n- Program version raised to 2, because the archive step now writes events that version 1 code would skip.\n- try.ts now covers archive, missing, undo and restart. `./check` passes: types ok, exit 0. Receipts run 1, 2, 3, 4, 5; the undone receipt 2 was not reused.\n\nI believe it is right. I did not test opening a database saved by the old code; that is reasoned, not run.\n\nREADME gaps: it does not say how to read old saved events that lack a new field, or when to raise `version`. It points to test/, probe/ and REPORT.md, which are not in this folder."
+ },
  "steps": [
   {
    "tool": "Bash",

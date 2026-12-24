@@ -6,6 +6,7 @@
  "models": [
   "claude-haiku-5-5"
  ],
+ "done": true,
  "turns": 8,
  "seconds": 160.892,
  "tokens": {
@@ -17,7 +18,9 @@
  "checks": 2,
  "ownRuns": [],
  "outside": [],
- "answer": "The check passes and the receipts behave as asked in this run: 1 then 2, with the undo not reusing a number and the missing archive using none. The run does not yet show a receipt number continuing across a restart, so I'll add one more step to cover that.",
+ "answer": {
+  "message": "Done. Changed two files in <ws>.\n\n1. programs/notes.ts: added `receipts = Sequence.make(\"notes/receipts\")` to `uses`. `archived` now carries `receipt: Schema.Int`. `archive` takes a receipt only after the UPDATE finds a row, so a missing note uses none. Undo/redo cover it: the counter sits outside the undo tables, so a number is never reused.\n2. try.ts: added save, archive, missing, undo, redo and restart steps.\n\n`./check` passes: types ok, exit 0. Receipts run 1, 2, 3 across an undo and a restart. Missing and already-archived notes say `missing` with no receipt.\n\nI believe it is right, but I did not open a database file saved by the old code. The sequence table and its row are created on first use.\n\nREADME gaps: it does not say that Sequence's counter sits in a shared table, which matters for undo. The `missing` event is not mentioned for re-archiving."
+ },
  "steps": [
   {
    "tool": "Bash",

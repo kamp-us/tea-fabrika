@@ -15,10 +15,14 @@ export const open = (folder: string): Promise<World> =>
       const notes = yield* Process.make(NotesLive, "notes");
       const brief = yield* Process.make(BriefLive, "brief");
       const all = { notes, brief } as Record<string, Process.Process<any>>;
+      // Events are read from the log as they are stored, so an old event is never held to today's schema here.
+      const store = yield* Store.Store;
+      const stored = (name: string) =>
+        Effect.map(store.read(name, 0), (lines) => lines.flatMap((line) => (JSON.parse(line).events ?? []) as Array<unknown>));
       const start: Record<string, number> = {};
-      for (const name of ["notes", "brief"]) start[name] = (yield* all[name]!.events).length;
+      for (const name of ["notes", "brief"]) start[name] = (yield* stored(name)).length;
       yield* wire;
-      const events = (name: string) => () => Effect.runSync(all[name]!.events).slice(start[name]!).map(event);
+      const events = (name: string) => () => Effect.runSync(stored(name)).slice(start[name]!).map(event);
       return {
         send: (name, input, payload, id) => Effect.map(all[name]!.call(input, payload, { id }), (said) => said.map(event)),
         heard: { notes: events("notes"), brief: events("brief") },

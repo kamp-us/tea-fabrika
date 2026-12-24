@@ -6,6 +6,7 @@
  "models": [
   "claude-haiku-5-5"
  ],
+ "done": true,
  "turns": 7,
  "seconds": 162.648,
  "tokens": {
@@ -17,7 +18,9 @@
  "checks": 2,
  "ownRuns": [],
  "outside": [],
- "answer": "Types pass. The existing script doesn't exercise archive, so I'll extend `try.ts` to check the receipt behaviour: numbering, a missing note, undo, and restart.",
+ "answer": {
+  "message": "Receipt numbers for archived notes are done in <ws>. I did not commit anything.\n\nChanges:\n- programs/notes.ts: added a `receipts` sequence and put it in undo's skip list, next to `noteIds`, so an undone archive keeps its number. `archived` now carries `receipt: Int`. Archive takes the number only after the missing-note check. The reply type is unchanged.\n- try.ts: extended to cover numbering, a missing note, undo, and a restart. Still the only test script.\n\n./check: types ok, try.ts exit 0. The output shows receipts 1, 2, then 3 after undoing archive 2 (never reused), a missing note with no receipt used, and 5 after the restart. Notes saves do not use a receipt. Old data needs no migration, since the counter starts at 0.\n\nI believe it is right. I did not test redo of an archive directly.\n\nREADME gaps: it cites REPORT.md and a test/ folder, neither of which exists here. Its code sample for notes is out of date, and it does not say that undo skips some sequences."
+ },
  "steps": [
   {
    "tool": "Bash",

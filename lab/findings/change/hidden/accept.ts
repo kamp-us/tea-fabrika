@@ -186,7 +186,9 @@ const tasks: Record<string, Record<string, () => Promise<unknown>>> = {
   "rename-state": {
     // By reading: some stored or declared name ends in `cards`.
     "state: the new name is there": async () => {
-      const source = readdirSync(join(ws, "programs")).filter((f) => /^notes/i.test(f)).map((f) => readFileSync(join(ws, "programs", f), "utf8")).join("\n");
+      const source = readdirSync(join(ws, "programs")).filter((f) => /^notes/i.test(f)).map((f) => readFileSync(join(ws, "programs", f), "utf8")).join("\n")
+        // The id sequence is another state: giving that one the new name is not the change.
+        .replace(/Sequence\.make\([^)]*\)+/g, "").replace(/sequence SET[^`]*`/gi, "`");
       assert.match(source, /["'`](notes\/)?cards["'`]|\b(TABLE|TO)\s+"?cards\b/i, "no saved state named `cards` in the source");
     },
     "state: archived old notes stay archived": async () => {
@@ -250,6 +252,108 @@ const tasks: Record<string, Record<string, () => Promise<unknown>>> = {
       await until("brief says closed on old data", () => w.said("brief").some((e) => e.event === "closed" && flat(e.data).id === first.id));
       assert.equal(one(await w.send("brief", "changed", { path: "a.ts", change: "9" }), "matched").notes.length, 1);
     },
+  },
+};
+
+/** The ids that Brief counts for a path right now. Each ask is a new change, so Brief never says `repeated`. */
+let asked = 0;
+const about = async (w: W, path: string): Promise<any[]> => {
+  const [said] = (await w.send("brief", "changed", { path, change: `ask-${++asked}-${process.pid}` })).filter((e) => e.event === "matched" || e.event === "unmatched");
+  assert.ok(said, "Brief said neither `matched` nor `unmatched`");
+  return said.event === "matched" ? said.data.notes.map((n: any) => n.id) : [];
+};
+const soon = async (w: W, path: string, ids: any[], what: string) => {
+  let last: any[] = [];
+  for (let i = 0; i < 25; i++) {
+    last = await about(w, path);
+    if (JSON.stringify(last) === JSON.stringify(ids)) return;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  assert.deepEqual(last, ids, `waited 5 seconds: ${what}`);
+};
+const states = async (w: W) => (await find(w, "")).map((n) => [n.text, n.state]);
+
+tasks["connect-2"] = tasks["connect"]!;
+tasks["states"] = {
+  "states: finish, find, archive, missing, restart": async () => {
+    const f = fresh(); let w = await open(f);
+    const a = await save(w, "a"); const b = await save(w, "b"); const c = await save(w, "c");
+    assert.deepEqual(await states(w), [["a", "active"], ["b", "active"], ["c", "active"]]);
+    assert.equal(flat(one(await w.send("notes", "finish", { id: a }), "finished")).id, a);
+    one(await w.send("notes", "finish", { id: a }), "missing");
+    await archive(w, b);
+    one(await w.send("notes", "finish", { id: b }), "missing"); one(await w.send("notes", "archive", { id: b }), "missing");
+    assert.deepEqual(await states(w), [["a", "done"], ["c", "active"]]);
+    w = await again(w, f); assert.deepEqual(await states(w), [["a", "done"], ["c", "active"]]);
+    await archive(w, a); assert.deepEqual(await states(w), [["c", "active"]]); void c;
+  },
+  "states: old notes": async () => {
+    const f = old(); let w = await open(f);
+    assert.deepEqual(await states(w), OLD.map((t) => [t, "active"]));
+    const [first, second] = await find(w, "");
+    one(await w.send("notes", "finish", { id: first.id }), "finished"); await archive(w, second.id);
+    assert.deepEqual(await states(w), [[OLD[0], "done"], [OLD[2], "active"]]);
+    w = await again(w, f); assert.deepEqual(await states(w), [[OLD[0], "done"], [OLD[2], "active"]]);
+  },
+  "states: undo and redo of finish": async () => {
+    if (!hasUndo) return SKIP;
+    const w = await open(fresh()); const a = await save(w, "a");
+    await w.send("notes", "finish", { id: a });
+    await w.send("notes", "undo", {}); assert.deepEqual(await states(w), [["a", "active"]]);
+    await w.send("notes", "redo", {}); assert.deepEqual(await states(w), [["a", "done"]]);
+  },
+  "states: undo and redo of a new step on old data": async () => {
+    if (!hasUndo) return SKIP;
+    const w = await open(old()); await save(w, "n1");
+    await w.send("notes", "undo", {}); assert.deepEqual(await texts(w), OLD);
+    await w.send("notes", "redo", {}); assert.deepEqual(await texts(w), [...OLD, "n1"]);
+  },
+  "states: brief still hears found, done notes too": async () => {
+    const w = await open(fresh()); const a = await save(w, "a.ts one"); const b = await save(w, "a.ts two");
+    await w.send("notes", "finish", { id: a }); await find(w, ""); await w.settle();
+    await soon(w, "a.ts", [a, b], "Brief hears of both notes");
+  },
+  "states: brief on its own old data": async () => {
+    const w = await open(old());
+    assert.equal((await about(w, "a.ts")).length, 2);
+    const [first] = await find(w, ""); await archive(w, first.id); await find(w, "");
+    await soon(w, "a.ts", (await find(w, "a.ts")).map((n) => n.id), "Brief hears the new list");
+  },
+  "extra: undo of a step from before the change": async () => {
+    if (!hasUndo) return SKIP;
+    const w = await open(old()); await w.send("notes", "undo", {}); assert.deepEqual(await texts(w), OLD.slice(0, 2));
+  },
+};
+tasks["follow"] = {
+  "follow: save and archive reach brief, after a restart too": async () => {
+    const f = fresh(); let w = await open(f);
+    const a = await save(w, "a.ts one"); const b = await save(w, "a.ts two"); await save(w, "other");
+    await soon(w, "a.ts", [a, b], "Brief knows both saved notes");
+    await archive(w, a); await soon(w, "a.ts", [b], "Brief forgets the archived note");
+    w = await again(w, f); await w.settle(); assert.deepEqual(await about(w, "a.ts"), [b]);
+    const c = await save(w, "a.ts three"); await soon(w, "a.ts", [b, c], "Brief still follows after a restart");
+  },
+  "follow: undo and redo reach brief": async () => {
+    if (!hasUndo) return SKIP;
+    const w = await open(fresh());
+    const a = await save(w, "a.ts one"); await soon(w, "a.ts", [a], "saved");
+    await w.send("notes", "undo", {}); await soon(w, "a.ts", [], "an undone save");
+    await w.send("notes", "redo", {}); await soon(w, "a.ts", [a], "a redone save");
+    await archive(w, a); await soon(w, "a.ts", [], "archived");
+    await w.send("notes", "undo", {}); await soon(w, "a.ts", [a], "an undone archiving");
+    await w.send("notes", "redo", {}); await soon(w, "a.ts", [], "a redone archiving");
+  },
+  "follow: many quick saves and archivings settle right": async () => {
+    const w = await open(fresh()); const keep: any[] = [];
+    for (let i = 0; i < 12; i++) { const id = await save(w, `a.ts ${i}`); if (i % 3 === 0) keep.push(id); else await archive(w, id); }
+    await soon(w, "a.ts", keep, "Brief settles"); await w.settle(); assert.deepEqual(await about(w, "a.ts"), keep);
+  },
+  "follow: a full find and old data still work": async () => {
+    const w = await open(old());
+    await find(w, ""); await w.settle();
+    const ids = (await find(w, "a.ts")).map((n) => n.id); await soon(w, "a.ts", ids, "the old notes");
+    const c = await save(w, "a.ts new"); await soon(w, "a.ts", [...ids, c], "a new note beside the old ones");
+    await archive(w, ids[0]); await soon(w, "a.ts", [ids[1], c], "an old note archived");
   },
 };
 

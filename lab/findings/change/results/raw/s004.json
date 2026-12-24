@@ -6,6 +6,7 @@
  "models": [
   "claude-haiku-5-5"
  ],
+ "done": true,
  "turns": 10,
  "seconds": 170.047,
  "tokens": {
@@ -19,7 +20,9 @@
  "outside": [
   "cd <ws> && cat kernel/Cell.ts && echo ---- && sed -n 1,200p kernel/Process.ts && echo ---- && cat kernel/internal.ts && echo ---- && grep '\"version\"' node_modules/effect/package.json && ls <bench>/snap 2>/dev/null | head"
  ],
- "answer": "",
+ "answer": {
+  "message": "Changed only programs/Notes.ts (in <ws>). Note gets `tag: Schema.optionalKey(Schema.String)`, so old notes without the key still decode. `save` and `find` accept an optional `tag`. A saved note keeps the tag only when one was given. `find` with a tag keeps active notes that contain the text and have exactly that tag. Without one, it works as before. Undo and redo need no change, since they track the notes cell generically.\n\nChecks: `./check` passes types and try.ts. I also ran a temporary try.ts covering tagged save, untagged save, tag find, no-tag find, undo and redo. All behaved as specified. I restored try.ts to its original. Not run: old saved data from the pre-change programs, though the optional key should decode it.\n\nUnclear in the README: how an optional schema key is declared in Effect 4, and that `Schema.Struct` ignores unknown keys. An empty-string tag counts as a tag. I did not decide that case.\n\nNothing committed."
+ },
  "steps": [
   {
    "tool": "Bash",

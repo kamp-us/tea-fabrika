@@ -31,10 +31,10 @@ for (const file of readdirSync(dir).filter((f) => f.endsWith(".jsonl"))) {
   const outside = touched.filter((t) => /\/(home\/user|tmp)\/[^\s"']+/.test(t) && [...t.matchAll(/\/(?:home\/user|tmp)\/[^\s"';|)&]+/g)].some(([p]) => !p.startsWith(home)));
   const sum = (k) => [...usage.values()].reduce((n, u) => n + (u?.[k] ?? 0), 0);
   writeFileSync(join(out, `${id}.json`), JSON.stringify({
-    ...plan.get(id), models: [...models], turns: usage.size, seconds: (Date.parse(lines.at(-1).timestamp) - Date.parse(lines[0].timestamp)) / 1000,
+    ...plan.get(id), models: [...models], done: steps.some((s) => s.tool === "SubagentHandback"), turns: usage.size, seconds: (Date.parse(lines.at(-1).timestamp) - Date.parse(lines[0].timestamp)) / 1000,
     tokens: { input: sum("input_tokens"), output: sum("output_tokens"), cacheWrite: sum("cache_creation_input_tokens"), cacheRead: sum("cache_read_input_tokens") },
     checks: existsSync(join(bench, "snap", id)) ? readdirSync(join(bench, "snap", id)).length : 0,
     ownRuns: touched.filter((t) => /\b(tsc|npx|vitest)\b|\bnode\s+(?!_modules)/.test(t) && !/^\S*\.\/check/.test(t)),
-    outside, answer: last, steps,
+    outside, answer: steps.findLast((s) => s.tool === "SubagentHandback")?.input ?? last, steps,
   }, null, 1).replaceAll(home, "<ws>").replaceAll(bench, "<bench>"));
 }

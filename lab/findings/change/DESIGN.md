@@ -90,3 +90,20 @@ on their own. Smaller ones are said to be noise.
 2. After the pilot, before any other trial: a rule for tasks that turn out too easy. If more than 85% of the end states
    of round 1 (45 trials) are right, the tasks do not separate the models well enough. Round 2 then runs as planned, and
    round 3 is replaced by harder tasks, written before looking at which model did well.
+3. During round 1: the check that the new state name is there no longer counts a renamed id sequence. A subject's own
+   report (s005) showed that it had renamed the sequence and not the notes, and the check would have let it pass. The
+   tighter check is the same for all models, and every `rename-state` trial is graded with it.
+4. After round 1: a trial is graded only once its subject has handed back, and the `service` harness reads old events as
+   they are stored. Before that, it held them to the new schema when it opened, which no other model's harness did and
+   which made one right trial (s014) look wrong. All `service` trials were graded again.
+5. After round 1, **having seen the results by task**. This is a departure from rule 2, which does not strictly apply (34
+   of 45 end states were right, 76%, not over 85%). The split by task shows why the number misleads:
+   - `connect` failed in 8 of 9 models in one and the same way: Notes was made to say `closed`, and Brief says nothing.
+     A mistake that uniform is about the task's words. Round 1's `connect` is reported apart and counts for no model.
+     `connect-2` says whose event it is. The hidden tests are the same.
+   - `tag`, `rename-note` and `receipt` were right at the end in all 27 trials. They separate nothing, so they stop.
+   - Rounds 2 and 3 run `rename-state`, `connect-2` and two harder tasks: `states` (a saved shape is replaced while old
+     data and a second program depend on it) and `follow` (events must arrive in order, with undo included).
+     Both were picked for what they ask of any model, not for which model they would favor.
+   - 9 models x 4 tasks x 2 trials = 72, so 117 in all. Fewer than the 135 planned.
+6. The prompt now also says not to send messages. Two subjects had sent a status line to the session above this one.
