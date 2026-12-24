@@ -487,6 +487,35 @@ it.effect.prop(
   depth,
 );
 
+// Plants: skip a request that any process sent; skip each one once this process has sent its own.
+it.effect.prop(
+  "RP5 an `observe` tells who took out the entry that another process asked for, also after its own process had one taken out",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      for (const hadOwn of [false, true]) {
+        const at = yield* allowed(w);
+        const watch = w.bindingOf(at, "observe", { request: EntryId.make("watch" + at.n) });
+        const asks = Effect.fnUntraced(function* (over: Parameters<World["bindingOf"]>[2]) {
+          const b = w.bindingOf(at, "ready", over);
+          for (const each of [b, watch]) expect(yield* w.look(each)).toEqual(queued(at.c1));
+          yield* w.takeOut(at.change, at.c1, (yield* w.requestOf(at.change))!, stranger);
+          expect(yield* w.look(b)).toEqual(withdrawn(stranger.name));
+        });
+        w.meet({});
+        if (hadOwn) {
+          yield* asks({ request: EntryId.make("own" + at.n) });
+          expect(yield* w.look(watch)).toEqual(waiting());
+        }
+        const { name, id } = (yield* w.site()).job;
+        yield* asks({ request: EntryId.make("theirs" + at.n), name, id });
+        expect(yield* w.look(watch)).toEqual(withdrawn(stranger.name));
+      }
+    }),
+  depth,
+);
+
 // Plant: ask again when the host says that the entry was taken out.
 it.effect.prop(
   "RP5 a `ready` whose entry was taken out saves no new try at any later look",

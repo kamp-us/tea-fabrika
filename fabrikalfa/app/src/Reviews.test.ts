@@ -918,7 +918,7 @@ it.effect(
         // Each life gets one call further than the one before, so one of them stops just after the end is saved.
         let at = 0;
         while ((yield* kindsOf(w)).length === 1) {
-          yield* w.stopAt(++at, "after");
+          void (yield* w.stopAt(++at, "after"));
           expect(yield* answered(w, "r1", c1)).toBeUndefined();
           w.goOn();
         }
