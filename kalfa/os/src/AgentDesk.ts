@@ -46,7 +46,7 @@ type Members = Membership["Service"];
  * again with the same agent, so it must finish what the first one began. One runs at a time.
  */
 export interface AgentDesk {
-  /** The harnesses an agent may use here. With none, the project has no agents. */
+  /** The harnesses an agent may be summoned with here. With none, nobody summons one, and an agent from before can still be ended. */
   readonly harnesses: readonly string[];
   /** Whether an agent here can take a turn yet. */
   readonly takesTurns: boolean;
@@ -230,6 +230,7 @@ export const agentRequests = (
     op: typeof Operation.cases.summonAgent.Type,
   ): Effect.fn.Return<Reply, SendFailed> {
     const { harness, model, effort } = op;
+    if (!Array.isReadonlyArrayNonEmpty(desk.harnesses)) return refused("noAgents");
     if (!desk.harnesses.includes(harness)) return { _tag: "noHarness", harnesses: desk.harnesses };
     const signed = yield* check(binding, op);
     if (!signed || signed.agent.name !== op.name) return refused("refused");
@@ -275,7 +276,7 @@ export const agentRequests = (
       Effect.flatMap(Effect.scope, (scope) =>
         Effect.acquireRelease(
           Effect.sync(() => {
-            if (Array.isReadonlyArrayNonEmpty(desk.harnesses)) open = { desk, scope };
+            open = { desk, scope };
           }),
           () =>
             Effect.sync(() => {

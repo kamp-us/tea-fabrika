@@ -34,7 +34,8 @@ export const children = new Set<ReturnType<typeof spawn>>();
 
 // Each test file that loads this builds the command once.
 beforeAll(async () => {
-  temp = await realpath(await mkdtemp(join(tmpdir(), "installed-")));
+  // Short, since a socket's whole path has room for 103 characters on a Mac, and its folder for temporary files takes 57 of them.
+  temp = await realpath(await mkdtemp(join(tmpdir(), "k-")));
   const built = join(temp, "built");
   const [, script, , ...rest] = manifest.scripts["build:command"].split(" ");
   const { status, stderr } = spawnSync(process.execPath, [script!, built, ...rest], {

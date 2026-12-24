@@ -1,5 +1,6 @@
 import { Result } from "effect";
 
+import type { Kind } from "../Prompt.ts";
 import { Line, Value } from "../Syntax.ts";
 import type {
   Arg,
@@ -139,13 +140,23 @@ export function read(source: string, entry: Entry, handle?: SourceHandle): Readi
   return reading;
 }
 
-/** Only a complete stop or kill answer can match a question. Keep the submitted text for retries. */
+/** The line that a question names. Only a complete stop or kill matches one. A typed input matches by its job and its name, since a person adds the words. */
 export function answerLine({ nodes, faults, source }: Reading) {
-  const node = nodes[0];
-  return !faults.length && nodes.length === 1 && node?._tag === "control" && node.yes
+  const node = faults.length || nodes.length !== 1 ? undefined : nodes[0];
+  if (node?._tag === "input") return "@" + node.actor.text + " " + node.input.text;
+  return node?._tag === "control" && node.yes
     ? node.action + " @" + node.actor.text + " --yes"
     : source;
 }
+/** Whether a line answers what waits at another one. A person adds words to a script's input. A restart takes none. */
+export const answers = (
+  { kind, line }: { readonly kind: Kind; readonly line: string | undefined },
+  reading: Reading,
+) => {
+  const node = reading.nodes[0];
+  const words = node?._tag === "input" && node.args.length > 0;
+  return answerLine(reading) === line && !(kind === "restart" && words);
+};
 
 export function submittedStart(start: UnnamedStart): Result.Result<UnnamedStart, Fault> {
   const submission = submissions.get(start);

@@ -142,11 +142,11 @@ export const scene = Effect.fnUntraced(function* (
   const type = (line: string, id?: string, question?: string) =>
     live(
       prompt.submit(
-        { source: line, ...(question && { question }) },
+        { source: line, ...(question && { question, kind: "script" as const }) },
         id === undefined ? undefined : Program.DeliveryId.make(id),
       ),
     );
-  const asks = questionOn((line) => live(prompt.submit({ source: line, look: true })));
+  const asks = questionOn((line) => live(prompt.look({ source: line })));
   const { ledger } = trusted!;
   yield* nameScribe(type, ledger);
   const published = publishedOn(ledger);

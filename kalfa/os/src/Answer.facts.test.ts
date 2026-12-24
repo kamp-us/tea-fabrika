@@ -812,19 +812,13 @@ it.effect.prop(
       const f = yield* answers(draw, { home: true });
       for (const relation of ["reader", "user"]) yield* f.grant("person", relation);
       const { ada, noor, to } = f;
-      const look = Effect.fnUntraced(function* (who: typeof ada, line = fix) {
-        return yield* (yield* who.prompt).submit({ source: line, look: true });
-      });
       const over = (line: string) => ({
-        _tag: "refused",
-        fault: {
-          explanation:
-            line + " is not waiting for an answer now. Open the prompt again to send to it.",
-        },
+        _tag: "over",
+        why: line + " is not waiting for an answer now.",
       });
       yield* f.report(to, 1, "failed", "c4");
       const shown = yield* ada.question(fix);
-      expect(yield* look(ada)).toEqual({ _tag: "confirmationRequired", question: shown });
+      expect(yield* ada.look(fix)).toEqual({ _tag: "open", question: shown });
       const input = { _tag: "fix", data: { notes: "" } };
       // A look sends nothing, also with the very facts that an answer would have.
       const looked = yield* ada.arrives(to, input, { question: shown.id, look: true });
@@ -833,18 +827,18 @@ it.effect.prop(
       const { verdict } = yield* ada.arrives(to, input, { question: shown.id });
       expect(verdict).toMatchObject({ success: { _tag: "refused", reason: "invalid" } });
       expect(yield* f.rows).toEqual([]);
-      expect(yield* look(ada)).toEqual({ _tag: "confirmationRequired", question: shown });
+      expect(yield* ada.look(fix)).toEqual({ _tag: "open", question: shown });
       // An input that nobody asked about gets the same words.
-      expect(yield* look(ada, "@t7 end")).toMatchObject(over("@t7 end"));
+      expect(yield* ada.look("@t7 end")).toEqual(over("@t7 end"));
       expect((yield* noor.answer(fix, shown.id))._tag).toBe("accepted");
       if (draw.order) yield* f.quiet;
-      expect(yield* look(ada)).toMatchObject(over("@t7 fix"));
+      expect(yield* ada.look(fix)).toEqual(over("@t7 fix"));
       // Her answer goes in, and then she may still read the room and use nothing there.
       yield* f.quiet;
       yield* f.grant("person", "user", f.them, "Delete");
-      expect(yield* look(noor)).toMatchObject({
-        _tag: "refused",
-        fault: { explanation: "The accepting computer refused this request." },
+      expect(yield* noor.look(fix)).toEqual({
+        _tag: "over",
+        why: "The accepting computer refused this request.",
       });
       // No fact of the job is in the reason. A line that is no answer is left to the check of every line.
       for (const asked of [{ question: shown.id }, { look: true }])
@@ -965,7 +959,7 @@ it.effect.prop(
       yield* f.report(to, 1, "failed", "c5");
       expect(yield* ada.ask(fix)).toMatchObject({
         _tag: "refused",
-        fault: { explanation: "2 questions take @t7 fix." },
+        fault: { explanation: "2 questions take @t7 fix. Press Tab to choose one." },
       });
       const two = yield* run(fix);
       const choices = two.lines.filter((line) => line.startsWith(fix));
@@ -1012,6 +1006,15 @@ it.effect.prop(
       expect(yield* g.ada.answer(fix, asked.id)).toMatchObject({
         _tag: "refused",
         fault: { explanation: "@t7 is restarting. Nothing was sent." },
+      });
+      // Its question may wait again, so a prompt keeps it. One that ended is over.
+      expect(yield* g.ada.look(fix, asked.id)).toEqual({
+        _tag: "away",
+        why: "@t7 is restarting. Nothing was sent.",
+      });
+      expect(yield* ada.look(fix, shown.id)).toEqual({
+        _tag: "over",
+        why: "@t7 ended. Your notes weren't sent.",
       });
       for (const h of [f, g]) {
         expect(h.calls).toEqual([]);

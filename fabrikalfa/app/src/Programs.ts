@@ -45,5 +45,5 @@ export const programs: ProjectPrograms<ProjectPlace> = {
       Effect.map(({ budget }) => turnHosts(tickets, budget)),
       Effect.provide(NodeServices.layer),
     ),
-  agents: projectAgents(),
+  agents: projectAgents(tickets),
 };

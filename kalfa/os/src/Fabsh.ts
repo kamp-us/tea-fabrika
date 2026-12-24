@@ -1,9 +1,11 @@
 import {
+  answers,
   type checkPaths,
   type Fault,
   isName,
   type Line,
   LineHost,
+  type Looked,
   openPrompt,
   type Range,
   read as parse,
@@ -21,7 +23,7 @@ import {
   type ControlFailed,
   TreeRefused,
 } from "@kalfa/kernel";
-import type { EntryId, Transaction } from "@kalfa/ledger";
+import { EntryId, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Console, Effect, Equal, Match, Result, Schema } from "effect";
@@ -30,7 +32,7 @@ import { SecureRandom } from "effect/crypto";
 
 import { isProjects } from "./Access.ts";
 import { noDevice, noJob } from "./AgentWords.ts";
-import { say } from "./Answer.ts";
+import { plain, say } from "./Answer.ts";
 import { cannotFill } from "./Bindings.ts";
 import { loopBeside, type Reading } from "./BorrowedLines.ts";
 import type { Binding as JobBinding } from "./Confirmation.ts";
@@ -40,7 +42,7 @@ import { oversize } from "./MessageSize.ts";
 import { named } from "./Names.ts";
 import type { Inspection, mount, PackRefused } from "./Pack.ts";
 import type { PostClient } from "./Posts.ts";
-import { answered, chosen } from "./QuestionId.ts";
+import { chosen } from "./QuestionId.ts";
 import { Read, type reader } from "./Read.ts";
 import type { Query, Snapshot } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
@@ -157,9 +159,8 @@ export const Request = Schema.Struct({
   source: Schema.optionalKey(Schema.String),
   to: To,
   shared: Schema.optionalKey(Schema.Literal(true)),
-  /** The waiting question that a typed input answers, and whether it is only read again. */
+  /** The waiting question that a typed input answers. */
   question: Schema.optionalKey(Schema.NonEmptyString),
-  look: Schema.optionalKey(Schema.Literal(true)),
 });
 export type Request = typeof Request.Type;
 const Routed = Schema.Struct({
@@ -167,6 +168,7 @@ const Routed = Schema.Struct({
 });
 const isProcessName = Schema.is(Process.Name);
 const none = Effect.succeed(undefined);
+const offline = "Offline · nothing sent";
 const faultOf = (
   code: string,
   range: Range,
@@ -422,6 +424,11 @@ interface Admission {
     work: Work,
     read: (tx: Transaction, reading: Reading, where: Parameters<typeof loopBeside>[4]) => A,
   ) => Effect.Effect<A, SendFailed, SendDoor>;
+  /** Read the question that waits at a typed input. */
+  readonly waits: (
+    id: Program.DeliveryId,
+    request: Request,
+  ) => Effect.Effect<Looked, SendFailed, SendDoor>;
   readonly inspect?: (query: Query) => Effect.Effect<Snapshot, SendFailed, SendDoor>;
   readonly starts?: ReadStarts<SendDoor>;
   readonly open: Effect.Effect<void, SendFailed, SendDoor>;
@@ -700,7 +707,7 @@ export function fabsh(
                   _tag: "refused" as const,
                   fault: {
                     code: "offline",
-                    explanation: "Offline · nothing sent",
+                    explanation: offline,
                     range: { start: 0, end: 0 },
                     related: [],
                   },
@@ -779,25 +786,25 @@ export function fabsh(
         to,
         ...(shared ? { shared: true as const } : {}),
         ...(input && line.question ? { question: line.question } : {}),
-        ...(input && line.look ? { look: true as const } : {}),
       });
       if (!shared && options.confirm && (yield* options.confirm({ ...to })) === "required")
         return { _tag: "confirmationRequired" } as const;
       return { _tag: "dispatch", request } as const;
     });
+    // Jobs of a project room live on the project, so it looks up their names. This laptop's own history has none of them.
+    const joined = !!options.remote && !/^\/users\/[^/]+\/computers\//u.test(path);
     const prepare: LineHost["Service"]["prepare"] = (line, node) =>
       Effect.gen(function* () {
         if (node?._tag === "post") return refuse("invalid", node.range);
-        // Jobs of a project room live on the project, so it looks up their names. This laptop's own history has none of them.
-        const joined = !!options.remote && !/^\/users\/[^/]+\/computers\//u.test(path);
         if (line.question !== undefined && node?._tag === "input") {
           // The line answers the question it was shown with, so it is never an ordinary message.
-          const question = answered(line.question);
+          const { kind, question } = line;
           const restarts = options.remote?.restarts;
-          if (question._tag === "restart" && restarts?.lineOf(question.id) === line.source)
-            return yield* restarts.answer(question.id);
+          if (kind === "restart" && restarts && Schema.is(EntryId)(question))
+            if (answers({ kind, line: restarts.lineOf(question) }, parse(line.source, line.entry)))
+              return yield* restarts.answer(question);
           // The project takes no answer from a joined computer yet.
-          if (question._tag !== "script" || joined) return refuse("invalid", node.range);
+          if (kind !== "script" || joined) return refuse("invalid", node.range);
         }
         const large = yield* heavy(line.source, node?.range ?? { start: 0, end: 0 });
         if (large) return large;
@@ -1151,6 +1158,24 @@ export function fabsh(
           ),
         ),
       );
+    const look: LineHost["Service"]["look"] = (line, node) =>
+      Effect.gen(function* () {
+        // A joined computer cannot read a script's question yet.
+        if (joined) return { _tag: "away", why: plain } as const;
+        const plan = yield* prepare({ ...line, kind: "script" }, node);
+        if (plan._tag === "dispatch")
+          return yield* admission.waits(
+            line.id,
+            yield* Schema.decodeUnknownEffect(Request, strict)(plan.request),
+          );
+        if (plan._tag !== "refused") return { _tag: "away", why: offline } as const;
+        const { code, explanation: why } = plan.fault;
+        return { _tag: ["NoProcess", "denied"].includes(code) ? "over" : "away", why } as const;
+      }).pipe(
+        Effect.catchTag("SchemaError", Effect.orDie),
+        Effect.catch(() => Effect.succeed({ _tag: "away", why: offline } as const)),
+        Effect.provideContext(proof),
+      );
     const exportHistory = (format: "text" | "jsonl", includeMine = false) =>
       Effect.gen(function* () {
         if (!posts?.exportRoom || !pinned) return yield* new SendFailed({ reason: "unavailable" });
@@ -1161,6 +1186,7 @@ export function fabsh(
     const service = LineHost.of({
       prepare,
       post,
+      look,
       admit: (id, raw) => {
         if (options.remote && Schema.is(Schema.Struct({ routed: Schema.Json }))(raw))
           return options.remote.admit(id, raw.routed).pipe(
@@ -1248,7 +1274,8 @@ export function fabsh(
   const prompt = (room: string) => open(room, "prompt");
   const exec = (room: string, line: string) => {
     const [source = line, question] = chosen(line);
-    const input = question ? { source, question } : { source };
+    // Only a script's question can be answered here, so the project takes this id as one or refuses it.
+    const input = question ? { source, question, kind: "script" as const } : { source };
     return Effect.scoped(Effect.flatMap(open(room, "exec"), (p) => p.submit(input)));
   };
   const run = Command.make(

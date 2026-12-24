@@ -26,14 +26,14 @@ import {
   type SendFailed,
   verify,
 } from "./Send.ts";
-import { admission, inTime, type SendResult, told, unsent } from "./SendResult.ts";
+import { admission, inTime, type SendResult, told, type Unsent, unsent } from "./SendResult.ts";
 import { rows } from "./TreeLedger.ts";
 
 type Saved = ReturnType<typeof evidence>["saved"];
 type Id = typeof Process.Id.Type;
 
 /** What a sender hears: how the message ended, or in words of its own why it went nowhere. */
-type Told = { readonly outcome: SendResult } | { readonly text: string };
+type Told = { readonly outcome: SendResult } | Unsent;
 
 interface Sent {
   readonly key: EntryId;
@@ -116,9 +116,9 @@ export const ownOutcomes = Effect.fnUntraced(
               const refused = decision._tag === "refused";
               if (refused) {
                 // It never reached a job, so nothing can change what is told of it.
-                const text = unsent(tx, record.saved);
-                if (!text) continue;
-                sent.outcome = { text };
+                const why = unsent(tx, record.saved);
+                if (!why) continue;
+                sent.outcome = why;
               } else state.byKey.set(row.id, sent);
               for (const reader of refused ? senders : [requester]) {
                 const sender = senderOf(project, reader);
@@ -202,9 +202,9 @@ export const ownOutcomes = Effect.fnUntraced(
         yield* verify(record);
         const result = record.message === undefined ? undefined : resultOf?.(entry, record.message);
         const end = told(entry.id, result, take, refusal);
-        const text =
+        const words =
           end?._tag === "refused" || end?._tag === "untouched" ? why[end._tag] : undefined;
-        const outcome = text ? { text } : end && { outcome: end };
+        const outcome = words ?? (end && { outcome: end });
         if (outcome) found.set(sent, outcome);
         if (sent.round !== round) continue;
         if (!outcome) {
