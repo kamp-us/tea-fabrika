@@ -10,7 +10,7 @@ import { standingOf } from "./Bindings.ts";
 import { Row, stream } from "./DeliveryLedger.ts";
 import type { Choice, Outside } from "./Job.ts";
 import { kept } from "./Kept.ts";
-import { mayMerge, states } from "./QueueLines.ts";
+import { states } from "./QueueLines.ts";
 import { strict } from "./TreeLedger.ts";
 
 type Reads = Pick<Transaction, "read" | "head" | "get">;
@@ -85,8 +85,10 @@ function take(one: History, row: Row, { revision, position }: Entry) {
     one.open.add(row.try);
     one.unknown ??= revision;
   } else if (row._tag === "answered") {
+    // Any other refusal leaves no trace at the host, so an earlier try that is still on its way is judged anew when it arrives.
+    const isKept = row.said === "QueueEntry" || row.said === "EntryWithdrawn";
     for (const nth of one.open)
-      if (nth === row.try || (row.earlier && nth < row.try)) one.open.delete(nth);
+      if (nth === row.try || (row.earlier && isKept && nth < row.try)) one.open.delete(nth);
     if (row.said === "QueueEntry") {
       one.queued ??= revision;
       delete one.follows;
@@ -145,48 +147,63 @@ const queueOf = (tx: Reads, prefix?: Prefix) =>
     }
   });
 
-/** Where an entry stands, and the row that says so. */
-type Standing = Pick<Fact, "state" | "merged" | "account"> & { readonly at: Revision };
-/**
- * Where an entry stands that no row speaks of, such as one whose request was refused: that says nothing of what became of the change. An end comes
- * from a last row alone, which a reading of the host backs, so this type has none.
- */
-interface Untold {
+/** Where an entry stands that may still merge, and the row that showed it. No end is in this type, so no end can be a default. */
+interface Waiting {
   readonly state: Exclude<Fact["state"], "over" | "withdrawn" | "merged">;
-  readonly at: string | undefined;
+  readonly at: Revision | string | undefined;
 }
-const isOver = ({ state }: Standing) => !mayMerge(state);
-/**
- * The one further on. Of two alike that may still merge the last sighting, so that it can be told which of two entries was seen last. Each
- * delivery saves a sighting once, so a look that adds nothing changes nothing. Of two ends the first, so that what was said stays.
- */
+/** How an entry ended, and the last row that it rests on. There is no end without one. */
+type Ended =
+  | { readonly state: "merged"; readonly merged: CommitId; readonly by: Saved<"landed"> }
+  | {
+      readonly state: "over" | "withdrawn";
+      readonly account?: string | null;
+      readonly by: Saved<"left">;
+    };
+/** The one further on. Of two alike the last sighting, so that it can be told which of two entries was seen last. */
 const furthest = Order.combine(
-  Order.mapInput(Order.Number, ({ state }: Standing) => -states.indexOf(state)),
-  Order.mapInput(Order.Number, (one: Standing) => (isOver(one) ? one.at : -one.at)),
+  Order.mapInput(Order.Number, ({ state }: Waiting) => -states.indexOf(state)),
+  Order.mapInput(Order.Number, ({ at }: Waiting) => -Number(at)),
 );
 
-/** What one delivery's own rows say of an entry. Nothing: they do not say that it is at the host. */
-function standing(one: History, entry: string, { owed, ended }: Queue): Standing | undefined {
-  const { landed, left, leaving, queued, saw, unknown } = one;
-  if (landed) return { state: "merged", merged: landed.merged, at: landed.revision };
+/** What an open delivery's own rows say of an entry. Nothing: they do not say that it is at the host. */
+function waiting(one: History, entry: string, owed: Queue["owed"]): Waiting | undefined {
+  const { left, leaving, queued, saw, unknown } = one;
   const isOwn = entry === one.own;
-  // Its own entry is out by then. Of one that it only followed, the end of a job that goes on says nothing. Once the job is over, the
-  // last row waits until nothing of this commit is in the queue.
-  if (left && (isOwn || left.position > (ended.get(one.at.id) ?? Infinity))) {
-    const end = leaving?.end;
-    if (end?._tag === "withdrawn")
-      return { state: "withdrawn", account: end.account, at: left.revision };
-    const isOut = end?._tag === "stopped" || (end?._tag !== "over" && isOwn);
-    return { state: isOut ? "withdrawn" : "over", at: left.revision };
-  }
-  // Every request it sent was refused.
-  if (isOwn && !queued && !unknown) return;
+  // Every request it sent was refused. That says nothing of what became of the change.
+  if (left || (isOwn && !queued && !unknown)) return;
   // The row that showed the entry, also once it is on its way out: it tells which of two was seen last.
   const waits = isOwn ? queued : saw.get(entry);
   const at = waits ?? unknown;
   if (at === undefined) return;
   if (owed.has(entry) || leaving?.out.includes(entry)) return { state: "withdrawing", at };
   return { state: waits === undefined ? "unknown" : "queued", at };
+}
+
+const earliest = <T extends { readonly revision: Revision }>(all: readonly T[]) =>
+  all.toSorted((a, b) => a.revision - b.revision)[0];
+/**
+ * How an entry ended: the one place that says so. A verified merge of its commit ends it, whoever saved it. Else only the last rows of `followers`
+ * do, once each of them has one: such a row speaks for its own delivery, and another one can still follow a newer entry.
+ */
+function endOf(
+  entry: string,
+  known: readonly History[],
+  followers: readonly History[],
+): Ended | undefined {
+  const merge = earliest(known.flatMap(({ landed }) => landed ?? []));
+  if (merge) return { state: "merged", merged: merge.merged, by: merge };
+  if (followers.some(({ left }) => !left)) return;
+  const last = earliest(
+    followers.flatMap(({ left, leaving, own }) =>
+      left ? [{ by: left, end: leaving?.end, own, revision: left.revision }] : [],
+    ),
+  );
+  if (!last) return;
+  const { by, end, own } = last;
+  if (end?._tag === "withdrawn") return { state: "withdrawn", account: end.account, by };
+  const isOut = end?._tag === "stopped" || (end?._tag !== "over" && own === entry);
+  return { state: isOut ? "withdrawn" : "over", by };
 }
 
 /** The entries of a delivery that may still merge: its own unless the host refused it, and the one that it follows. */
@@ -222,24 +239,35 @@ export function queueFacts(tx: Reads, prefix?: Prefix) {
       const saved = Result.getOrThrow(ProcessLedger.registration(tx, maker.name, maker.id));
       return standingOf(saved, maker.id) !== "gone";
     };
+    /** Whether a person ended its job before it had a last row. From then on only a round saves one. */
+    const isLate = ({ left, at }: History) =>
+      !left || left.position > (ended.get(at.id) ?? Infinity);
     const facts = (entry: string, before?: Fact): readonly Fact[] => {
       const followers = mine.filter(({ one }) => one.own === entry || one.saw.has(entry));
       const [first] = followers;
       if (!first?.one.change || !first.one.commit) return [];
       const maker = makers.get(entry);
       const known = [...new Set([...followers.map(({ one }) => one), ...(maker ? [maker] : [])])];
-      const [now] = known
-        .flatMap((one) => Option.toArray(Option.fromUndefinedOr(standing(one, entry, queue))))
+      // Once a person ended these jobs, what ends a line is what the rounds saved for them since. Before that it is out once its own delivery is.
+      const end = endOf(
+        entry,
+        known,
+        followers.flatMap(({ one }) => ((asked ? isLate(one) : one.own === entry) ? [one] : [])),
+      );
+      if (!asked && end) return [];
+      const [seen] = known
+        .flatMap((one) => Option.toArray(Option.fromUndefinedOr(waiting(one, entry, owed))))
         .sort(furthest);
-      if (!asked && (!now || isOver(now))) return [];
-      const untold: Untold = { state: "unknown", at: before?.revision };
-      const { at, ...rest } = now ?? untold;
+      const now: Waiting = seen ?? { state: "unknown", at: before?.revision };
+      // Its maker says that it is out, and nobody read yet what waits in its place.
+      const { at, ...waits } = maker?.left ? { ...now, state: "unknown" as const } : now;
+      const { by, ...rest } = end ?? { ...waits, by: { revision: at } };
       // What a stop did not name, it left there.
       const theirs = asked ? (before ? before.theirs : !owed.has(entry)) : isTheirs(entry);
       const fact = {
         _tag: "queue",
         id: entry,
-        revision: String(at),
+        revision: String(by.revision),
         change: String(first.one.change),
         head: first.one.commit,
         ...rest,
@@ -251,8 +279,6 @@ export function queueFacts(tx: Reads, prefix?: Prefix) {
       const before = new Map(
         asked.flatMap((fact) => (fact._tag === "queue" ? [[fact.id, fact] as const] : [])),
       );
-      const isLate = ({ left, at }: History) =>
-        !left || left.position > (ended.get(at.id) ?? Infinity);
       const more = mine
         .filter(
           ({ one }) => isLate(one) && [one.own, ...one.saw.keys()].some((e) => e && before.has(e)),

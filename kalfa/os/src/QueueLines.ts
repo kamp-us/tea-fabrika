@@ -6,7 +6,7 @@ type Action = "stop" | "kill";
 
 /** An entry only moves on in this list. The last three are its end: from there it can no longer merge. */
 export const states = ["unknown", "queued", "withdrawing", "over", "withdrawn", "merged"] as const;
-export const mayMerge = (state: Fact["state"]) => states.indexOf(state) < 3;
+const mayMerge = (state: Fact["state"]) => states.indexOf(state) < 3;
 
 const short = (commit: string) => commit.slice(0, 7);
 const may = "It may still merge.";
