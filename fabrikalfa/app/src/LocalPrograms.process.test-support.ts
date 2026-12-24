@@ -16,7 +16,7 @@ import { Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
-import { Program } from "@kalfa/program";
+import { Process, Program } from "@kalfa/program";
 import { Cause, Context, Effect, Layer, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
@@ -29,6 +29,7 @@ import {
   project,
   publicationsOf,
   put,
+  read,
   Target,
 } from "./CI.test-support.ts";
 import { Place } from "./LocalHosts.ts";
@@ -38,9 +39,20 @@ import { handsOn } from "./Runner.test-support.ts";
 
 /**
  * What this process does: ask for a change to land, ask for a red one, or only come back after it was killed. `checked` only saves a checked
- * edit, and `publish` comes back after that and asks for it to be published.
+ * edit, and `publish` comes back after that and asks for it to be published. `stop` asks for a change to land and then types a `stop` of that job.
+ * It stands still once the stop is saved, and with `stop, one round` it goes on until its first round over the ended jobs has saved how the
+ * delivery ends. `ended` comes back after either: nobody types anything, and it only waits for the end and reads what is said of the job.
  */
-export const Mode = Schema.Literals(["green", "red", "back", "checked", "publish"]);
+export const Mode = Schema.Literals([
+  "green",
+  "red",
+  "back",
+  "checked",
+  "publish",
+  "stop",
+  "stop, one round",
+  "ended",
+]);
 export const Seen = Schema.fromJsonString(
   Schema.Struct({
     built: Schema.Json,
@@ -51,6 +63,10 @@ export const Seen = Schema.fromJsonString(
     /** The names of the programs it installed, and of those that have a version. */
     programs: Schema.Array(Schema.String),
     versions: Schema.Array(Schema.String),
+    /** What is saved of every delivery: the type of each row, in order. */
+    rows: Schema.optionalKey(Schema.Array(Schema.String)),
+    /** What a person reads of the change: in the question before the stop, or of the job that was stopped. */
+    says: Schema.optionalKey(Schema.Array(Schema.String)),
     /** What became of the line that `ci` alone may say. */
     forged: Schema.optionalKey(Schema.String),
   }),
@@ -81,6 +97,16 @@ const reviewed = assemble("fabrika", [
   },
 ]);
 const saved = Schema.fromJsonString(Target);
+/** The `stop` that a person says yes to. Whoever asks it again reads what is left of the job. */
+const stopOf = ({ name, id }: Pick<typeof Target.Type, "name" | "id">) =>
+  ({
+    _tag: "job",
+    name: Process.Name.make("merger"),
+    to: { name, id, computer: at, room: "public" },
+    local: Program.DeliveryId.make("stop-merger"),
+    action: "stop",
+    choice: { _tag: "fresh" },
+  }) as const;
 /** What the process that publishes an edit must know of the one that saved it. */
 const Ready = Schema.fromJsonString(
   Schema.Struct({ writer: Target, commits: Schema.Array(CommitId) }),
@@ -99,7 +125,7 @@ const run = Effect.fnUntraced(function* (
   const { caller, alternate, device } = yield* mounted(
     file,
     pack,
-    mode !== "back" && mode !== "publish",
+    mode !== "back" && mode !== "publish" && mode !== "ended",
   );
   const { repository } = place;
   const tree = Tree.layer({ project, computer: at, senders: [caller] }).pipe(
@@ -120,12 +146,15 @@ const run = Effect.fnUntraced(function* (
   ] as const;
   let host: Node.RootedHost | undefined;
   let ports: string[] = [];
+  let isStill = false;
   const options = { file, computer, senders: [caller] } as const;
   const keeping =
     <A, E, R>(services: (host: Node.PayingHost) => Effect.Effect<Context.Context<A>, E, R>) =>
     (opened: Node.PayingHost) => {
       host = opened;
-      return Effect.tap(services(opened), (given) =>
+      // The time between the saved stop and the next round is short, and this process is to die in it.
+      const settleEnded = Effect.suspend(() => (isStill ? Effect.never : opened.settleEnded));
+      return Effect.tap(services({ ...opened, settleEnded }), (given) =>
         Effect.sync(() => {
           ports = [...given.mapUnsafe.keys()].toSorted();
         }),
@@ -192,6 +221,25 @@ const run = Effect.fnUntraced(function* (
     );
     return yield* Effect.never;
   });
+  const rows = Effect.map(read(held, "os/deliveries"), (all) => all.map(({ type }) => type));
+  const rowsWith = (...last: readonly string[]) =>
+    rows.pipe(
+      Effect.tap(() => Effect.sleep("10 millis")),
+      Effect.repeat({ until: (all) => last.includes(all.at(-1) ?? "") }),
+      Effect.timeoutOrElse({
+        duration: "30 seconds",
+        orElse: () => Effect.flatMap(rows, (all) => Effect.die(all.join())),
+      }),
+    );
+  const aboutChange = (lines: readonly string[] = []) =>
+    lines.filter((text) => /change \d|take it out/iu.test(text));
+  if (mode === "ended") {
+    const all = yield* rowsWith("left", "landed");
+    const target = Schema.decodeUnknownSync(saved)(readFileSync(inside("target"), "utf8"));
+    const reply = yield* runner.control("stop @merger --yes", "prompt", stopOf(target));
+    const says = aboutChange("risks" in reply ? reply.risks : []);
+    return yield* tell({ built: null, events: null, shown: reply._tag, rows: all, says });
+  }
   if (mode === "back") {
     const target = Schema.decodeUnknownSync(saved)(readFileSync(inside("target"), "utf8"));
     yield* eventsOf("deliver", target);
@@ -248,6 +296,20 @@ const run = Effect.fnUntraced(function* (
   const shown = yield* shows(target, (text) =>
     text.includes(mode === "red" ? '"checks"' : '"queued"'),
   );
+  if (mode === "stop" || mode === "stop, one round") {
+    put(inside("queued"), commit);
+    yield* Effect.repeat(Effect.sleep("20 millis"), { until: () => existsSync(inside("stop")) });
+    const question = yield* lander.type("stop @merger");
+    if (question._tag !== "confirmationRequired") return yield* Effect.die(question);
+    isStill = mode === "stop";
+    const { _tag } = yield* runner.control("stop @merger --yes", "prompt", stopOf(target));
+    if (_tag !== "ending" && _tag !== "ended") return yield* Effect.die(_tag);
+    const all = yield* isStill ? rows : rowsWith("leaving");
+    const says = aboutChange(question.question?.details);
+    return yield* tell({ built, events: null, shown: _tag, rows: all, says } as Parameters<
+      typeof tell
+    >[0]);
+  }
   let forged: string | undefined;
   if (mode === "red") {
     const about = { commit };

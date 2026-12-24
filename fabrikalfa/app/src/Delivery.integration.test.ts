@@ -42,7 +42,7 @@ const workflow = ".github/workflows/check.yaml";
 const settings = "fabrikalfa/app/.fabrikalfa/fabrikalfa.toml";
 
 /** One project file and one local host over memory Git. The host stays while runners come and go. */
-const scene = Effect.fnUntraced(function* (others: readonly File[] = []) {
+const scene = Effect.fnUntraced(function* (others: readonly File[] = [], every = poll) {
   const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
   const seeded = yield* Git.tree(
     Git.empty,
@@ -80,7 +80,7 @@ const scene = Effect.fnUntraced(function* (others: readonly File[] = []) {
   );
   yield* host.setRule(".github/**");
   const pack = yield* packWith(others);
-  const installation = yield* prepare(dir + "/project.db", pack, true, poll, host.hosts);
+  const installation = yield* prepare(dir + "/project.db", pack, true, every, host.hosts);
   return {
     ...installation,
     ...host,
@@ -773,6 +773,39 @@ it.effect.prop(
       }),
     ),
   depth,
+);
+
+// Plants: wait one poll before the first round; let a defect end the loop; fork it past the runner's scope; start it from a question.
+it.effect(
+  "DW4 scenario: the rounds over the ended jobs start by themselves as the project opens, the first at once, go on after one that breaks, and stop with the project",
+  () =>
+    live(
+      Effect.gen(function* () {
+        for (const every of [poll, Duration.hours(1)]) {
+          const f = yield* scene([], every);
+          let rounds = 0;
+          const upTo = (count: number) =>
+            Effect.repeat(Effect.sleep("5 millis"), { until: () => rounds >= count }).pipe(
+              Effect.timeoutOrElse({
+                duration: "8 seconds",
+                orElse: () => Effect.die(`${rounds} of ${count} rounds came`),
+              }),
+            );
+          yield* Effect.gen(function* () {
+            const app = yield* f.open("caller", {
+              settling: (round) =>
+                Effect.suspend(() => (++rounds === 2 ? Effect.die("broken") : round)),
+            });
+            yield* upTo(every === poll ? 5 : 1);
+            expect(app.questions).toEqual([]);
+          }).pipe(Effect.scoped);
+          const last = rounds;
+          yield* Effect.sleep(Duration.times(poll, 8));
+          expect(rounds).toBe(last);
+          if (every !== poll) expect(rounds).toBe(1);
+        }
+      }),
+    ),
 );
 
 const hidden = /QueueHosts|QueueWriter|RefRules|Reviews|codehost|Repository/u;

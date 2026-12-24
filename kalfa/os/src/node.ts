@@ -28,6 +28,7 @@ import { acquire, Computer, owner } from "./Computer.ts";
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
 import { Deliveries } from "./Deliveries.ts";
+import { settleEnded } from "./DeliveryEnds.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import { installFiles, type Local } from "./Files.ts";
 import { projectHost } from "./Gateway.ts";
@@ -51,6 +52,7 @@ import { connection } from "./ProjectConnection.ts";
 import { access, type ConnectionFailed } from "./ProjectFile.ts";
 import { projectService } from "./ProjectTLS.ts";
 import { Publications } from "./Publications.ts";
+import type { QueueHosts } from "./QueueHosts.ts";
 import { shared } from "./RoomFlow.ts";
 import { routing } from "./Routing.ts";
 import type { Binding, Call } from "./RoutingLedger.ts";
@@ -361,6 +363,11 @@ export interface QueueingHost extends PublishingHost {
    * request. As with `publish`, access is checked where a try is saved, and only `bind` may deliver what a look found.
    */
   readonly queue: ReturnType<typeof queuer>;
+  /**
+   * One round over the deliveries whose jobs are over: what a stop owes is taken out of the queue, and what became of every other is saved. It asks
+   * nobody and never fails: what cannot be settled now waits for the next round. Run it as the project opens, and again and again.
+   */
+  readonly settleEnded: Effect.Effect<void, never, QueueHosts>;
 }
 /** The same host, which can also decide and count paid turns. */
 export interface PayingHost extends QueueingHost {
@@ -656,6 +663,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     wake,
     publish: publisher(runner, computer),
     queue: queuer(runner, computer, limited.messageBytes),
+    settleEnded: Effect.provideService(settleEnded, Ledger, runner),
     turns: payments(
       runner,
       computer,

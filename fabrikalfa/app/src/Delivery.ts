@@ -100,6 +100,13 @@ export const installDelivery = Effect.fn("fabrikalfa.delivery.install")(function
         Effect.forkIn(scope),
       );
     });
+    // The jobs that are over ask nothing any more, also those that ended before this project last closed.
+    yield* host.settleEnded.pipe(
+      Effect.provideService(QueueHosts, hosts),
+      Effect.catchDefect(() => Effect.logWarning("deliveries pending", "defect")),
+      Effect.repeat(Schedule.spaced(poll)),
+      Effect.forkIn(scope),
+    );
     return Context.make(deliver.Follow, { contract: deliver.follow, call });
   });
   return { program, version, services };
