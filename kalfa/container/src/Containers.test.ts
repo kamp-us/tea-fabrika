@@ -798,47 +798,6 @@ it.effect(
     }),
 );
 
-// Plants: leave out the look for the labels; take a failed stop, or a container that still runs, for a stop; make what is missing.
-it.effect(
-  "C5 stop ends what runs in the one container of its name, and makes, starts and removes nothing",
-  () =>
-    Effect.gen(function* () {
-      const w = world();
-      const [s, other] = [spec(), spec()];
-      const containers = yield* w.make();
-      yield* containers.stop(s);
-      expect(w.steps(), "nothing has the name").toEqual(["list container"]);
-      for (const one of [s, other]) {
-        yield* containers.make(one);
-        w.restart(one.name);
-      }
-      const before = KINDS.map((kind) => [...w.things[kind].values()].map(({ id }) => id));
-      // Of another image too: whatever is in the settings now, the container that is there is the one to stop.
-      for (const now of [s, { ...s, image: `test/agent:2@${OTHER}`, memory: "3G" }]) {
-        w.restart(s.name);
-        w.calls.length = 0;
-        yield* containers.stop(now);
-        expect(w.steps()).toEqual(["list container", "stop", "inspect stopped"]);
-        expect(w.calls[1]!.args).toEqual(["stop", s.name]);
-        expect(w.things.container.get(s.name)?.running).toBe(false);
-        expect(w.things.container.get(other.name)?.running).toBe(true);
-      }
-      expect(KINDS.map((kind) => [...w.things[kind].values()].map(({ id }) => id))).toEqual(before);
-      // A stop that did not work is no stop, whatever the tool says of it.
-      for (const reply of [{ code: 1 }, { code: 0 }, "hang"] as const) {
-        w.restart(s.name);
-        w.breakAt((step) => (step === "stop" ? reply : undefined));
-        expect((yield* inTime(refusal(containers.stop(s)))).reason).toBe("failed");
-        expect(w.children()).toBe(0);
-      }
-      w.breakAt(undefined);
-      w.calls.length = 0;
-      const foreign = { ...other, labels: { ...other.labels, "test.owner": "somebody" } };
-      expect((yield* refusal(containers.stop(foreign))).reason).toBe("foreign");
-      expect(w.steps()).toEqual(["list container"]);
-    }),
-);
-
 const OTHER = `sha256:${"cd".repeat(32)}`;
 /** What `image inspect` finds when a removal asks for today's image, and whether that is the image. */
 const IMAGES: ReadonlyArray<

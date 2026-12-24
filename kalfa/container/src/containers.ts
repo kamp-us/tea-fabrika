@@ -165,13 +165,12 @@ export const makeWith = (
     const inspect = (name: string) =>
       ran(["inspect", name]).pipe(Effect.flatMap(Answers.container));
 
-    const stopped = Effect.fnUntraced(function* (name: string) {
-      const one = yield* inspect(name);
-      return one.state === "stopped" ? one : yield* no("failed", "did not stop");
-    });
     /** Whether a stopped container was made from the approved image. The name can move between our look and `create`. */
-    const right = ({ name, image }: Spec) =>
-      Effect.map(stopped(name), (made) => image.endsWith(`@${made.image}`));
+    const right = Effect.fnUntraced(function* ({ name, image }: Spec) {
+      const made = yield* inspect(name);
+      if (made.state !== "stopped") return yield* no("failed", "did not stop");
+      return image.endsWith(`@${made.image}`);
+    });
     const renew = Effect.fnUntraced(function* (spec: Spec) {
       yield* prepare(spec, { newContainer: true });
       if (!(yield* right(spec))) return yield* no("image", "the container got another image");
@@ -300,15 +299,6 @@ export const makeWith = (
           stop: Effect.andThen(right, job.stop),
         };
       },
-      stop: Effect.fn("container.stop")(function* (input) {
-        const spec = yield* checked(input);
-        const { name } = spec;
-        yield* Effect.gen(function* () {
-          if (!(yield* look("container", spec))) return;
-          yield* ran(["stop", name]);
-          yield* stopped(name);
-        }).pipe(Semaphore.withPermit(lock(name)));
-      }),
       remove: Effect.fn("container.remove")(function* (input) {
         const spec = yield* checked(input);
         const { name } = spec;

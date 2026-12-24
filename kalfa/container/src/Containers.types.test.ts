@@ -14,7 +14,7 @@ it("type: C1 only open and keep give a guest, and only a guest starts a program"
     "gone" | "unsure"
   >();
   expectTypeOf<keyof Containers>().toEqualTypeOf<
-    "find" | "stop" | "keep" | "kept" | "make" | "open" | "remove"
+    "find" | "keep" | "kept" | "make" | "open" | "remove"
   >();
   expectTypeOf<keyof typeof Container>().toEqualTypeOf<
     "HOME" | "Job" | "JobState" | "make" | "Refused" | "Spec" | "Start"

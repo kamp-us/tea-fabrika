@@ -244,7 +244,6 @@ const computer = (
         there = false;
         return Effect.succeed("gone" as const);
       }),
-    stop: () => Effect.die("nobody stops a container"),
     keep: () => Effect.die("nobody keeps a container"),
     kept: () => {
       throw new Error("nobody keeps a container");

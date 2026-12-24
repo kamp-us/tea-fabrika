@@ -140,7 +140,6 @@ const machine = (
         Effect.sync(() => made.set(spec.name, spec)),
       ),
     open: () => Effect.die("the runner keeps its containers"),
-    stop: () => Effect.die("the runner stops the job, not its container"),
     keep: (spec, ready) =>
       Effect.gen(function* () {
         yield* note("keep", spec.name);

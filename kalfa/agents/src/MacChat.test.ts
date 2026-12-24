@@ -6,7 +6,8 @@ import { inspect } from "node:util";
 
 import { expect, it } from "@effect/vitest";
 import { type Guest, Refused } from "@kalfa/container";
-import { Effect, Redacted, Schema } from "effect";
+import { Deferred, Effect, Fiber, Redacted, Schema } from "effect";
+import { TestClock } from "effect/testing";
 
 import {
   ASKER,
@@ -23,11 +24,12 @@ import { answered, chat, line, refused, type World } from "./ChatWorld.test-supp
 import { scripted } from "./Claude.test-support.ts";
 import { image, newer } from "./Containers.test-support.ts";
 import { check } from "./internal/chat.ts";
-import { fixture, type Install } from "./Mac.test-support.ts";
+import { fixture, type Install, said } from "./Mac.test-support.ts";
 import * as Mac from "./mac.ts";
 import { minute } from "./MacApart.test-support.ts";
 import { options } from "./Peer.test-support.ts";
 import { inputs, services } from "./Program.test-support.ts";
+import { rest } from "./ProgramTurnStart.test-support.ts";
 
 const REVIEWED = REVIEW.split("@")[1]!;
 const Ways = Object.entries(ways);
@@ -59,6 +61,7 @@ for (const [way, make] of Ways) {
         const { reference, opens } = yield* refused(f, ASKER);
         expect(opens).toBe(0);
         expect(f.box.calls).toEqual([]);
+        expect(f.box.cli.commands, "a home that was never made").toEqual([]);
         expect(inspect(f.errors, { depth: null })).toContain("NotForChat");
         // As the line says: with the right image in the settings of the next life, the same question goes on by itself.
         select(f, REVIEW);
@@ -379,6 +382,8 @@ for (const [way, make] of Ways)
               : (["open", "read", "stop"] as const)
             ).map((what) => ({ what, name })),
           );
+          const { list, stop } = OWN(name);
+          expect(f.box.cli.commands).toEqual(what === "another image" ? [list, stop, list] : []);
           expect(f.started, "the two first starts alone").toHaveLength(2);
           expect([name, other.home.name].map(f.box.running)).toEqual([false, true]);
           expect(f.box.files(name)?.size, "its files stay").toBeGreaterThan(0);
@@ -389,38 +394,125 @@ for (const [way, make] of Ways)
       runs,
     );
 
-// Plants: refuse as if the stop had worked; go on to the start after a failed stop.
+const OWN = (name: string) => ({
+  list: ["list", "--all", "--format", "json"],
+  stop: ["stop", name],
+});
+/** What can keep the stop from being seen to work. */
+const TROUBLE = {
+  "the service is down": (cli) => {
+    cli.up = false;
+  },
+  "there is no tool": (cli) => {
+    cli.fault = () => "cannot start";
+  },
+  "the list fails": (cli) => {
+    cli.fault = ([first]) => (first === "list" ? { code: 1 } : undefined);
+  },
+  "the list has another shape": (cli) => {
+    cli.fault = ([first]) => (first === "list" ? { code: 0, out: '[{"id":1}]' } : undefined);
+  },
+  "the list hangs": (cli) => {
+    cli.fault = ([first]) => (first === "list" ? "hang" : undefined);
+  },
+  "the stop fails": (cli) => {
+    cli.fault = ([first]) => (first === "stop" ? { code: 1 } : undefined);
+  },
+  "the stop hangs": (cli) => {
+    cli.fault = ([first]) => (first === "stop" ? "hang" : undefined);
+  },
+  "the tool says it stopped, and it runs on": (cli) => {
+    cli.fault = ([first]) => (first === "stop" ? { code: 0 } : undefined);
+  },
+  "its name is somebody else's": (cli) => {
+    cli.labels = { "kalfa.session": "another", "kalfa.project": "another" };
+  },
+} as const satisfies Record<string, (cli: World["box"]["cli"]) => void>;
+
+// Plants: take a stop that was not seen for one that worked; start the service; ask the container package, which starts it; no limit of time; no look at the labels.
 it.effect.prop(
-  "P3 a stop that fails before a refusal is a refusal too: nothing starts, and it is tried again after a minute",
+  "P3 a stop that nobody saw work is a refusal that says so, in bounded time: nothing starts, no service either, and it is tried again",
+  { ...inputs, what: Schema.Literals(Object.keys(TROUBLE) as (keyof typeof TROUBLE)[]) },
+  ({ what, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* chat(draw);
+      const reference = yield* f.send();
+      yield* answered(f, reference);
+      const { name } = f.job.home;
+      const { cli } = f.box;
+      select(f, newer);
+      TROUBLE[what](cli);
+      const now = yield* f.life();
+      yield* now.moved;
+      const calls = f.box.calls.length;
+      const again = Effect.exit(now.host.reopen(f.origin, reference));
+      const first = yield* Effect.forkChild(again);
+      yield* rest;
+      yield* TestClock.adjust("31 seconds");
+      yield* rest;
+      expect(first.pollUnsafe(), "within 31 seconds").toBeDefined();
+      expect((yield* Fiber.join(first))._tag).toBe("Failure");
+      expect(f.refusals).toEqual([ASKER]);
+      const errors = () => inspect(f.errors, { depth: null });
+      expect(errors()).toContain("NotStopped");
+      expect(f.box.running(name)).toBe(true);
+      const { list, stop } = OWN(name);
+      const allowed =
+        what.startsWith("its name") || what.startsWith("the list") ? [list] : [list, stop];
+      for (const command of cli.commands) expect(allowed).toContainEqual(command);
+      expect(cli.commands.length).toBeGreaterThan(0);
+      expect(cli.up).toBe(what !== "the service is down");
+      expect(f.box.calls, "the container package is not asked").toHaveLength(calls);
+      // Within the minute it fails the same way, and the tool is left alone. After it the stop is tried again.
+      const asked = cli.commands.length;
+      f.errors.length = 0;
+      Object.assign(cli, { up: true, fault: undefined, labels: undefined });
+      expect((yield* again)._tag).toBe("Failure");
+      expect(cli.commands).toHaveLength(asked);
+      expect(errors()).toContain("NotStopped");
+      yield* minute;
+      f.errors.length = 0;
+      expect((yield* again)._tag).toBe("Failure");
+      expect(errors()).toContain("NotForChat");
+      expect(f.box.running(name)).toBe(false);
+      expect(f.started).toHaveLength(1);
+      expect(f.box.count("open")).toBe(1);
+    }).pipe(Effect.provide(services)),
+  { arbitrary: { runs: 40 } },
+);
+
+// Plant: stop without the home's lock.
+it.effect.prop(
+  "P3 the stop waits until nobody else works in this home, and then finds nothing left to stop",
   inputs,
   (draw) =>
     Effect.gen(function* () {
       const f = yield* chat(draw);
       const reference = yield* f.send();
       yield* answered(f, reference);
-      const { name } = f.job.home;
       select(f, newer);
-      let fails = true;
-      f.parts.at = (moment) =>
-        fails && moment === "before stop"
-          ? Effect.fail(new Refused({ reason: "failed", detail: "no answer" }))
-          : Effect.void;
       const now = yield* f.life();
       yield* now.moved;
-      const again = Effect.exit(now.host.reopen(f.origin, reference));
-      expect((yield* again)._tag).toBe("Failure");
-      expect(f.refusals).toEqual([FAILED]);
-      expect(f.box.running(name)).toBe(true);
-      // Within the minute it fails the same way, and the tool is left alone. After it the stop is tried again.
-      fails = false;
-      expect((yield* again)._tag).toBe("Failure");
-      expect(f.box.running(name)).toBe(true);
-      yield* minute;
-      expect((yield* again)._tag).toBe("Failure");
-      expect(f.refusals.at(-1)).toBe(ASKER);
-      expect(f.box.running(name)).toBe(false);
+      const [inside, go] = [yield* Deferred.make<void>(), yield* Deferred.make<void>()];
+      f.parts.at = (moment) =>
+        moment === "after open"
+          ? Effect.andThen(Deferred.succeed(inside, undefined), Deferred.await(go))
+          : Effect.void;
+      const home = yield* now.host.home(f.origin);
+      const reading = yield* Effect.forkChild(said(home, "names"));
+      yield* Deferred.await(inside);
+      const again = yield* Effect.forkChild(Effect.exit(now.host.reopen(f.origin, reference)));
+      yield* rest;
+      yield* TestClock.adjust("5 seconds");
+      yield* rest;
+      expect(f.box.cli.commands).toEqual([]);
+      expect(f.refusals).toEqual([]);
+      yield* Deferred.succeed(go, undefined);
+      yield* Fiber.join(reading);
+      expect((yield* Fiber.join(again))._tag).toBe("Failure");
+      expect(f.refusals).toEqual([ASKER]);
+      expect(f.box.cli.commands).toEqual([OWN(f.job.home.name).list]);
       expect(f.started).toHaveLength(1);
-      expect(f.box.count("open")).toBe(1);
     }).pipe(Effect.provide(services)),
   runs,
 );

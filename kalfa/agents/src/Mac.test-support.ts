@@ -36,7 +36,6 @@ import { until } from "./ProgramTurn.test-support.ts";
 import { client } from "./Share.test-support.ts";
 
 type Draw = { [K in keyof typeof inputs]: (typeof inputs)[K]["Type"] };
-const spawner = ChildProcessSpawner.make(() => Effect.die("unexpected spawn"));
 const windowKey = () =>
   KeyId.make(
     "ed25519:" +
@@ -397,7 +396,7 @@ export const fixture = Effect.fnUntraced(function* (
   ) =>
     // Without a change these sessions themselves, so that a law can break one of their calls.
     install(book, host, using ? { ...sessions, ...using } : sessions).pipe(
-      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, box.tool),
     );
   const host = yield* connect();
   const route = { to: host, moved: Deferred.makeUnsafe<void>() };

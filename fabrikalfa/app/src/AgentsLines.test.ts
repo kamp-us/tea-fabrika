@@ -123,6 +123,19 @@ it.effect("a chat in another image is said in one line of its own, whatever the 
   }),
 );
 
+// Plant: say the same as when the older program was seen to stop.
+it.effect("a chat in another image says so when nobody saw its older program stop", () =>
+  Effect.gen(function* () {
+    const { said, says } = heard();
+    yield* says.failure(Cause.fail({ _tag: "NotStopped", seen: SECRET }));
+    yield* says.failure(Cause.fail(notForChat("image")));
+    expect(said).toHaveLength(2);
+    expect(said[0]).toBe(
+      "Claude does not start, since the image in agents.image is not the one that this kalfa was reviewed with. Nobody saw the older program of that agent stop, so it may still run. The stop is tried again when that agent is asked again, and works only while the container service runs.",
+    );
+  }),
+);
+
 const Step = Schema.Struct({
   reason: Schema.Literals(reasons.filter((reason) => reason !== "service")),
   /** Seconds since the one before. */

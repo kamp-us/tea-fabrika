@@ -32,14 +32,13 @@ const job = Job.make({ command: ["job"], bytes: 5 });
 
 /** Everything that can be asked of this package. */
 const CALLS: Record<
-  "find" | "make" | "open" | "keep" | "halt" | "remove" | "run" | "look" | "stop",
+  "find" | "make" | "open" | "keep" | "remove" | "run" | "look" | "stop",
   (containers: Containers, s: Spec, start: Start) => Effect.Effect<unknown, Refused>
 > = {
   find: ({ find }, s) => Effect.map(find(s.labels), ({ length }) => length),
   make: ({ make }, s) => make(s),
   open: ({ open }, s) => Effect.asVoid(Effect.scoped(open(s))),
   keep: ({ keep }, s) => Effect.asVoid(keep(s, nothing)),
-  halt: ({ stop }, s) => stop(s),
   remove: ({ remove }, s) => remove(s),
   run: ({ kept }, s, start) => kept(s, start).run(job),
   look: ({ kept }, s, start) => kept(s, start).look,

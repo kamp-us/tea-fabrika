@@ -3,10 +3,10 @@
  * volume is made by `make` alone, and an open guest holds its name. It proves nothing about a real container.
  */
 import { type Containers, type Guest, Refused, type Spec } from "@kalfa/container";
-import { Effect, Semaphore, Stream } from "effect";
-import { ChildProcessSpawner } from "effect/process";
+import { Effect, PlatformError, Semaphore, Sink, Stream } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-export type Moment = `${"before" | "after"} ${"make" | "open" | "stop" | "remove"}`;
+export type Moment = `${"before" | "after"} ${"make" | "open" | "remove"}`;
 export interface Call {
   readonly what: "make" | "open" | "stop" | "read" | "remove";
   readonly name: string;
@@ -19,6 +19,10 @@ export const image = "kalfa-test:1@sha256:" + "a".repeat(64);
 export const newer = "kalfa-test:2@sha256:" + "b".repeat(64);
 const failed = (detail: string) => new Refused({ reason: "failed", detail });
 
+type Answer =
+  | { readonly code: number; readonly out?: string; readonly err?: string }
+  | "hang"
+  | "cannot start";
 export const computer = () => {
   const volumes = new Map<string, Map<string, string>>();
   /** What each container was made from, and the guest it runs. */
@@ -41,6 +45,65 @@ export const computer = () => {
     look: () => Effect.die("nobody looks at the files of an image"),
     spawn: () => () => Effect.die("no program runs here"),
   };
+  /** The `container` command itself, for whoever asks it past the package. Nothing here starts a service that is down. */
+  const cli = {
+    up: true,
+    /** Every command it was given, whatever became of it. */
+    commands: [] as string[][],
+    /** Answers in its place. */
+    fault: undefined as ((args: readonly string[]) => Answer | undefined) | undefined,
+    /** What the container of this name says it is labeled with, where that is not what it was made with. */
+    labels: undefined as Spec["labels"] | undefined,
+  };
+  const answer = (args: readonly string[]): Answer => {
+    const [first, name = ""] = args;
+    if (!cli.up) return { code: 1, err: 'interrupted: "XPC connection error: Connection invalid"' };
+    if (first === "stop" && args.length === 2) {
+      const box = boxes.get(name);
+      if (!box) return { code: 1 };
+      note("stop", name);
+      box.runs = undefined;
+      return { code: 0 };
+    }
+    if (args.join(" ") !== "list --all --format json")
+      throw new Error("unexpected: " + args.join(" "));
+    const all = [...boxes].map(([id, { spec, runs }]) => ({
+      id,
+      configuration: { labels: cli.labels ?? spec.labels, cpus: 1 },
+      status: { state: runs ? "running" : "stopped", networks: [] },
+    }));
+    return { code: 0, out: JSON.stringify(all) };
+  };
+  const tool = ChildProcessSpawner.make(
+    Effect.fnUntraced(function* (command) {
+      if (!ChildProcess.isStandardCommand(command) || command.command !== "container")
+        return yield* Effect.die("unexpected spawn");
+      const args = [...command.args];
+      cli.commands.push(args);
+      const reply = cli.fault?.(args) ?? answer(args);
+      if (reply === "cannot start")
+        return yield* PlatformError.badArgument({ module: "Tool", method: "spawn" });
+      const hangs = reply === "hang";
+      const code = ChildProcessSpawner.ExitCode(hangs ? 0 : reply.code);
+      const text = (of: string | undefined) =>
+        hangs ? Stream.never : Stream.make(new TextEncoder().encode(of ?? ""));
+      const stdout = text(hangs ? undefined : reply.out);
+      return ChildProcessSpawner.makeHandle({
+        pid: ChildProcessSpawner.ProcessId(1),
+        exitCode: hangs ? Effect.never : Effect.succeed(code),
+        exitStatus: hangs ? Effect.never : Effect.succeed({ _tag: "Exited", code }),
+        isRunning: Effect.succeed(hangs),
+        kill: () => Effect.void,
+        stdin: Sink.drain,
+        stdout,
+        stderr: text(hangs ? undefined : reply.err),
+        all: stdout,
+        getInputFd: () => Sink.drain,
+        getOutputFd: () => Stream.empty,
+        unref: Effect.succeed(Effect.void),
+      });
+    }),
+  );
   const there = (spec: Spec) => !elsewhere && spec.image === approved;
   const absent = () => new Refused({ reason: "image", detail: "no such image" });
   const note = (what: Call["what"], name: string, args: Call["args"] = []) =>
@@ -130,18 +193,6 @@ export const computer = () => {
         yield* at("after open", name);
         return guest(name, token);
       }),
-      /** It stops what the last process left there too. A container that is not there is none to stop. */
-      stop: Effect.fnUntraced(function* ({ name }) {
-        yield* Effect.gen(function* () {
-          const box = boxes.get(name);
-          if (!box || elsewhere) return;
-          note("stop", name);
-          yield* at("before stop", name);
-          if (gone()) return yield* Effect.never;
-          box.runs = undefined;
-          yield* at("after stop", name);
-        }).pipe(Semaphore.withPermit(lock(name)));
-      }),
       /**
        * As the real one: the container goes first, then the volume, and what is gone already is no failure. With neither there
        * and no image, it cannot say that they are gone.
@@ -170,6 +221,8 @@ export const computer = () => {
   };
   return {
     calls,
+    cli,
+    tool,
     inside,
     made,
     process,
