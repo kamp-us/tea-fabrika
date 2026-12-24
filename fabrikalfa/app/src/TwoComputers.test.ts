@@ -269,19 +269,19 @@ it("F3: a script that the project left out is normal only if it is on the list, 
   ));
 
 // ---------------------------------------------------------------- safety
-const made = { run: "run-0123abcd", mark: "one", real: "/home/x/run-0123abcd" };
+const made = { run: "run-0123abcd", mark: "one", real: "/data/x/run-0123abcd" };
 // Plants: look only at the mark; look only at the path; take a link.
 it("S2: a run uses a folder only if it is the one that it made", () =>
   check(
     fc.property(
       fc.constantFrom("nothing", "link", "file", "folder"),
       fc.constantFrom("one", "two", "", undefined),
-      fc.constantFrom(made.real, "/home/y/run-0123abcd"),
+      fc.constantFrom(made.real, "/data/y/run-0123abcd"),
       (kind, mark, real) => {
         const there: There =
           kind === "folder" ? { kind, real, ...(mark !== undefined && { mark }) } : { kind };
         expect(isOurs(there, made)).toBe(
-          kind === "folder" && mark === "one" && real === "/home/x/run-0123abcd",
+          kind === "folder" && mark === "one" && real === "/data/x/run-0123abcd",
         );
       },
     ),
@@ -303,7 +303,7 @@ const names = {
   name: ["Big-Mac.local", "Big-Mac"],
   address: ["192.168.7.20"],
   account: ["mary"],
-  home: ["/Users/mary"],
+  home: ["/homes/mary"],
 };
 // Plants: mask only the first one; mask the shortest first; mind upper and lower case.
 it("S6: a told text holds no name of a real computer or person, also inside an error", () =>
