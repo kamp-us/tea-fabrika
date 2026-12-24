@@ -1,0 +1,537 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`atom > a step that dies 1`] = `
+{
+  "dies": "failed",
+  "next": "ok",
+  "sameIdAfterTheFix": "ok",
+  "triedAgainByItself": false,
+}
+`;
+
+exports[`atom > a typed failure, sent again 1`] = `
+{
+  "answers": [
+    "failed",
+    "ok",
+  ],
+  "ran": 2,
+}
+`;
+
+exports[`atom > old code after new code 1`] = `
+{
+  "answers": [
+    "ok",
+    "ok",
+  ],
+  "color": "gone",
+}
+`;
+
+exports[`atom > one name, one schema 1`] = `
+{
+  "answers": [
+    "ok",
+    "ok",
+  ],
+  "secondLibraryReads": 5,
+}
+`;
+
+exports[`atom > one name, two schemas 1`] = `
+{
+  "answers": [
+    "ok",
+    "failed",
+  ],
+  "secondLibraryReads": "mine",
+}
+`;
+
+exports[`atom > the input when nobody sends it again 1`] = `
+{
+  "stepsDone": 0,
+}
+`;
+
+exports[`atom > two live copies 1`] = `
+{
+  "answers": [
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+  ],
+  "counted": 3,
+}
+`;
+
+exports[`cluster > a step that dies 1`] = `
+{
+  "dies": "no answer",
+  "next": "no answer",
+  "sameIdAfterTheFix": "ok",
+  "triedAgainByItself": true,
+}
+`;
+
+exports[`cluster > a typed failure, sent again 1`] = `
+{
+  "answers": [
+    "failed",
+    "failed",
+  ],
+  "ran": 1,
+}
+`;
+
+exports[`cluster > old code after new code 1`] = `
+{
+  "answers": [
+    "ok",
+    "ok",
+  ],
+  "color": "gone",
+}
+`;
+
+exports[`cluster > one name, one schema 1`] = `
+{
+  "answers": [
+    "ok",
+    "ok",
+  ],
+  "secondLibraryReads": 5,
+}
+`;
+
+exports[`cluster > one name, two schemas 1`] = `
+{
+  "answers": [
+    "ok",
+    "no answer",
+  ],
+  "secondLibraryReads": "nothing",
+}
+`;
+
+exports[`cluster > the input when nobody sends it again 1`] = `
+{
+  "stepsDone": 1,
+}
+`;
+
+exports[`cluster > two live copies 1`] = `
+{
+  "answers": [
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+  ],
+  "counted": 4,
+}
+`;
+
+exports[`eventlog > a step that dies 1`] = `
+{
+  "dies": "failed",
+  "next": "ok",
+  "sameIdAfterTheFix": "ok",
+  "triedAgainByItself": false,
+}
+`;
+
+exports[`eventlog > a typed failure, sent again 1`] = `
+{
+  "answers": [
+    "failed",
+    "ok",
+  ],
+  "ran": 2,
+}
+`;
+
+exports[`eventlog > old code after new code 1`] = `
+{
+  "answers": [
+    "ok",
+    "ok",
+  ],
+  "color": "gone",
+}
+`;
+
+exports[`eventlog > one name, one schema 1`] = `
+{
+  "answers": [
+    "ok",
+    "ok",
+  ],
+  "secondLibraryReads": 5,
+}
+`;
+
+exports[`eventlog > one name, two schemas 1`] = `
+{
+  "answers": [
+    "ok",
+    "failed",
+  ],
+  "secondLibraryReads": "nothing",
+}
+`;
+
+exports[`eventlog > the input when nobody sends it again 1`] = `
+{
+  "stepsDone": 0,
+}
+`;
+
+exports[`eventlog > two live copies 1`] = `
+{
+  "answers": [
+    "ok",
+    "ok",
+    "failed",
+    "ok",
+  ],
+  "counted": 3,
+}
+`;
+
+exports[`ideal > a step that dies 1`] = `
+{
+  "dies": "failed",
+  "next": "ok",
+  "sameIdAfterTheFix": "ok",
+  "triedAgainByItself": false,
+}
+`;
+
+exports[`ideal > a typed failure, sent again 1`] = `
+{
+  "answers": [
+    "failed",
+    "ok",
+  ],
+  "ran": 2,
+}
+`;
+
+exports[`ideal > old code after new code 1`] = `
+{
+  "answers": [
+    "ok",
+    "ok",
+  ],
+  "color": "gone",
+}
+`;
+
+exports[`ideal > one name, one schema 1`] = `
+{
+  "answers": [
+    "ok",
+    "failed",
+  ],
+  "secondLibraryReads": "nothing",
+}
+`;
+
+exports[`ideal > one name, two schemas 1`] = `
+{
+  "answers": [
+    "ok",
+    "failed",
+  ],
+  "secondLibraryReads": "nothing",
+}
+`;
+
+exports[`ideal > the input when nobody sends it again 1`] = `
+{
+  "stepsDone": 0,
+}
+`;
+
+exports[`ideal > two live copies 1`] = `
+{
+  "answers": [
+    "ok",
+    "ok",
+    "failed",
+    "ok",
+  ],
+  "counted": 3,
+}
+`;
+
+exports[`service > a step that dies 1`] = `
+{
+  "dies": "failed",
+  "next": "failed",
+  "sameIdAfterTheFix": "ok",
+  "triedAgainByItself": false,
+}
+`;
+
+exports[`service > a typed failure, sent again 1`] = `
+{
+  "answers": [
+    "failed",
+    "failed",
+  ],
+  "ran": 1,
+}
+`;
+
+exports[`service > old code after new code 1`] = `
+{
+  "answers": [
+    "ok",
+    "ok",
+  ],
+  "color": "gone",
+}
+`;
+
+exports[`service > one name, one schema 1`] = `
+{
+  "answers": [
+    "ok",
+    "ok",
+  ],
+  "secondLibraryReads": 5,
+}
+`;
+
+exports[`service > one name, two schemas 1`] = `
+{
+  "answers": [
+    "ok",
+    "failed",
+  ],
+  "secondLibraryReads": "nothing",
+}
+`;
+
+exports[`service > the input when nobody sends it again 1`] = `
+{
+  "stepsDone": 1,
+}
+`;
+
+exports[`service > two live copies 1`] = `
+{
+  "answers": [
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+  ],
+  "counted": 4,
+}
+`;
+
+exports[`sql > a step that dies 1`] = `
+{
+  "dies": "failed",
+  "next": "ok",
+  "sameIdAfterTheFix": "failed",
+  "triedAgainByItself": false,
+}
+`;
+
+exports[`sql > a typed failure, sent again 1`] = `
+{
+  "answers": [
+    "failed",
+    "failed",
+  ],
+  "ran": 1,
+}
+`;
+
+exports[`sql > old code after new code 1`] = `
+{
+  "answers": [
+    "ok",
+    "ok",
+  ],
+  "color": "gone",
+}
+`;
+
+exports[`sql > one name, one schema 1`] = `
+{
+  "answers": [
+    "ok",
+    "ok",
+  ],
+  "secondLibraryReads": 5,
+}
+`;
+
+exports[`sql > one name, two schemas 1`] = `
+{
+  "answers": [
+    "ok",
+    "failed",
+  ],
+  "secondLibraryReads": "nothing",
+}
+`;
+
+exports[`sql > the input when nobody sends it again 1`] = `
+{
+  "stepsDone": 1,
+}
+`;
+
+exports[`sql > two live copies 1`] = `
+{
+  "answers": [
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+  ],
+  "counted": 4,
+}
+`;
+
+exports[`tx > a step that dies 1`] = `
+{
+  "dies": "failed",
+  "next": "ok",
+  "sameIdAfterTheFix": "ok",
+  "triedAgainByItself": false,
+}
+`;
+
+exports[`tx > a typed failure, sent again 1`] = `
+{
+  "answers": [
+    "failed",
+    "ok",
+  ],
+  "ran": 2,
+}
+`;
+
+exports[`tx > old code after new code 1`] = `
+{
+  "answers": [
+    "ok",
+    "ok",
+  ],
+  "color": "gone",
+}
+`;
+
+exports[`tx > one name, one schema 1`] = `
+{
+  "answers": [
+    "ok",
+    "ok",
+  ],
+  "secondLibraryReads": 5,
+}
+`;
+
+exports[`tx > one name, two schemas 1`] = `
+{
+  "answers": [
+    "ok",
+    "failed",
+  ],
+  "secondLibraryReads": "nothing",
+}
+`;
+
+exports[`tx > the input when nobody sends it again 1`] = `
+{
+  "stepsDone": 0,
+}
+`;
+
+exports[`tx > two live copies 1`] = `
+{
+  "answers": [
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+  ],
+  "counted": 3,
+}
+`;
+
+exports[`workflow > a step that dies 1`] = `
+{
+  "dies": "failed",
+  "next": "ok",
+  "sameIdAfterTheFix": "failed",
+  "triedAgainByItself": false,
+}
+`;
+
+exports[`workflow > a typed failure, sent again 1`] = `
+{
+  "answers": [
+    "failed",
+    "failed",
+  ],
+  "ran": 1,
+}
+`;
+
+exports[`workflow > old code after new code 1`] = `
+{
+  "answers": [
+    "ok",
+    "ok",
+  ],
+  "color": "gone",
+}
+`;
+
+exports[`workflow > one name, one schema 1`] = `
+{
+  "answers": [
+    "ok",
+    "ok",
+  ],
+  "secondLibraryReads": 5,
+}
+`;
+
+exports[`workflow > one name, two schemas 1`] = `
+{
+  "answers": [
+    "ok",
+    "failed",
+  ],
+  "secondLibraryReads": "nothing",
+}
+`;
+
+exports[`workflow > the input when nobody sends it again 1`] = `
+{
+  "stepsDone": 1,
+}
+`;
+
+exports[`workflow > two live copies 1`] = `
+{
+  "answers": [
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+  ],
+  "counted": 4,
+}
+`;
