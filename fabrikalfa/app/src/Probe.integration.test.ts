@@ -125,16 +125,43 @@ it.effect(which, () =>
       out("-- the project is closed");
       yield* world(f);
       say("known", yield* f.known);
-      if (how === "twice") {
+      if (how === "twice" || how === "thirdtwice") {
         yield* Effect.scoped(Effect.flatMap(f.open, kill));
         out("-- killed, and the project died again at once");
         say("known", yield* f.known);
       }
       const life = yield* f.open;
-      if (how !== "twice") yield* kill(life);
+      if (how !== "twice" && how !== "thirdtwice") yield* kill(life);
       say("first job", yield* life.ends(job));
       out("-- first job over");
       yield* publication(f, life);
+      const list = (name: string) => Effect.gen(function* () {
+        const seen = yield* Effect.exit((yield* life.display as any).inspect(name)) as any;
+        say("the job list of " + name, (seen as any).value?.jobs?.map((j: any) => [j.name, j.state, j.waits]) ?? "none");
+      }) as any;
+      if (how === "third" || how === "thirdtwice") {
+        const job2 = yield* f.start(life, "again");
+        for (let n = 0; n < 220 && f.reviews.length === 0; n++) yield* passes(1);
+        yield* list("again");
+        yield* world(f);
+        git.release();
+        yield* live(Effect.sleep("500 millis"));
+        out("-- the late write went on: exit " + readFileSync(git.bin + "/orphan.code", "utf8"));
+        yield* world(f);
+        say("kill again", (yield* life.type("kill @again --yes", "kill2") as any)._tag);
+        say("second job", yield* life.ends(job2));
+        const job3 = yield* f.start(life, "third");
+        for (let n = 0; n < 60; n++) yield* passes(1);
+        yield* list("third");
+        say("third told", yield* life.told(job3));
+        yield* world(f);
+        return;
+      }
+      if (how === "gone") {
+        const names = yield* f.ours("git for-each-ref --format='%(refname:short)' refs/heads/fabrikalfa");
+        yield* f.ours("git update-ref -d refs/heads/" + names.trim());
+        out("-- the person deleted the branch first");
+      }
       if (mode === "late") {
         if (how === "moved") {
           const names = yield* f.ours("git for-each-ref --format='%(refname:short)' refs/heads/fabrikalfa");
