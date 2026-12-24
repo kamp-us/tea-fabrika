@@ -219,6 +219,29 @@ it.live.prop(
   options,
 );
 
+/** A stand-in for the agents process, on its real socket. It says yes to every call, and keeps what it heard. */
+const agentsProcess = Effect.fnUntraced(function* (folder: string) {
+  const heard: unknown[] = [];
+  const never = () => Effect.die("not asked");
+  yield* serveAgents(
+    {
+      call: ({ _tag, reference }) => {
+        heard.push([_tag, reference]);
+        return Effect.succeed(true);
+      },
+      retire: (one) => Effect.sync(() => void heard.push(one)),
+      issue: never,
+      resume: never,
+    },
+    () => Effect.void,
+  ).pipe(Effect.provideServiceEffect(SocketServer.SocketServer, listen(folder, sockets.agents)));
+  const until = (count: number) =>
+    Effect.repeat(
+      Effect.sync(() => heard.length),
+      { until: (now) => now >= count, schedule: Schedule.spaced("10 millis") },
+    );
+  return { heard, until };
+});
 const reference = "0d0b7a7e-55a4-4d55-9f55-0b1f8d2c7e02";
 const harness =
   '[agents.harnesses]\nclaude_code = ["/bin/agent"]\n"my own" = ["/bin/other", "--flag"]\n';
@@ -233,27 +256,7 @@ it.live.prop(
       const at = yield* summoned(settings);
       const { desk, members, runner, host } = yield* open(at.file, at.caller, { settings: folder });
       expect([desk.harnesses, desk.takesTurns]).toEqual([["claude_code", "my own"], false]);
-      const heard: unknown[] = [];
-      const never = () => Effect.die("not asked");
-      yield* serveAgents(
-        {
-          call: ({ _tag, reference }) => {
-            heard.push([_tag, reference]);
-            return Effect.succeed(true);
-          },
-          retire: (one) => Effect.sync(() => void heard.push(one)),
-          issue: never,
-          resume: never,
-        },
-        () => Effect.void,
-      ).pipe(
-        Effect.provideServiceEffect(SocketServer.SocketServer, listen(folder, sockets.agents)),
-      );
-      const until = (count: number) =>
-        Effect.repeat(
-          Effect.sync(() => heard.length),
-          { until: (now) => now >= count, schedule: Schedule.spaced("10 millis") },
-        );
+      const { heard, until } = yield* agentsProcess(folder);
       expect(yield* desk.summon(members, at.given, at.ask)).toBe("runs");
       const start = yield* prompt({ runner, host }, at, reference);
       yield* until(1);
@@ -306,25 +309,7 @@ it.live(
               expect(yield* ended).toBe("ended");
               return expect(yield* runner.whereis(at.name)).toEqual(Option.none());
             }
-            const heard: unknown[] = [];
-            const never = () => Effect.die("not asked");
-            yield* serveAgents(
-              {
-                call: ({ _tag, reference }) => {
-                  heard.push([_tag, reference]);
-                  return Effect.succeed(true);
-                },
-                retire: never,
-                issue: never,
-                resume: never,
-              },
-              () => Effect.void,
-            ).pipe(
-              Effect.provideServiceEffect(
-                SocketServer.SocketServer,
-                listen(folder, sockets.agents),
-              ),
-            );
+            const { heard, until } = yield* agentsProcess(folder);
             const live = yield* runner
               .whereis(at.name)
               .pipe(
@@ -340,19 +325,36 @@ it.live(
   90_000,
 );
 
-// Plant: serve the socket also without harnesses.
-it.live("S15 a project that approved no harness serves nothing, and its agents take no turn", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    for (const text of ["", "[agents]\ncpus = 2\n"]) {
-      const folder = yield* approved(text);
-      const at = yield* summoned({ model: "fast-one" });
-      const { desk, members } = yield* open(at.file, at.caller, { settings: folder });
-      expect([desk.harnesses, desk.takesTurns]).toEqual([["claude_code"], false]);
-      expect(yield* desk.summon(members, at.given, at.ask)).toBe("runs");
-      expect(yield* fs.readDirectory(folder)).toEqual([".kalfa"]);
-    }
-  }).pipe(Effect.scoped, Effect.provide(services)),
+// Plants: serve the socket also without harnesses; raise the version of the agent program with the rows.
+it.live(
+  "S15 a project that approved no harness serves nothing and its agents take no turn, and once it approves one the same agent takes its turns",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      for (const text of ["", "[agents]\ncpus = 2\n"]) {
+        const folder = yield* approved(text);
+        const at = yield* summoned({ model: "fast-one" });
+        const id = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { desk, members, runner } = yield* open(at.file, at.caller, { settings: folder });
+            expect([desk.harnesses, desk.takesTurns]).toEqual([["claude_code"], false]);
+            expect(yield* desk.summon(members, at.given, at.ask)).toBe("runs");
+            expect(yield* fs.readDirectory(folder)).toEqual([".kalfa"]);
+            return Option.getOrThrow(yield* runner.whereis(at.name)).id;
+          }),
+        );
+        yield* fs.writeFileString(join(folder, ".kalfa", "kalfa.toml"), harness);
+        const { desk, members, runner, host } = yield* open(at.file, at.caller, {
+          settings: folder,
+        });
+        expect(yield* desk.summon(members, at.given, at.ask)).toBe("runs");
+        const { heard, until } = yield* agentsProcess(folder);
+        expect(yield* prompt({ runner, host }, at, reference)).toBe(id);
+        yield* until(1);
+        expect(heard).toEqual([["prompt", reference]]);
+      }
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  30_000,
 );
 
 // Plant: take a wrong row for none.
