@@ -67,6 +67,9 @@ gives each program's inputs, results, access and cost. Landing has three direct 
   new push by requesting CI directly. For an open change it observes existing checks and requests a new check
   only if observation confirms `unchecked`. For a queued or merged change it follows existing delivery.
   It reviews passing changes and uses `deliver` to queue an approved change or observe one already queued. Missing replies remain pending. It observes replacements before deciding whether a check is needed.
+  Each passing commit is first followed in `deliver` and then reviewed. So when a newer push covers it, `review` buys
+  no turn and says nothing, and `deliver` says which commit goes on. A script that asks `review` alone hears
+  `stuck: a newer commit is on this change`.
 
 The `outputs` line declares both endings. Only `@checks: landed` leads to `done!`, so `done { commit }`
 carries the actual merged commit. `stopped {}` carries no fields.

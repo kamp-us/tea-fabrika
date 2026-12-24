@@ -21,8 +21,11 @@ type Job = Effect.Success<ReturnType<Desk["start"]>>;
 type Happens =
   | readonly [who: Land.Step | "person", what: string, data: Schema.Json]
   | readonly [who: "person", what: typeof answer, notes: string];
-/** What happens, and what must come of it: one request, no request while the job stays (`waits`), or the end when nothing is written here. */
-type Beat = readonly [happens: Happens, then?: string | typeof waits | undefined];
+/** What happens, and what must come of it: these requests in this order, none while the job stays (`waits`), or the end when nothing is written here. */
+type Beat = readonly [
+  happens: Happens,
+  then?: string | readonly string[] | typeof waits | undefined,
+];
 const waits = Symbol("waits");
 const answer = "an answer";
 
@@ -76,9 +79,10 @@ const isPushed = (commit: Commit): Beat => [
 ];
 const isStuck = (why: string, then?: string): Beat => [["builder", "stuck", { why }], then];
 const retried = isStuck("cut", fixes("cut"));
+/** It is followed before its review, so a push during that review is told. */
 const passed = (commit: Commit): Beat => [
   ["ci", "passed", about(commit)],
-  `review.check ${commit} by @scout`,
+  ["deliver.observe " + commit, `review.check ${commit} by @scout`],
 ];
 const FAILURE = "tests exit 1";
 const failed: Beat = [["ci", "failed", { why: FAILURE }], fixes(FAILURE)];
@@ -137,19 +141,21 @@ const player = (f: Desk) => {
         yield* passes(60);
         expect(yield* life.told(job)).toEqual([]);
       } else {
+        const requests = [then ?? []].flat();
         // A new request shows in memory. The job's journal grows with every beat and is slow to read. So where a request must come, only one look
         // in a hundred reads it, for a job that ended in its place.
-        const often = then ? 100 : 10;
+        const often = requests.length ? 100 : 10;
         let looks = 1;
         yield* until(
           `an answer to ${who} ${what}`,
           Effect.suspend(() => {
-            if (f.calls().length > before) return Effect.succeed(true);
+            if (f.calls().length >= before + Math.max(requests.length, 1))
+              return Effect.succeed(true);
             if (looks++ % often > 0) return Effect.succeed(undefined);
             return Effect.map(life.told(job), (all) => all.length > 0 || undefined);
           }),
         );
-        if (then) expected.push(then);
+        expected.push(...requests);
       }
       expect(f.calls()).toEqual(expected);
     }
