@@ -161,10 +161,9 @@ it.effect.prop(
         const prompt = yield* (yield* f.as(who)).prompt({});
         const shown: string[][] = [];
         for (const [name, { id }] of jobs) {
-          const reply = yield* prompt.submit({ source: `@${name} confirm --update 7`, look: true });
-          if (reply._tag !== "confirmationRequired" || !reply.question)
-            return yield* Effect.die(JSON.stringify(reply));
-          const { details } = reply.question;
+          const seen = yield* prompt.look({ source: `@${name} confirm --update 7` });
+          if (seen._tag !== "open") return yield* Effect.die(JSON.stringify(seen));
+          const { details } = seen.question;
           shown.push(
             details.map((t) => t.replaceAll(id.slice(0, 8), "id").replaceAll(name, "job")),
           );

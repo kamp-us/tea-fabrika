@@ -12,7 +12,8 @@ import { Operation as Agents } from "./AgentWire.ts";
 import { Operation as Passkeys } from "./ApprovalWire.ts";
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
-import { type Lacking, lackingOf, Request, type Fabsh } from "./Fabsh.ts";
+import { isBare, type Lacking, lackingOf, Request, type Fabsh } from "./Fabsh.ts";
+import type { MentionStates } from "./MentionTurns.ts";
 import { oversize } from "./MessageSize.ts";
 import { memoryContent } from "./PostContent.ts";
 import { postedIn } from "./PostLedger.ts";
@@ -63,6 +64,7 @@ export const projectHost = Effect.fnUntraced(function* (
     readonly rooms: Rooms;
     readonly options: Fabsh;
     readonly host?: Schema.Json;
+    readonly states?: MentionStates;
   },
   content = memoryContent(),
 ) {
@@ -410,6 +412,7 @@ export const projectHost = Effect.fnUntraced(function* (
           installed?.rooms,
           computer.messageBytes,
           computer.pageRows,
+          installed?.states,
         )
           .exchange(op)
           .pipe(Effect.provideService(SendDoor, door));
@@ -454,7 +457,7 @@ export const projectHost = Effect.fnUntraced(function* (
         );
         if (op._tag === "readNotices") {
           const items = yield* privateReads
-            .notices(op.pin)
+            .notices(op.pin, true)
             .pipe(Effect.provideService(SendDoor, door));
           return { _tag: "notices", items };
         }
@@ -502,15 +505,19 @@ export const projectHost = Effect.fnUntraced(function* (
             : node._tag === "start"
               ? [node.program.text]
               : [];
+        // A bare name is looked up here, for a person's own prompt alone. A name with a source needs its full path.
+        const bare =
+          node._tag === "start" && !op.agent && isBare(line, node) ? node.program.text : undefined;
         if (
           !line.choices.every((c) => !jobs || c.room.startsWith("/")) ||
-          !names.every((name) =>
-            line.choices.some((c) => c.name === name && c.room.startsWith("/")),
+          !names.every(
+            (name) =>
+              name === bare || line.choices.some((c) => c.name === name && c.room.startsWith("/")),
           )
         )
           return yield* failure("invalid");
         const manager = yield* command(issuer)
-          .prepare(installed.options, path, pin)
+          .prepare(bare ? { ...installed.options, bare } : installed.options, path, pin)
           .pipe(Effect.provideService(SendDoor, door));
         const result = yield* manager.prepare(line, node);
         if (result._tag === "refused") {
@@ -620,7 +627,7 @@ export const projectHost = Effect.fnUntraced(function* (
   );
   /**
    * The rooms to wake this computer for: each with a new post since the last look, while its person may read
-   * the room and has joined it. A missed one is found by the prompt's own slow look.
+   * the room and has joined it, or asked for the answer that the post is. A missed one is found by the prompt's own slow look.
    */
   const wakes = (binding: Binding) => {
     const origin = Owner.cases.personal.make(binding);
@@ -643,14 +650,15 @@ export const projectHost = Effect.fnUntraced(function* (
     );
     return Stream.fromEffectRepeat(next).pipe(
       Stream.flattenIterable,
-      Stream.filterEffect((room) =>
+      Stream.filterEffect(([room, added]) =>
         check(origin).pipe(
-          Effect.andThen(posts.joined(room)),
+          Effect.andThen(posts.joined(room, added)),
           Effect.provideService(SendDoor, door),
           Effect.orElseSucceed(() => false),
           Effect.catchDefect(() => Effect.succeed(false)),
         ),
       ),
+      Stream.map(([room]) => room),
     );
   };
   return {

@@ -21,7 +21,7 @@ import { type Fabsh, SendDoor } from "./index.ts";
 import { delivery, started } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
 import { decide, Input } from "./programs/Flow.ts";
-import { shared, roomHost, type Rooms } from "./RoomFlow.ts";
+import { shared, roomHost, type Rooms, stepDecision } from "./RoomFlow.ts";
 import { id, read, wrap } from "./Send.test-support.ts";
 import { commands } from "./Send.ts";
 import { fixture, ownerFixture } from "./Tree.test-support.ts";
@@ -340,6 +340,14 @@ export const decisions = (ledger: Ledger["Service"], n: number) =>
   Effect.repeat(read(ledger, "os/steps"), { until: (rows) => rows.length >= n }).pipe(
     Effect.map((rows) => rows.map((row) => row.body)),
   );
+/** The jobs that the first `n` decisions or more started, in their order. */
+export const jobIds = Effect.fnUntraced(function* (ledger: Ledger["Service"], n: number) {
+  yield* decisions(ledger, n);
+  return (yield* read(ledger, "os/steps")).flatMap((row) => {
+    const { result } = stepDecision(row);
+    return "to" in result ? [result.to.id] : [];
+  });
+});
 export const mailOf = (row: { body: Schema.Json }) =>
   Schema.decodeUnknownSync(ProcessLedger.Addressed)(row.body);
 export const checkInput = Effect.fnUntraced(function* (

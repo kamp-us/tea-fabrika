@@ -283,16 +283,39 @@ export const lab = Effect.fnUntraced(function* (
   /** The kinds of services that the host does not have at its next open. */
   const absent = new Set<string>();
   const wired = more?.registry?.(rooted) ?? rooted;
-  /** The room's writer, which saves the start of a job only once nothing holds `held.starts`. Every line behind it is accepted and waits. */
+  class Held extends Error {}
+  const isStep = (stream: string) => stream.startsWith("processes/steps/");
+  /**
+   * The room's writer, which saves the start of a job only once nothing holds `held.starts`. Every line behind it is accepted and waits. A
+   * ledger saves by `append` or in a transaction, so both are held. A transaction that is held back leaves nothing saved, and runs again.
+   */
   const slow: typeof runner = {
     ...wired,
     append: (stream, ...rest) =>
       Effect.andThen(
-        held.starts && stream.startsWith("processes/steps/")
-          ? Deferred.await(held.starts)
-          : Effect.void,
+        held.starts && isStep(stream) ? Deferred.await(held.starts) : Effect.void,
         wired.append(stream, ...rest),
       ),
+    transaction: (body) =>
+      Effect.suspend(() => {
+        const { starts } = held;
+        if (!starts) return wired.transaction(body);
+        return wired
+          .transaction((tx, prefix) => {
+            const append: typeof tx.append = (stream, id, entry, ...rest) => {
+              if (isStep(stream) && entry.type === "starting") throw new Held();
+              return tx.append(stream, id, entry, ...rest);
+            };
+            return body({ ...tx, append }, prefix);
+          })
+          .pipe(
+            Effect.catchDefect((cause) =>
+              cause instanceof Held
+                ? Effect.andThen(Deferred.await(starts), wired.transaction(body))
+                : Effect.die(cause),
+            ),
+          );
+      }),
   };
   const own = Context.make(Watch, {
     contract: supplies ? needed : { ...needed, version: "0" as "1" },

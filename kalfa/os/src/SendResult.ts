@@ -10,6 +10,7 @@ import { type Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Option, Schema } from "effect";
 
+import { mayAnswer } from "./Answer.ts";
 import { Origin } from "./ScriptDecision.ts";
 import { evidence, failure, keyOf } from "./Send.ts";
 
@@ -66,6 +67,12 @@ const refusedWords = ({ program, reason, waited }: typeof Refusal.Type) => {
 };
 
 const Waits = Schema.Struct({ reason: Schema.Literal("question"), line: Schema.NonEmptyString });
+/** Why a message went nowhere, in words for its sender. */
+export interface Unsent {
+  readonly text: string;
+  /** The words on a joined computer, when they differ. A prompt there cannot answer a script's question yet. */
+  readonly joined?: string;
+}
 /** What the sender of a message to a script reads when a question, or the end of a step, is why it went nowhere. */
 export function unsent(
   tx: Pick<Transaction, "get">,
@@ -73,16 +80,19 @@ export function unsent(
     send,
     decision,
     held,
+    senders,
     outcome,
-  }: Pick<ReturnType<typeof evidence>["saved"], "send" | "decision" | "held"> & {
+  }: Pick<ReturnType<typeof evidence>["saved"], "send" | "decision" | "held" | "senders"> & {
     readonly outcome?: SendResult;
   },
-): string | undefined {
+): Unsent | undefined {
   const answers = held?.by.startsWith("answer");
   // Its step was gone when it came, or ended before it took it.
   const late = outcome?._tag === "untouched";
   if (held && (late || (decision._tag === "refused" && decision.reason === "NoProcess")))
-    return `${held.step} ended. ${answers ? "Your notes weren't sent" : "Not sent: " + held.words}.`;
+    return {
+      text: `${held.step} ended. ${answers ? "Your notes weren't sent" : "Not sent: " + held.words}.`,
+    };
   if (outcome ? !late && outcome._tag !== "refused" : decision._tag === "accepted") return;
   const row = Option.getOrUndefined(tx.get("os/refusals", keyOf(send)));
   const mail =
@@ -91,10 +101,17 @@ export function unsent(
   const mark = held ?? (Schema.is(Origin)(origin) ? origin : undefined);
   // The job was over before it took the answer. The words are the line, which starts with the job's name.
   const answer = mark?.by === "answer" ? mark.words : undefined;
-  if (late) return answer && answer.split(" ")[0] + " ended. Your notes weren't sent.";
+  if (late)
+    return answer ? { text: answer.split(" ")[0] + " ended. Your notes weren't sent." } : undefined;
   // An answer that was refused before its script took it leaves its question open.
   const line = Schema.is(Waits)(row?.body) ? row.body.line : answer;
-  return line ? line + " waits for an answer. Nothing was sent." : undefined;
+  if (!line) return;
+  const waits = (how: string) => line + " waits for an answer." + how + " Nothing was sent.";
+  // It names no key: the line is gone from the prompt by now, and Tab shows a question only for a typed line.
+  return {
+    text: waits(""),
+    ...(mayAnswer(senders) ? { joined: waits(" This computer cannot answer it yet.") } : {}),
+  };
 }
 /** Whether this is the saved refusal of this message, for either of the two reasons. */
 export const refuses = (body: Schema.Json, fact: object) =>

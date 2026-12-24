@@ -11,7 +11,7 @@ import { expect, it } from "@effect/vitest";
 
 import { installed } from "../../../kalfa/os/src/InstalledRoom.test-support.ts";
 import manifest from "../package.json" with { type: "json" };
-import { leftOut, serve } from "./LeftOut.test-support.ts";
+import { changesLeftOut, leftOut, noChanges, serve } from "./LeftOut.test-support.ts";
 
 const access = [
   "[access]",
@@ -87,24 +87,31 @@ it("N8 S5 scenario: a member files tickets from the installed room prompt, reads
       "summon ci as ci",
       "summon settle --ticket 1 --criterion 1 --opening 1 as settling",
     ];
-    await give("start.fab", starts.join("\n") + "\n");
-    await give("kalfa.toml", access);
-    const digest = createHash("sha256").update(access).digest("hex");
-    await step(mini, `project configure start.fab kalfa.toml ${"c".repeat(40)} ${digest}`);
-    // The scripts that name a role come first. Every other program of the pack loads, so the next words are about the start file.
-    const open = async (args: string) => {
+    const approve = async (settings: string) => {
+      await give("start.fab", starts.join("\n") + "\n");
+      await give("kalfa.toml", settings);
+      const digest = createHash("sha256").update(settings).digest("hex");
+      await step(mini, `project configure start.fab kalfa.toml ${"c".repeat(40)} ${digest}`);
+    };
+    await approve(access);
+    // The scripts that name a role come first. Every other program of the pack loads, and the file has no rows for three
+    // of them. The next words are about the start file.
+    const open = async (args: string, settling: object) => {
       const project = await serve(kalfa, mini, args);
+      await changesLeftOut(project);
       const next = [await project.ask(""), await project.ask(""), await project.ask("")];
       expect(next).toEqual(["program", "program", "ready"]);
-      expect(project.said[leftOut.length + 1]).toMatchObject({
+      expect(project.said[leftOut.length + noChanges.length + 1]).toMatchObject({
         name: "settling",
-        status: "refused",
-        reason:
-          'settle is a script. This kalfa starts scripts only at a prompt. Open a room, type "from /packs/fabrika/work use settle", then settle.',
+        ...settling,
       });
       return project;
     };
-    let project = await open("project serve invitation.json answer.json members.json");
+    let project = await open("project serve invitation.json answer.json members.json", {
+      status: "refused",
+      reason:
+        "The project does not let fabrika/work/settle start its own steps. Add a row [[access.relationships]] to kalfa.toml with subject 'program:fabrika/work/settle', relation 'step_runner', object 'steps:fabrika/work/settle'. Then run kalfa project configure again.",
+    });
     for (const home of [a, b]) await transfer(mini, home, "connection");
     const left = await service(a, "up connection.json");
     const right = await service(b, "up connection.json");
@@ -123,7 +130,14 @@ it("N8 S5 scenario: a member files tickets from the installed room prompt, reads
     mine.type(file("Second link", "second"));
     await mine.see("second   ·  running");
     await project.kill();
-    project = await open("project serve");
+    // The approved file gets the row that the refusal named, and the same line starts.
+    await approve(
+      access.replace(
+        "relationships = []",
+        'relationships = [{ subject = "program:fabrika/work/settle", relation = "step_runner", object = "steps:fabrika/work/settle" }]',
+      ),
+    );
+    project = await open("project serve", { status: "started" });
     for (const side of [left, right]) await side.until("sync", "synced");
     const reader = prompt(a);
     await reader.see("filed ticket 2");

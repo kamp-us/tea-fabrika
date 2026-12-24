@@ -43,8 +43,8 @@ export const refilling =
     });
 
 /**
- * Fills a session's folder with the commit that session was asked for with, before any agent runs there, whatever its role. Each step can
- * run again on what a stopped one left. A fault of our own side is a defect, so the turn waits and its asker is not told.
+ * Fills a session's folder with the commit that session was asked for with, before any agent runs there, whatever its role. A session that
+ * only answers mentions gets an empty one. Each step can run again on what a stopped one left. A fault of our own side is a defect, so the turn waits and its asker is not told.
  */
 export const filling = Effect.fnUntraced(function* <O, R>(
   /** The project's rows: in its own process from its history, and in another one over the socket. */
@@ -58,6 +58,8 @@ export const filling = Effect.fnUntraced(function* <O, R>(
     Effect.gen(function* () {
       const session = yield* files.of(origin).pipe(Effect.orDie, Effect.provideContext(context));
       if (Option.isNone(session)) return yield* new NoSession();
+      if (session.value._tag === "bare-session")
+        return yield* Effect.asVoid(home.read(["/bin/mkdir", "-p", home.folder], small));
       yield* fill(session.value.commit, home);
     });
 });

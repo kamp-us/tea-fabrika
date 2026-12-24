@@ -41,6 +41,7 @@ const whole = Effect.gen(function* () {
       ],
       { stdin: "ignore", stdout: "inherit", stderr: "inherit" },
     );
+  const tell = (name: string) => writeFileSync(file(name), "");
   const textOf = (name: string) =>
     existsSync(file(name)) ? readFileSync(file(name), "utf8") : undefined;
   const wrote = (name: string) =>
@@ -60,7 +61,7 @@ const whole = Effect.gen(function* () {
     Effect.map(host.get(Read.Read.checks(repository, CommitId.make(commit))), ({ checks }) =>
       Object.fromEntries(checks.map(({ name, state }): [string, string] => [name, state])),
     );
-  return { ...s, queue, project, wrote, seen, checks, go: () => writeFileSync(file("go"), "") };
+  return { ...s, queue, project, wrote, seen, checks, go: () => tell("go"), tell };
 });
 
 // Plants: install `deliver` without the rows that let it queue; install `review` for a project without a reviewer.
@@ -139,6 +140,74 @@ it.live(
       }),
     ),
 );
+
+// Plants: start the rounds only from a live question; look at nothing whose end is saved already.
+for (const [first, mode] of [
+  ["the stop", "stop"],
+  ["the merge", "stop"],
+  ["the stop, whose round had begun", "stop, one round"],
+] as const)
+  it.live(
+    `LW1 scenario: a typed stop of a queued change whose project is killed right after is finished by the project that comes back, with nobody there, when ${first} comes first`,
+    () =>
+      law(
+        Effect.gen(function* () {
+          const { base, place, queue, child, project, wrote, seen, checks, go, bare, tell } =
+            yield* whole;
+          const asking = yield* project(mode);
+          const commit = yield* wrote("built");
+          yield* until("the checks", checks(commit), ({ tests }) => tests === "Passed");
+          yield* queue.kill();
+          go();
+          yield* wrote("queued");
+          const file = yield* Effect.acquireRelease(
+            Effect.sync(() => new DatabaseSync(place.changes, { timeout: 5_000 })),
+            (db) => Effect.sync(() => db.close()),
+          );
+          // Nobody can write to the host now, so the round that began cannot take the entry out.
+          if (mode !== "stop") file.exec("BEGIN IMMEDIATE");
+          tell("stop");
+          const asked = yield* seen(mode);
+          const its = `1 (${commit.slice(0, 7)})`;
+          expect(asked.says).toEqual([
+            `Change ${its} is queued.`,
+            "Stop tries to take it out. It may still merge.",
+          ]);
+          const open = ["found", "asked", "answered"];
+          expect(asked.rows).toEqual(mode === "stop" ? open : [...open, "leaving"]);
+          yield* asking.kill({ killSignal: "SIGKILL" });
+          if (mode !== "stop") file.exec("ROLLBACK");
+          const states = () =>
+            file
+              .prepare("SELECT row ->> '$._tag' AS state FROM queue_entries")
+              .all()
+              .map(({ state }) => state);
+          expect(states()).toEqual(["Queued"]);
+          const head = Effect.sync(() => bare("rev-parse", "main"));
+          const merge = first === "the merge";
+          if (merge) yield* child("queue");
+          const merged = merge ? yield* until("the merge", head, (at) => at !== base) : base;
+
+          yield* project("ended");
+          const told = yield* seen("ended");
+          expect(told.says).toEqual([
+            merge
+              ? `Change ${its} merged first, as ${merged.slice(0, 7)}.`
+              : `Change ${its} is out of the queue. It did not merge.`,
+          ]);
+          expect(told.rows).toEqual(
+            merge ? [...open, "leaving", "landed"] : [...open, "leaving", "left"],
+          );
+          if (!merge) {
+            expect(states()).toEqual(["Withdrawn"]);
+            yield* child("queue");
+            // The queue looks again and again by now.
+            yield* Effect.sleep("2 seconds");
+          }
+          expect(yield* head).toBe(merged);
+        }),
+      ),
+  );
 
 const order = Arbitrary.array(Arbitrary.schema(Schema.Finite), {
   minLength: LINES.length,

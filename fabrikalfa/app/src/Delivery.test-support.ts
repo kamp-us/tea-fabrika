@@ -248,6 +248,7 @@ export const prepare = Effect.fnUntraced(function* (
       answering = (answer) => answer,
       beside = { programs: [], versions: new Map() },
       given,
+      settling = (round) => round,
     }: {
       readonly rows?: readonly (typeof row)[];
       /** What becomes of each answer the installer sends. */
@@ -256,6 +257,10 @@ export const prepare = Effect.fnUntraced(function* (
       ) => ReturnType<Effect.Success<ReturnType<Node.QueueingHost["bind"]>>["answer"]>;
       /** Other programs this runner holds. */
       readonly beside?: Beside;
+      /** What becomes of each round over the ended jobs that the installer runs. */
+      readonly settling?: (
+        round: Node.QueueingHost["settleEnded"],
+      ) => Node.QueueingHost["settleEnded"];
       /** Gets what the installer hands the runner for its programs. */
       readonly given?: (context: Effect.Success<ReturnType<Installed["services"]>>) => void;
     } = {},
@@ -289,6 +294,7 @@ export const prepare = Effect.fnUntraced(function* (
           services({
             ...host,
             ledger: counted,
+            settleEnded: settling(host.settleEnded),
             queue: (...args) => {
               looks++;
               return host.queue(...args);

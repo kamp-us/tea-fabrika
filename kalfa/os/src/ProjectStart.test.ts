@@ -315,27 +315,40 @@ it.effect.prop(
     beside: Arbitrary.schema(Schema.Boolean),
   },
   Effect.fnUntraced(function* ({ second: other, beside, ...draw }) {
-    for (const [index, bind] of binds.entries())
-      for (const supplied of [true, false])
+    const wantedOf = (index: number, supplied: boolean) => {
+      // A second need meets every row too, so each one is tried beside a line with the role's own name.
+      const second = other && {
+        bind: binds[(index + other.shift) % binds.length]!,
+        supplied: supplied === other.same,
+      };
+      const wanted = [
+        { ...needs[0], bind: binds[index]!, supplied },
+        ...(second ? [{ ...needs[1], ...second }] : []),
+      ];
+      return draw.order ? wanted.reverse() : wanted;
+    };
+    // Only the start file knows a bind, so the cases with the same supplies share one project. Each case has a ledger of its own.
+    const built = (supplied: boolean) => {
+      const wanted = wantedOf(0, supplied);
+      return lab(draw, {
+        names: ["ci", "good", "other"],
+        needs: wanted,
+        supplied: wanted.flatMap((need) => (need.supplied ? [need.contract.role] : [])),
+        serving: ["good", "ended", "board"],
+        limited: true,
+      });
+    };
+    const labs = [
+      { supplied: true, f: yield* built(true) },
+      { supplied: false, f: yield* built(false) },
+    ];
+    for (const index of binds.keys())
+      for (const { supplied, f } of labs)
         yield* Effect.gen(function* () {
-          // A second need meets every row too, so each one is tried beside a line with the role's own name.
-          const second = other && {
-            bind: binds[(index + other.shift) % binds.length]!,
-            supplied: supplied === other.same,
-          };
-          const namesake = beside || !!second?.supplied;
-          const wanted = [
-            { ...needs[0], bind, supplied },
-            ...(second ? [{ ...needs[1], ...second }] : []),
-          ];
-          if (draw.order) wanted.reverse();
-          const f = yield* lab(draw, {
-            names: ["ci", "good", "other"],
-            needs: wanted,
-            supplied: wanted.flatMap((need) => (need.supplied ? [need.contract.role] : [])),
-            serving: ["good", "ended", "board"],
-            limited: true,
-          });
+          const wanted = wantedOf(index, supplied);
+          const namesake = beside || (!!other && supplied === other.same);
+          for (const list of Object.values(f.seen)) list.length = 0;
+          const ledger = yield* f.cut(f.ledger);
           const chosen = wanted.flatMap((need) =>
             need.bind === "none" ? [] : [need.contract.role + ": @" + lineOf[need.bind]],
           );
@@ -375,7 +388,7 @@ it.effect.prop(
               expect(f.seen.inits).toEqual([]);
             }).pipe(Effect.scoped);
 
-          const p = yield* f.open([f.host]);
+          const p = yield* f.open([f.host], ledger);
           const before = yield* p.deploy(f.file("others", others));
           expect(before.map((r) => r.status)).toEqual(others.map(() => "started"));
           const running = statuses(before);
@@ -428,7 +441,7 @@ it.effect.prop(
             );
           }
         }).pipe(Effect.scoped);
-  }),
+  }, Effect.scoped),
   depth,
 );
 

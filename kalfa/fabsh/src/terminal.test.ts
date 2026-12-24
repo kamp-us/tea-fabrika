@@ -20,6 +20,7 @@ import {
   notice,
   small,
   large,
+  unsized,
   key,
   type,
   clear,
@@ -276,8 +277,10 @@ it.effect.prop(
               yield* s.show(item);
             }
             const printed = yield* s.until("wide-");
-            expect(cells(printed, size.columns).lines).toHaveLength(1);
-            expect(strip(printed)).toContain(name);
+            const [start, ...rest] = cells(printed, size.columns).lines.map(strip);
+            for (const line of rest) expect(line).toMatch(/^ {2,}│ {2}/u);
+            const whole = start! + rest.map((line) => line.replace(/^ +│ {2}/u, "")).join("");
+            expect(whole.split(name)).toHaveLength(3);
             if (first) check(printed);
             else yield* resize;
           }
@@ -363,7 +366,11 @@ it.effect.prop(
         rows.push({ ...notice(result, "why"), _tag: "step", result });
       const outputs: string[][] = [];
       for (const canColor of [false, true]) {
-        const s = yield* open(undefined, { canPrompt: canColor, canColor });
+        const s = yield* open(undefined, {
+          canPrompt: canColor,
+          canColor,
+          size: canColor ? large : unsized,
+        });
         yield* s.show(...rows, notice("finish"));
         yield* s.until("finish");
         const lines = s.output
@@ -415,7 +422,7 @@ it.effect.prop(
   { name: identifier, whole: Schema.Boolean },
   ({ name, whole }) =>
     Effect.gen(function* () {
-      const s = yield* open(undefined, { canPrompt: true, canColor: true });
+      const s = yield* open(undefined, { canColor: true, size: large });
       const row = { ...notice("a", (whole ? "failed " : "") + "tests"), _tag: "step" } as const;
       yield* s.show({ ...row, result: "failed", step: name }, notice("finish"));
       yield* s.until("finish");
@@ -455,6 +462,30 @@ it.effect.prop(
         expect(printed).not.toContain("38;2;255;149;146");
         expect(printed).not.toContain("u000a");
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: leave the typed line out; print the answer first; fail on the reply.
+it.effect.prop(
+  "T8 a line answered to its person alone stands in the log right above its answer",
+  { name: identifier, count: integer(1, 4) },
+  ({ name, count }) =>
+    Effect.gen(function* () {
+      const [first, ...rest] = Array.from({ length: count }, (_, i) => `${name}${i} answers`);
+      const line = "stop @" + name;
+      const s = yield* open(() => Effect.succeed({ _tag: "local", said: [first!, ...rest] }), {
+        size: large,
+      });
+      yield* s.send(type(line), enter);
+      yield* s.until(rest.at(-1) ?? first!);
+      const from = s.output.length;
+      yield* s.show(notice("later"));
+      yield* s.until("later");
+      const printed = s.output.slice(0, from).join("");
+      const rows = cells(printed, 100).lines.map((row) => strip(row).trimEnd());
+      const said = rows.flatMap((row) => /\d\d:\d\d {2}\S+ +[>·] {2}(.*)$/u.exec(row)?.[1] ?? []);
+      expect(said).toEqual([line, first, ...rest]);
     }).pipe(Effect.scoped),
   depth,
 );
@@ -857,7 +888,8 @@ it.effect.prop(
   ({ name }) =>
     Effect.gen(function* () {
       for (const canPrompt of [true, false]) {
-        const s = yield* open(undefined, { reader: "a", canPrompt, canColor: true });
+        const size = canPrompt ? { columns: 100, rows: 12 } : unsized;
+        const s = yield* open(undefined, { reader: "a", canPrompt, canColor: true, size });
         const row = {
           ...room,
           at: 0,
@@ -888,7 +920,7 @@ it.effect.prop(
         expect(bytes.split(received.text)).toHaveLength(2);
         expect(bytes.split(hidden.text)).toHaveLength(2);
         if (canPrompt) {
-          expect(cells(frame, 36)).toMatchObject({ line: "land-7> draft", cursor: 12 });
+          expect(cells(frame, 100)).toMatchObject({ line: "land-7> draft", cursor: 12 });
           yield* s.send(back);
           const history = strip(yield* s.until("barrier"));
           expect(history).not.toContain(received.text);
@@ -1272,11 +1304,54 @@ it.effect.prop(
         yield* s.until("denied");
         yield* s.show({ invalidate: true });
         yield* s.until("other cost");
-        yield* s.send(back, key("up"), type("r"), enter);
+        yield* s.send(back, key("up"));
+        // One frame for each key.
+        yield* s.until("r reuse");
+        yield* s.until("r reuse");
+        // The first frame after these is drawn when the line is back in the prompt, or when it is refused there.
+        // So nothing is in flight behind the Enter, and only the check of the reused line can hold it back.
+        yield* s.send(type("r"), key("left"));
+        const drawn = strip(yield* s.next);
+        if (live) expect(drawn).toContain("original cost");
+        yield* s.send(enter);
         yield* s.end;
         yield* Fiber.join(s.fiber);
         expect(answers).toEqual(live ? [original.id, original.id] : [original.id]);
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F15 an answer reused and sent in one burst goes nowhere, since its question was not on the screen yet",
+  { name: identifier, action: from("stop", "kill") },
+  ({ name, action }) =>
+    Effect.gen(function* () {
+      const line = action + " @" + name + " --yes";
+      const original = { id: "original", line, details: ["original cost"] } as const;
+      const other = { id: "other", line, details: ["other cost"] } as const;
+      const answers: (string | undefined)[] = [];
+      const s = yield* open(
+        (_source, _id, question) =>
+          Effect.sync(() => {
+            answers.push(question);
+            const range = { start: 0, end: 0 };
+            const fault = { code: "refused", range, related: [], explanation: "denied" };
+            return { _tag: "refused", fault } as const;
+          }),
+        { size: large },
+        undefined,
+        Effect.sync(() => (answers.length ? [other, original] : [original])),
+      );
+      yield* s.send(key("tab"), type(" "), enter);
+      yield* s.until("denied");
+      yield* s.show({ invalidate: true });
+      yield* s.until("other cost");
+      yield* s.send(back, key("up"), type("r"), enter);
+      yield* s.until("original cost");
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+      expect(answers).toEqual([original.id]);
     }).pipe(Effect.scoped),
   depth,
 );

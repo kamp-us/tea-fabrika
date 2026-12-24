@@ -1,0 +1,5 @@
+// A script that passes one step's event to another, with nobody to start it.
+from . use source, sink
+source as a
+sink as b
+@a: made -> @b.take { n: n }

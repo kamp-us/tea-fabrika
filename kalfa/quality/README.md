@@ -97,7 +97,8 @@ fc.assert(property, { seed, numRuns: runsFor({ fast: 10, full: 100 }) });
 - **The integration split.** The base leaves out every `*.integration.test.*` file, so a bare
   `vitest run`, a folder path or a file path never starts the real thing an integration law starts. A package with
   integration laws adds `vitest.integration.config.ts`, `export default integration(config)` over its own config, which
-  collects only those files, and its `test:integration` script runs `vitest run --config vitest.integration.config.ts`.
+  collects only those files, and its `test:integration` script runs `vitest run --config vitest.integration.config.ts`
+  (`fabrikalfa/app` has two such scripts, one for each half of its files).
   To run one integration file where that is allowed (CI, a cloud box), run from the package's folder with the same
   `--config` and the file's path: Vitest's root is the folder it starts in.
 - **`TestDatabase`, on its own subpath.** `make(file)` opens a SQLite file the test owns, with its journal in memory and

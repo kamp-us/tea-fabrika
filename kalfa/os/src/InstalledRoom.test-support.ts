@@ -35,6 +35,27 @@ const wait = async (what: string, ready: () => boolean | Promise<boolean>) => {
   }
 };
 
+/** The project computer and the laptops of its first two people. */
+export type Who = "project" | "a" | "b";
+/** The documented setup of a project and its first two people, up to the first `project serve`. The caller runs each step and moves each file. */
+export const inOrder = async (
+  step: (who: Who, args: string) => Promise<unknown>,
+  move: (name: string, from: Who, to: Who) => Promise<unknown>,
+  /** The project computer's `.local` name, address and port. */
+  at: string,
+) => {
+  await step("project", "project init " + at);
+  for (const to of ["a", "b"] as const) await move("project", "project", to);
+  await step("b", "project candidate project.json");
+  await move("candidate", "b", "a");
+  await step("a", "project invite project.json candidate.json");
+  for (const to of ["project", "b"] as const) await move("invitation", "a", to);
+  await step("b", "project accept invitation.json");
+  for (const to of ["project", "a"] as const) await move("answer", "b", to);
+  await step("a", "project finish answer.json");
+  await move("members", "a", "project");
+};
+
 interface Options {
   readonly temp: string;
   /** The folder of the built command. */
@@ -147,16 +168,12 @@ export const installed = ({ temp, install, preload = "", env = {} }: Options) =>
     if (!address || typeof address === "string") throw Error("Missing port");
     free.close();
     await once(free, "close");
-    await step(mini, "project init mini.local 127.0.0.1 " + address.port);
-    for (const home of [a, b]) await transfer(mini, home, "project");
-    await step(b, "project candidate project.json");
-    await transfer(b, a, "candidate");
-    await step(a, "project invite project.json candidate.json");
-    for (const home of [mini, b]) await transfer(a, home, "invitation");
-    await step(b, "project accept invitation.json");
-    for (const home of [mini, a]) await transfer(b, home, "answer");
-    await step(a, "project finish answer.json");
-    await transfer(a, mini, "members");
+    const homes = { project: mini, a, b };
+    await inOrder(
+      (who, args) => step(homes[who], args),
+      (name, from, to) => transfer(homes[from], homes[to], name),
+      "mini.local 127.0.0.1 " + address.port,
+    );
   };
   const close = () => {
     for (const child of children) child.kill("SIGKILL");

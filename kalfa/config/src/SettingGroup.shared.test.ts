@@ -15,8 +15,9 @@
 import { expect, it } from "@effect/vitest";
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Effect, Exit, Scope } from "effect";
+import { Effect, Exit, Schema, Scope } from "effect";
 
+import { Setting, SettingGroup } from "./index.ts";
 import { filePlace } from "./SettingGroup.edit.test-support.ts";
 import {
   bootRunning,
@@ -177,6 +178,34 @@ const textsFor = (
   Object.fromEntries(
     FILES.flatMap((file) => (one.docs[file] === undefined ? [] : [[file, take(one.docs[file])]])),
   );
+
+// Ticket 4307. The draw above gives each group settings for both files, so it never made this one: every setting of the
+// group belongs to one file, and the other file names the same table for another package.
+// Plant: leave a table that nothing of the group is in.
+it.effect.each(
+  FILES.flatMap((mine) =>
+    ["", "[one.two]\n", '[one]\nother = "b"\n', '[one.two]\nother = "b"\n'].map((text) => ({
+      mine,
+      text,
+    })),
+  ),
+)(
+  "SH8 a group whose settings all belong to the $mine file starts when the other file has $text",
+  ({ mine, text }) =>
+    Effect.gen(function* () {
+      const own: Setting.Any[] = [
+        Setting.make("one.two.own", Schema.String).pipe(
+          Setting.files([mine]),
+          Setting.withDefault("a"),
+          Setting.withDescription("One of this group."),
+        ),
+      ];
+      const other = mine === "user" ? "repo" : "user";
+      const got = yield* startOn(SettingGroup.make("demo", ...own), { texts: { [other]: text } });
+      expect(got.message ?? "").toBe("");
+      expect(got.started).toBe(true);
+    }),
+);
 
 // Plants, one at a time on the product, each seen red: (f) in `ignore` mode skip the strict decode and pass the kept
 // value on: the hidden bad value starts; (g) `keep` drops a key on the way to a path whose value is not a table: the start

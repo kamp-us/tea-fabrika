@@ -4,6 +4,8 @@
 // It is two programs and not one, since the script checker takes no line from the writer back to the step that asked it.
 import { Program, Tool } from "@kalfa/program";
 
+import { CommitId, CommitIds } from "../checks.ts";
+
 const { Schema } = Program;
 const Words = Program.NonBlankString;
 /** The edit as the `edit` program gives it. */
@@ -11,8 +13,8 @@ const Edit = Schema.Struct({
   job: Words,
   turn: Words,
   request: Words,
-  parent: Program.CommitId,
-  commits: Schema.NonEmptyArray(Schema.Struct({ commit: Program.CommitId, tree: Words })),
+  parent: CommitId,
+  commits: Schema.NonEmptyArray(Schema.Struct({ commit: CommitId, tree: Words })),
   tree: Words,
 });
 /** Each way there is nothing to send, with its sentence for the room. */
@@ -30,11 +32,11 @@ const events = {
    * commit. Then it only opens the change.
    */
   propose: Program.say(
-    Schema.Struct({ ...from, base: Program.CommitId, commits: Schema.Array(Program.CommitId) }),
+    Schema.Struct({ ...from, base: CommitId, commits: Schema.Array(CommitId) }),
     () => "quiet",
   ),
   push: Program.say(
-    Schema.Struct({ ...from, parent: Program.CommitId, commits: Program.CommitIds }),
+    Schema.Struct({ ...from, parent: CommitId, commits: CommitIds }),
     () => "quiet",
   ),
   stuck: Program.say(Schema.Struct({ why: Why }), ({ why }) => ({

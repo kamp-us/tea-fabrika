@@ -777,7 +777,10 @@ it.effect.prop(
       for (const seen of others) expect(seen).toEqual(others[0]);
       check(yield* reader.files(), expected);
       const told = (yield* reader.told).map(({ text }) => text);
-      expect(told.filter((text) => /look_up|Your input/u.test(text))).toEqual(Object.values(words));
+      // The file above has the answer too. The prompt tells only what did not go well.
+      const { answer: well, ...rest } = words;
+      expect(told.filter((text) => /look_up|Your input/u.test(text))).toEqual(Object.values(rest));
+      expect(told).not.toContain(well);
       expect(JSON.stringify(others)).not.toMatch(/look_up|reached|refused/u);
       expect(JSON.stringify(yield* reader.told)).not.toContain(secret);
     }).pipe(Effect.scoped),
@@ -968,6 +971,39 @@ const Receipt = Schema.Struct({
   send: ProcessLedger.Addressed.fields.send,
   decision: Schema.Struct({ entry: EntryId, position: Position }),
 });
+
+// Plants: keep one row for one id; leave a good result out of the file; put private replies in every file.
+it.effect.prop(
+  "E4 a file with private replies holds each settled send once, also two that share an id and went well, and a file without them holds none",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* rig(draw);
+      const to = yield* f.begin();
+      const reader = yield* f.reader([f.guest]);
+      const other = yield* f.reader([f.host]);
+      const [room, script, theirs] = [
+        yield* f.sender([f.guest]),
+        yield* f.sender([f.guest]),
+        yield* f.sender([f.host]),
+      ];
+      // As the start of a script does: the line goes to the room, and the room passes it on under the same id.
+      const shared = [yield* room.send(to, "start"), yield* script.send(to, "start")];
+      const items: Item[] = [];
+      for (const sent of shared) items.push(yield* f.settled(to, "start", sent));
+      const wrong = yield* room.send(to, "wrong", "fail");
+      items.push(yield* f.settled(to, "wrong", wrong, "step_err"));
+      const apart = yield* theirs.send(to, "start");
+      const own = yield* f.settled(to, "start", apart);
+      check(yield* reader.files(), items);
+      check(yield* other.files(), [own]);
+      for (const one of [reader, other]) check(yield* one.files(f.path, false), []);
+      // The same sends at the prompt: the one that failed is all there is to say.
+      expect(yield* reader.notices).toEqual([refused("wrong")]);
+      expect(yield* other.notices).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
 
 it.effect.prop(
   "E4 a settled mention keeps its one reply and gains no second row from its send",

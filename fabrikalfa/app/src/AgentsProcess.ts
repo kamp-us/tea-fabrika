@@ -5,12 +5,14 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { NoSession } from "@kalfa/agents";
+import type { AgentsRefused, AgentsUnavailable } from "@kalfa/agents/ledger";
 import * as Mac from "@kalfa/agents/mac";
 import { Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { dial, listen } from "@kalfa/os/socket";
 import { Program } from "@kalfa/program";
-import { type Cause, type Duration, Effect, Schema } from "effect";
+import { Cause, type Duration, Effect, Schema } from "effect";
 import { Socket, SocketServer } from "effect/socket";
 
 import { sockets } from "./AgentsCalls.ts";
@@ -83,7 +85,7 @@ export const agentsProcess = Effect.fnUntraced(function* (
   const project = yield* askProject(other, away, stuck).pipe(
     Effect.provideServiceEffect(Socket.Socket, dial(folder, sockets.project)),
   );
-  const { provider, issue, takeUp, stopOver } = yield* Mac.makeApart(
+  const { provider, issue, mention, reply, takeUp, stopOver } = yield* Mac.makeApart(
     book,
     {
       lookup: project.lookup,
@@ -111,11 +113,22 @@ export const agentsProcess = Effect.fnUntraced(function* (
   // Before anybody can ask. A request that came first would go through the whole book without it, and then a prompt that waits for
   // its session to be opened again is refused for good. It reads this book alone, and asks the project beside.
   yield* takeUp;
+  /** A row that this book will never take or read is a no. Asked again, it would be asked for ever. */
+  const final = <A>(run: Effect.Effect<A, NoSession | AgentsUnavailable | AgentsRefused>) =>
+    Effect.catchIf(
+      run,
+      (error) =>
+        error._tag === "AgentsRefused" ||
+        (error._tag === "AgentsUnavailable" && error.reason._tag === "BadRow"),
+      (error) => Effect.andThen(failure(Cause.fail(error)), Effect.fail(new NoSession())),
+    );
   yield* serveAgents(
     {
       call: provider.call,
       retire: ({ start, how }) => provider.retire(start, how),
       issue: ({ origin, request }) => issue(origin, request),
+      mention: ({ reference, origin, text }) => final(mention(reference, origin, text)),
+      reply: ({ reference }) => final(reply(reference)),
       resume: () => Effect.fail("not built yet"),
     },
     failure,

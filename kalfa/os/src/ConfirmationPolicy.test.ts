@@ -184,13 +184,16 @@ it.effect.prop(
         const preview = yield* send(line(ask), "prompt", ask);
         expect(preview._tag).toBe("confirmationRequired");
         expect(JSON.stringify(preview)).not.toContain(privateHead);
+        // A line shows seven characters of a commit, so the hidden change is looked for as well.
+        expect(JSON.stringify(preview)).not.toMatch(/secret|hidden-/u);
         // A charge nobody reported is not a charge of nothing. A kill cannot take a queued change back.
         expect(preview).toMatchObject({
           question: {
             details: expect.arrayContaining([
               "Turn turn · payer · not reported · a later charge is possible",
-              "change · new-head · queued · " +
-                (action === "stop" ? "withdrawal may lose to a merge" : "may still merge"),
+              "Change change (new-hea) is queued.",
+              (action === "stop" ? "Stop tries to take it out." : "Kill leaves it there.") +
+                " It may still merge.",
               "Admitted work may continue.",
               expect.stringMatching(
                 action === "kill"
@@ -207,7 +210,7 @@ it.effect.prop(
         const changed = yield* send(line(yes), "exec", yes);
         expect(changed._tag).toBe("confirmationRequired");
         expect(changed).not.toEqual(preview);
-        expect(JSON.stringify(changed)).not.toContain(privateHead);
+        expect(JSON.stringify(changed)).not.toMatch(/secret|hidden-/u);
         const next = job(to, action, id());
         const accepted = yield* send(line(next), "prompt", next);
         expect(accepted._tag).toBe("ending");
@@ -217,12 +220,20 @@ it.effect.prop(
         revision++;
         const uncertain = yield* send(line(next), "prompt", next);
         expect(uncertain).toMatchObject({ _tag: "ending", actor: f.guest.actsFor });
-        expect(JSON.stringify(uncertain)).toContain("unknown");
+        expect(uncertain).toMatchObject({
+          risks: expect.arrayContaining([
+            "Can't tell if change change (new-hea) is queued. It may still merge.",
+          ]),
+        });
         expect(JSON.stringify(uncertain)).toContain("42");
         revision++;
         const late = JSON.stringify(yield* send(line(next), "prompt", next));
-        expect(late).toContain("merged");
-        expect(late).not.toContain(privateHead);
+        expect(late).toContain(
+          action === "stop"
+            ? "Change change (new-hea) merged first."
+            : "Change change (new-hea) merged.",
+        );
+        expect(late).not.toMatch(/secret|hidden-/u);
         const host = yield* controls(
           { project: f.project, place: f.computer },
           [f.host],
@@ -230,8 +241,10 @@ it.effect.prop(
         );
         yield* (yield* f.browser([f.host])).check(f.room, "read");
         const risks = yield* f.ledger.transaction((tx) => host.consequences(tx).risks(to.id));
-        expect(JSON.stringify(risks)).toContain(privateHead);
-        expect(JSON.stringify(risks)).toContain("merged");
+        expect(risks).toContain(
+          `Change secret (hidden-) is queued. ${action === "stop" ? "Stop tries to take it out." : "Kill leaves it there."} It may still merge.`,
+        );
+        expect(JSON.stringify(risks)).toContain("(new-hea) merged");
       }
     }).pipe(Effect.scoped),
   depth,

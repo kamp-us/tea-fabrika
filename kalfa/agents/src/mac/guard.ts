@@ -225,8 +225,8 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
     if (action === "accept" || action === "reopen") ready.set(key(origin), { ...input, folder });
     return { ...auth, folder };
   }, hidden);
-  const verify = (origin: Requested, action: Action, issue?: PreparedIssue) =>
-    allowed(origin, action, undefined, issue);
+  const verify = (origin: Requested, action: Action, issue?: PreparedIssue, as?: Unstarted) =>
+    allowed(origin, action, as, issue);
   const authorize = Effect.fnUntraced(function* (
     origin: Requested,
     action: Action,

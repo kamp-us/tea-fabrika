@@ -4,20 +4,18 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
-import { isDeepStrictEqual } from "node:util";
 
 import { afterAll, beforeAll, expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 
 import { installed, sized } from "../../../kalfa/os/src/InstalledRoom.test-support.ts";
 import manifest from "../package.json" with { type: "json" };
-import { serve } from "./LeftOut.test-support.ts";
+import { changesLeftOut, serve } from "./LeftOut.test-support.ts";
+import { projectFile, type Saved, savedIn, tickets } from "./TwoComputers.project.test-support.ts";
 
 let temp: string;
 let install: string;
@@ -34,27 +32,12 @@ beforeAll(async () => {
 }, 240_000);
 afterAll(() => rm(temp, { recursive: true, force: true }));
 
-/** Both people may use `/public`, and A alone the desk. */
-const access = [
-  "[access]",
-  'repository = "sample/one"',
-  "roles = []",
-  "relationships = []",
-  "[access.controls]",
-  ...["pause", "resume", "stop", "kill"].map((control) => control + ' = "allow"'),
-  "[[access.rooms]]",
-  'id = "desk"',
-  'path = "/public/desk"',
-  ...["read", "write", "use"].map((right) => right + ' = ["human:a"]'),
-  // This kalfa's own host for builds asks for its settings before the project opens.
-  "[ci.jobs]",
-  "lint = { counts = true }",
-  "",
-].join("\n");
 const use = (program: string) => `from /packs/fabrika/tickets use ${program}`;
 const criteria = ["Works with the keyboard", "Opens in a new tab"] as const;
 const file = (title: string) =>
   `file_ticket --title "${title}" --body "Link to support" --criteria "[\\"${criteria.join('\\",\\"')}\\"]"`;
+
+const saved = (mini: string) => savedIn(mini, temp);
 
 type Kalfa = ReturnType<typeof installed>;
 /** A project and its two people, set up as documented, and the project serving. */
@@ -71,16 +54,17 @@ const scene = async (name: string, preload = "") => {
   await kalfa.setUp(mini, a, b);
   const give = (name: string, text: string) => writeFile(join(mini, name), text, { mode: 0o600 });
   await give("start.fab", "");
-  await give("kalfa.toml", access);
-  const digest = createHash("sha256").update(access).digest("hex");
+  await give("kalfa.toml", projectFile);
+  const digest = createHash("sha256").update(projectFile).digest("hex");
   await kalfa.step(mini, `project configure start.fab kalfa.toml ${"c".repeat(40)} ${digest}`);
   const project = await serve(
     kalfa,
     mini,
     "project serve invitation.json answer.json members.json",
   );
-  // The first word after the scripts left out is about the desk, which is new. Then the project is ready.
+  // The first word after the scripts left out is about the desk, which is new. Then come the programs that this file has no rows for.
   expect(await project.ask("")).toBe("room");
+  await changesLeftOut(project);
   expect(await project.ask("")).toBe("ready");
   for (const to of [a, b]) await kalfa.transfer(mini, to, "connection");
   return { ...kalfa, mini, a, b, project };
@@ -123,8 +107,10 @@ const requests = async (tab: Tab) => {
   const before = tab.count(back);
   tab.press("\x1b");
   await tab.see(back, before + 1);
-  // Without what frames the item: the heading and the keys.
-  return items.map((lines) => lines.slice(1, -1));
+  // Without what frames the item: the heading, the keys, and the bar in front of each line.
+  return items.map((lines) =>
+    lines.slice(1, -1).map((line) => line.replace(/^(?:\p{Cc}\[\?7l)? {2}│ {2}/u, "")),
+  );
 };
 /** What a line came to, where its person reads it. */
 const answerTo = (items: readonly (readonly string[])[], line: string) => {
@@ -133,39 +119,6 @@ const answerTo = (items: readonly (readonly string[])[], line: string) => {
   return found[0]!;
 };
 
-const entries = Schema.decodeUnknownSync(
-  Schema.Array(
-    Schema.Struct({
-      stream: Schema.String,
-      type: Schema.String,
-      body: Schema.fromJsonString(Schema.Json),
-    }),
-  ),
-);
-/** The saved entries, read from a copy of the project's file and of the journal beside it. The original is never opened. */
-const saved = async (mini: string) => {
-  const file = join(mini, ".kalfa-mini", "history.db");
-  const bytes = () =>
-    [file, file + "-journal"].map((path) => (existsSync(path) ? readFileSync(path) : undefined));
-  // While the project runs it may write between two reads. Two equal reads are one moment of the file.
-  let copy = bytes();
-  for (let again = bytes(); !isDeepStrictEqual(copy, again); again = bytes()) copy = again;
-  const folder = await mkdtemp(join(temp, "copy-"));
-  const path = join(folder, "history.db");
-  await writeFile(path, copy[0]!);
-  if (copy[1]) await writeFile(path + "-journal", copy[1]);
-  const db = new DatabaseSync(path);
-  try {
-    return entries(
-      db.prepare("SELECT stream, type, body FROM ledger_entries ORDER BY position").all(),
-    );
-  } finally {
-    db.close();
-    await rm(folder, { recursive: true });
-  }
-};
-type Saved = Awaited<ReturnType<typeof saved>>;
-const tickets = (rows: Saved) => rows.filter(({ stream }) => stream.startsWith("tracker/"));
 const starts = (rows: Saved) =>
   rows.filter(({ stream, type }) => stream.startsWith("processes/unnamed/") && type === "starting");
 /** The project's decision to take a typed line. */
@@ -192,6 +145,7 @@ it("IN1 scenario: a person reads back the ticket they filed, after they closed t
     await filing.leave();
     await f.project.kill();
     const project = await serve(f, f.mini, "project serve");
+    await changesLeftOut(project);
     expect(await project.ask("")).toBe("ready");
     for (const side of up) await side.until("sync", "synced");
 
@@ -291,6 +245,7 @@ it("IN2 scenario: a project killed after it took a line, before the laptop heard
 
     state.losing = async () => false;
     const project = await serve(f, f.mini, "project serve");
+    await changesLeftOut(project);
     expect(await project.ask("")).toBe("ready");
     await tab.see("filed ticket 1");
     await laptop.until("sync", "synced");

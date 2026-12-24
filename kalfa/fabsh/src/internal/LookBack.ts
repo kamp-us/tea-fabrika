@@ -1,7 +1,8 @@
 import { CliOutput } from "effect/cli";
 
 import { type Change, type Edit, graphemes } from "./Editor.ts";
-import { safe } from "./Rows.ts";
+import { characters, type Drawn, layout, type Line, print } from "./Lines.ts";
+import { lined, safe } from "./Rows.ts";
 
 /** A selectable occurrence. Text is exact, and only a command supplies source. */
 export interface Selection {
@@ -16,16 +17,9 @@ export interface Selection {
   readonly local?: boolean;
   readonly occurrences?: readonly string[];
 }
-type Printed = { display: string; selection?: Selection };
-/** One line on the screen. A line of a printed row says which of its characters it
- * carries, and the color in force where it starts and ends. */
-type Part = {
-  text: string;
-  row?: Printed;
-  at?: readonly number[];
-  start?: string;
-  end?: string;
-};
+type Printed = { drawn?: Drawn; selection?: Selection };
+/** One line on the screen, and the printed row it is a line of. */
+type Part = { text: string; at?: Line["at"]; row?: Printed };
 const width = CliOutput.displayWidth;
 function wrapped(text: string, columns: number) {
   const lines: string[] = [];
@@ -41,60 +35,8 @@ function wrapped(text: string, columns: number) {
   return lines;
 }
 
-const color = /(\p{Cc}\[[\d;]*m)/u;
-const characters = (display: string) =>
-  display.split(color).reduce((sum, token, i) => sum + (i % 2 ? 0 : graphemes(token).length), 0);
-// Count the lines that the terminal will wrap a row into, so that none is pushed
-// off the screen unseen. Its text stays unbroken for the terminal's own selection.
-function parts(row: Printed, columns: number): Part[] {
-  const lines: Part[] = [];
-  let text = "";
-  let style = "";
-  let start = "";
-  let used = 0;
-  let at: number[] = [];
-  let index = 0;
-  const cut = () => lines.push({ text, row, at, start, end: style });
-  for (const [i, token] of row.display.split(color).entries()) {
-    if (i % 2) {
-      style = token.endsWith("[0m") ? "" : token;
-      text += token;
-      continue;
-    }
-    for (const char of graphemes(token)) {
-      const n = width(char);
-      if (used + n > columns) {
-        cut();
-        text = "";
-        start = style;
-        used = 0;
-        at = [];
-      }
-      // A character wider than the whole line never appears, so it is never shown.
-      if (n <= columns) {
-        text += char;
-        used += n;
-        at.push(index);
-      }
-      index++;
-    }
-  }
-  cut();
-  return lines;
-}
-function join(lines: readonly Part[]) {
-  let bytes = "";
-  for (const [i, line] of lines.entries()) {
-    // A row that goes on leaves the break to the terminal's own wrapping.
-    const goesOn = line.row && lines[i - 1]?.row === line.row;
-    if (!goesOn) {
-      if (lines[i - 1]?.end) bytes += "\x1b[0m";
-      bytes += (i ? "\r\n" : "") + (line.start ?? "");
-    }
-    bytes += line.text;
-  }
-  return bytes + (lines.at(-1)?.end ? "\x1b[0m" : "");
-}
+const parts = (row: Printed, columns: number): Part[] =>
+  row.drawn ? layout(row.drawn, columns).map((line) => ({ ...line, row })) : [];
 
 // The log itself never moves. Its visible prefix is fixed until Escape.
 export function lookBack(log: Printed[]) {
@@ -190,7 +132,7 @@ export function lookBack(log: Printed[]) {
       .join("");
   // The selected row ends the view. One taller than the view starts at its first words.
   const printed = (available: number, columns: number) => {
-    const rows = log.slice(0, through - row).filter((r) => r.display);
+    const rows = log.slice(0, through - row).filter((r) => r.drawn);
     let first = rows.length - 1;
     const last = rows[first];
     let lines = last ? parts(last, columns) : [];
@@ -233,21 +175,28 @@ export function lookBack(log: Printed[]) {
       const chars = graphemes(item.text);
       const begin = Math.min(anchor, cursor);
       const end = Math.max(anchor, cursor);
-      const marked =
-        chars.slice(0, begin).join("") +
-        (cursor !== anchor ? "[" + copy() + "]" : cursor ? "│" : "") +
-        chars.slice(end).join("");
-      const text = wrapped(marked, limit);
-      const whole = [...text, ...(item.detail ?? []).flatMap((line) => wrapped(line, limit))];
+      const inside = chars.slice(begin, end).join("");
+      // What stands before the caret, and what stands at it.
+      const [before, sign] =
+        cursor > anchor
+          ? ["[" + inside, "]"]
+          : cursor < anchor
+            ? ["", "[" + inside + "]"]
+            : ["", cursor ? "│" : ""];
+      const front = chars.slice(0, begin).join("") + before;
+      const bare = (text: string) => layout({ head: "", text: lined(text) }, columns);
+      const text = bare(front + sign + chars.slice(end).join(""));
+      const whole = [...text, ...(item.detail ?? []).flatMap(bare)];
+      const caret = Array.from(lined(front)).length;
       const from =
         cursor || anchor
-          ? Math.max(0, wrapped(chars.slice(0, cursor).join(""), limit).length - available)
+          ? Math.max(0, text.findIndex(({ at }) => (at.at(-1) ?? -1) >= caret) + 1 - available)
           : (page % Math.ceil(whole.length / available)) * available;
       const last = log[through - 1 - row];
       // The marked text stands in for the row, and is no evidence that all of it was shown.
       lines = [
         ...lines.filter((line) => line.row && line.row !== last),
-        ...whole.slice(from, from + available).map((text) => ({ text })),
+        ...whole.slice(from, from + available),
       ];
     }
     // Whatever the view drew, only the lines that fit may count as shown.
@@ -256,7 +205,7 @@ export function lookBack(log: Printed[]) {
     const all: Part[] = room
       ? [...controls.map(text), ...lines]
       : [text(wrapped(header, limit)[0]!), ...lines, text(wrapped(help, limit)[0]!)].slice(0, rows);
-    const bytes = join(all);
+    const bytes = print(all);
     staged = { bytes, lines: all };
     return bytes;
   };
@@ -276,13 +225,16 @@ export function lookBack(log: Printed[]) {
   // this view has shown in full. A mention report repeats a post's id without its words.
   const choice = () => {
     if (!onScreen || requests || filter !== undefined) return;
-    const posts = log
-      .slice(0, through - row)
-      .flatMap((row) =>
-        row.selection?.post && row.selection.source !== undefined
-          ? [{ id: row.selection.id, whole: shown.get(row)?.size === characters(row.display) }]
-          : [],
-      );
+    const posts = log.slice(0, through - row).flatMap((row) =>
+      row.selection?.post && row.selection.source !== undefined
+        ? [
+            {
+              id: row.selection.id,
+              whole: !!row.drawn && shown.get(row)?.size === characters(row.drawn),
+            },
+          ]
+        : [],
+    );
     const last = posts.at(-1);
     if (!last) return;
     return { through: last.id, displayed: posts.filter((p) => p.whole).map((p) => p.id) };

@@ -85,7 +85,7 @@ it("N7 scenario: two people start a pack's programs from the rooms of the instal
     const asked = () => readFile(join(mini, ".kalfa-mini", "asked"), "utf8");
 
     // 1. A starts a program by its name, and both people read what it says.
-    const mine = prompt(a);
+    let mine = prompt(a);
     mine.type("from /packs/sample use echo, mail");
     mine.type("echo --words hello as first");
     await mine.see("echo says hello");
@@ -116,7 +116,18 @@ it("N7 scenario: two people start a pack's programs from the rooms of the instal
     await desk.see("#  still here");
     await desk.close();
 
-    // 5. The project dies while a job waits for its answer. It opens again with the same job, which then says its words once.
+    // 5. A closes the prompt and opens it again. The job that runs still answers, and a program starts by its name with no import.
+    mine.type("from /packs/sample use worker");
+    mine.type("worker as helper");
+    await mine.see("helper started");
+    await mine.close();
+    mine = prompt(a);
+    mine.type("@helper nothing");
+    await mine.see("The actor does not declare this input.");
+    mine.type("echo --words reopened as fifth");
+    await mine.see("echo says reopened");
+
+    // 6. The project dies while a job waits for its answer. It opens again with the same job, which then says its words once.
     await writeFile(held, "");
     const early = mine.count("  running");
     mine.type("echo --words late as fourth");
@@ -127,14 +138,14 @@ it("N7 scenario: two people start a pack's programs from the rooms of the instal
     project = await open("project serve", "program");
     for (const side of [left, right]) await side.until("sync", "synced");
 
-    // 6. Whoever opens the room again reads all of it, once.
+    // 7. Whoever opens the room again reads all of it, once.
     await mine.close();
     await theirs.close();
     for (const home of [a, b]) {
       const again = prompt(home);
       await again.see("echo says late");
       const text = await again.close();
-      for (const words of ["hello", "again", "late"])
+      for (const words of ["hello", "again", "reopened", "late"])
         expect(text.split("echo says " + words), words + " in " + text).toHaveLength(2);
     }
     await right.stop();
@@ -157,7 +168,8 @@ it("N7 scenario: two people start a pack's programs from the rooms of the instal
       metadata: { identity: { senders: [{ actsFor: "a" }] } },
     });
     const echo = byA("/packs/sample/echo");
-    expect(starts).toEqual([echo, echo, byA("/bin/help"), echo]);
+    const worker = byA("/packs/sample/worker");
+    expect(starts).toEqual([echo, echo, byA("/bin/help"), worker, echo, echo]);
   } finally {
     close();
     await rm(temp, { recursive: true, force: true });

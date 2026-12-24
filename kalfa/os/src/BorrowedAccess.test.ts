@@ -24,9 +24,9 @@ import { depth, draws } from "./Tree.test-support.ts";
 const times = { ...depth, timeout: 240_000 };
 const provider = (f: World, room?: string) => f.serve("board", "provider", room);
 
-// B10. Plants: read it with the services of the script that reads; or with nothing at all.
+// B10. Plant: work out what the process shows when the script reads its words.
 it.effect.prop(
-  "B10 property: what a borrowed process shows runs with what its own program declared, and with nothing of the script that reads its words",
+  "B10 property: what a borrowed process shows runs with what its own program declared, and never because a script reads its words",
   draws,
   (draw) =>
     Effect.gen(function* () {
@@ -37,6 +37,11 @@ it.effect.prop(
       expect(yield* f.inbox(ends.log, ends.job)).toEqual([["confirm", 1]]);
       expect(f.made.shown.length).toBeGreaterThan(0);
       expect(f.made.shown).toEqual(f.made.shown.map(() => ({ script: false, own: true })));
+      const { length } = f.made.shown;
+      // Another step takes a word and says none, so the script looks at everything it listens to again.
+      yield* f.tell(ends.log, "confirm", 2);
+      yield* f.still;
+      expect(f.made.shown).toHaveLength(length);
     }).pipe(Effect.scoped),
   times,
 );

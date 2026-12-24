@@ -1,23 +1,16 @@
 /** The queue process as `kalfa project serve queue` runs it. It opens nothing of the project's own, so it copies and merges while the project is down. */
 import { NodeServices } from "@effect/platform-node";
-import {
-  fileRefused,
-  type OpenProcess,
-  type ProjectProcess,
-  ProjectRefused,
-  settingsRefused,
-} from "@kalfa/os/command";
+import { type OpenProcess, type ProjectProcess, ProjectRefused } from "@kalfa/os/command";
 import { Effect } from "effect";
 
 import { sayingLogs } from "./BuildCommand.ts";
 import { placeOf, queueProcess as openQueue } from "./LocalHosts.ts";
+import { refusedHosts, type Worded } from "./RefusedHosts.ts";
 
 const refuse = (reason: string) => Effect.fail(new ProjectRefused({ reason }));
-const noGit = () =>
-  refuse(
-    "The project's Git folder could not be read. Check that Git 2.39 or newer is installed and that this account may read the folder. Then run this again.",
-  );
-
+/** Each error of the queue process has words of its own. A new one does not compile here until it has too. */
+const refused: <A, R>(opens: Effect.Effect<A, Worded, R>) => Effect.Effect<A, ProjectRefused, R> =
+  refusedHosts("queue process");
 /** The queue process of the project. It is ready once the build host has run and the file's merge rules are in place. */
 export const queueProcess: ProjectProcess = {
   role: "queue process",
@@ -32,18 +25,7 @@ export const queueProcess: ProjectProcess = {
           ),
         stopped: Effect.undefined,
       })),
-      Effect.catchTags({
-        HostsRefused: ({ message, inFile }) =>
-          inFile ? Effect.fail(fileRefused(message)) : refuse(message),
-        SettingsError: (error) => Effect.fail(settingsRefused(error)),
-        GitTooOld: ({ found, needs }) =>
-          refuse(
-            `The queue process needs Git ${needs} or newer, and found Git ${found}. Install a newer Git and run this again.`,
-          ),
-        GitUnavailable: noGit,
-        NoRepository: noGit,
-        TimedOut: noGit,
-      }),
+      refused,
       Effect.provide(NodeServices.layer),
     ),
 };

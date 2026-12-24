@@ -8,7 +8,7 @@ import { readersOf } from "./Access.ts";
 import { type RoomLines, roomLines } from "./Disconnect.ts";
 import { gapRow, logBroken, tellStep, type Told } from "./ExportRows.ts";
 import { followWhole, type Picture } from "./Follow.ts";
-import { capture, permits, Revoked } from "./FollowLedger.ts";
+import { capture, permission, permits, Revoked } from "./FollowLedger.ts";
 import { eventKey } from "./FollowSteps.ts";
 import type { Read } from "./Read.ts";
 import { launchOf } from "./RoomExport.ts";
@@ -158,10 +158,7 @@ export function jobRows(
             const gate = Result.getOrThrow(authenticate(tx, door, computer, senders));
             const { message } = evidence(tx, Option.getOrThrow(tx.get("os/sends", step.key)));
             const { gaps, sources } = capture(
-              tx,
-              gate,
-              senders,
-              { ...computer, readers: read.readers },
+              permission(tx, gate, senders, { ...computer, readers: read.readers }),
               name,
               id,
               executable && waitingOf(executable),

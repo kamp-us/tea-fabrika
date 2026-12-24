@@ -6,7 +6,7 @@ import { Tool } from "@kalfa/program";
 import { Context, type Duration, Effect, Schedule, Schema } from "effect";
 
 import { powers } from "./LocalSettings.ts";
-import type { buildPacks } from "./Packs.ts";
+import type { Found, Source } from "./Packs.ts";
 import { isWithin } from "./Reservations.ts";
 
 type Input = typeof deliver.follow.input.Type;
@@ -28,10 +28,11 @@ interface Options {
  * no program may reach the host's queue.
  * The hosts it takes must outlive each runner opened on it.
  */
-export const installDelivery = Effect.fn("fabrikalfa.delivery.install")(function* (
-  pack: Effect.Success<ReturnType<typeof buildPacks>>,
-  { repository, relationships, ci, poll }: Options,
-) {
+export const installDelivery = Effect.fn("fabrikalfa.delivery.install")(function* <
+  F extends Found,
+  E,
+  R,
+>(pack: Source<F, E, R>, { repository, relationships, ci, poll }: Options) {
   const selected = yield* pack.inspect("/packs/fabrika", "deliver");
   const loaded = yield* pack.resolve(selected);
   if (!Pack.matches(loaded, deliver)) return yield* new PackRefused({ reason: "mismatch" });
@@ -99,6 +100,13 @@ export const installDelivery = Effect.fn("fabrikalfa.delivery.install")(function
         Effect.forkIn(scope),
       );
     });
+    // The jobs that are over ask nothing any more, also those that ended before this project last closed.
+    yield* host.settleEnded.pipe(
+      Effect.provideService(QueueHosts, hosts),
+      Effect.catchDefect(() => Effect.logWarning("deliveries pending", "defect")),
+      Effect.repeat(Schedule.spaced(poll)),
+      Effect.forkIn(scope),
+    );
     return Context.make(deliver.Follow, { contract: deliver.follow, call });
   });
   return { program, version, services };
