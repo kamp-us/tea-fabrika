@@ -18,24 +18,25 @@ type Part = { text: string; width: number; code: boolean };
 // A row holds one control character, the line break. Any other one starts a color of its own.
 const color = /([^\P{Cc}\n]\[[\d;]*m)/u;
 const reset = "\x1b[0m";
-const filler = /[\u115f\u1160\u3164\uffa0]/u;
-/** The most cells a terminal gives a character: some join its code points, others draw each one. */
-const most = (char: string) =>
-  /^[ -~]$/u.test(char)
-    ? 1
-    : Math.max(
-        CliOutput.displayWidth(char),
-        Array.from(char, (c) => (filler.test(c) ? 2 : CliOutput.displayWidth(c))).reduce(
-          (sum, n) => sum + n,
-          0,
-        ),
-      );
+// Signs that some terminals draw two cells wide though `displayWidth` says less: fillers, emoji in their plain form,
+// trigrams, tone marks, old Hangul and other old scripts.
+const wide =
+  /[\u115f\u1160\u2630-\u2637\u268a-\u268f\u302a-\u302f\u3164\ua960-\ua97c\uffa0\p{Emoji}\u{16fe0}-\u{18dff}\u{1aff0}-\u{1affe}\u{1d300}-\u{1d376}\u{1f200}-\u{1f265}]/u;
+/**
+ * The most cells a terminal gives a character. Some draw a mark, a joiner or a soft hyphen in a cell of its own, so
+ * each code point counts as one at least. A count that is too high breaks a line early and loses nothing.
+ */
+const most = (char: string) => {
+  let sum = 0;
+  for (const point of char)
+    sum += point <= "~" ? 1 : wide.test(point) ? 2 : Math.max(1, CliOutput.displayWidth(point));
+  return sum;
+};
 const plain = (text: string) =>
   text
     .split(color)
     .filter((_, i) => i % 2 === 0)
     .join("");
-const cells = (text: string) => graphemes(plain(text)).reduce((sum, char) => sum + most(char), 0);
 /** How many characters the lines of a row stand for. */
 export const characters = ({ head, text }: Drawn) => Array.from(plain(head + text)).length;
 
@@ -44,10 +45,11 @@ export const characters = ({ head, text }: Drawn) => Array.from(plain(head + tex
  * further left when the head takes over half the window. Text with no head wears the bar on its first line too.
  */
 export function layout({ head, text }: Drawn, columns: number): Line[] {
-  const start = cells(head);
+  // The bar stands where the sign is on a terminal that joins characters.
+  const start = CliOutput.displayWidth(head);
   const bar = columns < 3 ? "" : columns < 8 ? "│" : "  │  ";
   const set = head && start <= columns / 2 ? " ".repeat(start - 3) + "│  " : bar;
-  const indent = cells(set);
+  const indent = set.length;
   const room = columns - indent;
   // A character that is too wide for any line is drawn in its parts.
   const parts = [head, text].map((source) =>
@@ -61,6 +63,14 @@ export function layout({ head, text }: Drawn, columns: number): Line[] {
   );
   const first = parts[0]!.length;
   const all = parts.flat();
+  // The spaces at the end of a line of the text. Those that do not fit are not drawn, and start no line.
+  const loose = new Set<Part>();
+  let ending = true;
+  for (const part of all.toReversed()) {
+    if (part.code) continue;
+    ending = part.text === "\n" || (ending && part.text === " ");
+    if (ending) loose.add(part);
+  }
   const word = (from: number) => {
     let width = 0;
     for (let i = from; i < all.length && width <= room; i++) {
@@ -85,7 +95,8 @@ export function layout({ head, text }: Drawn, columns: number): Line[] {
     at = [];
     worded = spaced = false;
   };
-  for (const [i, { text: char, width, code }] of all.entries()) {
+  for (const [i, part] of all.entries()) {
+    const { text: char, width, code } = part;
     if (code) {
       line += char;
       style = char === reset ? "" : char;
@@ -97,7 +108,7 @@ export function layout({ head, text }: Drawn, columns: number): Line[] {
     if (space && i === first) worded = false;
     if (char === "\n" || (space && used + width > columns)) {
       at.push(...points);
-      cut();
+      if (char === "\n" || !loose.has(part)) cut();
       continue;
     }
     // Only a single character that is wider than any line never appears.
