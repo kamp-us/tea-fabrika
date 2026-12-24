@@ -54,7 +54,10 @@ const only = (written: string, pattern: RegExp): string | undefined => {
 };
 
 /** A tagged error whose message is empty: only its fields say what went wrong. */
-class Refused extends Data.TaggedError("Refused")<{ readonly told: unknown }> {}
+class Refused extends Data.TaggedError("Refused")<{
+  readonly told: unknown;
+  readonly cause?: unknown;
+}> {}
 
 describe("F1: a law whose search for a smaller case stalls", () => {
   /** The planted laws' time limit: long enough for a first draw on a busy machine. The stall takes the rest of it. */
@@ -384,7 +387,7 @@ it.effect.prop(
 const Holds: Record<string, (says: string, held: unknown) => unknown> = {
   cause: (says, held) => new Error(says, { cause: held }),
   field: (says, held) => new Refused({ told: { says, held } }),
-  "tagged cause": (says, held) => new Refused({ told: says, ...{ cause: held } }),
+  "tagged cause": (says, held) => new Refused({ told: says, cause: held }),
   gathered: (says, held) => new AggregateError([new Error("another"), held], says),
 };
 
