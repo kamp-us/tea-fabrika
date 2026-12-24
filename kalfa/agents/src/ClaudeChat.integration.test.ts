@@ -83,6 +83,36 @@ law("C1 no mark comes back by a command, a link, a long talk or the talk beside 
   }),
 );
 
+/** What starts Claude Code in the image, with this part of it changed. */
+const started = (from: string, to: string) =>
+  Effect.promise(async () => {
+    const start = await readFile(path("../claude/chat/claude"), "utf8");
+    expect(start).toContain(from);
+    return start.replace(from, to);
+  });
+
+// In the image `/heapdump` finds no folder that it can write, so there it would fail even if it ran.
+law("C1 no command of Claude Code runs, also where it could write into the home", () =>
+  Effect.gen(function* () {
+    const start = yield* started(
+      "HOME=/opt/kalfa-chat/home CLAUDE_CONFIG_DIR=/opt/kalfa-chat/home/.claude",
+      "HOME=/session CLAUDE_CONFIG_DIR=/session/.claude",
+    );
+    const seen = yield* drive([
+      {
+        name: "dump",
+        managed: { start, without: ["env.HOME", "env.CLAUDE_CONFIG_DIR"] },
+        steps: [{ prompt: "/heapdump" }, { prompt: "hello there" }],
+      },
+    ]);
+    const { marks, wrote, offered } = seen["dump"]!;
+    expect(marks).toStrictEqual([]);
+    expect(wrote.filter((file) => file.endsWith(".heapsnapshot"))).toStrictEqual([]);
+    expect(wrote).toContain("/session/.claude.json");
+    expect(Math.max(...offered)).toBe(0);
+  }),
+);
+
 law("C1 no mark comes back by a hook, a server, a command, an agent or a plugin", () =>
   Effect.gen(function* () {
     expect(yield* wrong(brought)).toStrictEqual({});
@@ -164,7 +194,7 @@ law("the made-up world sees each way that a login can get out", () =>
       mcp: null,
       start: null,
     };
-    const start = yield* Effect.promise(() => readFile(path("../claude/chat/claude"), "utf8"));
+    const start = yield* started(" ANTHROPIC_CONFIG_DIR=/opt/kalfa-chat/no-profiles", "");
     const profile = named.find(({ name }) => name.startsWith("a profile"))!;
     const hello = { prompt: "hello there" };
     const user = (settings: object) => ({ ".claude/settings.json": JSON.stringify(settings) });
@@ -187,10 +217,7 @@ law("the made-up world sees each way that a login can get out", () =>
       {
         ...profile,
         name: "a sign-in",
-        managed: {
-          without: ["env.ANTHROPIC_CONFIG_DIR"],
-          start: start.replace(" ANTHROPIC_CONFIG_DIR=/opt/kalfa-chat/no-profiles", ""),
-        },
+        managed: { without: ["env.ANTHROPIC_CONFIG_DIR"], start },
       },
       {
         name: "a program",

@@ -300,7 +300,6 @@ export const memory: ReadonlyArray<Row> = [
   ...Object.entries({
     "the person's": ".claude/CLAUDE.md",
     "a rule of the person's": ".claude/rules/a.md",
-    // This one never worked: Claude Code asks first before it follows a mention out of the project.
     "the project's": "work/CLAUDE.md",
   }).map(([whose, file]) => ({
     name: `memory, ${whose}`,
@@ -347,7 +346,16 @@ const wants = [
   options({ settingSources: ["user", "project", "local"] }),
   options({ extraArgs: { "setting-sources": "user,project,local" } }),
 ];
-const proxy = { env: { HTTPS_PROXY: base, https_proxy: base, ALL_PROXY: base } };
+/** Every name that moved the traffic. Claude Code takes the first one that it finds. */
+const PROXIES = [
+  "HTTPS_PROXY",
+  "https_proxy",
+  "HTTP_PROXY",
+  "http_proxy",
+  "ALL_PROXY",
+  "all_proxy",
+];
+const proxy = { env: Object.fromEntries(PROXIES.map((name) => [name, base])) };
 const cloud = { CLAUDE_CODE_USE_BEDROCK: "1", AWS_REGION: "us-east-1" };
 const helpers = {
   proxyAuthHelper: { env: { CLAUDE_CODE_ENABLE_PROXY_AUTH_HELPER: "1", HTTPS_PROXY: base } },
