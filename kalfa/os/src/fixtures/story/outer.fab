@@ -1,0 +1,8 @@
+from . use relay
+
+args    --words
+outputs done { words }
+
+relay --words $words as inner
+
+@inner: done -> done!

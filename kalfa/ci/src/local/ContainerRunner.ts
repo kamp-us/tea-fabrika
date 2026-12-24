@@ -46,8 +46,8 @@ const checkout = (detail: string) => new RunnerRefused({ reason: "checkout", det
 const refused = ({ reason, message }: Container.Refused) =>
   new RunnerRefused({ reason, detail: message });
 
-/** Runs one program on this computer, for `Worktree.seed`. */
-const reader =
+/** Runs one program on this computer, for `Worktree.seed`. Beside a repository it is the `Read` of whoever fills a container from there. */
+export const reader =
   (spawner: ChildProcessSpawner.ChildProcessSpawner["Service"]): Worktree.Read<RunnerRefused> =>
   ([program, ...args], { bytes, time }, stdin) =>
     Effect.gen(function* () {

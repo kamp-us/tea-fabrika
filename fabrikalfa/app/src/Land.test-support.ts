@@ -19,7 +19,7 @@ import * as reserve from "@kalfa/fabrika/work/reserve";
 import * as verify from "@kalfa/fabrika/work/verify";
 import { Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { type Answers, PackRefused, Script, SendDoor, Tree } from "@kalfa/os";
+import { type Answers, Script, SendDoor, Tree } from "@kalfa/os";
 import { assemble, type CompiledPack, loadPack } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { prepareStartup } from "@kalfa/os/startup";
@@ -425,7 +425,7 @@ export const withoutBuilder = Effect.fnUntraced(function* (file: string, compile
         return Script.prepare(pack, path.slice(0, at), path.slice(at + 1)).pipe(
           Effect.provideContext(context),
           Effect.tapError((why) => Effect.sync(() => void (unloaded[path] = why))),
-          Effect.mapError(() => new PackRefused({ reason: "missing" })),
+          Effect.mapError(() => ({ _tag: "code" }) as const),
         );
       },
     });

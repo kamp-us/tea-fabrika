@@ -10,21 +10,34 @@ import { Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { dial, listen } from "@kalfa/os/socket";
 import { Program } from "@kalfa/program";
-import { type Cause, type Duration, Effect } from "effect";
+import { type Cause, type Duration, Effect, Schema } from "effect";
 import { Socket, SocketServer } from "effect/socket";
 
 import { sockets } from "./AgentsCalls.ts";
 import { askProject, serveAgents } from "./AgentsSocket.ts";
 
 /** What this process knows that nobody else may: every prompt, every answer and which harness ran. */
-const bookOf = Effect.fnUntraced(function* (folder: string) {
-  const db = yield* Effect.acquireRelease(
-    Effect.sync(() => new DatabaseSync(join(folder, "agents.db"), { timeout: 5000 })),
-    (db) => Effect.sync(() => db.close()),
-  );
-  return yield* Ledger.pipe(Effect.provide(Sqlite.layer(Sqlite.fromNodeSqlite(db))));
-});
+const bookOf = Effect.fnUntraced(
+  function* (folder: string) {
+    const db = yield* Effect.acquireRelease(
+      Effect.try(() => new DatabaseSync(join(folder, "agents.db"), { timeout: 5000 })),
+      (db) => Effect.sync(() => db.close()),
+    );
+    return yield* Ledger.pipe(Effect.provide(Sqlite.layer(Sqlite.fromNodeSqlite(db))));
+  },
+  Effect.mapError(() => new NoBook()),
+);
+/** Its own file cannot be used: another program holds it, it is no database, or this account may not write it. */
+class NoBook extends Schema.TaggedError<NoBook>()("NoBook", {}) {}
 
+/** What this computer gives a session. Its files come from what the project saved for it, so `fill` is made over the project's answers. */
+export interface AgentsLocal extends Omit<Mac.Local, "fill"> {
+  readonly fill: (files: {
+    readonly of: (
+      session: Mac.Origin,
+    ) => ReturnType<Effect.Success<ReturnType<typeof askProject>>["files"]>;
+  }) => Mac.Local["fill"];
+}
 type Turns = Mac.Host<ReturnType<typeof roleOf>, string>;
 /** No agent is given a tool of the project yet, so its role is a program without any. */
 const roleOf = (role: string) =>
@@ -46,22 +59,28 @@ const roleOf = (role: string) =>
  */
 export const agentsProcess = Effect.fnUntraced(function* (
   folder: string,
-  local: Mac.Local,
+  { fill, ...local }: AgentsLocal,
   {
     failure,
     other,
+    away,
+    stuck,
     waits: { over = "1 minute", ...waits } = {},
   }: {
     /** Hears privately why something did not go on. The cause may hold a prompt. */
     readonly failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>;
     /** The project runs another build, so it answers nothing until one of the two is started again. */
     readonly other: Effect.Effect<void>;
+    /** The project does not run, so every prompt waits. It runs once, and again only after the project was there in between. */
+    readonly away: Effect.Effect<void>;
+    /** The project runs, and a call to it gets no answer for a minute. It runs once for as long as that goes on. */
+    readonly stuck: Effect.Effect<void>;
     /** `over` is how often it asks which agents left for good. The other two are of the turns. */
     readonly waits?: Turns["waits"] & { readonly over?: Duration.Input };
   },
 ) {
   const book = yield* bookOf(folder);
-  const project = yield* askProject(other).pipe(
+  const project = yield* askProject(other, away, stuck).pipe(
     Effect.provideServiceEffect(Socket.Socket, dial(folder, sockets.project)),
   );
   const { provider, issue, takeUp, stopOver } = yield* Mac.makeApart(
@@ -86,7 +105,7 @@ export const agentsProcess = Effect.fnUntraced(function* (
       project,
       waits,
     },
-    local,
+    { ...local, fill: fill({ of: ({ start, work }) => project.files({ start, work }) }) },
     project,
   );
   // Before anybody can ask. A request that came first would go through the whole book without it, and then a prompt that waits for

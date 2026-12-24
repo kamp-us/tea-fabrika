@@ -57,6 +57,9 @@ it("V4 type: one input, the three events of the adopted list, and a host that ca
     | "unclear"
     | "changed"
     | "unpublished"
+    | "no_planner_brief"
+    | "no_builder_brief"
+    | "no_reviewer_brief"
   >();
 });
 

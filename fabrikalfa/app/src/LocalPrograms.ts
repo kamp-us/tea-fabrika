@@ -8,7 +8,7 @@ import * as Builds from "@kalfa/ci/local";
 import * as Changes from "@kalfa/codehost/local";
 import { SettingGroup } from "@kalfa/config";
 import { AcceptedEdits, BranchSettings } from "@kalfa/os";
-import type { QueueingHost } from "@kalfa/os/node";
+import type { PayingHost, QueueingHost } from "@kalfa/os/node";
 import type { Program } from "@kalfa/program";
 import { Context, Effect, Layer, Schema } from "effect";
 
@@ -31,8 +31,11 @@ const group = SettingGroup.make(
 const queueGroup = SettingGroup.make("kalfa", Changes.pollInterval);
 const duration = Schema.decodeSync(Schema.DurationFromString);
 
-/** The project's one tracker, and who reviews its changes. */
-type Reviewing = Pick<Parameters<typeof installReviews>[1], "tracker" | "reviewers">;
+/** The project's one tracker, who reviews its changes, what that may cost, and the role briefs of this build. */
+type Reviewing = Pick<
+  Parameters<typeof installReviews<unknown>>[1],
+  "tracker" | "agents" | "refill" | "budget" | "briefs"
+>;
 
 /** The four programs that work without a reviewer, and a way to install `review` beside them. */
 const installing = Effect.fnUntraced(function* (
@@ -105,7 +108,7 @@ const withReview = Effect.fn("fabrikalfa.programs.install")(function* (
   return {
     programs: [...four.programs, reviews.program] as const,
     versions: new Map([...four.versions, [reviews.program, reviews.version] as const]),
-    services: Effect.fnUntraced(function* (host: QueueingHost) {
+    services: Effect.fnUntraced(function* (host: PayingHost) {
       return Context.merge(yield* four.services(host), yield* reviews.services(host));
     }),
   };
