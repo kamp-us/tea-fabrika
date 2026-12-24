@@ -39,6 +39,23 @@ const step = (name: NotBuilt["step"]) => (cause: unknown) => {
   throw new NotBuilt(name, cause);
 };
 
+const digestOf = async (name: string) => {
+  const { stdout } = await exec(tool, ["image", "inspect", name]);
+  const digest = /"digest"\s*:\s*"(sha256:[0-9a-f]{64})"/.exec(stdout)?.[1];
+  if (!digest) throw new Error(`no digest in what "image inspect" says: ${stdout.slice(0, 500)}`);
+  return digest;
+};
+
+/** The name of an image that is here already, given as `name@digest`. Nothing is built, and another digest is a failure. */
+export const foundChat = async (image: string) => {
+  const [name = "", digest] = image.split("@");
+  const found = await digestOf(name);
+  if (found !== digest)
+    throw new Error(`${name} is ${found}, and not ${digest ?? "named by a digest"}`);
+  process.stdout.write(`the laws run on ${name}@${found}, and nothing is built\n`);
+  return name;
+};
+
 /**
  * The image under this name, as `name@digest`, over a base of its own from the container package. With `agent`, a file
  * of ours stands in for the adapter, and nothing is asked of npm.
@@ -65,8 +82,29 @@ export const buildClaude = async (tag: string, agent?: string) => {
   } finally {
     if (from !== folder) await rm(from, { recursive: true });
   }
-  const { stdout } = await exec(tool, ["image", "inspect", tag]);
-  const digest = /"digest"\s*:\s*"(sha256:[0-9a-f]{64})"/.exec(stdout)?.[1];
-  if (!digest) throw new Error(`no digest in what "image inspect" says: ${stdout.slice(0, 500)}`);
-  return `${tag}@${digest}`;
+  return `${tag}@${await digestOf(tag)}`;
+};
+
+/** The image for a chat under this name, over an image of Claude's own. It needs no digest: only these laws start it. */
+export const buildChat = async (tag: string) => {
+  const base = tag.replace(":", "-base:");
+  if ((await buildClaude(base)) === "") return "";
+  const from = join(folder, "chat");
+  await exec(
+    tool,
+    [
+      "build",
+      "--tag",
+      tag,
+      "--build-arg",
+      `BASE=${base}`,
+      "--file",
+      join(from, "Containerfile"),
+      from,
+    ],
+    {
+      maxBuffer: 64 * 1024 * 1024,
+    },
+  );
+  return tag;
 };

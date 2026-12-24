@@ -1,0 +1,14 @@
+# The image for a chat: Claude Code with a login of its own, and no tool at all. It is Claude's image
+# (`../Containerfile`) with files that only root may change. The README says what each of them closes.
+#   container build --tag <name> --build-arg BASE=<Claude's image> --file Containerfile .
+ARG BASE
+FROM ${BASE}
+COPY --chmod=644 managed-settings.json managed-mcp.json /etc/claude-code/
+COPY --chmod=755 claude /opt/kalfa-chat/
+# The one Claude Code that npm installed. With two of them there, or none, the build fails here.
+# Its home and a folder for a chat to run in, both of the image, so that nobody can put a file there that it would read.
+# Only what a chat has to keep leads to the volume.
+RUN ln -s /opt/claude-agent-acp/0.109.1/node_modules/@anthropic-ai/claude-agent-sdk-linux-*/claude /opt/kalfa-chat/unchanged \
+  && mkdir -p /opt/kalfa-chat/home/.claude /opt/kalfa-chat/work /opt/kalfa-chat/no-profiles \
+  && ln -s /session/claude/projects /opt/kalfa-chat/home/.claude/projects \
+  && /opt/kalfa-chat/claude --version

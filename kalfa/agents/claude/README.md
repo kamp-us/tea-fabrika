@@ -23,6 +23,8 @@ The last command shows the digest. Whoever opens the sessions gets the name with
 The harness is `row()` from `@kalfa/agents/claude`. It starts `command`, a path in the image with the adapter's version in
 it. So the image and the code change together.
 
+An agent that anybody may write to runs in [another image](./chat/README.md), over this one, with no tool.
+
 ## When it is wrong
 
 - **The image is not there, or has another digest.** A person reads: "The agent did not start: the approved agent image is
@@ -34,6 +36,6 @@ it. So the image and the code change together.
 
 Change the version in [`package.json`](./package.json) and run `npm install --package-lock-only --ignore-scripts` in this
 folder. Then change the paths in the [`Containerfile`](./Containerfile), `command` in
-[`claude.ts`](../src/claude.ts), and this page. The laws C5 and I2 hold them together, and name the version too.
+[`claude.ts`](../src/claude.ts), [the chat's image](./chat/README.md), and this page. The laws C5 and I2 hold them together, and name the version too.
 
 Then change both rows in [the project's README](../../os/README.md#run-the-agents). A law of the installed `kalfa` holds the command there. No law reads the version in the image's name there, so check that one yourself.
