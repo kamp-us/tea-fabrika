@@ -3,11 +3,11 @@ import { expect, it } from "@effect/vitest";
 import { EntryId } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Effect, Logger, Schema } from "effect";
+import { Arbitrary, Effect, Logger, Option, Schema } from "effect";
 
 import { actions } from "./Confirmation.test-support.ts";
-import { depth, draws, queued, stranger, world } from "./Deliveries.test-support.ts";
-import { known } from "./Deliveries.ts";
+import { depth, draws, queued, robot, stranger, world } from "./Deliveries.test-support.ts";
+import { Deliveries, known } from "./Deliveries.ts";
 import {
   allowed,
   asked,
@@ -124,6 +124,18 @@ const paths: readonly History[] = actions.flatMap((action): readonly History[] =
     ["ready", 9 + n, "hand"],
     plain("round", "merge"),
   ]),
+  // One process follows the commit and then asks for it, as `finish_change` does: its entry is there, or somebody took it out, before either
+  // of them looked again or after both did. Then somebody queues it by hand.
+  ...[
+    plain("observe", "ready", "observe"),
+    plain("observe", "ready", "observe", "out"),
+    plain("observe", "ready", "observe", "out", "ready", "observe"),
+    plain("observe", "ready", "observe", "out", "ready", "observe", "hand", "observe"),
+  ].flatMap((first): readonly History[] =>
+    [["nothing", 0] as const, ...[1, 3, 5].map((at) => ["observe", at] as const)].map(
+      (during): History => [first, action, during, plain("round", "merge")],
+    ),
+  ),
   // Its end is on record and its request never came, and a look of it is slower than the job.
   ...[1, 2, 3, 4, 5, 6, 7].map((at): History => [
     plain("late", "push", "lost", "return", "hand"),
@@ -714,4 +726,175 @@ it.effect.prop(
       }
     }).pipe(Effect.scoped),
   depth,
+);
+
+/** What later readers of the rows are told: how this one delivery has ended, or nothing. */
+const endOf = (w: World, { project, name, id: process, request }: Binding) =>
+  w.ledger
+    .transaction((tx) => Deliveries.end(tx, { project, name, id: process, request }))
+    .pipe(Effect.flatMap(Effect.fromResult), Effect.orDie);
+
+// Plants: hand out an end that only the saved rows know; hide each end of a job that is over.
+it.effect.prop(
+  "HL13 a delivery that a round ended after a stop or a kill tells later readers no end, one whose job had saved its end tells that one, and a merge is told",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      for (const action of actions)
+        for (const how of ["ended by the round", "its end was saved", "merged"] as const) {
+          const name = `${action}, ${how}`;
+          const { at, b } = yield* asked(w, "answered");
+          let end = Option.none<unknown>();
+          if (how === "its end was saved") {
+            const c2 = yield* pushOn(w, at);
+            w.meet({ loseOut: "never" });
+            yield* w.look(b);
+            end = Option.some(replaced(c2));
+          }
+          yield* Effect.asVoid(over(w, at, action));
+          if (how === "merged") end = Option.some({ _tag: "landed", commit: yield* w.merge });
+          else if (how === "ended by the round" && action === "kill")
+            yield* w.takeOut(at.change, at.c1, (yield* w.requestOf(at.change))!, robot);
+          expect(yield* endOf(w, b), name).toEqual(Option.none());
+          yield* settled(w);
+          expect((yield* rowsOf(w, b)).at(-1), name).toBe(how === "merged" ? "landed" : "left");
+          expect(yield* endOf(w, b), name).toEqual(end);
+        }
+    }),
+  { ...depth, timeout: 60_000 },
+);
+
+// Plant: fail every question and every round for it.
+it.effect.prop(
+  "HL14 format: a `replaced` as it was saved before it named its patch set holds up its own delivery alone, and once that one is over nothing",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const [old, done, free] = [
+        yield* asked(w, "answered"),
+        yield* asked(w, "answered"),
+        yield* asked(w, "answered"),
+      ];
+      const save = Effect.fnUntraced(function* (b: Binding, type: "leaving" | "left") {
+        const { project, repository, name, id: process, request } = b;
+        const { own } = yield* known(b, old.at.c1);
+        const end = { end: { _tag: "replaced", commit: old.at.c1 }, out: [own] };
+        yield* w.runner.append("os/deliveries", EntryId.make("old-" + id()), {
+          type,
+          body: {
+            _tag: type,
+            project,
+            repository,
+            name,
+            id: process,
+            request,
+            ...(type === "leaving" ? end : {}),
+          },
+        });
+      });
+      yield* save(old.b, "leaving");
+      yield* save(done.b, "leaving");
+      yield* save(done.b, "left");
+      for (const action of actions) {
+        expect(yield* questionOf(w, old.at, action)).toBe("failed");
+        expect(yield* questionOf(w, done.at, action)).toBe("");
+        expect(yield* questionOf(w, free.at, action)).toContain(mayMerge);
+      }
+      const says = yield* over(w, free.at, "stop");
+      yield* settled(w);
+      expect(yield* says).toBe(isOut(free.at));
+      expect(yield* w.requestOf(old.at.change)).toBeDefined();
+    }),
+  { ...depth, timeout: 60_000 },
+);
+
+// Plant: end the `observe` of an ended job only once its own process's request says how.
+it.effect.prop(
+  "HL15 of an `observe` and a `ready` of one process over one entry: one line that tells of the entry while it waits and what became of it, and none of one that was out before",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      for (const action of actions)
+        for (const when of ["waits", "out, and nobody looked", "out, and both looked"] as const) {
+          const name = `${action}, ${when}`;
+          const at = yield* allowed(w);
+          const [watch, b] = [w.bindingOf(at, "observe"), w.bindingOf(at)];
+          for (const each of [watch, b, watch]) yield* look(w, each);
+          if (when !== "waits")
+            yield* w.takeOut(at.change, at.c1, (yield* w.requestOf(at.change))!, stranger);
+          if (when === "out, and both looked") {
+            expect(yield* look(w, b), name).toMatchObject({ _tag: "withdrawn" });
+            // It goes on, since the `ready` tells that end.
+            expect(yield* look(w, watch), name).toMatchObject({ _tag: "waiting" });
+          }
+          const isKnown = when === "out, and both looked";
+          const effect = action === "stop" ? "Stop tries to take it out." : "Kill leaves it there.";
+          const waits = `Change ${its(at)} is queued. ${effect} ${mayMerge}`;
+          expect(yield* questionOf(w, at, action), name).toBe(isKnown ? "" : waits);
+          const says = yield* over(w, at, action);
+          if (isKnown) expect(yield* says, name).toBe("");
+          else {
+            const taking = `Taking change ${its(at)} out of the queue. ${mayMerge}`;
+            expect(yield* says, name).toBe(action === "stop" ? taking : waits);
+          }
+          // The `observe` comes first, and it waits until the entry of the `ready` is out.
+          for (const _again of [1, 2]) yield* settled(w);
+          const merged = yield* w.merge;
+          expect(merged !== undefined, name).toBe(action === "kill" && when === "waits");
+          yield* settled(w);
+          for (const each of [watch, b])
+            expect((yield* rowsOf(w, each)).at(-1), name).toBe(merged ? "landed" : "left");
+          const last = merged
+            ? mergedAs(at, merged)
+            : when === "waits"
+              ? isOut(at)
+              : `stranger took change ${its(at)} out of the queue.`;
+          expect(yield* says, name).toBe(isKnown ? "" : last);
+        }
+    }),
+  { ...depth, timeout: 60_000 },
+);
+
+// Plant: count an entry from its first sighting.
+it.effect.prop(
+  "HL16 an entry counts from its last sighting: a lost request of one delivery does not hide the entry that another one saw first and that both follow",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      for (const action of actions) {
+        const at = yield* allowed(w);
+        const [watch, b] = [w.bindingOf(at, "observe"), w.bindingOf(at)];
+        yield* look(w, watch);
+        let isIn = false;
+        w.meet({
+          lose: "never",
+          before: (call) => {
+            if (call !== "writer" || isIn) return Effect.void;
+            isIn = true;
+            return w
+              .enqueue(at.change, at.c1)
+              .pipe(Effect.andThen(w.look(watch)), Effect.asVoid, Effect.orDie);
+          },
+        });
+        yield* w.look(b);
+        expect(isIn && w.sends()).toBe(1);
+        expect((yield* rowsOf(w, b)).slice(-2)).toEqual(["asked", "saw"]);
+        const effect = action === "stop" ? "Stop" : "Kill";
+        const waits = `Change ${its(at)} is queued. ${effect} leaves it there. ${mayMerge}`;
+        expect(yield* questionOf(w, at, action), action).toBe(waits);
+        // More looks of both learn nothing, so the yes still answers that question.
+        for (const each of [watch, b, watch, b]) yield* look(w, each);
+        const says = yield* over(w, at, action);
+        for (const _again of [1, 2]) {
+          expect(yield* says, action).toBe(waits);
+          yield* settled(w);
+        }
+        expect(yield* says, action).toBe(waits);
+      }
+    }),
+  { ...depth, timeout: 60_000 },
 );

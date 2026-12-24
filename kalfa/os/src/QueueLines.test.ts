@@ -356,3 +356,31 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+// Plant: take the row of the newest poll.
+it.effect.prop(
+  "CW1 a second delivery that first sees the entry costs at most one more question, and no look after that costs any",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* desk(draw);
+      for (const action of actions) {
+        const { to } = yield* f.job();
+        const [first, second] = [delivery(f, to), delivery(f, to)];
+        for (const row of [first.found, second.found, second.asked(), first.saw(1, "by hand")])
+          yield* row;
+        const { details } = yield* f.ask(to, action);
+        expect(about(details)[0]).toBe(says);
+        yield* second.saw(1, "by hand");
+        const asked = new Set<string>();
+        for (const nth of [2, 3, 4]) {
+          asked.add(JSON.stringify((yield* f.ask(to, action)).facts));
+          // A look that sends its request again and hears nothing.
+          yield* second.asked(nth);
+        }
+        expect(asked.size).toBe(1);
+        expect((yield* f.yes(to, action)).reply._tag).toBe("ending");
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
