@@ -21,7 +21,7 @@ const notes = State.make("notes", { schema: Schema.Array(Note), defaultValue: ()
 /** What was told last about each path: the change, and the ids of its notes. */
 const told = State.family("told", { schema: Schema.Struct({ change: Schema.String, notes: Schema.Array(Schema.Int) }) });
 
-export const BriefLive = Program.implement(Brief, {
+export const BriefImpl = Program.implement(Brief, {
   uses: [notes, told],
   handlers: {
     heard: Effect.fnUntraced(function* (found) {

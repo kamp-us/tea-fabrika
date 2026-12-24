@@ -43,7 +43,7 @@ export interface Origin {
   readonly index: number;
 }
 
-export interface Process<P extends Program.Any, in out Names extends string = any> {
+export interface Process<P extends Program.Any, in Names extends string = never> {
   readonly id: string;
   readonly program: P;
   readonly journal: Journal.Journal<Names>;
@@ -71,7 +71,7 @@ export interface Process<P extends Program.Any, in out Names extends string = an
   /** For a connection: the place of the last event it handed over on this wire. */
   readonly heard: (from: Omit<Origin, "seq" | "index">) => Effect.Effect<{ readonly seq: number; readonly index: number } | undefined, Journal.StepError>;
 }
-export type Any = Process<any, any>;
+export type Any = Process<any>;
 
 export interface Options extends Partial<Journal.Settings> {
   readonly id: string;

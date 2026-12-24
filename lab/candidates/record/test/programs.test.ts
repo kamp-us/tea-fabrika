@@ -3,9 +3,9 @@ import { it } from "@effect/vitest";
 import { Effect, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
-import { Brief, BriefLive } from "../programs/Brief.ts";
-import { NotesLive } from "../programs/Notes.ts";
-import { Change, WatchLive, Worktree } from "../programs/Watch.ts";
+import { Brief, BriefImpl } from "../programs/Brief.ts";
+import { NotesImpl } from "../programs/Notes.ts";
+import { Change, WatchImpl, Worktree } from "../programs/Watch.ts";
 import { Connection, Process } from "../program/index.ts";
 import { Store } from "../state/index.ts";
 import { life, quiet } from "./kit.ts";
@@ -16,7 +16,7 @@ it.effect("Notes: save, find, archive, undo, redo, and a restart between each", 
   Effect.gen(function* () {
     const disk = new Store.Disk();
     const send: Process.Process<typeof import("../programs/Notes.ts").Notes>["send"] = (input, payload) =>
-      life(disk, Effect.flatMap(Process.make(NotesLive, { id: "mine" }), (notes) => notes.send(input, payload))) as any;
+      life(disk, Effect.flatMap(Process.make(NotesImpl, { id: "mine" }), (notes) => notes.send(input, payload))) as any;
     const texts = Effect.map(send("find", { text: "" }), (events) => (events[0] as any).notes.map((note: any) => `${note.id} ${note.text}`));
     yield* send("save", { text: "Buy tea" });
     yield* send("save", { text: "Buy milk" });
@@ -40,9 +40,9 @@ it.effect("Watch tells each change once, by itself and over a restart; Brief put
     const disk = new Store.Disk();
     let changes = [new Change({ path: "a.md", change: "c1" })];
     const world = Effect.gen(function* () {
-      const notes = yield* Process.make(NotesLive, { id: "notes" });
-      const watch = yield* Process.make(WatchLive({ folder: "repo", every: "5 minutes" }), { id: "watch" });
-      const brief = yield* Process.make(BriefLive, { id: "brief" });
+      const notes = yield* Process.make(NotesImpl, { id: "notes" });
+      const watch = yield* Process.make(WatchImpl({ folder: "repo", every: "5 minutes" }), { id: "watch" });
+      const brief = yield* Process.make(BriefImpl, { id: "brief" });
       yield* Connection.make(notes, brief, { found: "heard" });
       yield* Connection.make(watch, brief, { changed: "changed" });
       return { notes, watch, brief };

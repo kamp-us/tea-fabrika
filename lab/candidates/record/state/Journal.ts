@@ -34,7 +34,7 @@ export type Outcome<A> =
 
 type InStep<Names extends string> = State.Read<Names> | State.Write<Names>;
 
-export interface Journal<Names extends string> {
+export interface Journal<in Names extends string> {
   readonly id: string;
   /** Runs one step. Without a change it leaves no record. */
   readonly step: <A, E>(effect: Effect.Effect<A, E, InStep<Names>>) => Effect.Effect<A, E | StepError>;
@@ -111,12 +111,12 @@ class Cells {
   }
 }
 
-const codecs = new WeakMap<object, { readonly decode: (json: unknown) => unknown; readonly encode: (value: unknown) => Schema.Json }>();
+const codecs = new WeakMap<object, { readonly decode: (json: unknown) => unknown; readonly strict: (json: unknown) => unknown; readonly encode: (value: unknown) => Schema.Json }>();
 const codec = (schema: Schema.Codec<any, any>) => {
   let found = codecs.get(schema);
   if (found === undefined) {
     const json = Schema.toCodecJson(schema) as Schema.Codec<any, Schema.Json>;
-    codecs.set(schema, (found = { decode: Schema.decodeUnknownSync(json), encode: Schema.encodeUnknownSync(json) }));
+    codecs.set(schema, (found = { decode: Schema.decodeUnknownSync(json), strict: Schema.decodeUnknownSync(json, { onExcessProperty: "error" }), encode: Schema.encodeUnknownSync(json) }));
   }
   return found;
 };
@@ -171,7 +171,7 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
   const retired = new Set(options.retired);
   const lock = yield* Semaphore.make(1);
 
-  // What the records add up to. Only `take` and `load` change it.
+  // What the records add up to. Only `load`, `take` and `renameOld` change it.
   const cells = new Cells();
   const past: Array<Past> = [];
   let seq = 0;
@@ -188,7 +188,29 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
     Deferred.doneUnsafe(rung, Exit.void);
   };
 
-  const nameToday = (name: string) => states.get(name)?.name ?? name;
+  /** Names this code changed and no record says yet. The next record does. */
+  const unsaid = new Map<string, string>();
+  const rename = (old: string, name: string): void => {
+    const members = cells.byName.get(old);
+    if (members === undefined) return;
+    cells.byName.delete(old);
+    cells.byName.set(name, members);
+    const annotations = states.get(name)?.annotations ?? forward;
+    for (const [at, step] of past.entries())
+      if (step.writes.some((write) => write.state === old))
+        past[at] = { ...step, writes: step.writes.map((write) => (write.state === old ? { ...write, state: name, annotations } : write)) };
+  };
+  /** Moves what is saved under an old name. If the new name holds something too, nothing moves and `check` refuses. */
+  const renameOld = (): boolean => {
+    let moved = false;
+    for (const [old, { name }] of states) {
+      if (old === name || !cells.byName.has(old) || cells.byName.has(name)) continue;
+      rename(old, name);
+      unsaid.set(old, name);
+      moved = true;
+    }
+    return moved;
+  };
 
   /** May this code read and write this saved value? Asked before the first step, and of each write of another copy. */
   const check = (name: string, kept: Kept | undefined): void => {
@@ -197,26 +219,32 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
       throw new Refused({ journal: id, name, reason, message: `journal "${id}": ${message}` });
     };
     const state = states.get(name);
-    if (state === undefined)
+    if (state?.name !== name)
       return refuse("unknown", `the state "${name}" is saved here, and this code does not list it. Was it renamed? Say \`renamedFrom: ["${name}"]\` on the new state. Is it gone on purpose? List it as \`retired\`. Else this is older code, or another program's journal.`);
     if (kept.version > state.version)
       return refuse("newer", `the state "${name}" was saved at version ${kept.version}, and this code knows version ${state.version}. Run the newer code.`);
-    let again: Schema.Json;
+    const { decode, strict } = codec(state.schema);
     try {
       if ("keySchema" in state) codec(state.keySchema as Schema.Codec<any, any>).decode(kept.key);
-      again = codec(state.schema).encode(codec(state.schema).decode(kept.json));
+      decode(kept.json);
     } catch (error) {
       return refuse("unreadable", `the saved value of "${name}" does not fit its schema: ${error}`);
     }
     if (kept.version < state.version) return;
-    const lost = diff(kept.json, again).find((op) => op.op === "remove");
-    if (lost !== undefined)
-      return refuse("would-drop", `the state "${name}" holds ${lost.path.replace("/v", "")}, which this code does not know and would drop. Is this older code? If it is meant, raise the state's \`version\`.`);
+    try {
+      strict(kept.json);
+    } catch (error) {
+      return refuse("would-drop", `the state "${name}" holds something this code does not know and would drop: ${error}. Is this older code? If it is meant, raise the state's \`version\`.`);
+    }
   };
 
   /** Takes one record in. `drafted` are the values of our own step, so that they need not be made again. */
   const take = (record: Record, drafted?: Cells): ReadonlyArray<Write> => {
-    const writes = record.writes.map((write) => ({ ...write, state: nameToday(write.state) }));
+    for (const [old, name] of record.renamed ?? []) {
+      rename(old, name);
+      unsaid.delete(old);
+    }
+    const writes = record.writes.map((write) => ({ ...write, state: unsaid.get(write.state) ?? write.state }));
     if (record.seq > seq) {
       for (const write of writes) {
         const json = drafted === undefined ? patched(cells.get(write.state, write.key)?.json, write.to) : drafted.get(write.state, write.key)!.json;
@@ -240,19 +268,25 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
   };
 
   const page = 500;
-  const catchUp = Effect.gen(function* () {
+  /** Reads on from the last record. `all` asks about every saved value, and not only the ones that changed. */
+  const read = Effect.fnUntraced(function* (all: boolean) {
     if (refused !== undefined) return yield* refused;
     const from = seq;
+    let everything = all;
     const touched = new Cells();
     try {
       for (;;) {
         const texts = yield* store.read(id, readTo, page);
-        for (const text of texts)
-          for (const { key, state } of take(readRecord(text))) touched.set(state, { key, json: undefined, place: 0, version: 0 });
+        for (const text of texts) {
+          const record = readRecord(text);
+          everything ||= record.renamed !== undefined;
+          for (const { key, state } of take(record)) touched.set(state, { key, json: undefined, place: 0, version: 0 });
+        }
         if (texts.length < page) break;
       }
+      if (renameOld()) everything = true;
       // Only where the records end is asked about. What a state held on the way there may be of any age.
-      for (const [name, members] of touched.byName)
+      for (const [name, members] of (everything ? cells : touched).byName)
         for (const { key } of members.values()) check(name, cells.get(name, key));
     } catch (error) {
       refused = error instanceof Refused ? error : new Refused({ journal: id, name: `record ${readTo + 1}`, reason: "unreadable", message: `a record of "${id}" cannot be read: ${error}` });
@@ -261,6 +295,7 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
     stale = false;
     if (seq !== from) ring();
   });
+  const catchUp = read(false);
 
   /** The snapshot, if there is one that can be read. The records it covers are read only for the history. */
   const load = Effect.gen(function* () {
@@ -269,7 +304,7 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
     try {
       const saved = JSON.parse(text);
       if (saved.format !== 1) return;
-      for (const [state, kept] of saved.cells as ReadonlyArray<readonly [string, Kept]>) cells.set(nameToday(state), freeze(kept));
+      for (const [state, kept] of saved.cells as ReadonlyArray<readonly [string, Kept]>) cells.set(state, freeze(kept));
       seq = saved.seq;
       born = saved.born;
       readTo = Math.max(0, seq - settings.remember);
@@ -429,6 +464,7 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
         const record: Record = {
           ...info,
           writes,
+          ...(unsaid.size === 0 ? {} : { renamed: [...unsaid] }),
           ...(note === undefined ? {} : { note }),
           ...(born === undefined ? { born: crypto.randomUUID() } : {}),
         };
@@ -447,14 +483,9 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
   const refresh = alone(lock.withPermit(catchUp));
 
   yield* load;
-  try {
-    for (const [name, members] of cells.byName) for (const kept of members.values()) check(name, kept);
-  } catch (error) {
-    return yield* error as Refused;
-  }
-  yield* catchUp;
+  yield* read(true);
 
-  const read = (follow: boolean) => (after = 0): Stream.Stream<Record, StoreError> =>
+  const stream = (follow: boolean) => (after = 0): Stream.Stream<Record, StoreError> =>
     Stream.paginate(
       after,
       Effect.fnUntraced(function* (place: number) {
@@ -481,8 +512,8 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
       ),
     query: (effect) =>
       Effect.flatMap(Effect.andThen(refresh, Clock.currentTimeMillis), (at) => Effect.map(runNow(effect, { seq, at }, false), ([value]) => value)),
-    records: read(false),
-    follow: read(true),
+    records: stream(false),
+    follow: stream(true),
     moved: (place) =>
       Effect.suspend(function wait(): Effect.Effect<void> {
         return seq > place ? Effect.void : Effect.andThen(Deferred.await(bell), Effect.suspend(wait));

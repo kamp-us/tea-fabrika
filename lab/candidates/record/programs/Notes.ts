@@ -31,7 +31,7 @@ const undo = Undo.make("notes");
 
 const active = Effect.map(State.entries(notes), (all) => all.map(([, note]) => note).filter((note) => !note.archived));
 
-export const NotesLive = Program.implement(Notes, {
+export const NotesImpl = Program.implement(Notes, {
   uses: [notes, ids, undo],
   handlers: {
     save: Effect.fnUntraced(function* ({ text }) {

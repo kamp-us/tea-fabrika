@@ -33,6 +33,8 @@ export const Record = Schema.Struct({
   /** The step that set this one off. An input's step names itself. */
   root: Schema.optionalKey(Schema.Int),
   writes: Schema.Array(Write),
+  /** States that have a new name from this record on: old name, new name. So a record never leans on the code to be read. */
+  renamed: Schema.optionalKey(Schema.Array(Schema.Tuple([Schema.String, Schema.String]))),
   /** What the layer above keeps with the step. A process keeps the payload and the events here. */
   note: Schema.optionalKey(Schema.Json),
   /** On the first record only: a mark that tells this journal from any other of its name. */

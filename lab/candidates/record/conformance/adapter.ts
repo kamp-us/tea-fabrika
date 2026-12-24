@@ -10,9 +10,9 @@ import { SqliteClient } from "@effect/sql-sqlite-node";
 import { Effect, Exit, Layer, Scope, Stream } from "effect";
 import type { Driver, Host, Running, Said } from "../../../conformance/driver.ts";
 import { Connection, Process } from "../program/index.ts";
-import { BriefLive } from "../programs/Brief.ts";
-import { NotesLive } from "../programs/Notes.ts";
-import { Change, WatchLive, Worktree } from "../programs/Watch.ts";
+import { BriefImpl } from "../programs/Brief.ts";
+import { NotesImpl } from "../programs/Notes.ts";
+import { Change, WatchImpl, Worktree } from "../programs/Watch.ts";
 import { Store } from "../state/index.ts";
 import * as StoreSql from "../store-sql/StoreSql.ts";
 
@@ -82,11 +82,11 @@ export const make = (options: { readonly side?: "before" | "after"; readonly sna
     };
     const scope = Effect.runSync(Scope.make());
     const build = Effect.gen(function* () {
-      const a = yield* Process.make(NotesLive, { id: "notes-a", ...settings });
-      const b = yield* Process.make(NotesLive, { id: "notes-b", ...settings });
+      const a = yield* Process.make(NotesImpl, { id: "notes-a", ...settings });
+      const b = yield* Process.make(NotesImpl, { id: "notes-b", ...settings });
       // The suite sends `poll` itself, so the timer is set far away. Its first tick finds the suite's empty host.
-      const watch = yield* Process.make(WatchLive({ folder: "repo", every: "1000 days" }), { id: "watch", ...settings });
-      const brief = yield* Process.make(BriefLive, { id: "brief", ...settings });
+      const watch = yield* Process.make(WatchImpl({ folder: "repo", every: "1000 days" }), { id: "watch", ...settings });
+      const brief = yield* Process.make(BriefImpl, { id: "brief", ...settings });
       const wires = [
         yield* Connection.make(a, brief, { found: "heard" }),
         yield* Connection.make(watch, brief, { changed: "changed" }),

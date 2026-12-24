@@ -28,7 +28,7 @@ export const Watch = Program.make("watch", {
 /** The last change told of each path. */
 const told = State.family("told", { schema: Schema.String }).annotate(State.ForwardOnly, true);
 
-export const WatchLive = (options: { readonly folder: string; readonly every: Duration.Input }) => {
+export const WatchImpl = (options: { readonly folder: string; readonly every: Duration.Input }) => {
   const look = Command.make("look", {
     payload: { tell: Schema.Literals(["all", "new"]) },
     success: Schema.Array(Change),
