@@ -37,7 +37,7 @@ const CounterLive = Counter.toLayer(
     const sql = yield* SqlClient.SqlClient;
     const address = yield* Entity.CurrentAddress;
     const key = address.entityId;
-    yield* sql`CREATE TABLE IF NOT EXISTS totals (id TEXT PRIMARY KEY, total INTEGER NOT NULL)`;
+    yield* sql`CREATE TABLE IF NOT EXISTS totals (id TEXT PRIMARY KEY, total INTEGER NOT NULL)`.pipe(Effect.orDie);
     const memory = yield* Ref.make(0); // in-memory state, lost on restart
     const read = sql<{ total: number }>`SELECT total FROM totals WHERE id = ${key}`.pipe(
       Effect.map((rows) => rows[0]?.total ?? 0),

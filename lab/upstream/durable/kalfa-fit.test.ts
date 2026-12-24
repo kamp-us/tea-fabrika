@@ -25,7 +25,7 @@ const CounterLive = Counter.toLayer(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const { entityId } = yield* Entity.CurrentAddress;
-    yield* sql`CREATE TABLE IF NOT EXISTS state (id TEXT PRIMARY KEY, json TEXT NOT NULL)`;
+    yield* sql`CREATE TABLE IF NOT EXISTS state (id TEXT PRIMARY KEY, json TEXT NOT NULL)`.pipe(Effect.orDie);
     return Counter.of({
       Add: ({ payload }) =>
         Effect.gen(function* () {
