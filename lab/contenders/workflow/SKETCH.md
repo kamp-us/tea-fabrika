@@ -2,6 +2,10 @@
 
 Written in the first 15 minutes, before anything ran. It may not compile. `REPORT.md` says what survived.
 
+What changed since: `State.make` became `state`, events are the step's stored result (no outbox row), the step needs a
+savepoint as well as `WithTransaction`, Undo is `Undo.layer({ skip })` plus an `Undo` service, and the ledger of guess 1
+was never needed. Guesses 2, 3 and 4 held. The code that runs is in `README.md`.
+
 ## What I already know from the source (Effect 4.2.2)
 
 - An Activity is found again on replay **by its name** (plus the attempt number), inside one workflow execution
@@ -123,6 +127,14 @@ connect(A.event, B.input)           // deliver = `B.execute(payload, { discard: 
 
 Everything else is Effect's: delivery and dedupe (`Workflow` execution ids), retry, host-call memo (`Activity`), timers
 (`DurableClock`), waiting for the outside (`DurableDeferred`), storage (`effect/sql`), wiring (`Layer`).
+
+## Found after the sketch, before the first run (22:35 UTC)
+
+Upstream already has the one-transaction step. An Activity annotated `ClusterSchema.WithTransaction` runs inside the
+message store's SQL transaction, and its stored result commits with it (`cluster/ClusterWorkflowEngine.ts`, the
+`activity` handler and `ActivityRpc`'s `Dynamic` annotation). So `step(name, effect)` is likely just
+`Activity.make({ name, execute }).annotate(ClusterSchema.WithTransaction, true)`, and the ledger of guess 1 is not
+needed. To be shown with a real kill.
 
 ## Guesses to test first
 

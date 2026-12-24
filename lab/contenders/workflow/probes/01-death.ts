@@ -7,7 +7,7 @@ import { ClusterWorkflowEngine, SingleRunner } from "effect/cluster"
 import { Activity, Workflow } from "effect/workflow"
 import * as fs from "node:fs"
 
-const file = "/tmp/claude-0/s/229552362800/scratchpad/wf-probe-01.db"
+const file = "/tmp/wf-probe-01.db"
 for (const f of [file, file + "-wal", file + "-shm"]) fs.rmSync(f, { force: true })
 
 let hostCalls = 0
