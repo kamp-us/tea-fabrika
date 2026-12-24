@@ -27,6 +27,7 @@ Arbitrary.configureGlobal({ check: { seed: SEED }, sample: { seed: SEED } });
 fc.installGlobalPlugin(firstFailure);
 
 // Vitest swaps the module before this file's own imports are ready, so the factory loads its helper itself.
+// mutator-disable-next-line: a mutant here puts the call inside a condition, and Vitest refuses a nested vi.mock
 vi.mock("effect/Arbitrary", async (load) => {
   const { withFirstFailure } = await import("./FirstFailure.ts");
 
