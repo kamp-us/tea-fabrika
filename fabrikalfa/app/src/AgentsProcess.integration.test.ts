@@ -847,7 +847,8 @@ for (const busy of [false, true])
           yield* w.answer;
           yield* w.saves("the end", over);
         }
-        // The agents process stands still from before the stop until the project is gone, so it cannot hear of the stop in between.
+        // The agents process stands still from before the stop until the project is gone, so it cannot hear of the stop in between. Only its
+        // own question could tell it: in this project the call that says so never leaves, since its `retire` does nothing.
         yield* agents.freeze;
         yield* Effect.andThen(w.stop, project.kill).pipe(Effect.ensuring(agents.thaw));
         yield* Effect.sleep("3 seconds");
