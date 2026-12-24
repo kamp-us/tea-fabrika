@@ -57,6 +57,15 @@ interface Change {
   readonly patchSet: number;
   readonly commit: CommitId;
 }
+/** What a push was to make, saved before its first write. Any of its last commits may never have reached the branch. */
+interface Push {
+  /** `new`: it makes the branch. */
+  readonly branchIs: "new" | "held";
+  /** The commit that its first one goes on. */
+  readonly parent: CommitId;
+  /** The files and the message of each, in their order. */
+  readonly commits: readonly { readonly tree: TreeId; readonly message: string }[];
+}
 /** What the project saved of a branch that a job of this ticket named. */
 interface Saved {
   readonly branch: Ref.BranchName;
@@ -70,10 +79,8 @@ interface Saved {
   readonly ours: readonly Number[];
   /** The changes that another ticket's requests opened or pushed to, also when ours did too. */
   readonly others: readonly Number[];
-  /** The commits from which a push made the branch. */
-  readonly starts: readonly CommitId[];
-  /** The files and the message of every commit that a push was to make on it, saved before its first write. */
-  readonly commits: readonly { readonly tree: TreeId; readonly message: string }[];
+  /** Every push to it that began, whoever asked for it. */
+  readonly pushes: readonly Push[];
 }
 /** The same branch with what the code host has. */
 export interface Branch extends Saved {
@@ -312,8 +319,7 @@ const records = Effect.fnUntraced(function* (ledger: Ledger["Service"], ask: Ask
       busy: here.filter(({ isOurs, over }) => !isOurs && !over).map(({ to }) => to.name),
       ours: Arr.dedupe(ours.flatMap(({ changes }) => changes)),
       others: Arr.dedupe(foreign.flatMap(({ changes }) => changes)),
-      starts: here.flatMap(({ made }) => (made?.branchIs === "new" ? [made.parent] : [])),
-      commits: here.flatMap(({ made }) => made?.commits ?? []),
+      pushes: here.flatMap(({ made }) => (made ? [made] : [])),
     };
   });
   const coming = requests.filter(({ isOurs, over }) => isOurs && !over).map(({ to }) => to.name);
@@ -329,19 +335,25 @@ const records = Effect.fnUntraced(function* (ledger: Ledger["Service"], ask: Ask
 const partial = (what: string) => new Errors.HostUnreadable({ cause: Redacted.make(what) });
 
 /**
- * Whether every commit on a branch is one that a push of ours made, back to where that push made the branch. The rows that say which commits landed
- * cannot tell: a project that died right after a write never saved it. It reads one commit for each step back, and no more than the pushes name. On a
- * host that cannot promise where a branch moves from, an old write may still land, so there nothing is proven.
+ * Whether a branch holds what our pushes made and nothing else. Back from its head it must be the first commits of one push, one on the other and none
+ * left out, down to that push's own parent. That parent is where a push made the branch, or it ends the same kind of row of an earlier push. The rows
+ * that say which commits landed cannot tell: a project that died right after a write never saved it. On a host that cannot promise where a branch moves
+ * from, an old write may still land, so there nothing is proven.
  */
 const isOurs = Effect.fnUntraced(function* (
   { lease, commit }: ChangeHosts["Service"],
   repository: RepositoryPath.RepositoryPath,
-  { starts, commits }: Saved,
+  { pushes }: Saved,
   head: CommitId,
 ) {
   if (lease !== "exact") return false;
+  /** Each commit of each push, since any of them may be the last that landed. */
+  const anywhere = pushes.flatMap((push) => push.commits.map((_, index) => ({ push, index })));
   let at = head;
-  for (const _ of commits) {
+  /** What the commit at `at` may be. More than one, since two commits can have the same files and message. */
+  let places = anywhere;
+  // It ends: each step goes to an earlier commit of the branch, and to an earlier place in its push or to another push below it.
+  while (places.length) {
     const found = yield* commit(repository, at).pipe(
       Effect.map(Option.some),
       // It can never be read, so nobody can say what it is.
@@ -351,8 +363,17 @@ const isOurs = Effect.fnUntraced(function* (
     const { parents, tree, message } = found.value;
     const [parent, ...more] = parents;
     if (!parent || more.length) return false;
-    if (!commits.some((each) => each.tree === tree && each.message === message)) return false;
-    if (starts.includes(parent)) return true;
+    const fits = places.filter(({ push, index }) => {
+      const made = push.commits[index]!;
+      return made.tree === tree && made.message === message;
+    });
+    const isBegun = fits.some(({ push, index }) => index === 0 && push.parent === parent);
+    if (isBegun && pushes.some((push) => push.branchIs === "new" && push.parent === parent))
+      return true;
+    places = [
+      ...fits.flatMap(({ push, index }) => (index ? [{ push, index: index - 1 }] : [])),
+      ...(isBegun ? anywhere : []),
+    ];
     at = parent;
   }
   return false;
