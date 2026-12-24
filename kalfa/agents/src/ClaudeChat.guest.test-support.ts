@@ -33,7 +33,7 @@ export interface Call {
   readonly input: unknown;
 }
 /** A file's text, a link, or lines for the end of a saved talk, where `$last` is the id of its last message. */
-export type Files = Readonly<
+type Files = Readonly<
   Record<string, string | { readonly link: string } | { readonly append: string }>
 >;
 export type Step =
@@ -61,7 +61,7 @@ export type Step =
   | { readonly shell: string }
   | { readonly write: Files };
 /** The files of the image, as the text they hold. `null` takes one away. */
-export interface Managed {
+interface Managed {
   /** What starts Claude Code. */
   readonly start?: string | null;
   readonly settings?: string | null;
