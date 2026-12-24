@@ -77,7 +77,7 @@ const SlowLive = Slow.toLayer({
   quick: ({ payload }: any) => Effect.as(seen.update((s) => [...s, payload.key]), "quick"),
 }).pipe(inProcess);
 
-it.live("while any step waits, a new input is not even accepted: a caller that gives up, or a kill, loses it", () =>
+it.live("while any step waits, a new input is not even accepted: a caller that gives up has sent nothing", () =>
   (Effect.gen(function* () {
     const f = file();
     const out = yield* life(world(f, [SlowLive]), Effect.gen(function* () {

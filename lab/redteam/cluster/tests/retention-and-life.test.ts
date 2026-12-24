@@ -144,3 +144,19 @@ it.live("one stored value that does not decode: the step runs again and again, i
     console.log("poison after a restart, with nothing sent:", calls - before, "more runs");
     expect(calls).toBeGreaterThan(before);
   }), 30_000);
+
+it.live("the same poison with a caller that gives up: the give-up cancels the stored step, which hides the loop", () =>
+  Effect.gen(function* () {
+    // This is how the builder's T7 (a) saw later messages still served.
+    const f = file();
+    const app = world(f, [PoisonLive]);
+    yield* life(app, Effect.gen(function* () {
+      const p = (yield* Poison.client)("p");
+      yield* p.write({ key: "0" });
+      yield* p.read({ key: "1" }).pipe(Effect.exit, Effect.timeoutOption("2 seconds"));
+      expect(yield* p.other({ key: "2" }).pipe(Effect.timeout("4 seconds"))).toBe("fine");
+    }) as any);
+    const before = calls;
+    yield* life(app, wait(1000));
+    expect(calls).toBe(before);
+  }) as Effect.Effect<void>, 20_000);
