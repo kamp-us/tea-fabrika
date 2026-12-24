@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 
 import { conformance, sweep } from "../../conformance/suite.ts";
-import { counted, driver } from "./driver.ts";
+import { counted, driver, fired } from "./driver.ts";
 
 conformance(driver);
 
@@ -16,5 +16,6 @@ it("C4, longer: a kill at storage call 5 to 16 of every operation, then the same
       }))),
     );
   expect(failures).toEqual([]);
-  expect(counted.calls).toBeGreaterThan(0);
+  console.log(`storage calls: ${counted.calls}, kills that fired, by call number:`, JSON.stringify(fired));
+  for (const call of [1, 2, 3, 4, 5, 6]) expect(fired[call], `a kill at call ${call}`).toBeGreaterThan(20);
 });

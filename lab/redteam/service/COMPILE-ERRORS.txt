@@ -1,0 +1,22 @@
+redteam/service/audit.test.ts(60,27): error TS2551: Property 'makeMemoryStore' does not exist on type 'typeof import("/home/user/tea-fabrika/lab/contenders/ideal/kalfa/Journal")'. Did you mean 'makeMemory'?
+redteam/service/types.ts (directives removed)(27,10): error TS2379: Argument of type 'Effect<void, never, InStep | MayWrite>' is not assignable to parameter of type 'Effect<void, never, InStep>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+  Type 'InStep | MayWrite' is not assignable to type 'InStep'.
+    Property 'inStep' is missing in type 'MayWrite' but required in type 'InStep'.
+redteam/service/types.ts (directives removed)(28,14): error TS2375: Type 'Effect<void, never, InStep | MayWrite>' is not assignable to type 'Effect<void, never, never>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+  Type 'InStep | MayWrite' is not assignable to type 'never'.
+    Type 'InStep' is not assignable to type 'never'.
+redteam/service/types.ts (directives removed)(45,18): error TS2345: Argument of type '{ go: () => Effect.Effect<void, never, State.State<"count", string> | State.State<"count", number> | State.Write>; }' is not assignable to parameter of type '{ go: () => Effect<void, never, State<"count", string> | State<"count", number> | Write>; } & "two states are named count"'.
+  Type '{ go: () => Effect.Effect<void, never, State.State<"count", string> | State.State<"count", number> | State.Write>; }' is not assignable to type '"two states are named count"'.
+redteam/service/types.ts (directives removed)(53,14): error TS2379: Argument of type 'Effect<void, never, State<"notes", readonly { readonly id: number; readonly text: string; readonly archived: boolean; }[]> | State<"notes/ids/next", number> | Write>' is not assignable to parameter of type 'Effect<void, never, State<"notes", readonly { readonly id: number; readonly text: string; readonly archived: boolean; }[]> | Write>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+  Type 'State<"notes", readonly { readonly id: number; readonly text: string; readonly archived: boolean; }[]> | State<"notes/ids/next", number> | Write' is not assignable to type 'State<"notes", readonly { readonly id: number; readonly text: string; readonly archived: boolean; }[]> | Write'.
+    Type 'State<"notes/ids/next", number>' is not assignable to type 'State<"notes", readonly { readonly id: number; readonly text: string; readonly archived: boolean; }[]> | Write'.
+      Type 'State<"notes/ids/next", number>' is not assignable to type 'State<"notes", readonly { readonly id: number; readonly text: string; readonly archived: boolean; }[]>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+        Types of property 'name' are incompatible.
+          Type '"notes/ids/next"' is not assignable to type '"notes"'.
+redteam/service/types.ts (directives removed)(69,5): error TS2322: Type '() => Effect.Effect<void, never, Mailer>' is not assignable to type '(() => Effect<void, never, Mailer>) & OutsideWorkMustBeRecorded<Mailer>'.
+  Type '() => Effect.Effect<void, never, Mailer>' is not assignable to type 'OutsideWorkMustBeRecorded<Mailer>'.
+redteam/service/types.ts (directives removed)(73,14): error TS2322: Type 'Implementation<Program<"go", { go: Struct<{}>; }, { said: String; }, never>, Mailer>' is not assignable to type 'Implementation<Program<"go", { go: Struct<{}>; }, { said: String; }, never>, never>'.
+  Types of property 'background' are incompatible.
+    Type 'Effect<unknown, unknown, Mailer> | undefined' is not assignable to type 'Effect<unknown, unknown, never> | undefined'.
+      Type 'Effect<unknown, unknown, Mailer>' is not assignable to type 'Effect<unknown, unknown, never>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+        Type 'Mailer' is not assignable to type 'never'.

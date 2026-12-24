@@ -90,6 +90,8 @@ const settled = (dir: string): boolean => {
 
 /** How many storage calls were made in all, for the report. */
 export const counted = { calls: 0 };
+/** How often a kill armed at the nth call really fired. A kill that never fires proves nothing. */
+export const fired: Record<number, number> = {};
 
 export const driver: Driver = {
   name: "service",
@@ -97,6 +99,7 @@ export const driver: Driver = {
   start: async (dir, host) => {
     let dead = false;
     let armed = Number.POSITIVE_INFINITY;
+    let armedAt = 0;
     let fail!: (error: Error) => void;
     const killed = new Promise<never>((_, reject) => (fail = reject));
     killed.catch(() => undefined);
@@ -113,6 +116,7 @@ export const driver: Driver = {
         counted.calls += 1;
         armed -= 1;
         if (armed > 0) return call;
+        fired[armedAt] = (fired[armedAt] ?? 0) + 1;
         die();
         return Effect.never;
       });
@@ -163,6 +167,7 @@ export const driver: Driver = {
       kill,
       killAtStorageCall: (n) => {
         armed = n;
+        armedAt = n;
       },
     };
   },

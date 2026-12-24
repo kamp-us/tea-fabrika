@@ -1,0 +1,92 @@
+/** The counterexamples that a small fix closes, run on the patched copy. Each says what should be, not what is. */
+import { it } from "@effect/vitest";
+import { Effect, Schema } from "effect";
+import { expect } from "vitest";
+
+import { Connection, Process, Program, State, Store } from "./kernel/index.ts";
+import * as Sequence from "./lib/Sequence.ts";
+import { notes, NotesLive } from "./programs/notes.ts";
+import { hold, life, settle, why } from "../../kit.ts";
+
+const run = life as unknown as <A, E>(disk: Store.Disk, body: Effect.Effect<A, E, any>) => Effect.Effect<A, E>;
+const own = <A, E>(disk: Store.Disk, body: Effect.Effect<A, E, any>): Effect.Effect<A, E> =>
+  Effect.scoped(body).pipe(Effect.provide(Store.layerMemory(disk))) as Effect.Effect<A, E>;
+void run;
+
+const texts = Effect.map(notes, (all) => all.map((note) => `${note.id}:${note.text}`));
+const ten = Effect.gen(function* () {
+  const disk = Store.makeDisk();
+  yield* own(disk, Effect.flatMap(Process.make(NotesLive, "n"), (process) =>
+    Effect.forEach(Array.from({ length: 10 }, (_, n) => n), (n) => process.call("save", { text: `t${n}` }, { id: `m${n}` }), { concurrency: "unbounded" })));
+  return disk.get("n")!;
+});
+const open = (lines: ReadonlyArray<string>) =>
+  Effect.exit(own(new Map([["n", [...lines]]]), Effect.gen(function* () {
+    const process = yield* Process.make(NotesLive, "n");
+    yield* process.call("find", { text: "" });
+    return yield* process.read(texts);
+  })));
+
+it.effect("a repeated line changes nothing, and a lost step is refused by name", () =>
+  Effect.gen(function* () {
+    const lines = yield* ten;
+    const clean = (yield* open(lines)) as any;
+    expect(clean.value).toHaveLength(10);
+    for (let at = 0; at < lines.length; at++) expect(((yield* open([...lines.slice(0, at + 1), ...lines.slice(at)])) as any).value, `line ${at}`).toEqual(clean.value);
+    const first = lines.findIndex((line) => line.includes('"_tag":"step"'));
+    expect(why(yield* open(lines.filter((_, at) => at !== first)))).toMatchObject({ _tag: "Corrupt" });
+  }),
+);
+
+it.effect("the newest open owns the log: the older copy stops with TakenOver, and its late step is not carried by a connection", () =>
+  Effect.gen(function* () {
+    const Empty = Schema.Struct({});
+    const Speaker = Program.make("speaker", { inputs: { ask: Empty }, events: { told: Schema.String } });
+    const live = (answer: Effect.Effect<string>) => Program.implement(Speaker, { inputs: { ask: () => Effect.flatMap(answer, (text) => Speaker.say("told", text)) } });
+    const heard = State.make("heard", { schema: Schema.Array(Schema.String), defaultValue: () => [] });
+    const Listener = Program.make("listener", { inputs: { hear: Schema.String, audit: Schema.String }, events: {} });
+    const listener = Program.implement(Listener, {
+      inputs: { hear: (text) => heard.update((all) => [...all, `hear ${text}`]), audit: (text) => heard.update((all) => [...all, `audit ${text}`]) },
+    });
+    const gate = yield* hold;
+    yield* own(Store.makeDisk(), Effect.gen(function* () {
+      const frozen = yield* Process.make(live(Effect.as(gate.at, "old")), "s");
+      yield* frozen.send("ask", {}, { id: "m1" });
+      yield* gate.reached;
+      const second = yield* Process.make(live(Effect.succeed("new")), "s");
+      yield* second.call("ask", {}, { id: "m1" });
+      yield* gate.open;
+      expect((why(yield* Effect.exit(frozen.down)) as any).cause).toMatchObject({ _tag: "TakenOver" });
+      const ear = yield* Process.make(listener, "l");
+      const from = { program: Speaker, process: "s" } as const;
+      const to = { program: Listener, process: "l" } as const;
+      yield* Connection.make({ from, event: "told", to, input: "hear" });
+      yield* Connection.make({ from, event: "told", to, input: "audit" });
+      yield* settle;
+      expect([...(yield* ear.read(heard))].sort()).toEqual(["audit new", "hear new"]);
+    }));
+  }),
+);
+
+it.effect("a read is lazy and claims nothing, and clear on a renamed state clears it", () =>
+  Effect.gen(function* () {
+    const disk = Store.makeDisk();
+    yield* own(disk, Effect.gen(function* () {
+      const process = yield* Process.make(NotesLive, "n");
+      const wrong = State.make("notes", { schema: Schema.Array(Schema.String), defaultValue: () => [] });
+      yield* process.read(wrong);
+      const view = process.read(texts);
+      expect(yield* view).toEqual([]);
+      yield* process.call("save", { text: "one" });
+      expect(yield* view).toEqual(["1:one"]);
+    }));
+    const renamed = State.make("entries", { schema: notes.schema as State.Codec<any>, defaultValue: () => [], formerly: ["notes"] });
+    const P = Program.make("notes", { inputs: { wipe: Schema.Struct({}) }, events: {} });
+    yield* own(disk, Effect.gen(function* () {
+      const process = yield* Process.make(Program.implement(P, { inputs: { wipe: () => renamed.clear } }), "n");
+      yield* process.call("wipe", {});
+      expect(yield* process.read(renamed)).toEqual([]);
+    }));
+  }),
+);
+void Sequence;
