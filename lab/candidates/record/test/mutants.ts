@@ -24,7 +24,7 @@ const mutants: ReadonlyArray<readonly [hole: string, ...changes: ReadonlyArray<C
   ["undo puts a patch on a value it was not made from", ["state/Journal.ts", 'if ((now?.place ?? 0) !== from) return "overtaken";', ""]],
   ["undo may stop half way and keep the half", ["lib/Undo.ts", "Step.attempt(way ===", "(way ==="]],
   ["an answer's step does not know its input", ["program/Process.ts", "      { name: command.name, root: asked.root },\n    );\n    // The world", "      { name: command.name },\n    );\n    // The world"]],
-  ["memory trusts an append that failed", ["state/Journal.ts", "        stale = true;\n        const kept", "        const kept"]],
+  ["memory trusts an append that failed", ["state/Journal.ts", "        stale = true;\n        const text", "        const text"]],
   ["the store overwrites a place", ["state/Store.ts", "held.texts.length !== seq - 1 || ", ""]],
   ["a value read is the value kept", ["state/Journal.ts", "json = freeze(codec(state.schema).encode(value));", "json = codec(state.schema).encode(value);"], ["state/Journal.ts", "freeze((JsonPatch.apply(patch as JsonPatch.JsonPatch, wrap(json)) as { readonly v?: Schema.Json }).v)", "(JsonPatch.apply(patch as JsonPatch.JsonPatch, wrap(json)) as { readonly v?: Schema.Json }).v"]],
   ["a fiber left over may use a step that is over", ["state/Journal.ts", "if (!open) throw new StateMistake({ state: state.name,", "if (serial < 0) throw new StateMistake({ state: state.name,"]],
@@ -38,7 +38,7 @@ const mutants: ReadonlyArray<readonly [hole: string, ...changes: ReadonlyArray<C
   ["all wires between two processes share a place", ["program/Process.ts", "heard([from.process, from.born, from.wire])", 'heard([from.process, from.born, ""])']],
   ["a wiped sender is taken for the old one", ["program/Process.ts", "heard([from.process, from.born, from.wire])", 'heard([from.process, "", from.wire])']],
   ["the receiver does not look at its place", ["program/Process.ts", 'if (last !== undefined && (last.seq > from.seq || (last.seq === from.seq && last.index >= from.index))) return { value: "old" as const };', ""]],
-  ["an id may name two messages", ["program/Process.ts", "if (record.name !== input || JsonPatch.get(noteOf(record).payload ?? null, encoded).length > 0) return", "if (record.seq < 0) return"]],
+  ["an id may name two messages", ["program/Process.ts", "if (record.name !== input || JsonPatch.get(first, encoded).length > 0) return", "if (record.seq < 0) return"]],
   ["a clock that was replaced still ticks", ["lib/Every.ts", "if ((yield* State.get(due)) !== at) return [] as const;", ""]],
   ["a snapshot is believed whatever the records say", ["state/Journal.ts", "if (last !== saved.last || first === undefined || readRecord(first).born !== saved.born) return;", ""]],
   ["a snapshot stands above the records after it", ["state/Journal.ts", "readTo = Math.max(0, seq - settings.remember);", "readTo = seq;"]],
@@ -53,7 +53,6 @@ const run = (hole: string, changes: ReadonlyArray<Change>, at: number) =>
     rmSync(join(dir, "test/real"), { recursive: true });
     for (const [file, from, to] of changes) {
       const text = readFileSync(join(dir, file), "utf8");
-      if (text.split(from).length !== 2) throw new Error(`"${hole}": the text to change is there ${text.split(from).length - 1} times`);
       writeFileSync(join(dir, file), text.replace(from, () => to));
     }
     const child = spawn("npx", ["vitest", "run", relative(lab, dir), "--reporter=json", `--outputFile=${join(dir, "report.json")}`, "--testTimeout=4000"], { cwd: lab, stdio: "ignore" });
@@ -70,6 +69,12 @@ const run = (hole: string, changes: ReadonlyArray<Change>, at: number) =>
     });
   });
 
+// A change whose text is gone is a mistake of this script. Find it before any copy is made.
+for (const [hole, ...changes] of mutants)
+  for (const [file, from] of changes) {
+    const found = readFileSync(join(root, file), "utf8").split(from).length - 1;
+    if (found !== 1) throw new Error(`"${hole}": the text to change is in ${file} ${found} times`);
+  }
 // The control: a copy with nothing changed must be green, or red would mean nothing.
 const [, control, trouble] = await run("nothing", [], 999);
 if (control.length > 0 || trouble !== "") throw new Error(`the copy is red with nothing changed: ${control.join(", ")}${trouble}`);
