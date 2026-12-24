@@ -153,26 +153,43 @@ export const fillBook = Effect.fnUntraced(function* (ledger: Ledger["Service"], 
 
 const entry = join(import.meta.dirname, "AgentsProcess.agent.test-support.ts");
 /** The project's file with these harnesses. Each is the stand-in, which writes its own name beside each prompt it gets. */
-export const approve = (folder: string, harnesses: readonly string[]) => {
+export const approve = (folder: string, harnesses: readonly string[], program = entry) => {
   mkdirSync(join(folder, ".kalfa"));
   const rows = harnesses.map((name) => {
-    const command = [process.execPath, entry, folder, name];
+    const command = [process.execPath, program, folder, name];
     return JSON.stringify(name) + " = " + JSON.stringify(command);
   });
   const text = ["[agents]", `image = "${image}"`, "[agents.harnesses]", ...rows, ""].join("\n");
   writeFileSync(join(folder, ".kalfa", "kalfa.toml"), text);
 };
-/** The process with this id, if it is one of our own agents in this folder. */
+/** The process with this id, if it is one of our own agents in this folder, or a program that a law holds there. */
 export const ours = (pid: number, folder: string) => {
   if (!(pid > 1)) return false;
   try {
     const line = execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8" });
-    return line.includes(entry) && line.includes(folder);
+    const mine =
+      line.includes(".agent.test-support.ts ") || line.includes(join(folder, "hold-fill"));
+    return mine && line.includes(folder);
   } catch {
     return false;
   }
 };
 
+/** The programs that were held in a container, by their ids. */
+export const heldIn = (box: string) =>
+  existsSync(join(box, "held"))
+    ? readFileSync(join(box, "held"), "utf8").trim().split("\n").map(Number)
+    : [];
+/** Half empties a home's folder and goes on with a program once a law lets it, as one that is slow. */
+const HOLD = `
+hold=$1 box=$2
+shift 2
+rm -rf "$box"/*/.git/HEAD "$box"/*/a.txt
+echo $$ >> "$box/held"
+: > "$hold.at"
+while [ -e "$hold" ]; do sleep 0.05; done
+exec "$@"
+`;
 /** Containers that are folders. A process started in one goes on after the process that opened it, until the next open stops it. */
 const containers = (
   folder: string,
@@ -192,6 +209,7 @@ const containers = (
       }
       if (ours(pid, folder)) process.kill(pid, "SIGKILL");
       while (ours(pid, folder)) await setTimeout(10);
+      for (const held of heldIn(at(name))) if (ours(held, folder)) process.kill(held, "SIGKILL");
     });
   const none = () => Effect.die("not used here");
   return {
@@ -219,6 +237,11 @@ const containers = (
                 [
                   "/usr/bin/env",
                   "HOME=" + at(name),
+                  // The one program that puts a commit there is given its id.
+                  ...(existsSync(join(folder, "hold-fill")) &&
+                  args.some((arg) => /^[0-9a-f]{40}$/u.test(arg))
+                    ? ["/bin/sh", "-c", HOLD, "hold", join(folder, "hold-fill"), at(name)]
+                    : []),
                   program,
                   ...args.map((arg) => arg.replaceAll(HOME, at(name))),
                 ],
@@ -232,7 +255,7 @@ const containers = (
   } satisfies Containers;
 };
 /** The type of each thing in a cause, and never its text: that could hold a prompt. */
-const kinds = (cause: Cause.Cause<unknown>) =>
+export const kinds = (cause: Cause.Cause<unknown>) =>
   cause.reasons.map((reason) => {
     const inner: unknown =
       reason._tag === "Fail" ? reason.error : reason._tag === "Die" ? reason.defect : undefined;
@@ -253,6 +276,10 @@ const agentsSide = Effect.fnUntraced(function* (
         retire: () => Effect.never,
         issue: () => Effect.never,
         resume: () => Effect.never,
+        home: () => Effect.never,
+        read: () => Effect.never,
+        outcome: () => Effect.never,
+        said: () => Effect.never,
       },
       failure,
     ).pipe(Effect.provideServiceEffect(SocketServer.SocketServer, listen(folder, sockets.agents)));

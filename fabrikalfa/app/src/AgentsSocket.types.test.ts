@@ -2,10 +2,14 @@ import { expectTypeOf, it } from "@effect/vitest";
 import type { NoSession } from "@kalfa/agents";
 import type * as Mac from "@kalfa/agents/mac";
 import type { makeTurns, Turns } from "@kalfa/agents/program";
+import type { Refused } from "@kalfa/container";
 import type { Effect } from "effect";
 
+import type { sessionsOf } from "./Agents.ts";
 import type { askAgents, askProject, serveProject } from "./AgentsSocket.ts";
 import type { agentTurns } from "./AgentTurns.ts";
+import type { Builders } from "./Edits.ts";
+import type { ReviewAgents } from "./Reviewer.ts";
 import type { tracker } from "./Tracker.ts";
 
 type Host = Parameters<typeof makeTurns>[1];
@@ -45,7 +49,15 @@ it("type: the project asks for what the agents process has", () => {
     [Retire["start"], Retire["how"]]
   >();
 });
-it("type: only four calls can say no, and waiting for a change cannot fail", () => {
+it("type: what a project has for its agents' sessions is what its jobs take, with nothing in between", () => {
+  type Sessions = NonNullable<ReturnType<typeof sessionsOf>>;
+  type Part = "issue" | "origin" | "outcome" | "resume" | "home";
+  expectTypeOf<Pick<Sessions, Part>>().toExtend<Pick<Builders<Refused>, Part>>();
+  expectTypeOf<Pick<Sessions, Part | "said">>().toExtend<
+    Pick<ReviewAgents<Refused>, Part | "said">
+  >();
+});
+it("type: only these calls can say no, and waiting for a change cannot fail", () => {
   type No<F extends (...args: never) => unknown> = NoSession extends Error<F> ? true : false;
   expectTypeOf<{ [K in keyof Project]: No<Project[K]> }>().toEqualTypeOf<{
     admit: false;
@@ -63,6 +75,10 @@ it("type: only four calls can say no, and waiting for a change cannot fail", () 
     readonly retire: false;
     readonly issue: true;
     readonly resume: true;
+    readonly home: true;
+    readonly read: true;
+    readonly outcome: true;
+    readonly said: true;
   }>();
   expectTypeOf<Error<Project["changed"]>>().toEqualTypeOf<never>();
 });

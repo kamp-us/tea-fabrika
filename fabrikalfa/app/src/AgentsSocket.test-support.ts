@@ -26,6 +26,10 @@ export const calls = [
   { side: "agents", name: "retire", no: false },
   { side: "agents", name: "issue", no: true },
   { side: "agents", name: "resume", no: true },
+  { side: "agents", name: "home", no: true },
+  { side: "agents", name: "read", no: true },
+  { side: "agents", name: "outcome", no: true },
+  { side: "agents", name: "said", no: true },
 ] as const;
 export type Call = (typeof calls)[number];
 export type Side = Call["side"];
@@ -60,6 +64,9 @@ export const serve = (
   );
   return side === "project" ? serveProject(all, failure) : serveAgents(all, failure);
 };
+const unasked = () => Effect.die("not asked");
+/** The calls about a session that is there, for a side that a law asks none of them. */
+export const noSessions = { home: unasked, read: unasked, outcome: unasked, said: unasked };
 /** The asking end of one side, by the call's name. */
 export const ask = (side: Side, other: Effect.Effect<void> = Effect.void) =>
   Effect.gen(function* () {

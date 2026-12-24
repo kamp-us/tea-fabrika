@@ -29,6 +29,7 @@ import { SocketServer } from "effect/socket";
 
 import { sockets } from "./AgentsCalls.ts";
 import { world as host } from "./AgentsHost.test-support.ts";
+import { noSessions } from "./AgentsSocket.test-support.ts";
 import { serveAgents } from "./AgentsSocket.ts";
 import { key, place, project } from "./CI.test-support.ts";
 import { sources } from "./SessionFiles.test-support.ts";
@@ -132,6 +133,7 @@ const world = Effect.gen(function* () {
           return { reference: uuid() };
         }),
       resume: () => Effect.die("not asked"),
+      ...noSessions,
     },
     () => Effect.void,
   ).pipe(Effect.provideServiceEffect(SocketServer.SocketServer, listen(h.folder, sockets.agents)));

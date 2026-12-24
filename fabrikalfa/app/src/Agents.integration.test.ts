@@ -33,6 +33,7 @@ import { SocketServer } from "effect/socket";
 
 import { asked } from "./Agents.test-support.ts";
 import { sockets } from "./AgentsCalls.ts";
+import { noSessions } from "./AgentsSocket.test-support.ts";
 import { serveAgents } from "./AgentsSocket.ts";
 import { computer, mounted, place, project, read } from "./CI.test-support.ts";
 import { programs } from "./Programs.ts";
@@ -244,6 +245,7 @@ const agentsProcess = Effect.fnUntraced(function* (folder: string) {
       retire: (one) => Effect.sync(() => void heard.push(one)),
       issue: never,
       resume: never,
+      ...noSessions,
     },
     () => Effect.void,
   ).pipe(Effect.provideServiceEffect(SocketServer.SocketServer, listen(folder, sockets.agents)));

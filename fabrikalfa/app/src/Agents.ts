@@ -29,9 +29,13 @@ const version = ProgramVersion.make("1".padStart(64, "0"));
 interface Installed {
   readonly turns: Agent.Turns["Service"];
   readonly harnesses: AgentDesk["harnesses"];
+  /** What a job of this project asks about its agents' sessions. A project without agents has none. */
+  readonly sessions?: Effect.Success<ReturnType<typeof agentsHost>>;
 }
-/** What each open project installed, for its desk. */
+/** What each open project installed, for its desk and its jobs. */
 const installed = new WeakMap<ProjectPlace, Installed>();
+/** The agents' sessions of a project, once its agents are installed. */
+export const sessionsOf = (place: ProjectPlace) => installed.get(place)?.sessions;
 /** A project that approved no harness, so nobody summons an agent there. It says no at once, since a host that never answers would keep the project from opening again. */
 const closed: Installed = {
   turns: Agent.Turns.of({
@@ -192,7 +196,7 @@ export const projectAgents = (
     const harnesses = yield* readHarnesses(folder).pipe(Effect.mapError(settingsRefused));
     let agents = closed;
     if (harnesses.length) {
-      const { turns } = yield* agentsHost({ folder, project }, host, {
+      const sessions = yield* agentsHost({ folder, project }, host, {
         files: tickets.files({ project, jobOf: host.jobOf }),
         version,
         // Its cause may hold a prompt, so nothing of it is printed. The other side asks again.
@@ -201,7 +205,7 @@ export const projectAgents = (
           "The agents process runs another build of kalfa, so no agent takes a turn. Start both with the same one.",
         ),
       }).pipe(Effect.catchTag("ConnectionFailed", () => Effect.fail(noAgents)));
-      agents = { turns, harnesses };
+      agents = { turns: sessions.turns, harnesses, sessions };
     }
     installed.set(place, agents);
     return Context.make(Agent.Turns, agents.turns);

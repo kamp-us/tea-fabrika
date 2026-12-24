@@ -117,6 +117,10 @@ export const agentsProcess = Effect.fnUntraced(function* (
       retire: ({ start, how }) => provider.retire(start, how),
       issue: ({ origin, request }) => issue(origin, request),
       resume: () => Effect.fail("not built yet"),
+      home: () => Effect.fail("not built yet"),
+      read: () => Effect.fail("not built yet"),
+      outcome: () => Effect.fail("not built yet"),
+      said: () => Effect.fail("not built yet"),
     },
     failure,
   ).pipe(Effect.provideServiceEffect(SocketServer.SocketServer, listen(folder, sockets.agents)));

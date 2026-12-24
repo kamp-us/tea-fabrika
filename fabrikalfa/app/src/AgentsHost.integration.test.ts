@@ -14,7 +14,7 @@ import { SocketServer } from "effect/socket";
 
 import { sockets } from "./AgentsCalls.ts";
 import { world } from "./AgentsHost.test-support.ts";
-import { every, pass } from "./AgentsSocket.test-support.ts";
+import { every, noSessions, pass } from "./AgentsSocket.test-support.ts";
 import { serveAgents } from "./AgentsSocket.ts";
 import { project } from "./CI.test-support.ts";
 
@@ -77,6 +77,7 @@ for (const open of [false, true])
             retire: never,
             issue: never,
             resume: never,
+            ...noSessions,
           },
           () => Effect.void,
         ).pipe(
@@ -103,7 +104,13 @@ it.effect.prop(
       const never = () => Effect.die("not asked");
       const answer = given.answer as { readonly reference: string };
       yield* serveAgents(
-        { call: never, retire: never, issue: () => Effect.succeed(answer), resume: never },
+        {
+          call: never,
+          retire: never,
+          issue: () => Effect.succeed(answer),
+          resume: never,
+          ...noSessions,
+        },
         () => Effect.void,
       ).pipe(
         Effect.provideServiceEffect(SocketServer.SocketServer, listen(w.folder, sockets.agents)),
@@ -133,6 +140,7 @@ it.effect.prop(
           retire: (one) => Effect.sync(() => void heard.push(one)),
           issue: never,
           resume: never,
+          ...noSessions,
         },
         () => Effect.void,
       ).pipe(

@@ -606,6 +606,15 @@ const telling: ReadonlyArray<readonly [Call["name"], unknown]> = [
     },
   ],
   ["issue", { origin, request: { _tag: "prompt", text } }],
+  [
+    "read",
+    {
+      origin,
+      command: ["/bin/sh", "-c", text],
+      limit: { bytes: 1, milliseconds: 1 },
+      stdin: new TextEncoder().encode(text),
+    },
+  ],
 ];
 const said = inspect(origin) + text;
 /** Each way a side can fail with all of it in hand. */
@@ -682,4 +691,20 @@ it.effect.each(Object.entries(faults))(
       if (fault !== faults["a lost connection"] && fault !== faults["a defect and a stop"])
         expect(heard).toBeGreaterThan(0);
     }),
+);
+
+// Plant: name a call by every byte it has.
+it.effect("vector: W6 a program that is given 64 MB is asked again like any other call", () =>
+  Effect.gen(function* () {
+    const on = yield* wire;
+    on.up = false;
+    const asks = yield* ask("agents").pipe(on.client);
+    const stdin = new Uint8Array(64 * 1024 * 1024);
+    const limit = { bytes: 1, milliseconds: 1 };
+    const asking = yield* Effect.forkChild(
+      Effect.result(asks("read", { origin, command: ["/bin/cat"], limit, stdin })),
+    );
+    yield* pass(3);
+    expect(tagOf(yield* Fiber.join(asking))).toBe(AGAIN);
+  }),
 );

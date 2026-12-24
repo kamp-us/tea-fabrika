@@ -6,6 +6,7 @@ import { NoSession } from "@kalfa/agents";
 import { AgentsUnavailable } from "@kalfa/agents/ledger";
 import * as Mac from "@kalfa/agents/mac";
 import * as Agent from "@kalfa/agents/program";
+import type { Refused } from "@kalfa/container";
 import { Membership, type ProjectId } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
 import { Ledger, RemoteLedger, type Transaction, Unreachable } from "@kalfa/ledger";
@@ -34,12 +35,23 @@ import { sockets } from "./AgentsCalls.ts";
 import { askAgents, serveProject } from "./AgentsSocket.ts";
 import { agentTurns } from "./AgentTurns.ts";
 import type { sessionFiles } from "./SessionFiles.ts";
+import type { Home } from "./SessionFill.ts";
 
 const later = (what: string) =>
   new AgentsUnavailable({ reason: new Unreachable({ cause: Redacted.make(what) }) });
 /** Nobody could read it, so nobody knows. That is never a no. */
 const unread = Effect.mapError(() => later("the project's rows"));
 
+/** The laws are red for these. */
+const unbuilt: {
+  readonly origin: (
+    reference: string,
+  ) => Effect.Effect<Agent.Origin, NoSession | AgentsUnavailable>;
+  readonly home: (origin: Agent.Origin) => Effect.Effect<Home<Refused | NoSession>, NoSession>;
+} = {
+  origin: () => Effect.die("not built yet"),
+  home: () => Effect.die("not built yet"),
+};
 type Side = Effect.Success<ReturnType<typeof Mac.projectSide>>;
 type MayUse = Parameters<typeof Mac.projectSide>[0]["mayUse"];
 
@@ -218,6 +230,10 @@ export const agentsHost = Effect.fnUntraced(function* (
       yield* unread(on(files.prompt({ reference, ...origin })));
       return { reference };
     }, Effect.withTracerEnabled(false)),
+    ...unbuilt,
+    resume: (reference: string) => ask.resume({ reference }),
+    outcome: (reference: string) => Effect.map(ask.outcome({ reference }), Option.getOrUndefined),
+    said: (reference: string) => Effect.map(ask.said({ reference }), Option.getOrUndefined),
   };
 });
 const answered = Schema.toCodecJson(Schema.TaggedStruct("ended", { data: Agent.Prompt.answer }));
