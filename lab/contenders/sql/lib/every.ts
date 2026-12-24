@@ -26,6 +26,8 @@ export const make = (name: string, options: { readonly every: Duration.Input }):
             if (now < at) yield* Effect.sleep(Duration.millis(at - now));
           }
           yield* process.sendEncoded({ id: `${name}/${at ?? "arm"}`, input: name, payload: JSON.stringify({ due: at }) });
+          // If the due time did not move, that tick was handled before. Wait, so that this loop cannot spin.
+          if ((yield* process.query(Cell.get(due))) === at) yield* Effect.sleep(Duration.millis(every));
         }
       }),
     on: (body) => ({
