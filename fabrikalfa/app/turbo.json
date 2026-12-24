@@ -8,6 +8,19 @@
         "$TURBO_ROOT$/.kalfa/kalfa.toml",
         "$TURBO_ROOT$/patches/@alchemy.run__cloudflare-runtime@*.patch"
       ]
+    },
+    "test:integration": {
+      "dependsOn": ["test:integration:one", "test:integration:two"]
+    },
+    "test:integration:one": {
+      "dependsOn": ["transit"],
+      "cache": false,
+      "passThroughEnv": ["!TURBO_TOKEN"]
+    },
+    "test:integration:two": {
+      "dependsOn": ["transit"],
+      "cache": false,
+      "passThroughEnv": ["!TURBO_TOKEN"]
     }
   }
 }
