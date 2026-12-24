@@ -381,3 +381,28 @@ it.effect.prop(
     }).pipe(Effect.provide(services)),
   runs,
 );
+
+// Plant: tell it although the request could not be saved as over.
+it.effect.prop(
+  "a process that a newer one has replaced tells the project nothing, since the question is the newer one's",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, now } = yield* scene(draw);
+      let held: Wire | undefined;
+      now.answers = { "auth/status": (wire) => void (held = wire) };
+      yield* f.mention("asked");
+      yield* reach("the question whether it is signed in", () => held !== undefined);
+      // The newer process starts a turn of another job, so the older one can save no request as over.
+      yield* f.life();
+      now.answers = {};
+      const other = yield* f.send({ ...f.work, job: f.work.job + "/other" });
+      yield* minute;
+      expect(f.answers(other)).toEqual(["ended"]);
+      held!.respond({ state: "unauthenticated" });
+      yield* minute;
+      expect(heard(f).filter(SignedOutHeard)).toHaveLength(1);
+      expect(f.door.told).toEqual([]);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
