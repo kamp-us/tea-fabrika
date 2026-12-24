@@ -16,9 +16,9 @@ import * as Git from "@kalfa/git/process";
 import { Repository } from "@kalfa/git/Repository";
 import { AgentId, AgentName, Change, HumanId, Membership, Sender, Signed } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
-import { EntryId, Ledger, LedgerMiddleware, RemoteLedger } from "@kalfa/ledger";
+import { EntryId, Ledger, LedgerMiddleware, RemoteLedger, Revision } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { Tree } from "@kalfa/os";
+import { SendDoor, Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { dial, listen } from "@kalfa/os/socket";
@@ -58,6 +58,7 @@ import { handsOn } from "./Runner.test-support.ts";
 import { sources, sourcesIn } from "./SessionFiles.test-support.ts";
 import { filling } from "./SessionFill.ts";
 import { TicketAdmission, tracker } from "./Tracker.ts";
+import { fitting, orUnfit, Unfit } from "./WorktreeGit.test-support.ts";
 
 /** Our own repository, where a law fills homes from it. */
 export const storeOf = (folder: string) => join(folder, "store.git");
@@ -98,8 +99,20 @@ export const Order = Schema.fromJsonString(
     other: Schema.Boolean,
     /** The waits before each new start of the agent program, in milliseconds. */
     restarts: Schema.Array(Schema.Int),
+    /**
+     * No step of a job asks for the turn, but a person's post that names the agent, in the agent's own room. Then `dies` is about the
+     * step that posts the answer. With an `until`, whatever it is, the agent is somebody
+     * else's, who let the person who asks use it, and the post is in the project's public room.
+     */
+    mention: Schema.Boolean,
+    /** The settings of the agents process do not name the harness that the agent was summoned with. */
+    lacks: Schema.Boolean,
+    /** The harness is there and cannot start. */
+    broken: Schema.Boolean,
   }),
 );
+/** The post that asks the agent. */
+export const MENTIONS = "@scout which rooms?";
 /** The version of both programs. Every start installs the same ones. */
 const version = ProgramVersion.make("c".repeat(64));
 const people = { member: HumanId.make("member"), ada: HumanId.make("ada") };
@@ -178,8 +191,9 @@ const containers = (
   folder: string,
   spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
   fills: boolean,
+  fits: Effect.Success<typeof fitting>,
 ) => {
-  const run = Builds.reader(spawner);
+  const run = fits(Builds.reader(spawner));
   const at = (name: string) => join(folder, "boxes", name);
   const stop = (name: string) =>
     Effect.promise(async () => {
@@ -243,7 +257,7 @@ const kinds = (cause: Cause.Cause<unknown>) =>
 
 const agentsSide = Effect.fnUntraced(function* (
   folder: string,
-  { hold, fill, harness }: typeof Order.Type,
+  { hold, lacks, broken, fill, harness }: typeof Order.Type,
   failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>,
 ) {
   if (hold)
@@ -252,6 +266,8 @@ const agentsSide = Effect.fnUntraced(function* (
         call: () => Effect.never,
         retire: () => Effect.never,
         issue: () => Effect.never,
+        mention: () => Effect.never,
+        reply: () => Effect.never,
         resume: () => Effect.never,
       },
       failure,
@@ -259,10 +275,10 @@ const agentsSide = Effect.fnUntraced(function* (
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const commands: Effect.Success<ReturnType<typeof readAgents>>["harnesses"] =
     harness === null
-      ? { first: [process.execPath, entry, folder] }
+      ? { [lacks ? "another" : "first"]: [process.execPath, entry, folder] }
       : (yield* readAgents(folder)).harnesses;
   const local: AgentsLocal = {
-    containers: containers(folder, spawner, fill !== null),
+    containers: containers(folder, spawner, fill !== null, yield* fitting),
     spec: { image },
     fill: (files) => (origin, home) => {
       if (fill === null) return Effect.void;
@@ -279,6 +295,7 @@ const agentsSide = Effect.fnUntraced(function* (
     harnesses: Record.map(commands, ([program, ...args]) => ({
       harness: {
         start: Effect.fnUntraced(function* () {
+          if (broken) return yield* new HarnessFailed({ operation: "start" });
           const lines = yield* Queue.unbounded<Uint8Array>();
           const child = yield* ChildProcess.make(program, args, {
             stdin: Stream.fromQueue(lines),
@@ -306,9 +323,10 @@ const agentsSide = Effect.fnUntraced(function* (
   put(join(folder, "listens"), String(Math.round(performance.now() - before)));
 });
 
+type Top = NonNullable<NonNullable<Parameters<typeof Node.openWith>[0]["shell"]>["top"]>;
 const projectSide = Effect.fnUntraced(function* (
   folder: string,
-  { hold, gate, restarts, dies, until, fill, other, harness }: typeof Order.Type,
+  { hold, gate, restarts, dies, until, mention, fill, other, harness }: typeof Order.Type,
   failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>,
 ) {
   const file = join(folder, "project.db");
@@ -394,6 +412,14 @@ const projectSide = Effect.fnUntraced(function* (
     return { turns, issue };
   });
   const passes = (call: typeof gate) => (gate === call ? held : Effect.void);
+  const die = Effect.andThen(
+    Effect.sync(() => process.kill(process.pid, "SIGKILL")),
+    Effect.never,
+  );
+  const dying = <A, E, R>(run: Effect.Effect<A, E, R>) => {
+    if (dies === "taking") return die;
+    return dies === "taken" ? Effect.andThen(run, die) : run;
+  };
   const code =
     fill === null
       ? yield* sources
@@ -406,8 +432,11 @@ const projectSide = Effect.fnUntraced(function* (
   // The branch is on another commit than the one that the session is asked for with.
   if (fill !== null && first) yield* code.move(code.commits[1]);
   const before = performance.now();
+  /** The name of somebody else's agent, as the installer gives it. The project finds only a person's own by itself. */
+  let installed: ReturnType<Top>;
   const runner = yield* Node.openWith(
     {
+      shell: { top: (name) => (name === agent.name ? installed : undefined) },
       file,
       computer,
       programs: [step, program],
@@ -431,6 +460,11 @@ const projectSide = Effect.fnUntraced(function* (
             own: {
               ...own,
               admit: (ask: unknown) => Effect.andThen(passes("admit"), own.admit(ask)),
+              mentions: {
+                ...own.mentions,
+                answer: (...said: Parameters<typeof own.mentions.answer>) =>
+                  dying(own.mentions.answer(...said)),
+              },
             },
           },
           bind: (...asked: Parameters<typeof given.bind>) =>
@@ -497,13 +531,8 @@ const projectSide = Effect.fnUntraced(function* (
           Context.add(Agent.Turns, {
             ...turns,
             call: (operation) => {
-              const die = Effect.sync(() => process.kill(process.pid, "SIGKILL"));
               const asked = turns.call(operation);
-              if (operation._tag !== "consume") return asked;
-              if (dies === "taking") return Effect.andThen(die, Effect.never);
-              return dies === "taken"
-                ? Effect.andThen(asked, Effect.andThen(die, Effect.never))
-                : asked;
+              return operation._tag === "consume" ? dying(asked) : asked;
             },
           }),
         );
@@ -518,6 +547,46 @@ const projectSide = Effect.fnUntraced(function* (
     Effect.forever,
     Effect.forkScoped,
   );
+  /** The room of the post, as the person who asks sees it: each post, and how the turn that it asks for stands. */
+  const shared = "public";
+  const path = until === null ? "/users/" + agent.actsFor + "/agents/" + agent.name : "/" + shared;
+  const door = SendDoor.bound(project, place, [caller]);
+  const look = Effect.gen(function* () {
+    const posts = runner.posts!;
+    const pin = yield* posts.open(path);
+    const { rows } = yield* posts.page({
+      _tag: "personal",
+      read: pin,
+      after: Revision.make(0),
+      answers: true,
+    });
+    const seen = rows.flatMap((row) =>
+      row._tag === "posted"
+        ? [
+            [
+              row.author._tag,
+              row.words,
+              ...(row.mentions ?? []).map((one) => ("turn" in one ? one.turn : one)),
+            ],
+          ]
+        : [],
+    );
+    put(at("room"), JSON.stringify(seen));
+  }).pipe(Effect.provideService(SendDoor, door));
+  if (mention)
+    yield* look.pipe(
+      Effect.ignore,
+      Effect.andThen(Effect.sleep("50 millis")),
+      Effect.forever,
+      Effect.forkScoped,
+    );
+  /** The person who asks names the agent in a post. The same `local` again is the same post. */
+  const mentions = (local: string) =>
+    Effect.gen(function* () {
+      const posts = runner.posts!;
+      yield* posts.submit(yield* posts.open(path), Program.DeliveryId.make(local), MENTIONS);
+    }).pipe(Effect.provideService(SendDoor, door));
+  if (mention) yield* waitFor("again").pipe(Effect.andThen(mentions("again")), Effect.forkScoped);
   if (!first) return;
   if (typeof dies === "number") {
     const name = InboxLedger.streamOf(processOf(agent.actsFor));
@@ -598,19 +667,50 @@ const projectSide = Effect.fnUntraced(function* (
   );
   yield* Deferred.succeed(started, summoned.id);
   const room = yield* home.room(agent.id);
-  const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
-    Effect.provide(Identity.stamp),
-    Effect.provideService(Identity.Senders, Effect.succeed([owner.sender])),
-  );
+  if (until !== null)
+    installed = {
+      to: { name: summoned.name, id: summoned.id, computer: place, room },
+      registration: "agent",
+      version,
+      declaration: Program.binding(program).declaration!,
+    };
+  const stampOf = (sender: typeof caller) =>
+    LedgerMiddleware.stamp(Identity.Stamp).pipe(
+      Effect.provide(Identity.stamp),
+      Effect.provideService(Identity.Senders, Effect.succeed([sender])),
+    );
+  const stamps = { own: yield* stampOf(owner.sender), shared: yield* stampOf(caller) };
   /** The agent's owner says whether whoever asks may use it. */
-  const right = (type: "Write" | "Delete") => {
-    const body = { object: "room:" + room, relation: "user", subject: "human:" + caller.actsFor };
+  const right = (
+    type: "Write" | "Delete",
+    relation = "user",
+    subject = "human:" + caller.actsFor,
+    of = room,
+  ) => {
+    const body = { object: "room:" + of, relation, subject };
+    const stamp = of === room ? stamps.own : stamps.shared;
     return host!.ledger.append(
       Permissions.STREAM,
       EntryId.make(crypto.randomUUID()),
       stamp({ type, body, metadata: { tree: { project, sentAt: 1 } } }),
     );
   };
+  if (mention) {
+    if (until !== null) {
+      for (const relation of ["agentReader", "agentWriter", "agentUser"])
+        yield* right("Write", relation, "agent:" + agent.id, shared);
+      yield* right("Write");
+    }
+    yield* mentions("first");
+    // The agent's owner takes the right away, and gives it back.
+    yield* waitFor("deny").pipe(
+      Effect.andThen(right("Delete")),
+      Effect.andThen(waitFor("allow")),
+      Effect.andThen(right("Write")),
+      Effect.forkScoped,
+    );
+    return;
+  }
   const hands = handsOn({
     runner,
     ledger: host.ledger,
@@ -669,6 +769,13 @@ if (import.meta.main) {
       process.stdout.write("up\n");
       return yield* Effect.never;
     }).pipe(
+      orUnfit,
+      Effect.tapCause((cause) =>
+        Effect.sync(() => {
+          const why = Cause.squash(cause);
+          if (why instanceof Unfit) put(join(folder, "unfit"), why.message);
+        }),
+      ),
       Effect.tapCause((cause) => Effect.sync(() => console.error(order.side, kinds(cause)))),
       Effect.scoped,
       Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),

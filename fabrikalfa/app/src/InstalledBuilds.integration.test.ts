@@ -535,11 +535,11 @@ it.runIf(able)(
         const known = evidence(home).map(({ request }) => request.build);
         const next = () => evidence(home).find(({ request }) => !known.includes(request.build));
         // A prompt sends its next line once the one before it was taken, and shows a line that was refused. A binding that took shows
-        // nothing. The start after it shows that it was answered, so then both are there.
+        // nothing. The start after it shows its own row to who typed it, so then both are there.
         await prompt(
           {
             types: before,
-            there: (text) => before.length === 0 || text.includes(" was answered."),
+            there: (text) => before.length === 0 || text.includes("mine started"),
           },
           { types: ["@mine check --commit " + commit], there: () => !!next() },
         );

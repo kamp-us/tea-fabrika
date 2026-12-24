@@ -2,21 +2,32 @@ import { ProjectId } from "@kalfa/identity";
 import { child, EntryId, EntryName, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Equal, Predicate, Result, Schema, type Scope, Semaphore } from "effect";
+import {
+  Context,
+  Effect,
+  Equal,
+  Option,
+  Predicate,
+  Result,
+  Schema,
+  type Scope,
+  Semaphore,
+} from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { cannotFill, lend } from "./Bindings.ts";
 import { wrongLines } from "./BorrowedLines.ts";
 import { unaccepted } from "./Defaults.ts";
 import { reopened } from "./Ending.ts";
-import { guardFor, type Starts } from "./Execution.ts";
+import { guardFor, type Standing, type Starts } from "./Execution.ts";
 import { type Checked, namedBy } from "./Given.ts";
 import { gives, memberOf, misfit, optionalOf, ownAnswer } from "./NeedParts.ts";
 import { type Provider, serving, suppliedIn } from "./Needs.ts";
-import { type Absent, atPrompt, down, lost } from "./ProjectLines.ts";
+import { programRights, type ProgramRights } from "./ProgramRights.ts";
+import { type Absent, down, lost } from "./ProjectLines.ts";
 import { runsWith } from "./RunsWith.ts";
-import { contractOf } from "./Script.ts";
-import { onlyStarts } from "./ScriptRunner.ts";
+import { contractOf, scriptStart } from "./Script.ts";
+import { childName, type Launch, launchOf, onlyStarts } from "./ScriptRunner.ts";
 import { changeService } from "./ServiceChange.ts";
 import {
   type Choice,
@@ -43,7 +54,7 @@ import { choiceOf, installation as installed, readChoice } from "./Versions.ts";
 import { projectWriter } from "./Writers.ts";
 
 type Name = typeof Process.Name.Type;
-type Host = StartupHost["Service"];
+type Host = Omit<StartupHost["Service"], "relationships"> & { readonly rights: ProgramRights };
 type Book = ReturnType<typeof book>;
 const readOnly = ({ get, head, read }: Transaction) => ({ get, head, read });
 const refused = (name: Name, reason: string) => ({ _tag: "refused", name, reason }) as const;
@@ -80,7 +91,7 @@ function absence(
 const isInstalled = (host: Host, entry: ReturnType<typeof entriesOf>[number]) =>
   host.installation.entries.get(entry.source.registration) === entry;
 /** This installed program, while the project may still start it with the actions its start asks for. */
-function permitted(tx: Transaction, host: Host, entry: ReturnType<typeof entryOf>) {
+function granting(tx: Transaction, host: Host, entry: ReturnType<typeof entryOf>) {
   const scope = host.computer.project;
   const view = readOnly(tx);
   return (
@@ -91,6 +102,12 @@ function permitted(tx: Transaction, host: Host, entry: ReturnType<typeof entryOf
     entry
   );
 }
+/** What the project's rows do not give that this script needs, or none. It counts the scripts it calls too. */
+const lacking = (host: Host, entry: ReturnType<typeof entryOf>) =>
+  entry?.plan ? host.rights.missing(entry.plan.choice).join(" ") || undefined : undefined;
+/** This installed program, while the project's grants and its reviewed rows let it start. */
+const permitted = (tx: Transaction, host: Host, entry: ReturnType<typeof entryOf>) =>
+  lacking(host, entry) === undefined && granting(tx, host, entry);
 function granted(tx: Transaction, host: Host, c: Pick<Choice, "program" | "room" | "version">) {
   const entry = permitted(tx, host, entryOf(host, c));
   return entry && entry.source.room === c.room && entry;
@@ -178,7 +195,8 @@ function downUnder(tx: Transaction, host: Host, saved: Book, file: Reviewed, cho
 /** Why a saved start is not allowed now: the project lost the right to it, or what it was started with is not there. */
 function barred(tx: Transaction, host: Host, saved: Book, file: Reviewed, choice: Choice) {
   const { name } = choice;
-  if (!permitted(tx, host, entryOf(host, choice))) return refused(name, denied);
+  const entry = entryOf(host, choice);
+  if (!permitted(tx, host, entry)) return refused(name, lacking(host, entry) ?? denied);
   const under = downUnder(tx, host, saved, file, choice);
   return refused(name, under?.reason ?? denial(tx, host, choice, lost));
 }
@@ -197,29 +215,113 @@ function fateOf(tx: Transaction, { name, id }: Choice["bindings"][number]) {
   if (life.fate._tag === "live") return "live";
   return life.fate._tag === "gone" && !ProcessLedger.isHeld(life) ? "over" : "away";
 }
-/**
- * Whether this exact process is a start-file process: the start book names its id, it has not ended, and its program still has the grants its
- * start needs. A process that keeps an older version or room than the installed one still counts. Only this function says so. A line that is only reserved names no process, so it counts once its own registration is there.
- */
-function started(tx: Transaction, host: Host, { name, id }: Pick<Start, "name" | "id">) {
+type Job = Pick<Start, "name" | "id">;
+/** The start record of this exact process, while it has not ended. */
+function holding(tx: Transaction, { name, id }: Job) {
   const { holder, life } = registration(tx, name);
   // The book keeps the id of an ended process, and so does its name once it ran out of restarts.
   const open =
     life.fate._tag === "down"
       ? life.local?._tag === "restart"
       : life.fate._tag !== "gone" || !life.started;
-  if (holder?.id !== id || life.closing || !open) return false;
-  // The version it runs now says what its start asks for, also after a switch. With that one gone, the installed one does.
-  const may = (c: Choice) =>
-    !!permitted(tx, host, entryOf(host, c) ?? host.installation.entries.get(c.program));
+  return holder?.id === id && !life.closing && open ? holder : undefined;
+}
+/**
+ * The line that started this exact process, or none. The start book names its id. A line that is only reserved names no process, so it counts
+ * once its own registration is there.
+ */
+function lineOf(tx: Transaction, host: Host, { name, id }: Job): Choice | undefined {
   const saved = book(tx, host);
   const known = saved.actual.get(name);
-  if (known?.id === id) return may(known);
+  if (known?.id === id) return known;
   const claim = saved.pending.get(name);
   const proof = claim && evidence(tx, host, claim.choice, claim.position);
-  if (!claim || !proof || proof === "refused") return false;
-  return (proof === "starting" || proof.start.id === id) && may(claim.choice);
+  if (!claim || !proof || proof === "refused") return undefined;
+  return proof === "starting" || proof.start.id === id ? claim.choice : undefined;
 }
+/** The installed program that a process runs. With the version it runs gone, the installed one speaks for it. */
+const runs = (host: Host, c: { readonly program: string; readonly version?: string }) =>
+  entryOf(host, c) ?? host.installation.entries.get(c.program);
+/** The programs a process may run: the installed ones, and the ones an open host still holds. */
+type Catalog = Pick<ReturnType<typeof installed>, "resolve">;
+/**
+ * What a process is, by the installed program that runs it: a script, with the launch it was started with, or a native program. `gone`: a
+ * launch started it and its version is not here, so nobody can say, and no other version speaks for it. A launch alone gives no right.
+ */
+function kindOf(
+  catalog: Catalog,
+  start: ProcessLedger.Starting,
+): typeof Launch.Type | "native" | "gone" {
+  const program = catalog.resolve(start);
+  const launch = Option.getOrUndefined(launchOf(start.args));
+  if (!launch || (program && !scriptStart(program))) return "native";
+  return program ? launch : "gone";
+}
+/** Whether this start is the script's own step: under the name the script gives that step, and of the program its launch names. */
+function isStep(
+  script: ProcessLedger.Starting,
+  { owned }: typeof Launch.Type,
+  child: ProcessLedger.Starting,
+) {
+  return (
+    child.parent?.id === script.id &&
+    child.parent.process === script.process &&
+    child.room === script.room &&
+    owned.some(
+      ({ path, registration, version }) =>
+        path.length === 1 &&
+        child.process === childName(script.id, path[0]!) &&
+        child.program === registration &&
+        child.version === version,
+    )
+  );
+}
+/** What a process may do when only the project stands behind it. Only this function says so. */
+function standing(tx: Transaction, host: Host, catalog: Catalog, job: Job): Standing {
+  const holder = holding(tx, job);
+  if (!holder) return "no";
+  const line = lineOf(tx, host, job);
+  // The version a line's process runs now says what it is and what its start asks for, also after a switch.
+  const now = line ? { ...holder, version: line.version } : holder;
+  const kind = kindOf(catalog, now);
+  // A script acts only while its own row is there, whoever started it.
+  const own = kind === "native" || (kind !== "gone" && host.rights.runsSteps(now.program));
+  if (line) return own && granting(tx, host, runs(host, line)) ? "may" : "waits";
+  const { parent } = holder;
+  if (!parent?.id) return "no";
+  const above = { name: Process.Name.make(parent.process), id: parent.id };
+  const script = holding(tx, above);
+  const launch = script && kindOf(catalog, script);
+  if (!launch || launch === "native") return "no";
+  if (launch === "gone") return "waits";
+  // A second lock: `begins` asked the same before the script's step was started.
+  if (!isStep(script, launch, holder)) return "no";
+  const theirs = standing(tx, host, catalog, above);
+  return theirs === "may" && !own ? "waits" : theirs;
+}
+const startsOf = (host: Host, catalog: Catalog): Starts => {
+  const script: Starts["script"] = (tx, job) => {
+    const start = holding(tx, job);
+    const kind = start && kindOf(catalog, start);
+    return typeof kind === "object" ? kind : undefined;
+  };
+  return {
+    script,
+    acts: (tx, job) => standing(tx, host, catalog, job),
+    begins: (tx, job, child) => {
+      const [start, launch] = [holding(tx, job), script(tx, job)];
+      return start && launch && isStep(start, launch, child)
+        ? standing(tx, host, catalog, job)
+        : "no";
+    },
+    line: (tx, job) => {
+      if (!holding(tx, job) || !lineOf(tx, host, job)) return undefined;
+      const row = tx.get(ProcessLedger.streamOf(job.name), EntryId.make("starting:" + job.id));
+      const { identity, writer } = Option.getOrThrow(row).metadata;
+      return { identity: identity!, writer: writer! };
+    },
+  };
+};
 /** No start file yet. */
 const unread: Reviewed = { definitions: new Map(), faults: [] };
 function gate(
@@ -241,7 +343,15 @@ function gate(
     if (!file.definitions.has(s.name)) return missing(s.name);
     if (state === "waiting") waiting.push(s.id);
     if (!allowed(tx, host, now))
-      return refused(s.name, denial(tx, host, now, "The program no longer has its grants."));
+      return refused(
+        s.name,
+        denial(
+          tx,
+          host,
+          now,
+          lacking(host, entryOf(host, now)) ?? "The program no longer has its grants.",
+        ),
+      );
   }
   if (host.authorize(readOnly(tx), request) !== true)
     return refused(starts[0]?.name ?? Process.Name.make("root"), "Launch denied.");
@@ -399,13 +509,14 @@ function choose(
       return operation === "deploy" || allowed(tx, host, known)
         ? known
         : barred(tx, host, saved, reviewed, known);
-    const { plan: script, declaration } = host.installation.entries.get(def.program)!;
-    if (script && host.installation.onlyAtPrompt) return refused(name, atPrompt(def.program));
+    const { declaration } = host.installation.entries.get(def.program)!;
     if (onlyStarts(declaration))
       return refused(
         name,
         "This program works for the person who starts it. Nobody stands behind a line here.",
       );
+    const rows = lacking(host, host.installation.entries.get(def.program));
+    if (rows) return refused(name, rows);
     if (!granted(tx, host, def)) return refused(name, denied);
     const claim = saved.pending.get(name);
     if (claim) {
@@ -584,7 +695,15 @@ export const openStartup = Effect.fnUntraced(function* (build: {
     versions.set(entry.program, entry.version);
   }
   const catalog = input.catalog ?? installed(programs, versions);
-  const host = { ...input, computer, ledger, replacements, catalog };
+  const { relationships = [], ...given } = input;
+  const host = {
+    ...given,
+    computer,
+    ledger,
+    replacements,
+    catalog,
+    rights: programRights(relationships),
+  };
   const run = <A>(step: (tx: Transaction) => A) => transaction(ledger, step);
   const confirmed = yield* run((tx) => {
     const saved = recover(tx, host);
@@ -613,7 +732,7 @@ export const openStartup = Effect.fnUntraced(function* (build: {
     }
     return { names: new Set(saved.actual.keys()), held };
   });
-  const starts: Starts = (tx, job) => started(tx, host, job);
+  const starts = startsOf(host, catalog);
   // The startup history checks every selection on each confirmed name. A lost
   // startup stream must not let recovery accept an otherwise orphaned selection.
   const changed = yield* catalog.load(ledger, confirmed.held).pipe(Effect.mapError(history));
@@ -744,6 +863,17 @@ export const openStartup = Effect.fnUntraced(function* (build: {
               ...told(tx, saved, reviewed, result),
             };
           const state = status(tx, host, result);
+          // It keeps its place, and does nothing by itself until the rows are back.
+          const reason = state === "running" ? lacking(host, runs(host, result)) : undefined;
+          if (reason)
+            return {
+              name,
+              line,
+              number,
+              status: "waiting",
+              reason,
+              actual: result,
+            } satisfies Report;
           const statusNow =
             state !== "running"
               ? state

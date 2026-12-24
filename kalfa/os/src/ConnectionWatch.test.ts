@@ -170,7 +170,8 @@ for (const when of ["before the question", "while it waits", "during the turn"] 
           yield* f.type("noor", "box as z");
           yield* turn.reached;
         }
-        yield* t.say("noor", a);
+        // The clock stands still for this word, so nobody looks before Ada loses use.
+        yield* t.say("noor", a, "say", when === "before the question");
         if (turn) {
           yield* f.rest(1);
           yield* turn.reached;

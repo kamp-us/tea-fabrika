@@ -20,7 +20,7 @@ it("R1 type: project changes and pages require the door and take no member or dr
   expectTypeOf<Effect.Services<ReturnType<Client["change"]>>>().toEqualTypeOf<SendDoor>();
   expectTypeOf<Effect.Services<ReturnType<Client["page"]>>>().toEqualTypeOf<SendDoor>();
   type Page = Extract<Operation, { _tag: "page" }>["request"];
-  type Range = "_tag" | "read" | "after" | "head";
+  type Range = "_tag" | "read" | "after" | "head" | "answers";
   expectTypeOf<keyof Extract<Page, { _tag: "history" }>>().toEqualTypeOf<Range>();
   expectTypeOf<keyof Extract<Page, { _tag: "personal" }>>().toEqualTypeOf<Range>();
   expectTypeOf<keyof Extract<Page, { _tag: "updates" }>>().toEqualTypeOf<Range | "join">();

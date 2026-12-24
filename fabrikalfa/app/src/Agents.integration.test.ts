@@ -7,7 +7,7 @@ import { expect, it } from "@effect/vitest";
 import * as Agent from "@kalfa/agents/program";
 import { Membership } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
-import { RemoteLedger } from "@kalfa/ledger";
+import { Ledger, RemoteLedger, Revision } from "@kalfa/ledger";
 import { SendDoor } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import type { ProjectRefused } from "@kalfa/os/command";
@@ -18,6 +18,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import {
   Context,
+  Deferred,
   Effect,
   Exit,
   FileSystem,
@@ -51,6 +52,7 @@ const open = Effect.fnUntraced(function* (
   const at = { project, ...over } as Parameters<Install>[0];
   const asks: Agent.TurnOperation[] = [];
   let given: Node.ProjectHost | undefined;
+  let paid: ReturnType<Node.PayingHost["turns"]>["own"];
   const runner = yield* Node.openWith(
     {
       file,
@@ -58,17 +60,20 @@ const open = Effect.fnUntraced(function* (
       programs: [program],
       versions: new Map([[program, over.version ?? slot.version]]),
       senders: [caller],
+      // The rules of the project's tickets, without which no session of an agent is saved.
+      admissions: programs.hosts.flatMap(({ admissions }) => admissions),
     },
     (host) =>
       Effect.gen(function* () {
         given = host;
-        // Each host of the list gets the project's paid turns ready made. An agent here pays for none.
+        // Each host of the list gets the project's paid turns ready made.
         const made = host.turns({
-          budget: () => Result.succeed(undefined),
+          budget: () => Result.succeed(20),
           current: () => Result.fail("An agent takes no turn yet."),
         });
         const { own } = made;
         if (!own) return yield* Effect.die("the project was not opened with one key");
+        paid = own;
         const services = yield* slot.turns.install(at, { ...host, turns: { ...made, own } });
         const turns = Context.getUnsafe(services, Agent.Turns);
         // It passes every question on, and keeps what was asked.
@@ -90,7 +95,17 @@ const open = Effect.fnUntraced(function* (
     Effect.provide(Identity.layer),
     Effect.provideService(RemoteLedger, ledger),
   );
-  return { runner, ledger, members, asks, host, desk: yield* desk(at, { ...host, ledger }) };
+  return {
+    runner,
+    ledger,
+    members,
+    asks,
+    host,
+    paid: paid!,
+    // The slot hides which program it is.
+    program: program as ReturnType<typeof Agent.supervise>,
+    desk: yield* desk(at, { ...host, ledger }),
+  };
 });
 const word = Schema.String.check(Schema.isPattern(/^\S{1,40}$/u));
 const draws = { model: word, effort: Schema.optionalKey(word) };
@@ -134,6 +149,55 @@ const prompt = Effect.fnUntraced(function* (
   return to.id;
 });
 
+/** The room of the agent `scout`, as its person uses it: they post there, and read how the turn of each post stands. */
+const roomOf = (
+  { runner }: Pick<Effect.Success<ReturnType<typeof open>>, "runner">,
+  { caller }: Pick<Effect.Success<ReturnType<typeof summoned>>, "caller">,
+) => {
+  const path = "/users/" + caller.actsFor + "/agents/scout";
+  const on = Effect.provideService(SendDoor, SendDoor.bound(project, place, [caller]));
+  const posts = runner.posts!;
+  /** The same `local` again is the same post. */
+  const post = (local: string) =>
+    Effect.gen(function* () {
+      const pin = yield* posts.open(path);
+      return yield* posts.submit(pin, Program.DeliveryId.make(local), "@scout which rooms?");
+    }).pipe(on);
+  const lines = Effect.gen(function* () {
+    const pin = yield* posts.open(path);
+    const { rows } = yield* posts.page({
+      _tag: "personal",
+      read: pin,
+      after: Revision.make(0),
+      answers: true,
+    });
+    return rows.flatMap((row) =>
+      row._tag === "posted"
+        ? (row.mentions ?? []).map((one) => one.turn ?? ("state" in one ? one.state : one.result))
+        : [],
+    );
+  }).pipe(on);
+  const until = (...wanted: unknown[]) =>
+    lines.pipe(
+      Effect.repeat({
+        until: (now) => JSON.stringify(now) === JSON.stringify(wanted),
+        schedule: Schedule.spaced("20 millis"),
+      }),
+      Effect.timeoutOrElse({
+        duration: "25 seconds",
+        orElse: () =>
+          Effect.flatMap(lines, (now) =>
+            Effect.die(
+              new Error(
+                "it reads " + JSON.stringify(now) + ", and never " + JSON.stringify(wanted),
+              ),
+            ),
+          ),
+      }),
+    );
+  return { post, lines, until };
+};
+
 it.live.prop(
   "S6 a summon says that the agent runs only while its process is live",
   draws,
@@ -151,7 +215,7 @@ it.live.prop(
       yield* Effect.scoped(
         Effect.gen(function* () {
           const { desk, members, runner } = yield* open(at.file, at.caller, {
-            version: "2".padStart(64, "0"),
+            version: "f".repeat(64),
           });
           expect(yield* runner.whereis(at.name)).toEqual(Option.none());
           expect(yield* desk.summon(members, at.given, at.ask)).toBe("down");
@@ -232,17 +296,30 @@ it.live.prop(
 );
 
 /** A stand-in for the agents process, on its real socket. It says yes to every call, and keeps what it heard. */
-const agentsProcess = Effect.fnUntraced(function* (folder: string) {
+const agentsProcess = Effect.fnUntraced(function* (
+  folder: string,
+  /** What it does with a prompt that is handed over, before it says yes. */
+  handed: (prompt: Agent.TurnOperation & { readonly turn: string }) => Effect.Effect<void> = () =>
+    Effect.void,
+) {
   const heard: unknown[] = [];
   const never = () => Effect.die("not asked");
   yield* serveAgents(
     {
-      call: ({ _tag, reference }) => {
-        heard.push([_tag, reference]);
-        return Effect.succeed(true);
+      call: (input) => {
+        heard.push([input._tag, input.reference]);
+        return Effect.as(
+          input._tag === "prompt" && "turn" in input ? handed(input) : Effect.void,
+          true,
+        );
       },
       retire: (one) => Effect.sync(() => void heard.push(one)),
       issue: never,
+      mention: ({ reference }) => {
+        heard.push(["mention", reference]);
+        return Effect.void;
+      },
+      reply: never,
       resume: never,
     },
     () => Effect.void,
@@ -267,7 +344,7 @@ it.live.prop(
       const folder = yield* approved(harness);
       const at = yield* summoned(settings);
       const { desk, members, runner, host } = yield* open(at.file, at.caller, { settings: folder });
-      expect([desk.harnesses, desk.takesTurns]).toEqual([["claude_code", "my_own"], false]);
+      expect([desk.harnesses, desk.takesTurns]).toEqual([["claude_code", "my_own"], true]);
       const { heard, until } = yield* agentsProcess(folder);
       expect(yield* desk.summon(members, at.given, at.ask)).toBe("runs");
       const start = yield* prompt({ runner, host }, at, reference);
@@ -365,6 +442,145 @@ it.live(
         expect(yield* prompt({ runner, host }, at, reference)).toBe(id);
         yield* until(1);
         expect(heard).toEqual([["prompt", reference]]);
+      }
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  30_000,
+);
+
+/** The version that the agent program had before an agent could be mentioned, as projects have it in their rows. */
+const before = "1".padStart(64, "0");
+// Plant: leave the version of the agent program as it was.
+it.live(
+  "S18 an agent from before the update that brought mentions does not run any more: its person hears that it is down, a post that names it waits and pays for nothing, and after a stop that post finds nobody and the next agent of that name takes its own turns alone",
+  () =>
+    Effect.gen(function* () {
+      const folder = yield* approved(harness);
+      const at = yield* summoned({ model: "fast-one" });
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const old = yield* open(at.file, at.caller, { settings: folder, version: before });
+          const { harness, id, name, model } = at.ask;
+          // As the desk of that time did it.
+          const { key, joined, left } = at.given;
+          yield* Agent.make({
+            signer: Agent.signatures(key, [joined, left]),
+            error: Agent.NotSigned,
+            program: old.program,
+            version: before,
+            home: old.host.home,
+          })
+            .summon(
+              {
+                project,
+                name,
+                harness,
+                model: { typed: model, resolved: null },
+                effort: { typed: null, resolved: null },
+              },
+              id,
+            )
+            .pipe(
+              Effect.provideContext(
+                old.host.services.pipe(
+                  Context.add(Ledger, old.ledger),
+                  Context.add(Membership, old.members),
+                  Context.add(Agent.Turns, {
+                    contract: Agent.operation,
+                    call: () => Effect.die("no turn is asked for"),
+                    retire: () => Effect.void,
+                  }),
+                ),
+              ),
+            );
+          expect(Option.isSome(yield* old.runner.whereis(at.name))).toBe(true);
+        }),
+      );
+      const now = yield* open(at.file, at.caller, { settings: folder });
+      const { heard, until } = yield* agentsProcess(folder);
+      const { desk, members, runner, ledger } = now;
+      const room = roomOf(now, at);
+      expect(yield* runner.whereis(at.name)).toEqual(Option.none());
+      expect(yield* desk.summon(members, at.given, at.ask)).toBe("down");
+      yield* room.post("early");
+      expect(yield* room.lines).toEqual([{ _tag: "waiting" }]);
+      expect(yield* desk.end(members, at.given, at.ask, "stop")).toBe("ended");
+      const nobody = { _tag: "refused", reason: "NoProcess" };
+      yield* room.until(nobody);
+      expect(yield* read(ledger, "os/turns")).toEqual([]);
+      const next = yield* asked(project, at.device, { id: "two", name: "scout", model: "m" });
+      expect(yield* desk.summon(members, next.given, next.ask)).toBe("runs");
+      yield* room.post("late");
+      yield* until(3);
+      const [, [, reference] = []] = heard as string[][];
+      expect(heard.slice(1)).toEqual([
+        ["mention", reference],
+        ["prompt", reference],
+      ]);
+      expect((yield* room.lines)[0]).toEqual(nobody);
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  60_000,
+);
+
+// Plants: say no to a mention as to a prompt, and save nothing; ask the agents process.
+it.live(
+  "S19 in a project that approved no harness, a question to an agent from before ends at once as one that could not start and paid nothing, also when the project opens again, and once a harness is approved the next one is asked",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const folder = yield* approved("");
+      const at = yield* summoned({ model: "fast-one" });
+      for (const nth of [1, 2])
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const now = yield* open(at.file, at.caller, { settings: folder });
+            expect(yield* now.desk.summon(now.members, at.given, at.ask)).toBe("runs");
+            const room = roomOf(now, at);
+            yield* room.post("question-" + nth);
+            yield* room.until(...Array.from({ length: nth }, () => "unstarted"));
+          }),
+        );
+      yield* fs.writeFileString(join(folder, ".kalfa", "kalfa.toml"), harness);
+      const now = yield* open(at.file, at.caller, { settings: folder });
+      const { heard, until } = yield* agentsProcess(folder);
+      yield* roomOf(now, at).post("question-3");
+      yield* until(2);
+      expect((heard as string[][]).map(([what]) => what)).toEqual(["mention", "prompt"]);
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  30_000,
+);
+
+// Plants: say of each question that nothing was paid; say nothing of one that was handed over.
+it.live(
+  "S20 a question that was being handed over when the project took its harnesses away ends too: it paid nothing without a yes, and may have cost money after one",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      for (const yes of [false, true]) {
+        const folder = yield* approved(harness);
+        const at = yield* summoned({ model: "fast-one" });
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const now = yield* open(at.file, at.caller, { settings: folder });
+            expect(yield* now.desk.summon(now.members, at.given, at.ask)).toBe("runs");
+            const cut = yield* Deferred.make<void>();
+            // The answer to the agent's step never comes. In between the turn may have started.
+            yield* agentsProcess(folder, ({ reference, turn }) =>
+              Effect.gen(function* () {
+                if (yes)
+                  expect(
+                    yield* now.paid.admit({ reference, turn, attempt: crypto.randomUUID() }),
+                  ).toEqual({ _tag: "yes" });
+                yield* Deferred.succeed(cut, undefined);
+                return yield* Effect.never;
+              }).pipe(Effect.orDie),
+            );
+            yield* roomOf(now, at).post("question");
+            yield* Deferred.await(cut);
+          }),
+        );
+        yield* fs.writeFileString(join(folder, ".kalfa", "kalfa.toml"), "");
+        const now = yield* open(at.file, at.caller, { settings: folder });
+        yield* roomOf(now, at).until(yes ? "cut" : "unstarted");
       }
     }).pipe(Effect.scoped, Effect.provide(services)),
   30_000,

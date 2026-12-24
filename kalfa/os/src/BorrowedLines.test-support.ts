@@ -156,7 +156,9 @@ export const programs = () => {
   } as never);
   /** Whether a script's own service was there, and the one it declared itself, each time the provider below showed something. */
   const shown: { readonly script: boolean; readonly own: boolean }[] = [];
-  /** A provider that shows something, so whoever reads what it says runs its code. */
+  /** While this is on, what it shows never ends. */
+  const stuck = { on: false };
+  /** A provider that shows something. A script that reads what it says runs none of that. */
   const showing = Program.make("showing", {
     ...provider,
     outputs: { n: Schema.Int },
@@ -171,6 +173,7 @@ export const programs = () => {
       Effect.gen(function* () {
         const script = Option.isSome(yield* Effect.serviceOption(ScriptHost));
         shown.push({ script, own: Option.isSome(yield* Effect.serviceOption(Watch)) });
+        if (stuck.on) return yield* Effect.never;
         return { n: 1 };
       }),
   } as never);
@@ -299,6 +302,7 @@ export const programs = () => {
     noted: { declaration: noted, implementation: notes },
     showing: { declaration: showing, implementation: shows },
     shown,
+    stuck,
     mute: lacking("mute", "synced", "synced"),
     deaf: lacking("deaf", "apply", ""),
   };
@@ -495,8 +499,8 @@ export const world = Effect.fnUntraced(function* (
           }),
       },
       // `of` is the room. A turn that stops here has just read whether somebody may use it. A look asks the same, and passes.
-      verify: (metadata, room) =>
-        Effect.tap(host.verify(metadata, room), () =>
+      verify: (metadata, room, job) =>
+        Effect.tap(host.verify(metadata, room, job), () =>
           Effect.flatMap(Looking, (looking) =>
             looking ? Effect.void : pass("right", "after", room),
           ),

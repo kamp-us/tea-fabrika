@@ -93,7 +93,7 @@ function history(tx: Transaction, scope: Scope) {
   return { active, saved };
 }
 
-export function registration(tx: Transaction, { name, id }: Job) {
+export function registration(tx: Pick<Transaction, "read" | "head">, { name, id }: Job) {
   const entries = Result.getOrThrow(rows(tx, ProcessLedger.streamOf(name)));
   return Result.getOrThrow(
     ProcessLedger.registration({ read: () => ({ entries, next: Option.none() }) }, name, id),

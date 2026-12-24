@@ -101,7 +101,7 @@ const looksOf = (f: World, given: readonly To[]) => {
           const host = {
             ...reading,
             contractOf,
-            executable: Object.assign(count, { given: reading.executable.given }),
+            executable: count,
           };
           const paths = { ...contract.paths, rest: { ...contract.paths.rest, left } };
           const script = { ...contract, paths };

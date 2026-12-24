@@ -17,6 +17,8 @@ export const notice = (id: string, text = id) =>
   }) as const;
 export const small = { columns: 36, rows: 12 };
 export const large = { columns: 100, rows: 6 };
+/** Output that is no window, such as a file, has no size. */
+export const unsized = { columns: 0, rows: 0 };
 export const key = (name: string, ctrl = false, input?: string): Terminal.UserInput => ({
   key: { name, ctrl, meta: false, shift: false },
   input: Option.fromUndefinedOr(input),
@@ -59,6 +61,44 @@ export function cells(bytes: string, columns: number) {
   return { line, cursor, lines };
 }
 
+/** The rows a person can see: the bytes the terminal wrote, on a screen of this size. One cell for each character. */
+export function pane(size: Terminal.Size) {
+  let lines = [""];
+  let y = 0;
+  let x = 0;
+  return {
+    resize: (next: Terminal.Size) => {
+      size = next;
+    },
+    write: (bytes: string) => {
+      for (const token of bytes.match(/\p{Cc}\[[\d;?]*[a-z]|\p{Cc}|\P{Cc}+/giu) ?? []) {
+        const n = Number(token.slice(2, -1)) || 1;
+        if (token === "\r") x = 0;
+        else if (token === "\n") {
+          y++;
+          x = 0;
+          lines[y] ??= "";
+        } else if (token.startsWith("\x1b[")) {
+          if (token.endsWith("A")) y = Math.max(0, y - n);
+          if (token.endsWith("C")) x += n;
+          if (token.endsWith("D")) x = Math.max(0, x - n);
+          if (token.endsWith("J")) lines = [...lines.slice(0, y), lines[y]!.slice(0, x)];
+        } else
+          for (const char of token) {
+            if (x >= size.columns) {
+              y++;
+              x = 0;
+            }
+            const line = lines[y] ?? "";
+            lines[y] = line.padEnd(x).slice(0, x) + char + line.slice(x + 1);
+            x++;
+          }
+      }
+    },
+    rows: () => lines.slice(-size.rows).map((line) => line.trimEnd()),
+  };
+}
+
 export const open = Effect.fnUntraced(function* (
   submit: Submit = () => Effect.succeed({ _tag: "local" }),
   {
@@ -67,7 +107,22 @@ export const open = Effect.fnUntraced(function* (
     reader = "a",
     canPrompt = true,
     canColor = false,
-    size = small,
+    canAnimate = canPrompt,
+    size = canPrompt ? small : unsized,
+    /** What each frame waits for before its bytes reach the screen. */
+    write = Effect.void,
+    /** What each frame waits for after its bytes reached the screen. */
+    written = Effect.void,
+  }: {
+    label?: string;
+    destination?: string;
+    reader?: string;
+    canPrompt?: boolean;
+    canColor?: boolean;
+    canAnimate?: boolean;
+    size?: Terminal.Size;
+    write?: Effect.Effect<void>;
+    written?: Effect.Effect<void>;
   } = {},
   options: Parameters<typeof runWithCompletion>[0]["preferences"] | Submit = {},
   offers?:
@@ -100,8 +155,10 @@ export const open = Effect.fnUntraced(function* (
       Effect.gen(function* () {
         if (broken)
           return yield* PlatformError.badArgument({ module: "Terminal", method: "display" });
+        yield* write;
         output.push(frame);
         yield* Queue.offer(frames, frame);
+        yield* written;
       }),
   });
   const fiber = yield* runWithCompletion(
@@ -124,7 +181,7 @@ export const open = Effect.fnUntraced(function* (
     Effect.provideService(TerminalCapabilities.TerminalCapabilities, {
       canPrompt,
       canColor,
-      canAnimate: canPrompt,
+      canAnimate,
     }),
     Effect.forkScoped,
   );

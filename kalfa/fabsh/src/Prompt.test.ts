@@ -162,3 +162,91 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   checks,
 );
+
+it.effect.prop(
+  "S15 a remembered question goes with every `--yes`, only `line` says that it was asked, and a retry keeps both",
+  { name: identifier, gap, action: from("stop", "kill") },
+  ({ name, gap, action }) =>
+    Effect.gen(function* () {
+      const offered = action + " @" + name;
+      const source = gap + action + gap + "@" + name + gap + "--yes" + gap;
+      let seen: unknown[] = [];
+      const p = yield* openPrompt("prompt").pipe(
+        Effect.provideService(LineHost, {
+          prepare: (line) =>
+            Effect.sync(() => {
+              if (line.source === offered)
+                return {
+                  _tag: "confirmationRequired",
+                  question: { id: name, line: offered + " --yes", details: ["ends"] },
+                } as const;
+              seen.push([line.question, line.kind]);
+              return { _tag: "pending" } as const;
+            }),
+          admit: () => Effect.die("unexpected dispatch"),
+        }),
+      );
+      const none = [undefined, undefined];
+      const guess = [name, undefined];
+      const answer = [name, "job"];
+      const confirmed = { source, question: name, kind: "job" } as const;
+      const key = (first: string) => Program.DeliveryId.make(name + first);
+      const both = Effect.fnUntraced(function* (id: Program.DeliveryId) {
+        yield* p.submit({ source }, id);
+        yield* p.line(source, id);
+      });
+      // No question came yet.
+      yield* p.submit({ source }, key("early"));
+      yield* p.line(source, key("typed"));
+      expect(seen).toEqual([none, none]);
+      yield* p.line(offered);
+      seen = [];
+      yield* p.submit({ source }, key("late"));
+      yield* p.line(source, key("read"));
+      yield* p.submit(confirmed, key("meant"));
+      yield* p.submit(confirmed, key("meant"));
+      expect(seen).toEqual([guess, answer, answer, answer]);
+      seen = [];
+      for (const first of ["early", "typed", "late", "read", "meant"]) yield* both(key(first));
+      expect(seen).toEqual([none, none, guess, answer, answer].flatMap((pair) => [pair, pair]));
+    }).pipe(Effect.scoped),
+  checks,
+);
+
+it.effect.prop(
+  "CF6 a typed input sent again under its key only looks at the question it showed, and no question comes without a kind",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      const seen: unknown[] = [];
+      const line = "@" + name + " fix";
+      const question = { id: "q", details: [name], line } as const;
+      const prompt = yield* openPrompt("prompt").pipe(
+        Effect.provideService(LineHost, {
+          prepare: ({ question: id, kind }) =>
+            Effect.sync(() => {
+              seen.push({ id, kind });
+              return { _tag: "confirmationRequired", question } as const;
+            }),
+          look: ({ question: id }) =>
+            Effect.sync(() => {
+              seen.push({ look: id });
+              return { _tag: "over", why: "over" } as const;
+            }),
+          admit: () => Effect.die("unexpected dispatch"),
+        }),
+      );
+      const send = prompt.line(line, Program.DeliveryId.make(name));
+      expect(yield* send).toHaveProperty("question.id", "q");
+      expect(yield* send).toMatchObject({ _tag: "refused", fault: { explanation: "over" } });
+      expect(yield* prompt.look({ source: line })).toEqual({ _tag: "over", why: "over" });
+      yield* prompt.submit({ source: line, question: "q", kind: "script" });
+      expect(seen).toEqual([
+        { id: undefined, kind: undefined },
+        { look: "q" },
+        { look: undefined },
+        { id: "q", kind: "script" },
+      ]);
+    }).pipe(Effect.scoped),
+  checks,
+);

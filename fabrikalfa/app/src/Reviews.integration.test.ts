@@ -34,16 +34,14 @@ const starting = Effect.fnUntraced(function* (first: Omit<typeof Life.Type, "fir
     writeFileSync(file(name + ".part"), text);
     renameSync(file(name + ".part"), file(name));
   };
+  /** Reads a file of the project. What went wrong there ends the law in the project's own words. */
+  const told = (name: string) =>
+    Effect.suspend(() => {
+      const error = sees("error");
+      return error === undefined ? Effect.succeed(sees(name)) : Effect.die(error);
+    });
   const wrote = (name: string) =>
-    until(
-      name,
-      Effect.suspend(() => {
-        const error = sees("error");
-        return error === undefined ? Effect.succeed(sees(name)) : Effect.die(error);
-      }),
-      (text) => text !== undefined,
-      60,
-    ).pipe(Effect.map(String));
+    until(name, told(name), (text) => text !== undefined, 60).pipe(Effect.map(String));
   const life = (how: typeof Life.Type) =>
     ChildProcess.make(
       process.execPath,
@@ -90,7 +88,9 @@ const starting = Effect.fnUntraced(function* (first: Omit<typeof Life.Type, "fir
     wrote("rows"),
     (text) => JSON.parse(text) as { type: string; body: { [name: string]: Schema.Json } }[],
   );
-  return { life, first: one, pushed, says, answers, lines, checks, states, rows, put };
+  /** The code that the first life ended with. */
+  const exit = Effect.tap(one.exitCode, () => told("error"));
+  return { life, exit, wrote, pushed, says, answers, lines, checks, states, rows, put };
 });
 const calm = { stop: "never", by: "scout", may: true, second: "never" } as const;
 
@@ -106,7 +106,7 @@ for (const stop of ["take", "send", "sent", "verdict", "looked"] as const)
           // A second turn would get its answer too.
           s.says(2, no);
           const commit = yield* s.pushed(1);
-          expect(yield* s.first.exitCode).toBe(0);
+          expect(yield* s.exit).toBe(0);
           yield* s.life({ first: false, ...calm });
           expect(yield* s.answers(1)).toEqual([
             { name: "changes", data: { commit, notes: NOTES } },
@@ -142,7 +142,7 @@ for (const [second, stop] of [
           s.says(2, yes);
           const commit = yield* s.pushed(1);
           if (stop === "take") {
-            expect(yield* s.first.exitCode).toBe(0);
+            expect(yield* s.exit).toBe(0);
             expect(s.lines("paid")).toEqual([]);
             yield* s.life({ first: false, ...calm, second });
           }
@@ -228,12 +228,7 @@ it.live(
       Effect.gen(function* () {
         const s = yield* starting(calm);
         const one = yield* s.pushed(1);
-        yield* until(
-          "the turn",
-          Effect.sync(() => s.lines("paid")),
-          (all) => all.length > 0,
-          60,
-        );
+        yield* s.wrote("paid");
         s.put("next", "");
         const two = yield* s.pushed(2);
         s.says(2, yes);

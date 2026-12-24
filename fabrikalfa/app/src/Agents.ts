@@ -19,11 +19,14 @@ import { Process } from "@kalfa/program";
 import { Context, Effect, Option, Redacted } from "effect";
 
 import { readHarnesses } from "./AgentSettings.ts";
-import { agentsHost } from "./AgentsHost.ts";
+import { agentsHost, noHarness } from "./AgentsHost.ts";
 import type { tracker } from "./Tracker.ts";
 
-/** Raise it when the agent program changes what it takes or saves. */
-const version = ProgramVersion.make("1".padStart(64, "0"));
+/**
+ * Raise it when the agent program changes what it takes or saves. An agent that was summoned under another one does not run any more. Its
+ * person reads that it is down, stops it and summons it again.
+ */
+const version = ProgramVersion.make("2".padStart(64, "0"));
 
 /** What one open project has for its agents: the one host of their turns, for the agent program and the desk alike. */
 interface Installed {
@@ -144,8 +147,7 @@ export const agentDesk = (
   };
   return {
     harnesses,
-    // A prompt reaches an agent, but no program and no line of a person asks for one yet. A mention will (ticket 4191).
-    takesTurns: false,
+    takesTurns: harnesses.length > 0,
     saved,
     summon,
     end: Effect.fnUntraced(function* (members, signed, named, how) {
@@ -190,19 +192,19 @@ export const projectAgents = (
   ) {
     const { settings: folder, project } = place;
     const harnesses = yield* readHarnesses(folder).pipe(Effect.mapError(settingsRefused));
-    let agents = closed;
-    if (harnesses.length) {
-      const { turns } = yield* agentsHost({ folder, project }, host, {
-        files: tickets.files({ project, jobOf: host.jobOf }),
-        version,
-        // Its cause may hold a prompt, so nothing of it is printed. The other side asks again.
-        failure: () => Effect.logDebug("The agents process is asked to ask again"),
-        other: Effect.logWarning(
-          "The agents process runs another build of kalfa, so no agent takes a turn. Start both with the same one.",
-        ),
-      }).pipe(Effect.catchTag("ConnectionFailed", () => Effect.fail(noAgents)));
-      agents = { turns, harnesses };
-    }
+    // Its cause may hold a prompt, so nothing of it is printed. The other side asks again.
+    const failure = () => Effect.logDebug("The agents process is asked to ask again");
+    const { turns } = harnesses.length
+      ? yield* agentsHost({ folder, project }, host, {
+          files: tickets.files({ project, jobOf: host.jobOf }),
+          version,
+          failure,
+          other: Effect.logWarning(
+            "The agents process runs another build of kalfa, so no agent takes a turn. Start both with the same one.",
+          ),
+        }).pipe(Effect.catchTag("ConnectionFailed", () => Effect.fail(noAgents)))
+      : noHarness(closed.turns, host, failure);
+    const agents = { turns, harnesses };
     installed.set(place, agents);
     return Context.make(Agent.Turns, agents.turns);
   }, Effect.provide(NodeServices.layer));

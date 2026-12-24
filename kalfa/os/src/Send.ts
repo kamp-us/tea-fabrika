@@ -1,7 +1,13 @@
 import * as Hidden from "@kalfa/diagnostics/Hidden";
 import { ProjectId, Sender } from "@kalfa/identity";
 import { STREAM } from "@kalfa/identity/ledger";
-import { AnswerRequest, ControlFailed, type RoomDoor, StartRefused } from "@kalfa/kernel";
+import {
+  AnswerRequest,
+  ControlFailed,
+  type RoomDoor,
+  StartRefused,
+  TreeRefused,
+} from "@kalfa/kernel";
 import {
   child,
   type Entry,
@@ -29,7 +35,7 @@ import { Digest } from "effect/crypto";
 
 import { Reader, readersOf, takesFrom } from "./Access.ts";
 import { pathOf } from "./AccessSetup.ts";
-import { arrival, plain, say, type Verdict } from "./Answer.ts";
+import { arrival, looked, plain, say, type Verdict } from "./Answer.ts";
 import { lend, standingOf } from "./Bindings.ts";
 import type { Reading } from "./BorrowedLines.ts";
 import { ConnectionFailed } from "./ConnectionFailed.ts";
@@ -41,6 +47,7 @@ import { oversize } from "./MessageSize.ts";
 import { ownOutcomes } from "./Notices.ts";
 import { waiting as held, pauses } from "./Pause.ts";
 import type { PostClient } from "./Posts.ts";
+import { programOf } from "./ProgramRights.ts";
 import { Input } from "./programs/Flow.ts";
 import { type Read, access, proof, reader } from "./Read.ts";
 import { inspection } from "./Requests.ts";
@@ -55,7 +62,7 @@ import { startReader } from "./ScriptStarts.ts";
 import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
 import { watcher } from "./Watcher.ts";
-import { isMention, stamped } from "./Writers.ts";
+import { isMention, projectOf, stamped } from "./Writers.ts";
 
 export { standingOf } from "./Bindings.ts";
 
@@ -64,7 +71,7 @@ const waiting = "os/pending";
 /** The messages a job set aside because their sender may not use it, each by its receipt. */
 export const refusals = "os/refusals";
 const { to: To, send: Send } = ProcessLedger.Addressed.fields;
-type Send = typeof Send.Type;
+export type Send = typeof Send.Type;
 const Recipient = Schema.Struct({ name: Process.Name, id: Process.Id });
 // An unsuccessful first name lookup has no registration. It can never gain one on a retry.
 const Destination = Schema.Struct({
@@ -153,6 +160,9 @@ type Computer = {
   readonly messageBytes?: number;
 };
 type Chain = ReadonlyArrays.NonEmptyReadonlyArray<Sender>;
+/** Who a send is from: the people of a stamped chain, or one of the project's own programs with nobody behind it. */
+type Behind = Chain | typeof Reader.cases.program.Type;
+type Job = Pick<typeof To.Type, "name" | "id">;
 
 export class SendFailed extends Schema.TaggedError<SendFailed>()("SendFailed", {
   reason: Schema.Literals([
@@ -287,6 +297,12 @@ export function current(tx: Transaction, to: Destination, held = false) {
   return { holder, life, to };
 }
 
+/** The name of the script that started this step, by the step's own start. Its id comes from whoever says it sends. */
+const scriptOf = (tx: Transaction, step: Partial<Job> & Pick<Job, "name">) => {
+  const parent = resolve(tx, step.name, step.id).original?.parent;
+  return parent && Process.Name.make(parent.process);
+};
+
 // A `step`, `route` or `private` send is work its sender already saved, so a refusal is saved too: a failure would offer it again.
 /** Decide a typed line by the question that waits at its input. Undefined when none does, and the line is an ordinary send. */
 type Typed<V> = (
@@ -369,7 +385,9 @@ function decide(
     const flow = resolve(tx, Process.Name.make(parent.process)).holder;
     if (
       flow?.id !== send.issuer ||
-      flow.role !== "flow" ||
+      // A start line's script is a root process, so its installed program says that it is a script.
+      (flow.role !== "flow" &&
+        !rooms?.project()?.starts.script(tx, { name: flow.process, id: flow.id })) ||
       flow.room !== to.room ||
       flow.place !== to.computer
     )
@@ -537,14 +555,21 @@ export function commands(
       return room === source.room;
     });
   };
+  /** Waits for the next pause or resume, and looks again after a while. An opening host does not wait for it. */
+  const parkedUntil = (after: Revision) =>
+    Effect.andThen(
+      ProcessLedger.parked,
+      ledger.wait(pauses, after).pipe(Effect.timeoutOption(settings.recheck)),
+    );
   const execute = Effect.fnUntraced(
     function* <V extends Verdict = never>(
       issuer: typeof Process.Id.Type,
       target: Destination,
       key: string,
       body: unknown,
-      door: SendDoor["Service"],
-      source: Chain,
+      /** A program has none: the project's rows say what it may send. */
+      door: SendDoor["Service"] | undefined,
+      source: Behind,
       replay = false,
       checked?: Request,
       owned = false,
@@ -564,17 +589,41 @@ export function commands(
       const send = { issuer, local };
       // A script's line to a process it did not start.
       const lent = mode === "step" && origin !== undefined && target.id !== issuer;
-      const readers = readersOf(source);
-      const writer =
-        raw && !Equal.equals(source, senders)
-          ? (yield* Effect.scoped(stamped(raw, source))).runner
+      const program = "_tag" in source ? source : undefined;
+      const people = "_tag" in source ? undefined : source;
+      const own = program && rooms?.project();
+      if (program && !own) return yield* failure("unauthenticated");
+      const readers: Claim["senders"] = program ? [program] : readersOf(people!);
+      const writer = own
+        ? own.runner
+        : raw && people && !Equal.equals(people, senders)
+          ? (yield* Effect.scoped(stamped(raw, people))).runner
           : ledger;
+      /** What a program may do as itself, by the process that sends and the program it runs. */
+      const sender = (tx: Transaction) => {
+        const name = origin ?? scriptOf(tx, target);
+        const start = name && resolve(tx, name, issuer).original;
+        if (!own || !name || !start) return { acts: "no" as const };
+        const acts = own.starts.acts(tx, { name, id: issuer });
+        // Its row is for its own steps. A process that its line lent it is none of them, in whatever room that one is.
+        return { room: start.room, acts: lent && acts === "may" ? "no" : acts };
+      };
+      const enter = (tx: Transaction): Result.Result<RoomDoor["Service"], SendFailed> => {
+        if (!own) return authenticate(tx, door!, computer, people!);
+        const { acts, room: home } = sender(tx);
+        return Result.succeed({
+          check: (room) =>
+            acts === "may" && room === home
+              ? Result.void
+              : Result.fail(new TreeRefused({ reason: "denied" })),
+        });
+      };
       const transact = <A>(
         step: (tx: Transaction, gate: RoomDoor["Service"]) => Result.Result<A, SendFailed>,
       ) =>
         writer
           .transaction((tx) =>
-            Result.map(authenticate(tx, door, computer, source), (gate) => ({
+            Result.map(enter(tx), (gate) => ({
               standalone: tx.head(STREAM).revision === 0,
               answer: step(tx, gate),
             })),
@@ -584,7 +633,7 @@ export function commands(
             Effect.flatMap(Effect.fromResult),
             Effect.flatMap(({ standalone, answer }) => {
               // A waiting handler may run immediately. Let the SQLite transaction finish first.
-              if (standalone) rooms?.bindDoor(source, door);
+              if (standalone && people && door) rooms?.bindDoor(people, door);
               return Effect.fromResult(answer);
             }),
           );
@@ -635,7 +684,10 @@ export function commands(
             )
               return false;
             if (checked.shared && (!rooms || !rooms.current(tx, checked.to))) return false;
-            return validWork(tx, source, checked, checked.shared ? checked.to.room : undefined);
+            return (
+              !!people &&
+              validWork(tx, people, checked, checked.shared ? checked.to.room : undefined)
+            );
           }
         : undefined;
       /**
@@ -644,18 +696,20 @@ export function commands(
        */
       const aside = (cause: SendFailed) =>
         // The host writes this row: the sender may have no place in the project any more.
-        ledger
+        (own ? writer : ledger)
           .transaction((tx): Result.Result<Decision | Evidence, SendFailed> => {
-            // A lent process can be in another room than the script. The sender needs both.
-            const from = lent ? resolve(tx, origin).holder?.room : undefined;
-            const permit = Result.flatMap(access(tx, project, source), ({ gate }) =>
-              Result.all([
-                gate.check(to.room!, "use"),
-                ...(from === undefined ? [] : [gate.check(from, "use")]),
-              ]),
-            );
-            if (Result.isSuccess(permit) || permit.failure.reason === "unavailable")
-              return Result.fail(cause);
+            if (people) {
+              // A lent process can be in another room than the script. The sender needs both.
+              const from = lent ? resolve(tx, origin).holder?.room : undefined;
+              const permit = Result.flatMap(access(tx, project, people), ({ gate }) =>
+                Result.all([
+                  gate.check(to.room!, "use"),
+                  ...(from === undefined ? [] : [gate.check(from, "use")]),
+                ]),
+              );
+              if (Result.isSuccess(permit) || permit.failure.reason === "unavailable")
+                return Result.fail(cause);
+            } else if (sender(tx).acts !== "no") return Result.fail(cause);
             const previous = Option.getOrUndefined(tx.get(stream, keyOf(send)));
             if (previous) return Result.succeed(evidence(tx, previous));
             const decision = Decision.cases.refused.make({ reason: "denied" });
@@ -672,6 +726,10 @@ export function commands(
               !replay &&
               Option.isNone(tx.get(stream, keyOf(send)))
             ) {
+              // The row it needs may come back at a later open, so the send waits, as it does for a pause. A second lock: the script's own turn
+              // already waited for the row in `verify`.
+              if (own && sender(tx).acts === "waits")
+                return Result.succeed(tx.head(pauses).revision);
               const sourceName = origin ?? resolve(tx, to.name).holder?.parent?.process;
               if (sourceName) {
                 const name = Process.Name.make(sourceName);
@@ -713,10 +771,7 @@ export function commands(
             return Result.isResult(verdict) ? verdict : Result.succeed(verdict);
           }).pipe(Effect.catchIf(() => (owned || lent) && Schema.is(To)(to), aside));
           if (typeof answer === "number") {
-            yield* ProcessLedger.parked;
-            yield* writer
-              .wait(pauses, answer)
-              .pipe(Effect.timeoutOption(settings.recheck), Effect.mapError(unavailable));
+            yield* parkedUntil(answer).pipe(Effect.mapError(unavailable));
             continue;
           }
           if (!("saved" in answer)) return answer;
@@ -938,7 +993,27 @@ export function commands(
   });
   const chainOf = (metadata: Program.Metadata) =>
     Option.getOrUndefined(stamp(metadata.identity))?.senders;
-  /** Send what a script or a room chose, as the people behind it. */
+  const byProject = (metadata: Program.Metadata) =>
+    Option.exists(projectOf(metadata), (stamp) => stamp.project === project);
+  /** Who sends what a script chose: the people behind the message it acts on, or its own program when only the project is behind it. */
+  const senderOf = Effect.fnUntraced(function* (
+    metadata: Program.Metadata,
+    script: (tx: Transaction) => Job | undefined,
+  ): Effect.fn.Return<Behind | undefined> {
+    const chain = chainOf(metadata);
+    if (chain || !byProject(metadata)) return chain;
+    return yield* ledger
+      .transaction((tx) => {
+        const job = script(tx);
+        const start = job && resolve(tx, job.name, job.id).original;
+        const id = start && programOf(start.program);
+        return id === undefined ? undefined : Reader.cases.program.make({ id });
+      })
+      .pipe(Effect.orDie);
+  });
+  const doorOf = (from: Behind) =>
+    "_tag" in from ? undefined : SendDoor.bound(project, home, from);
+  /** Send what a script or a room chose, as whoever is behind it. */
   const sendAs = Effect.fnUntraced(function* (
     issuer: typeof Process.Id.Type,
     { to, local, message, metadata }: typeof ScriptAction.Type,
@@ -946,16 +1021,19 @@ export function commands(
     /** The script's own name, for a send to a process that it did not start itself. */
     lender?: typeof Process.Name.Type,
   ) {
-    const chain = chainOf(metadata);
-    if (!chain || (!raw && !Equal.equals(chain, senders)))
+    const from = yield* senderOf(metadata, (tx) => {
+      const name = lender ?? scriptOf(tx, to);
+      return name && { name, id: issuer };
+    });
+    if (!from || (!raw && !Equal.equals(from, senders)))
       return yield* Effect.die(failure("unauthenticated"));
     return yield* execute(
       issuer,
       to,
       local,
       message,
-      SendDoor.bound(project, home, chain),
-      chain,
+      doorOf(from),
+      from,
       false,
       undefined,
       lender === undefined,
@@ -964,7 +1042,15 @@ export function commands(
       markOf(metadata),
     ).pipe(Effect.orDie);
   });
-  const permits: ScriptHost["Service"]["permits"] = (tx, metadata, room) => {
+  const permits: ScriptHost["Service"]["permits"] = (tx, metadata, room, job) => {
+    if (byProject(metadata)) {
+      const starts = rooms?.project()?.starts;
+      if (starts?.acts(tx, job) !== "may") return false;
+      if (room === resolve(tx, job.name, job.id).original?.room) return true;
+      // The line, or the script that started it, gave a script these processes to use.
+      const lent = starts.script(tx, job)?.borrowed;
+      return !!lent?.some((b) => b._tag === "process" && b.to.room === room);
+    }
     const chain = chainOf(metadata);
     return (
       !!chain &&
@@ -975,9 +1061,7 @@ export function commands(
     );
   };
   const reading: Reading = {
-    executable: Object.assign((start: ProcessLedger.Starting) => executable?.(start), {
-      given: (program: object) => executable?.given(program) ?? Context.empty(),
-    }),
+    executable: (start) => executable?.(start),
     contractOf,
     standingOf,
     linesOf: (tx, flow, look) =>
@@ -1003,12 +1087,12 @@ export function commands(
       id = Program.DeliveryId.make(child(EntryName.make("again"), EntryId.make(id)));
     }
   };
-  /** Puts one message of its own host in a job's inbox, in the name of these people. */
+  /** Puts one message of its own host in a job's inbox, in the name of these people, or of the job's own program. */
   const put = Effect.fnUntraced(function* (
     job: typeof To.Type,
     id: Program.DeliveryId,
     message: Schema.Json,
-    chain: Chain,
+    from: Behind,
   ) {
     const paused = yield* ledger
       .transaction((tx) => held(tx, job, { project, computer: home }))
@@ -1016,14 +1100,13 @@ export function commands(
     if (paused === false) return "gone";
     // A paused job hears its news after the resume, so nothing is saved for it before.
     if (paused !== undefined) return "later";
-    const door = SendDoor.bound(project, home, chain);
     const reply = yield* execute(
       job.id,
       job,
       id,
       message,
-      door,
-      chain,
+      doorOf(from),
+      from,
       false,
       undefined,
       false,
@@ -1039,18 +1122,28 @@ export function commands(
     job: typeof To.Type,
     first: Program.DeliveryId,
     message: Schema.Json,
-    chain: Chain | undefined,
+    from: Behind | undefined,
   ) {
-    if (!chain) return yield* Effect.die(failure("unauthenticated"));
+    if (!from) return yield* Effect.die(failure("unauthenticated"));
     const { id, sent } = yield* ledger
       .transaction((tx) => standing(tx, job, first))
       .pipe(Effect.orDie);
-    return sent ? "told" : yield* Effect.orDie(put(job, id, message, chain));
+    return sent ? "told" : yield* Effect.orDie(put(job, id, message, from));
   });
   const scripts = ScriptHost.of({
     unwatch: watches.end,
     watch: (job, metadata, wait) =>
-      watches.set(job, wait && { ...wait, tell: (id) => tell(job, id, wake, chainOf(metadata)) }),
+      watches.set(
+        job,
+        wait && {
+          ...wait,
+          tell: (id) =>
+            Effect.flatMap(
+              senderOf(metadata, () => job),
+              (from) => tell(job, id, wake, from),
+            ),
+        },
+      ),
     ...(rooms ? { resolveChild: rooms.resolveChild } : {}),
     reading,
     ledger,
@@ -1061,7 +1154,18 @@ export function commands(
         return mail && questions.find((q) => Equal.equals(arrival(tx, q), mail.send));
       }),
     permits,
-    verify: (metadata, room) => ledger.transaction((tx) => permits(tx, metadata, room)),
+    verify: Effect.fnUntraced(function* (metadata, room, job) {
+      for (;;) {
+        const answer = yield* ledger.transaction((tx) => {
+          const waits = byProject(metadata) && rooms?.project()?.starts.acts(tx, job) === "waits";
+          return waits ? tx.head(pauses).revision : permits(tx, metadata, room, job);
+        });
+        if (typeof answer === "boolean") return answer;
+        // Its row may come back at a later open. A turn cut by a crash waits for that too, and does not end as one that lost its access.
+        yield* parkedUntil(answer);
+      }
+    }),
+    line: (job) => ledger.transaction((tx) => rooms?.project()?.starts.line(tx, job)),
     wasSetAside: (tx, job, id) => {
       const mail = addressed(tx, job, id);
       return !!mail && Option.isSome(tx.get(refusals, keyOf(mail.send)));
@@ -1101,8 +1205,10 @@ export function commands(
       tell: (id) => tell(room, id, ask, last?.behind),
     });
   };
+  /** What this person sent from the room came to. `joined` when a prompt on a joined computer reads it. */
   const notices = Effect.fnUntraced(function* (
     pin: Read,
+    joined = false,
   ): Effect.fn.Return<readonly Notice[], SendFailed, SendDoor> {
     const original = reader(ledger, project, home, senders);
     yield* original.resume(pin).pipe(Effect.mapError(() => failure("denied")));
@@ -1121,20 +1227,28 @@ export function commands(
       .transaction((tx, prefix) =>
         Result.map(enter(tx), (gate) => {
           const output: Notice[] = [];
-          const show = (id: string, actor: string, text: string, risks: readonly string[]) => {
-            output.push({ id, actor, text });
+          // Without `text`, only what is left running is told.
+          const show = (
+            id: string,
+            actor: string,
+            text: string | undefined,
+            risks: readonly string[],
+          ) => {
+            if (text !== undefined) output.push({ id, actor, text });
             for (const risk of risks)
               output.push({ id: JSON.stringify([id, risk]), actor, text: risk });
           };
           const jobs = controlsHere.consequences(tx, prefix);
           const readable = Result.isSuccess(gate.check(pin.room, "read"));
           for (const { key, send, job, ...told } of readable ? own : [])
-            if ("text" in told) show("send:" + key, actor.id, told.text, []);
+            if ("text" in told)
+              show("send:" + key, actor.id, (joined && told.joined) || told.text, []);
             else
               show(
                 "send:" + key,
                 actor.id,
-                sentence(send, told.outcome),
+                // An input that went well says nothing of its own. What it started says what happened.
+                told.outcome._tag === "answered" ? undefined : sentence(send, told.outcome),
                 bound ? jobs.risks(job) : [],
               );
           for (const item of jobs.ended(pin.room))
@@ -1217,9 +1331,38 @@ export function commands(
           .transaction((tx) => authenticate(tx, door, computer, senders))
           .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
       }),
+      waits: Effect.fnUntraced(function* (local, { actor, to, message: input, question }) {
+        const installed = bound ?? (yield* controls(computer, senders));
+        if (!executable || !actor || !Schema.is(AnswerRequest.fields.input)(input))
+          return looked(undefined);
+        const door = yield* SendDoor;
+        const name = Process.Name.make(aliasOf(to.name));
+        const about = question ? { question } : {};
+        const request = { _tag: "answer", name, to, local, input, ...about } as const;
+        const verdict = yield* ledger
+          .transaction((tx) =>
+            Result.map(authenticate(tx, door, computer, senders), () =>
+              installed.look({
+                // Only what reads. A look has nothing to write with.
+                tx: { read: tx.read, head: tx.head, get: tx.get },
+                root,
+                reading,
+                request,
+              }),
+            ),
+          )
+          .pipe(
+            Effect.mapError(unavailable),
+            Effect.flatMap(Effect.fromResult),
+            Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
+          );
+        return Schema.is(ControlFailed)(verdict)
+          ? yield* failure(verdict.reason, verdict)
+          : looked(verdict);
+      }),
       send: Effect.fnUntraced(function* (issuer, local, request) {
         const installed = bound ?? (yield* controls(computer, senders));
-        const { to, question, look = false, message } = request;
+        const { to, question, message } = request;
         const name = aliasOf(to.name);
         const about = question ? { question } : {};
         const outcome = yield* execute<Verdict>(
@@ -1242,7 +1385,6 @@ export function commands(
                   root,
                   reading,
                   issuer,
-                  look,
                   place,
                   request: { _tag: "answer", name, to, local, input: message, ...about },
                 });
@@ -1438,8 +1580,24 @@ export function commands(
   };
 }
 
-/** Verify the exact delivery, including its original sender stamp, before a step can start. */
-export const deliveryOf = Effect.fnUntraced(function* (
+/** Whether a row's own stamp proves the senders that a message names: these people, or one of the project's own programs. */
+export const proven = (
+  metadata: Program.Metadata,
+  { senders }: Pick<Saved, "senders">,
+  project: string,
+) => {
+  const people = Option.getOrUndefined(stamp(metadata.identity))?.senders;
+  // Asking that each sender is a program is a second lock: `Writers.ts` saves a row with the project's stamp only when one program sent it.
+  return people
+    ? Equal.equals(senders, readersOf(people))
+    : senders.every(Reader.guards.program) &&
+        Option.exists(projectOf(metadata), (stamp) => stamp.project === project);
+};
+/**
+ * Verify the exact delivery, including its original stamp, before a step can start. It answers with the people behind it, or with nobody when
+ * one of the project's own programs sent it.
+ */
+export const delivered = Effect.fnUntraced(function* (
   ledger: Ledger["Service"],
   { send, to }: { send: Send; to: typeof To.Type },
   step: Program.Step["Service"],
@@ -1462,17 +1620,21 @@ export const deliveryOf = Effect.fnUntraced(function* (
     return record;
   });
   const saved = yield* verify(checked);
-  const { senders } = Option.getOrThrow(stamp(step.metadata.identity));
   if (
     saved.project !== computer.project ||
     saved.home !== computer.place ||
     !Equal.equals(saved.to, to) ||
-    !Equal.equals(saved.senders, readersOf(senders)) ||
+    !proven(step.metadata, saved, computer.project) ||
     !Equal.equals(input, checked.message)
   )
     return yield* failure("invalid");
-  return senders;
+  return Option.getOrUndefined(stamp(step.metadata.identity))?.senders;
 });
+/** The people behind a delivery, for work that needs somebody. */
+export const deliveryOf = (...delivery: Parameters<typeof delivered>) =>
+  Effect.flatMap(delivered(...delivery), (people) =>
+    people ? Effect.succeed(people) : Effect.fail(failure("denied")),
+  );
 
 /** The room a process works in, by its id: where its accepted messages were sent. */
 export const landing = (tx: Transaction, recipient: typeof Process.Id.Type) => {

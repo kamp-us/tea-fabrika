@@ -1,5 +1,7 @@
 import { Program, Tool } from "@kalfa/program";
 
+import { CommitId } from "../checks.ts";
+
 const { Schema } = Program;
 const Words = Program.NonBlankString;
 /** The edit as the `edit` program gives it. */
@@ -7,8 +9,8 @@ const Edit = Schema.Struct({
   job: Words,
   turn: Words,
   request: Words,
-  parent: Program.CommitId,
-  commits: Schema.NonEmptyArray(Schema.Struct({ commit: Program.CommitId, tree: Words })),
+  parent: CommitId,
+  commits: Schema.NonEmptyArray(Schema.Struct({ commit: CommitId, tree: Words })),
   tree: Words,
 });
 /** Each way an edit is not verified, with its sentence for the room. */

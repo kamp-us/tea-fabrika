@@ -123,8 +123,30 @@ export const programs = Effect.fnUntraced(function* (rounds: number) {
     },
     timeout: () => Program.emit(declaration, "said", { commit: "timed" }),
   });
+  /** What `mirror` shows never ends while this is on. `begun` counts how often that began. */
+  const output = { stuck: false, begun: 0 };
+  const mirror = Program.make("mirror", {
+    args: {},
+    inputs: { say: word.annotate({ actions: [] }) },
+    events: { said: word },
+    outputs: { n: Schema.Int },
+    startup: { actions: [] },
+    needs: [],
+  });
   const pack = yield* build([
     native("box", { declaration, implementation }),
+    native("mirror", {
+      declaration: mirror,
+      implementation: Program.implement(mirror, {
+        inputs: { say: (data) => Program.emit(mirror, "said", data) },
+        outputs: () =>
+          Effect.suspend(() => {
+            if (!output.stuck) return Effect.succeed({ n: 1 });
+            output.begun++;
+            return Effect.never;
+          }),
+      }),
+    }),
     script(
       "relay",
       [
@@ -152,9 +174,9 @@ export const programs = Effect.fnUntraced(function* (rounds: number) {
         "@inner: stopped -> over!",
       ].join("\n"),
     ),
-    script("catalog", "from . use box, relay, retry"),
+    script("catalog", "from . use box, relay, retry, mirror"),
   ]);
-  return { pack, heard };
+  return { pack, heard, output };
 });
 
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
@@ -189,7 +211,7 @@ export const world = Effect.fnUntraced(function* (
   watchers = 0,
 ) {
   const rounds = 1 + (draw.word % 3);
-  const { pack, heard } = yield* programs(rounds);
+  const { pack, heard, output } = yield* programs(rounds);
   let current: ReturnType<typeof roomHost> | undefined;
   const f = yield* fixture(draw, [], undefined, (start) => current?.executable(start));
   const people = {
@@ -382,7 +404,7 @@ export const world = Effect.fnUntraced(function* (
       .fabsh(options)
       .prompt(here.path)
       .pipe(Effect.provideService(SendDoor, sendDoor), Scope.provide(outer));
-    yield* prompt.line("from /packs/sample use box, relay, retry");
+    yield* prompt.line("from /packs/sample use box, relay, retry, mirror");
     return prompt;
   });
   /** Run one line as `kalfa fabsh exec` does, and give what it prints. It fails as the command does. */
@@ -420,7 +442,10 @@ export const world = Effect.fnUntraced(function* (
   );
   let steps = 0;
   /** Start a step and wait for the room's answer. It gives the new process. */
-  const step = Effect.fnUntraced(function* (program: "box" | "relay" | "retry", alias: string) {
+  const step = Effect.fnUntraced(function* (
+    program: "box" | "relay" | "retry" | "mirror",
+    alias: string,
+  ) {
     const reply = yield* type("noor", `${program} as ${alias}`);
     if (reply._tag !== "accepted") return yield* Effect.die(new Error(JSON.stringify(reply)));
     steps++;
@@ -802,6 +827,16 @@ export const world = Effect.fnUntraced(function* (
     const { p, sendDoor } = yield* connect(rooms, people[who]);
     return yield* p.find().pipe(Effect.provideService(SendDoor, sendDoor));
   });
+  /** What a prompt of this person tells of their own sends, and which of them My requests lists. */
+  const own = Effect.fnUntraced(function* (who: Who) {
+    const { p, sendDoor } = yield* connect(rooms, people[who]);
+    const { read: pin } = yield* (yield* f.browser(people[who], source)).open(here.path);
+    return yield* Effect.gen(function* () {
+      const told = (yield* p.notices(pin)).map(({ text }) => text);
+      const { team } = yield* p.inspect({ read: pin });
+      return { told, requests: team.map(({ send }) => send.local) };
+    }).pipe(Effect.provideService(SendDoor, sendDoor));
+  });
   /** Send any message as Noor, as a client of the project can. */
   const submit = Effect.fnUntraced(function* (message: Schema.Json) {
     const { p, sendDoor } = yield* connect(rooms, people.noor);
@@ -864,6 +899,7 @@ export const world = Effect.fnUntraced(function* (
     people,
     rounds,
     heard,
+    output,
     roomId,
     type,
     promptAs,
@@ -898,6 +934,7 @@ export const world = Effect.fnUntraced(function* (
     listen,
     sends,
     seen,
+    own,
     submit,
     events,
     timersOf,

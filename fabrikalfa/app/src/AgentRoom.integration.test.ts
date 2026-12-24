@@ -92,6 +92,8 @@ it.live(
         call: (operation) =>
           Effect.contextWith((context: Context.Context<never>) =>
             Effect.sync(() => {
+              // This project pays for no mention. Law Q1 in `AgentsProcess.integration.test.ts` holds what one starts.
+              if (operation._tag === "mention") return false;
               asked.push(operation);
               const id = Context.get(context, ProcessLedger.Recipient)!;
               held.push({ open: opens, id, keys: [...context.mapUnsafe.keys()] });
@@ -203,8 +205,8 @@ it.live(
 
       const adas = yield* key("ada");
       const command = yield* key("ada-command");
-      // The agent takes no mention yet, so `invalid` is the answer of one that got past the room.
-      const past = { _tag: "refused", reason: "invalid" };
+      // The agent takes a mention that got past the room.
+      const past = { _tag: "received" };
       const missing = { _tag: "refused", reason: "NoProcess" };
       const saved = yield* Effect.scoped(
         Effect.gen(function* () {
@@ -221,7 +223,7 @@ it.live(
           const [start] = yield* read(at.ledger, ProcessLedger.streamOf(scout.name));
           expect(start!.body).toMatchObject({ room, version, parent: { process: "root" } });
 
-          expect(yield* at.mention("kite", kite, "kite-1")).toEqual(past);
+          expect(yield* at.mention("kite", kite, "kite-1")).toMatchObject(past);
           // The name is looked up as the writer, who may neither read nor use that room.
           expect(yield* at.mention("scout", scout, "scout-1")).toEqual(missing);
           const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
@@ -241,7 +243,7 @@ it.live(
                 metadata: { tree: { project, sentAt: 1 } },
               }),
             );
-          expect(yield* at.mention("scout", scout, "scout-1")).toEqual(past);
+          expect(yield* at.mention("scout", scout, "scout-1")).toMatchObject(past);
 
           expect(asked).toEqual([]);
           const prompt = Effect.fnUntraced(function* (agent: typeof kite, id: string) {
@@ -368,7 +370,7 @@ it.live(
               );
             expect([...lent]).toEqual([]);
             expect(yield* at.roomOf("scout-1")).toBe(saved.room);
-            expect(yield* at.mention("kite", saved.kite, "kite-1")).toEqual(past);
+            expect(yield* at.mention("kite", saved.kite, "kite-1")).toMatchObject(past);
             expect(yield* treeRows(at.ledger)).toEqual(saved.rows);
           }),
         );
@@ -400,7 +402,7 @@ it.live(
           expect(yield* at.mention("kite", saved.kite, "kite-1")).toEqual(missing);
           const again = yield* at.summon(device, "kite", "kite-2");
           expect(again.id).not.toBe(saved.kite.id);
-          expect(yield* at.mention("kite", again, "kite-2")).toEqual(past);
+          expect(yield* at.mention("kite", again, "kite-2")).toMatchObject(past);
           // Nothing saved before is touched. Each later agent gets its three rights in the room that was there.
           const [tree, rights] = saved.rows;
           const [treeNow, rightsNow] = yield* treeRows(at.ledger);

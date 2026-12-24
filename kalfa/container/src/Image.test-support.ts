@@ -69,8 +69,9 @@ const copied = async (tag: string) => {
 };
 
 /**
- * The image under this name, as `name@digest`. Each package takes a name of its own: two that build one name at the same
- * time would move it under each other. Where the image cannot be made in CI, every law fails with the reason.
+ * The image under this name, as `name@digest`. Each test file that builds an image takes a name of its own: a second build
+ * of a name moves it, also when nothing changed, and the file that still runs on the first one loses its image. Where the
+ * image cannot be made in CI, every law fails with the reason.
  */
 export const build = async (tag: string) => {
   if (!able) return "";

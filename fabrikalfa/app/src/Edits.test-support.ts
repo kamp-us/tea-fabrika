@@ -433,7 +433,13 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
     );
   /** What is saved of a session, read beside the service. */
   const sessionOf = (origin: Pick<Origin, "start" | "work">) =>
-    files.of(origin).pipe(Effect.provideService(Ledger, db.ledger), Effect.provideContext(digest));
+    files
+      .of(origin)
+      .pipe(
+        Effect.map(Option.filter((session) => session._tag === "session")),
+        Effect.provideService(Ledger, db.ledger),
+        Effect.provideContext(digest),
+      );
   const originOf = (job: string, by = agent): Origin => ({
     start: Process.Id.make(script.start),
     caller: MARK,

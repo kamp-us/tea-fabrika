@@ -7,8 +7,18 @@ import { TestClock } from "effect/testing";
 
 import { delivery } from "./node.test-support.ts";
 import { mailOf } from "./RoomFlow.test-support.ts";
-import { review, saves, send, setup, stream, success } from "./ScriptOrder.test-support.ts";
+import {
+  message,
+  review,
+  saves,
+  send,
+  setup,
+  stream,
+  success,
+  unapplied,
+} from "./ScriptOrder.test-support.ts";
 import { read } from "./Send.test-support.ts";
+import { still } from "./Still.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 const choices = (rows: Parameters<typeof saves>[0]) =>
@@ -471,3 +481,38 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+// Plants: read the saved rows alone, with no second read up to an answer that is not applied yet; or look for that answer only after the last
+// row that applies something.
+for (const acts of [[], ["tool"], ["timer"], ["defer"], ["tool", "defer", "timer"]] as const)
+  it.effect.prop(
+    `O8 a quiet step whose answer was saved and never applied does not hold back the word of the other step (${acts.join(", ") || "words alone"})`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* setup(draw, [send]);
+        const value = "c" + draw.word;
+        const [quiet, loud] = draw.order ? [0, 1] : [1, 0];
+        const child = f.children[quiet]!;
+        const open = Effect.map(read(f.ledger, stream(child)), (rows) =>
+          unapplied(rows).map(({ body }) => Schema.decodeUnknownSync(success)(body)),
+        );
+        yield* f.publish(quiet, "before", value, 0);
+        expect(yield* open).toEqual([]);
+        f.controls.unapplied = stream(child);
+        expect(
+          (yield* f.run(f.p.submit(child, delivery("lost"), message("report", value, 0, acts))))
+            ._tag,
+        ).toBe("accepted");
+        yield* Effect.repeat(still, { until: () => f.controls.unapplied === "" });
+        yield* still;
+        const lost = yield* open;
+        expect(lost.map(({ record }) => record.msg.cmd.id)).toEqual(["lost"]);
+        yield* f.publish(loud, "word", value);
+        for (let looks = 0; looks < 5; looks++) yield* Effect.andThen(tick, still);
+        // Nothing has applied it since, so the script read past it.
+        expect(yield* open).toEqual(lost);
+        expect(f.ordinary).toEqual([value]);
+      }).pipe(Effect.scoped),
+    depth,
+  );

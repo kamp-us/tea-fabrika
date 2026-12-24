@@ -307,7 +307,8 @@ it.effect.prop(
           expect(asked.question.details).toContain(
             "Then sink also gets 1 held message: left passed.",
           );
-          status(yield* prompt.submit({ source: line, question: asked.question.id }), "accepted");
+          const answer = { source: line, question: asked.question.id, kind: "script" } as const;
+          status(yield* prompt.submit(answer), "accepted");
           yield* received(count + 2);
           expect(ordinary).toEqual([...Array(count).fill(value), "answer", value]);
           const journal = stream(first.to);

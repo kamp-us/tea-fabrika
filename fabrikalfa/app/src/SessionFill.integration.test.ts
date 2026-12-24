@@ -1,7 +1,9 @@
 // The laws of what fills an agent's session, with real git on real folders: each home gets its own commit, and a stop at any step costs nothing.
 import { expect, it } from "@effect/vitest";
+import { Ledger } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { Duration, Effect, Exit } from "effect";
+import * as Digest from "effect/crypto/Digest";
 
 import { really, TWO, world } from "./EditsReal.test-support.ts";
 import { nowhere } from "./SessionFiles.test-support.ts";
@@ -39,6 +41,24 @@ it.live(
         }
         const nobody = { ...origin, work: { ...work, role: "planner" } };
         expect(yield* Effect.flip(on.fill(nobody))).toMatchObject({ _tag: "NoSession" });
+      }),
+    ),
+  LONG,
+);
+
+it.live(
+  "E13 a session that only answers mentions gets an empty folder and nothing of our repository",
+  () =>
+    really(
+      Effect.gen(function* () {
+        const on = yield* world;
+        const origin = on.originOf("mention");
+        yield* on.files
+          .mentioned("00000000-0000-4000-8000-000000000061", origin)
+          .pipe(Effect.provideService(Ledger, on.ledger), Effect.provide(Digest.layerWebCrypto));
+        // A start that was cut fills it again.
+        for (let i = 0; i < 2; i++) yield* on.fill(origin);
+        expect(yield* on.inside(origin, 'ls -A; ls -A "$HOME"')).toBe("scratch\ntree\n");
       }),
     ),
   LONG,

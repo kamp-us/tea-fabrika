@@ -21,7 +21,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, type Duration, Effect, Option, Redacted, Result, Schedule, Schema } from "effect";
 
 import { placeOf } from "./ChangePlaces.ts";
-import type { buildPacks } from "./Packs.ts";
+import type { Found, Source } from "./Packs.ts";
 import { unavailable } from "./TicketHistory.ts";
 
 type Input = typeof changerequest.publish.input.Type;
@@ -36,8 +36,8 @@ const isSent = (saved: Schema.Json, message: Input["message"]) =>
 interface Options {
   /** The one repository whose changes this app publishes. */
   readonly repository: RepositoryPath.RepositoryPath;
-  /** The branch that a change goes to when its writer was not told another one. */
-  readonly target: Ref.BranchName;
+  /** The branch that a change goes to when its writer was not told another one. Without one, such a writer publishes nothing. */
+  readonly target: Ref.BranchName | undefined;
   /** The reviewed rows that say which program may push which branches. */
   readonly relationships: readonly ReturnType<typeof BranchSettings.relationship>["Type"][];
   /** How long a publish or a watch waits before it looks at the host again. */
@@ -83,10 +83,11 @@ const saidIn = (events: readonly { readonly event: typeof ProcessLedger.Event.Ty
 /** Runs the `changerequest` program's publishes on this app's change host, and answers each one as its own asker. It also watches the change of
  * each live writer for patch sets that no request made, and wakes the writer, under the job that pushed last, until it told them. The hosts it takes, and the
  * `AcceptedEdits` that says which edit a sender may name, must outlive each runner opened on it. */
-export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* (
-  pack: Effect.Success<ReturnType<typeof buildPacks>>,
-  { repository, target, relationships, poll }: Options,
-) {
+export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* <
+  F extends Found,
+  E,
+  R,
+>(pack: Source<F, E, R>, { repository, target, relationships, poll }: Options) {
   const selected = yield* pack.inspect("/packs/fabrika", "changerequest");
   const loaded = yield* pack.resolve(selected);
   if (!Pack.matches(loaded, changerequest)) return yield* new PackRefused({ reason: "mismatch" });
@@ -138,7 +139,8 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
       if (place.answer) return place.answer;
       if (place.repository !== repository) return refused("denied");
       if (branch === undefined) return refused("ticket");
-      if (!Schema.is(Ref.BranchName)(branch)) return refused("host");
+      // A project with more than one merge rule has no target of its own, and this writer was told none.
+      if (target === undefined || !Schema.is(Ref.BranchName)(branch)) return refused("host");
       // The writer sees this by itself only when it was told both.
       if (message._tag === "propose" && branch === target) return refused("target");
       const binding = {

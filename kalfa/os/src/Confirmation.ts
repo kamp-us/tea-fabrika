@@ -241,7 +241,7 @@ export interface Kind<Now extends { readonly facts: unknown }, Out> {
 const same = (now: unknown, shown: readonly unknown[]) =>
   shown.every((facts) => Equal.equals(facts, now));
 export function settle<Now extends { readonly facts: unknown }, Out>(
-  tx: Transaction,
+  tx: Pick<Transaction, "read" | "head">,
   { project, senders }: Pick<Host, "project" | "senders">,
   kind: Kind<Now, Out>,
 ): Out | ControlFailed {
