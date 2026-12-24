@@ -24,7 +24,7 @@ import { type Checked, namedBy } from "./Given.ts";
 import { gives, memberOf, misfit, optionalOf, ownAnswer } from "./NeedParts.ts";
 import { type Provider, serving, suppliedIn } from "./Needs.ts";
 import { programRights, type ProgramRights } from "./ProgramRights.ts";
-import { type Absent, atPrompt, down, lost } from "./ProjectLines.ts";
+import { type Absent, down, lost } from "./ProjectLines.ts";
 import { runsWith } from "./RunsWith.ts";
 import { contractOf, scriptStart } from "./Script.ts";
 import { childName, type Launch, launchOf, onlyStarts } from "./ScriptRunner.ts";
@@ -285,7 +285,7 @@ function standing(tx: Transaction, host: Host, catalog: Catalog, job: Job): Stan
   const now = line ? { ...holder, version: line.version } : holder;
   const kind = kindOf(catalog, now);
   // A script acts only while its own row is there, whoever started it.
-  const own = kind === "native" || (kind !== "gone" && host.rights.drives(now.program));
+  const own = kind === "native" || (kind !== "gone" && host.rights.runsSteps(now.program));
   if (line) return own && granting(tx, host, runs(host, line)) ? "may" : "waits";
   const { parent } = holder;
   if (!parent?.id) return "no";
@@ -508,8 +508,7 @@ function choose(
       return operation === "deploy" || allowed(tx, host, known)
         ? known
         : barred(tx, host, saved, reviewed, known);
-    const { plan: script, declaration } = host.installation.entries.get(def.program)!;
-    if (script && host.installation.onlyAtPrompt) return refused(name, atPrompt(def.program));
+    const { declaration } = host.installation.entries.get(def.program)!;
     if (onlyStarts(declaration))
       return refused(
         name,

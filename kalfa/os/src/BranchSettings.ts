@@ -58,9 +58,9 @@ const checker = (repository: Path) =>
 export const checksOf = (repository: Path) => `checks:${repository}` as const;
 export const stepsOf = (program: string) => `steps:${program}` as const;
 /** The script may start its own steps, and pass their events along its own lines, with nobody behind it. */
-const driver = Schema.Struct({
+const stepRunner = Schema.Struct({
   subject,
-  relation: Schema.Literal("driver"),
+  relation: Schema.Literal("step_runner"),
   object: Schema.TemplateLiteral(["steps:", Schema.String]),
 }).check(
   Schema.makeFilter((row) => row.object === stepsOf(row.subject.slice("program:".length)), {
@@ -68,7 +68,7 @@ const driver = Schema.Struct({
   }),
 );
 const relationship = (repository: Path) =>
-  Schema.Union([pusher(repository), queuer(repository), checker(repository), driver]);
+  Schema.Union([pusher(repository), queuer(repository), checker(repository), stepRunner]);
 export type Row = ReturnType<typeof relationship>["Type"];
 
 /** The paths that always count as CI. No setting and no caller takes one away. */

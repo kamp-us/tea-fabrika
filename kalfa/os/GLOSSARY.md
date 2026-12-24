@@ -83,10 +83,10 @@ A reviewed row of the project's `kalfa.toml` that lets one program do one thing 
 program then sends is from the program, not from a person. What a person starts or sends still acts as that person.
 _Avoid_: grant, permission, scope
 
-**Driver**:
-The relation of a **program's right** that lets a script start its own steps and pass their events along its own lines. A
-script that another script calls needs a row of its own.
-_Avoid_: runner, owner, admin
+**Step runner**:
+The relation (`step_runner`) of a **program's right** that lets a script start its own steps and pass their events to its
+own steps. A script that another script calls needs a row of its own.
+_Avoid_: driver, runner, owner, admin
 
 **Project programs**:
 The packs and the hosts they need, given to a project as one value.

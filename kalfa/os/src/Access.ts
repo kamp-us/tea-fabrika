@@ -28,8 +28,8 @@ export const model = Model.make("os")
     permissions: { check: (r) => r.union("checker") },
   })
   .type("steps", {
-    relations: { driver: Relation.many(["program"]) },
-    permissions: { drive: (r) => r.union("driver") },
+    relations: { step_runner: Relation.many(["program"]) },
+    permissions: { run: (r) => r.union("step_runner") },
   })
   .type("agent", {})
   .type("human", { relations: { agent: Relation.many(["agent"]) } })
