@@ -988,6 +988,8 @@ const editsOn = Effect.gen(function* () {
             asker._tag === "Live" ? Asker.Live({ message: sentAs(asks.get(id)!.ask) }) : asker,
           );
       },
+      // Nobody asks for a check here.
+      waiting: Effect.succeed([]),
       jobOf: ([, , id]) => at.jobOf(asks.get(id)!.request),
       bind: () =>
         Effect.succeed({
