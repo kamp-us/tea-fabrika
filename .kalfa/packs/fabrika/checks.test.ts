@@ -1,6 +1,6 @@
 // The pack's own checks of a commit id and of a list of them (ticket 4742). Git says what a commit id is, and checks.ts takes that check.
 import { expect, expectTypeOf, it } from "@effect/vitest";
-import * as Git from "@kalfa/git/CommitId";
+import { CommitId as GitCommitId } from "@kalfa/git/CommitId";
 import { Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Result, Schema } from "effect";
@@ -84,8 +84,8 @@ it("K1 format: an agent and a script read both checks as before", () => {
   });
 });
 
-// Fixed: the module has a closed list of exports. Plant: export git's own check beside the two, under any name.
-it("K2 scenario: checks.ts hands out none of git's own objects", () => {
-  const own = new Set<unknown>([...Object.values(Git), Git.CommitId.schema]);
+// Fixed: the module has a closed list of exports. Plant: export git's own check beside the two, under any name. Lint refuses git's other names.
+it("K2 scenario: checks.ts hands out neither form of git's own check", () => {
+  const own = new Set<unknown>([GitCommitId, GitCommitId.schema]);
   for (const [name, value] of Object.entries(checks)) expect(own.has(value), name).toBe(false);
 });
