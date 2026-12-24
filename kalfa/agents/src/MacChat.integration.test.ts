@@ -11,7 +11,7 @@ import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { make, Spec } from "@kalfa/container";
 import { able, tool } from "@kalfa/container/test/image";
-import { Duration, Effect, Schedule, Scope, Stream } from "effect";
+import { Duration, Effect, Exit, Schedule, Scope, Stream } from "effect";
 
 import { ADAPTER, ASKER, REVIEW, WORK } from "./Chat.test-support.ts";
 import {
@@ -219,6 +219,36 @@ law(
       }),
     ),
   180_000,
+);
+
+// Plant: refuse without a stop.
+law(
+  "K8 a program that an earlier process left running is stopped when the next one refuses the image, and nothing is made",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const { containers, start, refused, inspected } = yield* desk;
+        const beat = "/session/beat";
+        // A process that ends with no last word, right after a script of the project's own began to work.
+        const first = yield* Scope.make();
+        const old = yield* start(tools).pipe(Scope.provide(first));
+        const reference = yield* old.send(
+          session,
+          `run (while sleep 0.2; do echo x >> ${beat}; done) &`,
+        );
+        expect(yield* old.outcome(reference)).toBe("ended");
+        const { name } = old;
+        expect(yield* inspected(name)).toBe("running");
+        const [found] = yield* containers.find({ "kalfa.session": old.homeName(session).digest });
+        const now = yield* start(tools, "by its name");
+        yield* refused(now);
+        expect(yield* inspected(name)).toBe("stopped");
+        const [after] = yield* containers.find({ "kalfa.session": old.homeName(session).digest });
+        expect(after, "the same container").toEqual(found);
+        yield* Scope.close(first, Exit.void);
+      }),
+    ),
+  120_000,
 );
 
 law(

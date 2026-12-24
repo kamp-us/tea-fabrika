@@ -342,7 +342,7 @@ it.effect.prop(
   runs,
 );
 
-// Plant: check the first start alone.
+// Plants: check the first start alone; refuse without a stop; stop by the project's label, so all of its homes; open to stop.
 for (const [way, make] of Ways)
   for (const what of ["another image", "another file"] as const)
     it.effect.prop(
@@ -353,26 +353,72 @@ for (const [way, make] of Ways)
           const f = yield* chat(draw, { make });
           const reference = yield* f.send();
           yield* answered(f, reference);
-          // The settings and the image change between two lives of the process.
+          // Another job of the same project, whose container has to go on.
+          const other = f.jobs[1]!;
+          yield* answered(f, yield* f.send(other.work));
+          const { name } = f.job.home;
+          // The last process left both running. The settings and the image change before the next one.
+          expect([name, other.home.name].map(f.box.running)).toEqual([true, true]);
           if (what === "another image") {
             select(f, newer);
           } else f.answer.text = textOf(right().with(0, "d 777 0:0 /etc/claude-code>"));
           const now = yield* f.life();
           yield* now.moved;
-          const opened = f.box.count("open");
+          const before = f.box.calls.length;
           const again = yield* Effect.exit(now.host.reopen(f.origin, reference));
           expect(again._tag).toBe("Failure");
           expect(f.refusals).toEqual([ASKER]);
-          expect(f.box.count("open") - opened).toBe(what === "another image" ? 0 : 1);
-          expect(f.started, "the first start alone").toHaveLength(1);
-          // With another image nothing touches the container, so what the last process left in it is as it was.
-          if (what === "another file") expect(f.box.running(f.job.home.name)).toBe(false);
+          const calls = f.box.calls.slice(before).map(({ what, name }) => ({ what, name }));
+          expect(calls).toEqual(
+            (what === "another image"
+              ? (["stop"] as const)
+              : (["open", "read", "stop"] as const)
+            ).map((what) => ({ what, name })),
+          );
+          expect(f.started, "the two first starts alone").toHaveLength(2);
+          expect([name, other.home.name].map(f.box.running)).toEqual([false, true]);
+          expect(f.box.files(name)?.size, "its files stay").toBeGreaterThan(0);
           yield* f.send(f.work, "next");
           yield* minute;
-          expect(f.started).toHaveLength(1);
+          expect(f.started).toHaveLength(2);
         }).pipe(Effect.provide(services)),
       runs,
     );
+
+// Plants: refuse as if the stop had worked; go on to the start after a failed stop.
+it.effect.prop(
+  "P3 a stop that fails before a refusal is a refusal too: nothing starts, and it is tried again until it works",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* chat(draw);
+      const reference = yield* f.send();
+      yield* answered(f, reference);
+      const { name } = f.job.home;
+      select(f, newer);
+      let fails = true;
+      f.parts.at = (moment) =>
+        fails && moment === "before stop"
+          ? Effect.fail(new Refused({ reason: "failed", detail: "no answer" }))
+          : Effect.void;
+      const now = yield* f.life();
+      yield* now.moved;
+      yield* f.send(f.work, "next");
+      yield* minute;
+      yield* minute;
+      expect(f.refusals).toEqual([FAILED]);
+      expect(f.box.running(name)).toBe(true);
+      expect(f.started).toHaveLength(1);
+      fails = false;
+      yield* minute;
+      yield* minute;
+      expect(f.refusals).toEqual([FAILED, ASKER]);
+      expect(f.box.running(name)).toBe(false);
+      expect(f.started).toHaveLength(1);
+      expect(f.box.count("open")).toBe(1);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
 
 // Plants: send every row to the check; refuse the image for every row.
 it.effect.prop(

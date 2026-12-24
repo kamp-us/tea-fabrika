@@ -6,7 +6,7 @@ import { type Containers, type Guest, Refused, type Spec } from "@kalfa/containe
 import { Effect, Semaphore, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
-export type Moment = `${"before" | "after"} ${"make" | "open" | "remove"}`;
+export type Moment = `${"before" | "after"} ${"make" | "open" | "stop" | "remove"}`;
 export interface Call {
   readonly what: "make" | "open" | "stop" | "read" | "remove";
   readonly name: string;
@@ -129,6 +129,18 @@ export const computer = () => {
         boxes.set(name, { spec, runs: token });
         yield* at("after open", name);
         return guest(name, token);
+      }),
+      /** It stops what the last process left there too. A container that is not there is none to stop. */
+      stop: Effect.fnUntraced(function* ({ name }) {
+        yield* Effect.gen(function* () {
+          const box = boxes.get(name);
+          if (!box || elsewhere) return;
+          note("stop", name);
+          yield* at("before stop", name);
+          if (gone()) return yield* Effect.never;
+          box.runs = undefined;
+          yield* at("after stop", name);
+        }).pipe(Semaphore.withPermit(lock(name)));
       }),
       /**
        * As the real one: the container goes first, then the volume, and what is gone already is no failure. With neither there
