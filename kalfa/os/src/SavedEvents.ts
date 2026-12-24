@@ -6,26 +6,36 @@ import type { Occurrence } from "./ScriptDecision.ts";
 
 type Source = Parameters<typeof ProcessLedger.observation>[1];
 
-const Answer = Schema.Struct({
-  record: Schema.Struct({
-    msg: Schema.Struct({
-      _tag: Schema.Literal("step_ok"),
-      value: Schema.Struct({ events: Schema.optionalKey(Schema.Array(Schema.Unknown)) }),
+const readAnswer = Schema.decodeUnknownOption(
+  Schema.Struct({
+    record: Schema.Struct({
+      id: Schema.String,
+      msg: Schema.Struct({
+        _tag: Schema.Literal("step_ok"),
+        value: Schema.Struct({ events: Schema.optionalKey(Schema.Array(Schema.Unknown)) }),
+      }),
     }),
   }),
-});
-const readAnswer = Schema.decodeUnknownOption(Answer);
+);
+const readSource = Schema.decodeUnknownOption(
+  Schema.Struct({ record: Schema.Struct({ sourceId: Schema.String }) }),
+);
 
-/** The place of the first answer that is saved and not applied yet, when none of those holds an event. */
+/**
+ * The place of the first answer that is saved and that no row says is applied, when none of those holds an event. Other applied rows can stand
+ * after it: what a tool of its step answered is applied once the step is over.
+ */
 function quietFrom(journal: readonly Entry[]): Position | undefined {
-  const open = journal
-    .slice(journal.findLastIndex(({ type }) => type === "applied") + 1)
-    .flatMap(({ body, position }) =>
-      Option.toArray(readAnswer(body)).map(({ record }) => ({
-        position,
-        loud: !!record.msg.value.events?.length,
-      })),
-    );
+  const applied = new Set(
+    journal.flatMap(({ body }) =>
+      Option.toArray(readSource(body)).map(({ record }) => record.sourceId),
+    ),
+  );
+  const open = journal.flatMap(({ body, position }) =>
+    Option.toArray(readAnswer(body)).flatMap(({ record: { id, msg } }) =>
+      applied.has(id) ? [] : [{ position, loud: !!msg.value.events?.length }],
+    ),
+  );
   return open.some(({ loud }) => loud) ? undefined : open[0]?.position;
 }
 
