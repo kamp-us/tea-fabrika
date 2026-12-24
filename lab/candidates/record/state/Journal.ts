@@ -234,7 +234,7 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
       if ("keySchema" in state) codec(state.keySchema as Schema.Codec<any, any>).decode(kept.key);
       decode(kept.json);
     } catch (error) {
-      return refuse("unreadable", `the saved value of "${name}" does not fit its schema: ${error}`);
+      return refuse("unreadable", `the saved value of "${name}" does not fit its schema: ${error}. Is a field new? Give it a default for old data: \`Schema.withDecodingDefaultKey(...)\`. Else let the schema read the old shape too.`);
     }
     if (kept.version < state.version) return;
     try {

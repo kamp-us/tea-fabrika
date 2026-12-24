@@ -22,7 +22,7 @@ const mutants: ReadonlyArray<readonly [hole: string, ...changes: ReadonlyArray<C
   ["5. a saved name that nobody lists is passed over", ["state/Journal.ts", "if (state?.name !== name)\n", "if (state?.name !== name) return;\n    if (state?.name !== name)\n"]],
   ["5. a rename is not kept as a fact", ["state/Journal.ts", "...(unsaid.size === 0 ? {} : { renamed: [...unsaid] }),", ""]],
   ["undo puts a patch on a value it was not made from", ["state/Journal.ts", 'if ((now?.place ?? 0) !== from) return "overtaken";', ""]],
-  ["undo may stop half way and keep the half", ["lib/Undo.ts", "Step.attempt(effect)", "effect"]],
+  ["undo may stop half way and keep the half", ["lib/Undo.ts", "Step.attempt(way ===", "(way ==="]],
   ["an answer's step does not know its input", ["program/Process.ts", "      { name: command.name, root: asked.root },\n    );\n    // The world", "      { name: command.name },\n    );\n    // The world"]],
   ["memory trusts an append that failed", ["state/Journal.ts", "        stale = true;\n        const kept", "        const kept"]],
   ["the store overwrites a place", ["state/Store.ts", "held.texts.length !== seq - 1 || ", ""]],

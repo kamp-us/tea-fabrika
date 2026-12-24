@@ -172,7 +172,10 @@ export const make = Effect.fnUntraced(function* <P extends Program.Any, Names ex
     );
     if (outcome._tag === "kept") return { events: outcome.value, record: outcome.record };
     const { record } = outcome;
-    if (record.name !== input || JsonPatch.get(noteOf(record).payload ?? null, encoded).length > 0) return yield* new IdReused({ id: options!.id! });
+    // The first one may be from before a field was added. Today's schema fills it in for both.
+    const kept = noteOf(record).payload ?? null;
+    const first = yield* Effect.orElseSucceed(Effect.flatMap(decode(program.inputs[input], kept), (value) => encode(program.inputs[input], value)), () => kept);
+    if (record.name !== input || JsonPatch.get(first, encoded).length > 0) return yield* new IdReused({ id: options!.id! });
     return { events: yield* Effect.forEach(noteOf(record).events ?? [], read), record };
   });
 

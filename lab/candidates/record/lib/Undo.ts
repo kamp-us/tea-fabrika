@@ -4,7 +4,8 @@
  *
  * One undo takes back one input: its step, and the steps that took the answers of the outside work it asked for.
  * States that only move forward are left alone. If something else has changed a state since, nothing is taken back, and
- * `cannot-undo` says which state and why. Events that were said stay said.
+ * `cannot-undo` says which input, which state and why. The next undo then goes on to the input before that one. Events
+ * that were said stay said.
  */
 import { Context, Effect, Schema } from "effect";
 import { Program } from "../program/index.ts";
@@ -62,13 +63,25 @@ export const make = <const Name extends string>(name: Name, options: { readonly 
     return { inputs, undone: undone.filter((seq) => seq >= oldest), redo: stale ? [] : redo };
   });
 
+  /** Moves all of an input's writes, or none of them and says why. */
+  const taken = (way: "back" | "again", input: string, writes: ReadonlyArray<Step.PastWrite>) =>
+    Step.attempt(way === "back" ? Effect.forEach(writes.toReversed(), Step.revert) : Effect.forEach(writes, Step.reapply)).pipe(
+      Effect.as(undefined),
+      Effect.catchTag("CannotMove", ({ reason, state }) => Effect.succeed(new CannotUndo({ input, state, reason }))),
+    );
+
   const undo = Effect.gen(function* () {
     const { inputs, redo, undone } = yield* read;
     const last = [...inputs].findLast(([seq]) => !undone.includes(seq));
     if (last === undefined) return new NothingToUndo();
     const [seq, { name, writes }] = last;
-    yield* Effect.forEach(writes.toReversed(), Step.revert);
-    yield* State.set(stacks, { undone: [...undone, seq], redo: [...redo, seq], seen: (yield* Step.info).seq });
+    const { seq: seen } = yield* Step.info;
+    const refused = yield* taken("back", name, writes);
+    if (refused !== undefined) {
+      yield* State.set(stacks, { undone: [...undone, seq], redo, seen });
+      return refused;
+    }
+    yield* State.set(stacks, { undone: [...undone, seq], redo: [...redo, seq], seen });
     return new Undone({ input: name });
   });
 
@@ -77,13 +90,11 @@ export const make = <const Name extends string>(name: Name, options: { readonly 
     const seq = redo.at(-1);
     const input = inputs.get(seq ?? 0);
     if (seq === undefined || input === undefined) return new NothingToRedo();
-    yield* Effect.forEach(input.writes, Step.reapply);
+    const refused = yield* taken("again", input.name, input.writes);
+    if (refused !== undefined) return refused;
     yield* State.set(stacks, { undone: undone.filter((each) => each !== seq), redo: redo.slice(0, -1), seen: (yield* Step.info).seq });
     return new Redone({ input: input.name });
   });
 
-  const whole = <A, R>(input: string, effect: Effect.Effect<A, Step.CannotMove, R>) => () =>
-    Effect.catchTag(Step.attempt(effect), "CannotMove", ({ reason, state }) => Effect.succeed(new CannotUndo({ input, state, reason })));
-
-  return { states: [stacks] as const, handlers: { undo: whole("undo", undo), redo: whole("redo", redo) } };
+  return { states: [stacks] as const, handlers: { undo: () => undo, redo: () => redo } };
 };
