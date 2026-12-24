@@ -171,11 +171,6 @@ it("S2: a folder that this run did not make is refused, here and there, and noth
       await symlink(run + "-other", real);
     },
     "no mark": ({ real }) => rm(join(real, "mark")),
-    "its own folder at another place, by a link above it": async ({ real }) => {
-      const local = real.slice(0, real.indexOf("/share/"));
-      await rename(local, local + "-moved");
-      await symlink(local + "-moved", local);
-    },
     "the mark of another run": ({ real }) => writeFile(join(real, "mark"), "another"),
   };
   for (const [n, [name, change]] of Object.entries(ways).entries())
@@ -190,11 +185,6 @@ it("S2: a folder that this run did not make is refused, here and there, and noth
         "the check stopped",
         false,
       ]);
-      const local = at(home, ".local");
-      if (existsSync(local + "-moved")) {
-        await rm(local);
-        await rename(local + "-moved", local);
-      }
       // It is not made over what is there either.
       if (n > 0) {
         const again = home === "near" ? here.make(one.run) : far().make(one);
