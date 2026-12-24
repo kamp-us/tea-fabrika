@@ -343,7 +343,7 @@ it.each(Object.entries(places))(
   },
 );
 
-// R, for the saved writer. Its outputs have the very fields of what it saves. Plants: ask for uppercase ids in `checks.ts`; save a commit as a record.
+// R, for the saved writer. Its outputs have the very fields of what it saves. Plants: ask for uppercase ids in `checks.ts`; take any text as a commit in the saved writer.
 it("R vector: a writer saved before the checks moved to the pack reads back whole, and one bad commit in it is refused", () => {
   const id = "0123456789abcdef0123456789abcdef01234567";
   const saved = (commit: string) => [
