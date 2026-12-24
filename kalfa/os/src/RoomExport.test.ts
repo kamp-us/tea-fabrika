@@ -31,11 +31,11 @@ import { version } from "./Pack.test-support.ts";
 import { memoryContent } from "./PostContent.ts";
 import { history, inputs, interrupt } from "./Posts.test-support.ts";
 import { projectPosts } from "./Posts.ts";
-import { builds, decisions, setup as jobs, Told } from "./RoomFlow.test-support.ts";
+import { builds, decisions, jobIds, setup as jobs, Told } from "./RoomFlow.test-support.ts";
 import { shared, stepDecision, type Rooms } from "./RoomFlow.ts";
 import { network, wire } from "./Routing.test-support.ts";
 import { type JobQuery, type Outcome } from "./RoutingLedger.ts";
-import { id, lab, read, wrap } from "./Send.test-support.ts";
+import { accessReads, counted, id, lab, read, wrap } from "./Send.test-support.ts";
 import { digest, type SendFailed } from "./Send.ts";
 import { depth } from "./Tree.test-support.ts";
 import { stamped } from "./Writers.ts";
@@ -777,10 +777,11 @@ const one = Effect.fnUntraced(function* (
   rooms: Rooms,
   ledger: Ledger["Service"],
   format: number,
+  includeMine = true,
 ) {
   const pin = yield* reader.run(reader.client().open(path));
   const posts = reader.client(rooms, ledger);
-  const choice = { format: formats[format]!, includeMine: true };
+  const choice = { format: formats[format]!, includeMine };
   return yield* Effect.result(reader.run(posts.exportRoom(pin, choice)));
 });
 
@@ -1109,6 +1110,89 @@ it.effect.prop(
         for (const room of ["vault", "vault2"]) yield* drop(room);
       }
       expect(kept).toEqual(allowed);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+/** The jobs that a file names in place of steps it cannot tell. */
+const gapsOf = (file: File) =>
+  rowsOf(file)
+    .filter((row) => row._tag === "gap")
+    .map((row) => row.job);
+
+// Plants: ask who may read again for each job; ask before there is a job; leave out every job after the first.
+it.effect.prop(
+  "E30 an export of a room with many jobs reads the tree and the grants as often as one with a few, in both its transactions, and tells every job",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* withJob(draw);
+      yield* f.grant("vault", "reader");
+      const { ledger, cost } = counted(f.reader.runner);
+      const measure = Effect.fnUntraced(function* (path: string) {
+        const all: { name: string; reads: number[][]; jobs: unknown[] }[] = [];
+        for (const build of ["installed", "missing"])
+          for (const includeMine of [true, false]) {
+            cost.steps.length = 0;
+            const file = yield* one(f.reader, path, f.builds[build]!, ledger, 0, includeMine);
+            expect(Result.isSuccess(file)).toBe(true);
+            const name = build + (includeMine ? ", with mine" : "");
+            all.push({ name, reads: accessReads(cost), jobs: gapsOf(file) });
+          }
+        return all;
+      });
+      const jobsOf = (ids: readonly string[]) => [[], [], ids, ids];
+
+      const none = yield* measure("/public");
+      const few = yield* measure(f.path);
+      expect(few.map(({ jobs }) => jobs)).toEqual(jobsOf(yield* jobIds(f.ledger, 1)));
+      const more = 2 + (draw.id % 3);
+      for (let n = 1; n <= more; n++)
+        expect((yield* f.prompt.line(f.line(draw.id + n, "job" + n)))._tag).toBe("accepted");
+      const ids = yield* jobIds(f.ledger, 1 + more);
+      expect(ids).toHaveLength(1 + more);
+      const many = yield* measure(f.path);
+
+      for (const [i, { name, reads }] of many.entries()) expect(reads, name).toEqual(few[i]!.reads);
+      expect(many.map(({ jobs }) => jobs)).toEqual(jobsOf(ids));
+      // A room with no job pays for the door and for the saved read of the room. All jobs together add one.
+      for (const [i, { reads }] of none.entries()) {
+        expect(reads).toHaveLength(2);
+        expect(reads.flat().every((count) => count > 0)).toBe(true);
+        expect(few[i]!.reads.map((step) => step.map((count) => count * 2))).toEqual(
+          reads.map((step) => step.map((count) => count * 3)),
+        );
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: stop at the first job this reader may not see; answer for every folder what the first one answered.
+it.effect.prop(
+  "E31 each job of one export is decided by its own program's folder, whichever job came first",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* withJob(draw);
+      yield* f.change({ _tag: "renamed", parent: "public", room: "vault", name: "old" });
+      yield* f.add("public", "vault2", "vault", "own");
+      yield* f.setup("vault2");
+      const entry = { kind: "program", id: f.release, name: "ci" };
+      yield* f.change({ _tag: "added", parent: "vault2", entry });
+      const prompt = yield* f.member.prompt(f.path, {
+        direct: new Map([[f.registration, { ...f.selected, room: "vault2" }]]),
+      });
+      yield* prompt.line("from /public/vault use ci");
+      expect((yield* prompt.line(f.line(draw.id + 1, "other")))._tag).toBe("accepted");
+      const [first, second] = yield* jobIds(f.ledger, 2);
+      const rooms = { vault: first, vault2: second };
+      for (const granted of [[], ["vault"], ["vault2"], ["vault", "vault2"]] as const) {
+        for (const room of granted) yield* f.grant(room, "reader");
+        const file = yield* one(f.reader, f.path, f.builds.missing!, f.reader.runner, 0);
+        expect(Result.isSuccess(file)).toBe(true);
+        expect(gapsOf(file), granted.join(" and ")).toEqual(granted.map((room) => rooms[room]));
+        for (const room of granted) yield* f.grant(room, "reader", f.them, "Delete");
+      }
     }).pipe(Effect.scoped),
   depth,
 );

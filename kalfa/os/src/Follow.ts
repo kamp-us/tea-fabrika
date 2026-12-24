@@ -5,7 +5,16 @@ import { type Array, Effect, Equal, Option, Result, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { readersOf } from "./Access.ts";
-import { holds, Boundary, capture, Lost, Revoked, Scope, Stop } from "./FollowLedger.ts";
+import {
+  holds,
+  Boundary,
+  capture,
+  Lost,
+  permission,
+  Revoked,
+  Scope,
+  Stop,
+} from "./FollowLedger.ts";
 import { project } from "./FollowSteps.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import { authenticate, digest, failure, SendFailed } from "./Send.ts";
@@ -167,10 +176,7 @@ function observe<Line = never>(
                 if (release && release.snapshot.boundary.through !== bound?.through) return;
                 try {
                   const current = capture(
-                    tx,
-                    authenticated.success,
-                    senders,
-                    scope,
+                    permission(tx, authenticated.success, senders, scope),
                     name,
                     target,
                     executable,
