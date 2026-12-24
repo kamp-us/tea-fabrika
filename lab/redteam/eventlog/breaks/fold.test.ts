@@ -5,8 +5,7 @@ import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
 import { disk, layerDisk } from "../../../contenders/eventlog/journals.ts";
-import { emit, event, fold, program, read, spawn, step } from "../../../contenders/eventlog/kernel.ts";
-import * as Sequence from "../../../contenders/eventlog/lib/sequence.ts";
+import { emit, event, type EventDef, fold, foldCommits, program, read, spawn, step } from "../../../contenders/eventlog/kernel.ts";
 import { broken } from "./law.ts";
 
 const Item = Schema.Struct({ id: Schema.String });
@@ -44,6 +43,24 @@ it.effect("F2 reordering the `.on` lines of a fold changes the state of a log al
     yield* p.transact(Effect.andThen(emit(Removed({ id: "x" })), emit(Added({ id: "x" }))));
     const same = JSON.stringify(yield* p.query(read(before))) === JSON.stringify(yield* p.query(read(after)));
     broken(same, { law: true, observed: false });
+  }).pipe(Effect.provide(layerDisk(disk()))),
+);
+
+/** The small fix for F1 and F2: one walk over the events, and for each event the cases that know it. */
+const inOrder = <S>(name: string, initial: S, cases: ReadonlyArray<readonly [EventDef<any>, (state: S, payload: any) => S]>) =>
+  foldCommits(name, initial, (state, commit) => {
+    let now = state;
+    for (const entry of commit.events) for (const [def, f] of cases) if (def.is(entry)) now = f(now, def.decode(entry));
+    return now;
+  });
+
+it.effect("F1b the fix HOLDS: a fold that walks the events in the order said gives x in one step, whatever the order of its cases", () =>
+  Effect.gen(function* () {
+    const p = yield* spawn(program("p", {}), "p");
+    yield* p.transact(emit(Added({ id: "x" })));
+    yield* p.transact(Effect.andThen(emit(Removed({ id: "x" })), emit(Added({ id: "x" }))));
+    expect(yield* p.query(read(inOrder("a", [] as Set_, [[Added, add], [Removed, remove]])))).toEqual(["x"]);
+    expect(yield* p.query(read(inOrder("b", [] as Set_, [[Removed, remove], [Added, add]])))).toEqual(["x"]);
   }).pipe(Effect.provide(layerDisk(disk()))),
 );
 
@@ -206,6 +223,5 @@ it.effect("F10 a fold made inside a step (the builder's T8 'state per key in a l
       yield* p.transact(Effect.andThen(read(perKey()), emit(Added({ id: `${i}` }))));
     // 199 new events to look at if the state were kept. The WeakMap is keyed by the fold object, so it is 200*199/2.
     broken(applied, { law: 199, observed: 19_900 });
-    void Sequence;
   }).pipe(Effect.provide(layerDisk(disk()))),
 );
