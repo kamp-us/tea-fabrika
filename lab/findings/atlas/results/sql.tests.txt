@@ -1,0 +1,91 @@
+
+ RUN  v5.1.2 /home/user/tea-fabrika/lab
+
+(node:17827) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:17835) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:17834) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ contenders/sql/test/evolution.test.ts > T7 a-d, f: a cell list becomes rows, gains a field, gets a new name; no copy to a new process 86ms
+ ✓ contenders/sql/test/evolution.test.ts > T7e probe: upstream's Migrator alone lets old code open a newer file without a word 10ms
+ ✓ contenders/sql/test/evolution.test.ts > T7 breaks: undo across a migration puts back an image that has the old columns 21ms
+ ✓ contenders/sql/test/step.test.ts > T1: a step that writes two states, says an event, then fails, leaves nothing but a failure note 50ms
+ ✓ contenders/sql/test/step.test.ts > T3: interrupted before the writes: nothing is visible, the input stays, and it runs whole later 19ms
+ ✓ contenders/sql/test/step.test.ts > T3: interrupted between the writes: nothing is visible, the input stays, and it runs whole later 14ms
+ ✓ contenders/sql/test/step.test.ts > T3: interrupted after the writes, before the commit: nothing is visible, the input stays, and it runs whole later 15ms
+ ✓ contenders/sql/test/host.test.ts > Watch: scan asks the host outside the step and says scanned with the changes 41ms
+ ✓ contenders/sql/test/host.test.ts > T12: Watch by itself says each new change once, across a restart, with no repeat and no loss 54ms
+ ✓ contenders/sql/test/host.test.ts > T5: Watch dies while the host scans: the host is asked again, the answer is recorded once 22ms
+ ✓ contenders/sql/test/host.test.ts > T11: an input that takes a minute at the host does not stop other inputs 18ms
+ ✓ contenders/sql/test/step.test.ts > T3 probe: withTransaction rolls back on interruption and the client is usable at once 11ms
+ ✓ contenders/sql/test/step.test.ts > T4: 100 saves at once give 100 notes with 100 ids, and two processes share nothing 201ms
+ ✓ contenders/sql/test/host.test.ts > T11 probe: an open transaction keeps every other connection from writing, so a step must not wait on a host 104ms
+ ✓ contenders/sql/test/host.test.ts > Connections: notes.found -> brief.heard and watch.changed -> brief.changed, with the receiver down 63ms
+ ✓ contenders/sql/test/host.test.ts > query: read-only code cannot write, and it is SQLite that says no 12ms
+ ✓ contenders/sql/test/step.test.ts > T4: a library's own fiber writes the same state while a step runs: no lost update 20ms
+ ✓ contenders/sql/test/step.test.ts > T6: the same message twice under one id is handled once and answers the same 16ms
+ ✓ contenders/sql/test/step.test.ts > probe: a library may use withTransaction inside a step: it is a savepoint, and only its part rolls back 14ms
+(node:17855) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ contenders/sql/test/undo.test.ts > T9: undo takes back a step across two libraries' states, redo puts it back, both survive a restart 98ms
+ ✓ contenders/sql/test/undo.test.ts > T9: undo of an update and of a failed step's neighbor, in Notes itself 33ms
+ ✓ contenders/sql/test/undo.test.ts > T9 breaks: undo over the shared cell table takes back another library's bookkeeping, and the timer stops 49ms
+(node:17862) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ contenders/sql/test/identity.test.ts > T8: one library used twice: two sequences do not share a counter 28ms
+ ✓ contenders/sql/test/identity.test.ts > T8: two libraries that picked the same table name, or the same library name: the open fails, loudly 11ms
+ ✓ contenders/sql/test/identity.test.ts > T8 breaks: two libraries that picked the same cell name share the cell, silently, if the schemas agree 13ms
+ ✓ contenders/sql/test/identity.test.ts > T8: declarations reordered, a state used only in a branch, a state per key made in a loop 29ms
+(node:17869) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:17876) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ contenders/sql/test/types.test.ts > T10 hole: the types cannot stop raw SQL from writing outside a step. Only the read-only connection can 30ms
+(node:17890) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+stdout | contenders/sql/test/step.test.ts > fact: time to open a process and to handle 1,000 inputs on this box
+open: 8.0 ms, 1000 saves: 1358 ms
+
+ ✓ contenders/sql/test/step.test.ts > fact: time to open a process and to handle 1,000 inputs on this box 1372ms
+ ✓ contenders/sql/test/edges.test.ts > an in-memory store: steps work, but the read-only connection is another, empty database 26ms
+ ✓ contenders/sql/test/edges.test.ts > a host call that fails stays asked: it is tried again on every drain, with no limit and no word 22ms
+(node:17904) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:17911) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ contenders/sql/test/notes.test.ts > Notes: save, find, archive, and the notes survive a restart 69ms
+ ✓ contenders/sql/test/laws.test.ts > Law 1: a stop at every message is the same run as no stop 134ms
+stdout | contenders/sql/test/crash.test.ts > T2: SIGKILL at every storage call of a step: the step is whole or absent, the input is not lost, the event is said once
+before 1 [INSERT INTO kalfa_inbox (id, input, payload) VALUES (?, ?, ?]: absent
+before 2 [ SELECT seq, id, input, payload FROM kalfa_inbox WHERE state]: pending
+before 3 [BEGIN IMMEDIATE]: pending
+before 4 [UPDATE kalfa_inbox SET state = 'handled' WHERE seq = ?]: pending
+before 5 [ INSERT INTO sequence (name, last) VALUES (?, 1) ON CONFLICT]: pending
+before 6 [INSERT INTO note ("id","text") VALUES (?,?)]: pending
+before 7 [INSERT INTO kalfa_outbox (step, event, payload) VALUES (?, ?]: pending
+before 8 [COMMIT]: pending
+before 9 [ SELECT seq, id, input, payload FROM kalfa_inbox WHERE state]: handled
+before 10 [ SELECT id, name, request FROM kalfa_ask WHERE state = 'pend]: handled
+before 11 [ SELECT seq, state, error, input FROM kalfa_inbox WHERE id =]: handled
+before 12 [ SELECT event, payload FROM kalfa_outbox WHERE step = ? ORDE]: handled
+after 1 [INSERT INTO kalfa_inbox (id, input, payload) VALUES (?, ?, ?]: pending
+after 2 [ SELECT seq, id, input, payload FROM kalfa_inbox WHERE state]: pending
+after 3 [BEGIN IMMEDIATE]: pending
+after 4 [UPDATE kalfa_inbox SET state = 'handled' WHERE seq = ?]: pending
+after 5 [ INSERT INTO sequence (name, last) VALUES (?, 1) ON CONFLICT]: pending
+after 6 [INSERT INTO note ("id","text") VALUES (?,?)]: pending
+after 7 [INSERT INTO kalfa_outbox (step, event, payload) VALUES (?, ?]: pending
+after 8 [COMMIT]: handled
+after 9 [ SELECT seq, id, input, payload FROM kalfa_inbox WHERE state]: handled
+after 10 [ SELECT id, name, request FROM kalfa_ask WHERE state = 'pend]: handled
+after 11 [ SELECT seq, state, error, input FROM kalfa_inbox WHERE id =]: handled
+after 12 [ SELECT event, payload FROM kalfa_outbox WHERE step = ? ORDE]: handled
+
+ ✓ contenders/sql/test/crash.test.ts > T2: SIGKILL at every storage call of a step: the step is whole or absent, the input is not lost, the event is said once 8996ms
+
+ Test Files  10 passed (10)
+      Tests  33 passed (33)
+   Start at  22:58:55
+   Duration  10.71s (tests 76%, import 21%, transform 2%)
+

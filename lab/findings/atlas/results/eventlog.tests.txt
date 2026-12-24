@@ -1,0 +1,57 @@
+
+ RUN  v5.1.2 /home/user/tea-fabrika/lab
+
+(node:16790) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ contenders/eventlog/test/steps.test.ts > T1 all or nothing: a step that fails after two writes and an event leaves nothing 10ms
+ ✓ contenders/eventlog/test/steps.test.ts > T2 crash at every storage call: the step is whole or absent, the input is not lost, the event is said once 4ms
+ ✓ contenders/eventlog/test/steps.test.ts > T3 interruption: before, between and after the writes 3ms
+ ✓ contenders/eventlog/test/steps.test.ts > T3 interruption during the storage call itself: the commit lands in the log and in memory together 1ms
+ ✓ contenders/eventlog/test/steps.test.ts > T4 concurrency: 100 saves at once give 100 notes with 100 ids, and two processes do not share notes 6ms
+ ✓ contenders/eventlog/test/steps.test.ts > T4 a library's own background fiber writes a state while a step runs: it waits its turn, nothing is torn 2ms
+ ✓ contenders/eventlog/test/steps.test.ts > T6 the same message twice under one id: one commit, the same answer, also after a restart 2ms
+ ✓ contenders/eventlog/test/steps.test.ts > T8 identity: a library used twice, reordered declarations, a state inside a branch, a state per key in a loop 2ms
+ ✓ contenders/eventlog/test/steps.test.ts > T8 two libraries that picked the same name: BREAKS. Same state name is harmless, same EVENT name merges in silence 2ms
+ ✓ contenders/eventlog/test/steps.test.ts > law 1: a stop at every message is the same run as no stop (the logs match byte for byte) 2ms
+ ✓ contenders/eventlog/test/wiring.test.ts > Watch scan says scanned, and changed once for each new change, with no repeat and no loss over a restart 10ms
+ ✓ contenders/eventlog/test/wiring.test.ts > connections: notes.found -> brief.heard and watch.changed -> brief.changed, and a receiver that was down misses nothing 8ms
+ ✓ contenders/eventlog/test/wiring.test.ts > Brief says repeated when it already told the same change with the same notes 1ms
+ ✓ contenders/eventlog/test/wiring.test.ts > T5 restart during a host call: nothing was recorded, the host is asked again, and that is safe for a read 2ms
+ ✓ contenders/eventlog/test/wiring.test.ts > law 2: a replay runs the folds again and never asks the host again 1ms
+ ✓ contenders/eventlog/test/wiring.test.ts > T11 a slow step: the host takes its time and the process takes other inputs meanwhile 4ms
+ ✓ contenders/eventlog/test/wiring.test.ts > T12 time: every so often, across a restart, with no early scan and no forgotten one 5ms
+ ✓ contenders/eventlog/test/wiring.test.ts > a connection still delivers what an undone step said: retracting is not unsaying 2ms
+ ✓ contenders/eventlog/probe/upstream.test.ts > upstream: the journal entry and the handler's SQL write are one transaction 47ms
+ ✓ contenders/eventlog/probe/upstream.test.ts > upstream: after a restart the handler's SQL state is there, the in-memory state is not, and replay doubles the SQL state 23ms
+ ✓ contenders/eventlog/probe/upstream.test.ts > upstream: an event is written by the caller, not decided under a lock. Two deciders race 34ms
+SqlEventJournal tables: effect_event_journal, effect_event_journal_sequence, effect_event_journal_sources, effect_event_remotes_checkpoints, effect_event_remotes_cursors, notes
+ ✓ contenders/eventlog/probe/upstream.test.ts > upstream: an entry is {id: UUID v7 bytes, event, primaryKey, payload: MessagePack bytes}, with no step and no input id 19ms
+ ✓ contenders/eventlog/test/undo.test.ts > T9 undo takes back a step that changed two states of two libraries, redo puts it back, both survive a restart 18ms
+ ✓ contenders/eventlog/test/undo.test.ts > T9 undo covers a second library's fold the program never named to it (a tally), and archive too 2ms
+ ✓ contenders/eventlog/test/evolution.test.ts > T7 a,b,c,f: a field is added, event and state are renamed, a list becomes a map, with no copy step 9ms
+ ✓ contenders/eventlog/test/evolution.test.ts > T7 d: a removed state is just a fold nobody runs. Its events stay and hurt nothing 2ms
+ ✓ contenders/eventlog/test/evolution.test.ts > T7 e: old code meets new data. A new field is fine, a new event name is skipped in silence, a changed shape fails loudly 3ms
+ ✓ contenders/eventlog/test/evolution.test.ts > T7 worst case: an event whose MEANING changes cannot be upcast by schema alone 1ms
+ ✓ contenders/eventlog/test/evolution.test.ts > T7 e with the guard: a program that raises its version makes older code refuse the log, loudly 2ms
+(node:16819) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ contenders/eventlog/test/types.test.ts > T10 types: a missing requirement, a write from read-only code, typed errors, typed inputs 11ms
+ ✓ contenders/eventlog/test/undo-inverse.test.ts > T9 by compensating events: it works with no kernel help, the author writes five extra things, and list order is lost 12ms
+(node:16840) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+size probe: 50000 commits, 4.1 MB. write all 646 ms. restart: parse 49 ms, first fold 31 ms. undo 48 ms, next step after undo 33.0 ms
+ ✓ contenders/eventlog/probe/size.test.ts > probe: 50,000 commits, then a restart, then an undo 814ms
+ ✓ contenders/eventlog/test/notes.test.ts > Notes: save, find, archive, missing, and a restart that folds the log again 11ms
+ ✓ contenders/eventlog/test/sqlite.test.ts > Notes on SQLite survives closing the database, undo included 25ms
+ ✓ contenders/eventlog/test/sqlite.test.ts > two live copies of one process: the second writer is refused as Stale, it does not fork the log 10ms
+speed probe (memory): start 0.2 ms, 1,000 inputs 37 ms
+speed probe (memory): restart with 1,000 commits and first step 4.4 ms
+speed probe (sqlite file): start 8.5 ms, 1,000 inputs 353 ms
+speed probe (sqlite file): restart with 1,000 commits and first step 13.6 ms
+ ✓ contenders/eventlog/probe/size.test.ts > probe: start one Notes process and handle 1,000 inputs, in memory and on SQLite 426ms
+
+ Test Files  10 passed (10)
+      Tests  36 passed (36)
+   Start at  22:57:53
+   Duration  2.26s (import 57%, tests 33%, transform 9%, worker 1%)
+
