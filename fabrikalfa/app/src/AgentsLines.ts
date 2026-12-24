@@ -21,6 +21,9 @@ export const lines = {
   other: `The project runs another version of kalfa, so no agent gets work. Stop both, and start them again from the same one: ${serveAgents}, and kalfa project serve.`,
   stuck:
     "The project runs, and for a minute it gave no answer that its agents can use, so some of their work waits. It is asked again by itself. If agents stay quiet, stop the project and start it again with: kalfa project serve.",
+  claude:
+    "agents.harnesses names Claude Code in a way that this kalfa does not start. Write its command exactly as the README does.",
+  chat: "The image in agents.image is not the one that this kalfa was reviewed with, so Claude does not start in it. Another build of the same files is another image. Agents with other harnesses are not affected.",
   failed:
     "Something failed in the agents process. A prompt that waits is tried again by itself. If this line comes back, start the agents process again.",
 } as const;
@@ -71,10 +74,13 @@ export const saying = (line: Line) => {
         .filter((error) => !isUnreachable(error) && !isUnknown(error));
       if (loud.length === 0) return Effect.void;
       const refused = loud.find(isRefused);
-      return refused ? trouble(refused) : once(lines.failed);
+      if (refused) return trouble(refused);
+      return once(loud.some(isNotForChat) ? lines.chat : lines.failed);
     },
   };
 };
+/** The start check of a chat said no. */
+const isNotForChat = Schema.is(Schema.Struct({ _tag: Schema.Literal("NotForChat") }));
 /** The project did not answer, or an agent of it is not up yet. `away`, `other` and `stuck` say it when that is news: only the socket knows. */
 const isUnreachable = Schema.is(
   Schema.Struct({

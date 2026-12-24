@@ -440,12 +440,12 @@ The project's agents run in a process of their own too, the agents process. Each
 
 A post that names an agent asks it for a turn, as in [Summon your own agent](#summon-your-own-agent). While this process is not running, the question waits and is asked once it is back.
 
-1. Build the image on the project computer and take its digest, as [the image for Claude Code](../agents/claude/README.md#build-it) says.
+1. Get the image onto the project computer and take its digest, as [the image for a chat](../agents/claude/chat/README.md#build-it) says. **Claude Code starts only in the one image that was reviewed.** An image that you build from the same files is another one, and Claude does not start in it. The reviewed one is not published, so for now only a harness of your own starts in an image of your own.
 2. Add these rows to `kalfa.toml`, with the name and the digest of your image. Each row of `[agents.harnesses]` is a program an agent may run as: its name, with no space, and its command inside the image. The version is in the path, so change both rows together. A process that finds no program at that path starts, and only the agent's own turn fails.
 
    ```toml
    [agents]
-   image = "kalfa/claude:0.109.1@sha256:DIGEST"
+   image = "kalfa/claude-chat:0.109.1@sha256:DIGEST"
 
    [agents.harnesses]
    claude_code = ["/opt/claude-agent-acp/0.109.1/node_modules/.bin/claude-agent-acp"]
@@ -464,9 +464,11 @@ A second agents process for the same project is refused. So is a file that lacks
 
 Type `stop` to stop it. A turn that runs is cut, and its container stops. The session's files stay on this computer for the next start.
 
+Before Claude Code starts, and again at each start and reopening of a session, the process checks the image and then the files in it. If one is not as reviewed, nothing of Claude starts, and a line with state `waiting` says so. Agents with other harnesses are not affected. Write Claude's command exactly as above: a row that names Claude Code in any other way is refused at the start.
+
 The process and the project read their rows only when they start. After a change to `kalfa.toml`, stop it with the others, run `kalfa project configure`, and start it again.
 
-Every agent is started by its command alone, and speaks the Agent Client Protocol over its standard input and output. The process gives it no login yet.
+Every agent is started by its command alone, Claude Code always in a folder of its image, and speaks the Agent Client Protocol over its standard input and output. The process gives it no login yet.
 
 ## Name the rooms and who may use them
 

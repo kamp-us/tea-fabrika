@@ -1,6 +1,5 @@
 /** The agents process as `kalfa project serve agents` runs it. Every agent runs in a container: nothing here can run one in another way. */
 import { NodeServices } from "@effect/platform-node";
-import * as Claude from "@kalfa/agents/claude";
 import * as Builds from "@kalfa/ci/local";
 import { SettingGroup } from "@kalfa/config";
 import * as Container from "@kalfa/container";
@@ -11,10 +10,10 @@ import {
   ProjectRefused,
   settingsRefused,
 } from "@kalfa/os/command";
-import { Duration, Effect, Record } from "effect";
+import { Duration, Effect, Predicate, Record } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
-import { readAgents } from "./AgentSettings.ts";
+import { readAgents, rowOf } from "./AgentSettings.ts";
 import { lines, saying } from "./AgentsLines.ts";
 import { agentsProcess as openAgents } from "./AgentsProcess.ts";
 import { sayingLogs } from "./BuildCommand.ts";
@@ -59,6 +58,8 @@ export const agentsProcess: ProjectProcess = {
       const { image, size, cpus, memory, harnesses } = yield* readAgents(settings).pipe(
         Effect.mapError(settingsRefused),
       );
+      const rows = Record.map(harnesses, rowOf);
+      if (!Record.every(rows, Predicate.isNotUndefined)) return yield* refuse(lines.claude);
       const { data } = yield* computer.pipe(
         Effect.provide(SettingGroup.layer(computer, { version: "0.0.0", repo: settings })),
         Effect.mapError(settingsRefused),
@@ -80,7 +81,7 @@ export const agentsProcess: ProjectProcess = {
             containers,
             spec: { image, size, cpus, memory },
             // Each of them speaks the same protocol over its standard input and output, and starts by its command alone.
-            harnesses: Record.map(harnesses, (command) => ({ harness: Claude.row(command) })),
+            harnesses: rows,
             fill: (files) => (origin, home) =>
               Effect.flatMap(filling(files, { store: git, read }, PACK), (fill) =>
                 fill(origin, home),

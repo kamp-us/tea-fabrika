@@ -20,12 +20,18 @@ The last command shows the digest. Whoever opens the sessions gets the name with
 `spec.image` of `Mac.make`. In an installed project that is the row `agents.image`, as
 [its README](../../os/README.md#run-the-agents) says. **Each new build may have another digest**, so change that value after each build.
 
+**An installed project does not start Claude in this image.** It starts it in [the reviewed chat image](./chat/README.md) alone. This
+one is the base of that, and scripts that you name in `agents.harnesses` start in it.
+
 The harness is `row()` from `@kalfa/agents/claude`. It starts `command`, a path in the image with the adapter's version in
 it. So the image and the code change together.
 
 An agent that anybody may write to runs in [another image](./chat/README.md), over this one, with no tool.
 
 ## When it is wrong
+
+- **It is not the reviewed chat image.** A person reads: "The agent did not start: its image is not the one for a chat, which
+  keeps a login safe." Whoever runs `kalfa project serve agents` reads that `agents.image` is not the reviewed one.
 
 - **The image is not there, or has another digest.** A person reads: "The agent did not start: the approved agent image is
   not on this computer. It tries again by itself." Build it again, or give the digest it has now.

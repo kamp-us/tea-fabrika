@@ -4,6 +4,7 @@ import { ProjectId } from "@kalfa/identity";
 import { EntryId, type Ledger, type Transaction } from "@kalfa/ledger";
 import { Cause, Clock, Duration, Effect, Option, Schema, Semaphore } from "effect";
 
+import { NotForChat } from "../internal/chat.ts";
 import { bad, read, write } from "../ledger/history.ts";
 import { every } from "../program/attempts.ts";
 import type { Origin } from "../program/work.ts";
@@ -54,6 +55,19 @@ export interface Homes {
     origin: Origin,
     home: SessionHome,
   ) => Effect.Effect<Leftover | undefined, Refused>;
+}
+
+/** What starts in a home: a harness that the caller gave, or a chat. */
+export interface Start<A> {
+  /**
+   * Asked before anything is made or started. It gives what looks at the container right after its start test, before any other
+   * program, and that says what may start.
+   */
+  readonly admit: Effect.Effect<
+    (guest: Guest) => Effect.Effect<A, NotForChat | Refused>,
+    NotForChat
+  >;
+  readonly signIn: (home: SessionHome) => Effect.Effect<void, NoSession | Refused>;
 }
 
 /** Nothing can start right now, and that says nothing about who may. It can pass later. */
@@ -143,24 +157,26 @@ export const makeHomes = Effect.fnUntraced(function* (
 
   const refusals = new Map<
     string,
-    { readonly until: number; readonly cause: Cause.Cause<Refused> }
+    { readonly until: number; readonly cause: Cause.Cause<Refused | NotForChat> }
   >();
   /** Within the pause it fails the same way again, and the container tool is not asked. */
   const paced = Effect.fnUntraced(function* <A, E, R>(
     digest: string,
-    open: Effect.Effect<A, E | Refused, R>,
+    open: Effect.Effect<A, E | Refused | NotForChat, R>,
   ) {
     const last = refusals.get(digest);
     if (last && (yield* Clock.currentTimeMillis) < last.until)
       return yield* Effect.failCause(last.cause);
     refusals.delete(digest);
-    const keep = (cause: Cause.Cause<Refused>) =>
+    const keep = (cause: Cause.Cause<Refused | NotForChat>) =>
       Effect.map(Clock.currentTimeMillis, (now) => {
         refusals.set(digest, { until: now + Duration.toMillis(PAUSE), cause });
       });
     return yield* open.pipe(
       Effect.tapError((error) =>
-        Schema.is(Refused)(error) ? keep(Cause.fail(error)) : Effect.void,
+        Schema.is(Refused)(error) || Schema.is(NotForChat)(error)
+          ? keep(Cause.fail(error))
+          : Effect.void,
       ),
       Effect.tapDefect((defect) => keep(Cause.die(defect))),
     );
@@ -175,32 +191,38 @@ export const makeHomes = Effect.fnUntraced(function* (
     return yield* use;
   });
   /** The home's container, restarted and tested, with both folders there. */
-  const enter = Effect.fnUntraced(function* (digest: string, project: ProjectId) {
+  const enter = Effect.fnUntraced(function* <A, E>(
+    digest: string,
+    project: ProjectId,
+    look: (guest: Guest) => Effect.Effect<A, E>,
+  ) {
     const guest = yield* containers.open(specOf(digest, project));
+    const found = yield* look(guest);
     const home: SessionHome = { folder: folderOf(digest), scratch: SCRATCH, read: guest.read };
     yield* guest.read(
       ["/usr/bin/bash", "--norc", "-c", PREPARE, "prepare", home.folder, home.scratch],
       small,
     );
-    return { guest, home };
+    return { guest, home, found };
   });
 
-  /** From a home in any state to a guest with the project's files in it, held until the caller's scope closes. */
-  const start = Effect.fnUntraced(function* (
+  /** From a home in any state to what may start in it, with the project's files there, held until the caller's scope closes. */
+  const start = Effect.fnUntraced(function* <A>(
     origin: Origin,
     project: ProjectId,
-    signIn: (home: SessionHome) => Effect.Effect<void, NoSession | Refused>,
+    { admit, signIn }: Start<A>,
   ) {
     const digest = yield* digestOf(origin);
     return yield* Effect.gen(function* () {
       if (live.has(digest)) return yield* new Unready();
+      const look = yield* admit;
       if (!(yield* get("began", digest))) {
         // A refused `make` may have made some of it, and nobody else knows.
         if (!(yield* get("making", digest))) yield* save("making", digest, { project });
         yield* containers.make(specOf(digest, project));
         yield* save("began", digest, { project });
       }
-      const { guest, home } = yield* enter(digest, project);
+      const { guest, home, found } = yield* enter(digest, project, look);
       if (!(yield* get("filled", digest))) {
         yield* fill(origin, home);
         yield* save("filled", digest, {});
@@ -209,7 +231,7 @@ export const makeHomes = Effect.fnUntraced(function* (
       // It goes before the container stops, since a later finalizer runs first.
       yield* Effect.addFinalizer(() => Effect.sync(() => live.delete(digest)));
       live.set(digest, guest);
-      return guest;
+      return found;
     }).pipe((opened) => standing(digest, paced(digest, opened)), alone(digest));
   });
 
@@ -287,7 +309,10 @@ export const makeHomes = Effect.fnUntraced(function* (
       if (!(yield* get("removing", digest))) {
         // No agent program ran in a home that was never filled, so there is no work in it.
         const why = (yield* get("filled", digest))
-          ? yield* paced(digest, enter(digest, project)).pipe(
+          ? yield* paced(
+              digest,
+              enter(digest, project, () => Effect.void),
+            ).pipe(
               Effect.flatMap(({ home }) => unpublished(origin, home)),
               Effect.scoped,
             )
@@ -299,6 +324,8 @@ export const makeHomes = Effect.fnUntraced(function* (
       return { _tag: "removed" } satisfies Finished;
     }).pipe(
       Effect.catchTag("ContainerRefused", ({ reason }) => Effect.succeed(kept(reason))),
+      // A start was refused within the minute, so nobody looked at the work.
+      Effect.catchTag("NotForChat", () => Effect.succeed(kept("unread"))),
       alone(digest),
     );
   });

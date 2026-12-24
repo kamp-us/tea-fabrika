@@ -89,12 +89,18 @@ Only three places can be written: `/session/claude/login`, `/session/claude/proj
 ## What it does not hold
 
 - **Two talks in one container run as one user.** They stay apart because a chat has no tool and no command.
-- **Nothing checks at a start that this is the image.** That is a later step of the plan.
+- **The start check does not judge the image.** At each start and reopening `kalfa project serve agents` sees that the
+  container was made from `agents.image`, that this is the reviewed digest above, and that the files here are in it, byte for
+  byte, with nothing beside them. Then it starts Claude Code by one fixed line in `/opt/kalfa-chat/work`. That says it is the
+  image that was reviewed. It does not say that the image keeps a login safe.
 - **The client can name a model server by `providers/set`.** The adapter then asks that server once for its models, with no
   login and no word of the talk, and Claude Code refuses the rest. Our client never sends it.
 - **The laws use a made-up login and made-up servers.** They say nothing about a real login or a real model.
 
 ## Update it
+
+A change of any file here, of the adapter or of the base makes another image. It needs a review, and then its digest and its
+checksums go into [`chat.ts`](../../src/internal/chat.ts). Until then Claude does not start in it.
 
 The image and [the page above](../README.md#update-the-adapter) change together: the `Containerfile` names the adapter's
 version too. After an update run the laws in

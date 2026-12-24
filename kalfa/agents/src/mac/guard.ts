@@ -2,17 +2,19 @@ import { Refused } from "@kalfa/container";
 import type { HumanId } from "@kalfa/identity";
 import { type Ledger, Unreachable } from "@kalfa/ledger";
 import type { Program } from "@kalfa/program";
-import { Cause, Effect, Equal, Redacted, Schema } from "effect";
+import { Cause, Effect, Equal, Redacted, Schema, type Scope } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
 import { Agents } from "../Agents.ts";
+import { check as reviewed, type Check, WORK } from "../internal/chat.ts";
+import { fixed, type Row, type Streams } from "../internal/client.ts";
 import { type AgentsUnavailable, unavailable } from "../ledger/history.ts";
 import { Work } from "../program/agent.ts";
 import type { makeTurns } from "../program/host.ts";
 import { key, type Origin, type PreparedIssue, type Requested } from "../program/work.ts";
 import { type Harness, HarnessFailed, NoSession } from "../values.ts";
 import { bind, digestOf } from "./binding.ts";
-import { folderOf, type Homes, makeHomes, type SessionHome } from "./homes.ts";
+import { folderOf, type Homes, makeHomes, type SessionHome, type Start } from "./homes.ts";
 import {
   access,
   type Allowed,
@@ -39,18 +41,21 @@ export interface Local extends Homes {
   readonly harnesses: Readonly<
     Record<
       string,
-      {
-        readonly harness: Harness;
-        /**
-         * Puts the owner's login into the home, through standard input. It runs at every start, before the harness. It
-         * fails as `fill` does, but the text of its failures is left out, since that could hold the login. Use the home
-         * it is given: `home(origin).read` of the same job waits for this start, and so for ever.
-         */
-        readonly signIn?: (
-          home: SessionHome,
-          who: { readonly origin: Origin; readonly owner: HumanId },
-        ) => Effect.Effect<void, NoSession | Refused>;
-      }
+      | {
+          readonly harness: Harness;
+          /**
+           * Puts the owner's login into the home, through standard input. It runs at every start, before the harness. It
+           * fails as `fill` does, but the text of its failures is left out, since that could hold the login. Use the home
+           * it is given: `home(origin).read` of the same job waits for this start, and so for ever.
+           */
+          readonly signIn?: (
+            home: SessionHome,
+            who: { readonly origin: Origin; readonly owner: HumanId },
+          ) => Effect.Effect<void, NoSession | Refused>;
+          readonly chat?: never;
+        }
+      /** Claude Code for a chat. It starts in the reviewed image alone, by one line, so there is nothing else to give. */
+      | { readonly chat: true; readonly harness?: never; readonly signIn?: never }
     >
   >;
 }
@@ -93,13 +98,20 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
   book: Ledger["Service"],
   host: Host<D, S>,
   sessions: Sessions,
+  /** Another one is for the laws of this package alone. */
+  check: Check = reviewed,
 ) {
   const may = yield* access((...asked) => sessions.mayUse(...asked));
-  return yield* guardOver(book, host, sessions, ({ origin, action }) =>
-    Effect.map(sessions.current(origin, action), ({ refuse, ...people }) => ({
-      refuse,
-      allowed: may(origin, people),
-    })),
+  return yield* guardOver(
+    book,
+    host,
+    sessions,
+    ({ origin, action }) =>
+      Effect.map(sessions.current(origin, action), ({ refuse, ...people }) => ({
+        refuse,
+        allowed: may(origin, people),
+      })),
+    check,
   );
 });
 /** The check, with the project in another process. It is told only why this computer started no container. It knows its own no by
@@ -111,20 +123,26 @@ export const guardApart = <D extends Program.Declaration, S>(
   local: Local,
   project: Pick<ProjectSide, "allowed" | "refuse">,
 ) =>
-  guardOver(book, host, local, (ask) =>
-    Effect.succeed({
-      refuse: (reason: Why) =>
-        reason._tag === "separation" && ask.reference !== null
-          ? project.refuse({ reference: ask.reference, why: reason.why })
-          : Effect.void,
-      allowed: project.allowed(ask),
-    }),
+  guardOver(
+    book,
+    host,
+    local,
+    (ask) =>
+      Effect.succeed({
+        refuse: (reason: Why) =>
+          reason._tag === "separation" && ask.reference !== null
+            ? project.refuse({ reference: ask.reference, why: reason.why })
+            : Effect.void,
+        allowed: project.allowed(ask),
+      }),
+    reviewed,
   );
 const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S, E>(
   book: Ledger["Service"],
   host: Host<D, S>,
   local: Local,
   ask: Authority<E>,
+  check: Check,
 ) {
   const harnesses = new Map(Object.entries(local.harnesses));
   const homes = yield* makeHomes(book, local);
@@ -297,8 +315,19 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
           .reopen(session, input)
           .pipe(Effect.tapErrorTag("SignedOut", signedOut(session.folder))),
     });
-  const rows: Record<string, Harness> = Object.create(null);
-  for (const [name, { harness, signIn }] of harnesses) {
+  const rows: Record<string, Row> = Object.create(null);
+  type Begin = (folder: string) => Effect.Effect<Streams, HarnessFailed, Scope.Scope>;
+  /** A chat has no other way in than its check: only that gives something to start. */
+  const chat: Start<Begin> = {
+    admit: Effect.map(
+      check(local.spec.image),
+      (look) => (guest) => Effect.map(look(guest), (ready) => () => ready.start),
+    ),
+    signIn: () => Effect.void,
+  };
+  for (const [name, row] of harnesses) {
+    // The types let no row be both. One that is anyway gets the check.
+    const { harness, signIn } = row.chat ? {} : row;
     /** The one place that starts anything. An open takes seconds, so who may is asked before it and after it. */
     const enter = Effect.fnUntraced(function* ({
       origin,
@@ -309,8 +338,15 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
       const { owner, project, harness: summoned } = yield* allowed(origin, action, prompt);
       if (summoned !== name) return yield* deny();
       const who = plain(origin);
-      const guest = yield* homes
-        .start(who, project, (home) =>
+      const given = (one: Harness): Start<Begin> => ({
+        admit: Effect.succeed(({ spawner }) =>
+          Effect.succeed((folder) =>
+            one
+              .start(folder)
+              .pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)),
+          ),
+        ),
+        signIn: (home) =>
           signIn
             ? Effect.suspend(() => signIn(home, { origin: who, owner })).pipe(
                 Effect.catchTag("ContainerRefused", ({ reason, rebuild }) =>
@@ -325,29 +361,33 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
                 Effect.catchDefect(() => Effect.die(new Error("the sign-in died"))),
               )
             : Effect.void,
-        )
-        .pipe(
-          Effect.tapErrorTag("ContainerRefused", ({ reason }) =>
-            tell(origin, refuse, { _tag: "separation", why: words[reason] }, prompt),
-          ),
-          Effect.tapErrorTag("NoSession", () => tell(origin, refuse, { _tag: "access" }, prompt)),
-          // No harness ran, so a change of the settings that came first costs the job nothing.
-          Effect.catchTag("NoSession", (error) =>
-            action === "open" && prompt !== "starting" ? Effect.die(error) : Effect.fail(error),
-          ),
-        );
+      });
+      const begin = yield* homes.start(who, project, harness ? given(harness) : chat).pipe(
+        Effect.tapErrorTag("ContainerRefused", ({ reason }) =>
+          tell(origin, refuse, { _tag: "separation", why: words[reason] }, prompt),
+        ),
+        Effect.tapErrorTag("NotForChat", () =>
+          tell(origin, refuse, { _tag: "separation", why: words.chat }, prompt),
+        ),
+        Effect.tapErrorTag("NoSession", () => tell(origin, refuse, { _tag: "access" }, prompt)),
+        // No harness ran, so a change of the settings that came first costs the job nothing.
+        Effect.catchTag("NoSession", (error) =>
+          action === "open" && prompt !== "starting" ? Effect.die(error) : Effect.fail(error),
+        ),
+      );
       heard.delete(key(origin));
       yield* allowed(origin, action, prompt);
-      return guest;
+      return begin;
     });
     rows[name] = {
-      ...(harness.cancels ? { cancels: harness.cancels } : {}),
+      ...(harness?.cancels ? { cancels: harness.cancels } : {}),
+      ...(harness ? {} : { [fixed]: WORK }),
       start: Effect.fnUntraced(
         function* (folder) {
           const entry = launches.get(folder);
           launches.delete(folder);
           if (!entry) return yield* deny();
-          const { spawner } = yield* enter(entry).pipe(
+          const begin = yield* enter(entry).pipe(
             // One for a request that waits goes to the provider with its cause. A `reopen` answers its caller, so the cause
             // stays here.
             later(entry.action === "open" || entry.prompt),
@@ -355,9 +395,7 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
               error._tag === "NoSession" ? Effect.void : host.failure(Cause.fail(error)),
             ),
           );
-          return yield* harness
-            .start(folder)
-            .pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+          return yield* begin(folder);
         },
         Effect.mapError(() => new HarnessFailed({ operation: "start" })),
         hidden,

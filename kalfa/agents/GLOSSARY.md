@@ -21,6 +21,11 @@ The container and volume that one private **session** works in. It belongs to on
 work is published.
 _Avoid_: worker, account, place, sandbox
 
+**Chat check**:
+The look at each start that a container is the reviewed chat image and holds that image's own files. Only a container that
+passed it gives a start of Claude Code.
+_Avoid_: start test (the container's), health check, verification
+
 **Prompt**:
 The text sent to a session to start a turn.
 _Avoid_: message (Program's), brief, ask, instruction
