@@ -26,4 +26,4 @@ export const sent = (p: Process.Process<typeof Notes.inputs>) => p.send.save({ t
 export const bare: Effect.Effect<unknown, unknown, never> = Process.make(Watch.make({ folder: "a", every: undefined as any }), { id: "w" }).pipe(
   Effect.provide(undefined as never as import("effect").Layer.Layer<import("../kalfa/index.ts").Journal.Journal>),
 );
-export const size = State.make("size", { schema: Schema.Int, initial: 0 });
+export const size = State.make("size", { schema: Schema.Int, defaultValue: () => 0 });

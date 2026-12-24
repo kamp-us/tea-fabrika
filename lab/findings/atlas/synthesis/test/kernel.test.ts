@@ -15,7 +15,7 @@ const tags = (process: Process.Any) => Effect.map(process.history, (steps) => st
 const quiet = Effect.sleep(60);
 
 class Said extends Schema.TaggedClass<Said>()("said", { n: Schema.Int }) {}
-const heard = State.make("heard", { schema: Schema.Array(Schema.Int), initial: [] });
+const heard = State.make("heard", { schema: Schema.Array(Schema.Int), defaultValue: () => [] });
 const Speaker = Program.make("speaker", {
   states: [],
   inputs: {
@@ -76,7 +76,7 @@ it("a renamed state that nobody declared stops the start, and says what to write
       const store: Journal.MemoryStore = new Map();
       yield* Effect.flatMap(start(Notes, "n", store), (p) => p.send.save({ text: "one" }));
       const program = (options: { renamedFrom?: ReadonlyArray<string>; retired?: ReadonlyArray<string> }) => {
-        const cards = State.make("cards", { schema: notes.schema, initial: [], ...(options.renamedFrom && { renamedFrom: options.renamedFrom }) });
+        const cards = State.make("cards", { schema: notes.schema, defaultValue: () => [], ...(options.renamedFrom && { renamedFrom: options.renamedFrom }) });
         return {
           cards,
           program: Program.make("notes", { states: [cards, noteIds], with: [Undo.library], inputs: {}, ...(options.retired && { retired: options.retired }) }),

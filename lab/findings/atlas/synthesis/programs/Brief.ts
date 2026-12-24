@@ -9,9 +9,9 @@ export class Unmatched extends Schema.TaggedClass<Unmatched>()("unmatched", { pa
 export class Repeated extends Schema.TaggedClass<Repeated>()("repeated", { path: Path }) {}
 
 /** Every active note, as of the last full list. */
-const notes = State.make("notes", { schema: Schema.Array(Note), initial: [] });
+const notes = State.make("notes", { schema: Schema.Array(Note), defaultValue: () => [] });
 /** The last change told of each path, and its notes then. */
-const told = State.family("told", { schema: Schema.Struct({ change: Schema.String, notes: Schema.Array(Schema.Int) }), initial: { change: "", notes: [] } });
+const told = State.family("told", { schema: Schema.Struct({ change: Schema.String, notes: Schema.Array(Schema.Int) }), defaultValue: () => ({ change: "", notes: [] }) });
 
 /** Puts a changed path beside the notes about it. Both arrive through connections. */
 export const Brief = Program.make("brief", {

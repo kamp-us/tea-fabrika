@@ -12,9 +12,9 @@ export class Scanned extends Schema.TaggedClass<Scanned>()("scanned", { changes:
 export class Changed extends Schema.TaggedClass<Changed>()("changed", Change.fields) {}
 
 /** The last change told of each path. */
-const told = State.family("told", { schema: Schema.String, initial: "" });
+const told = State.family("told", { schema: Schema.String, defaultValue: () => "" });
 /** When the next scan is due, in milliseconds since the epoch. It only goes forward, so no undo stops the timer. */
-const dueAt = State.make("due-at", { schema: Schema.Number, initial: 0, forwardOnly: true });
+const dueAt = State.make("due-at", { schema: Schema.Number, defaultValue: () => 0, forwardOnly: true });
 
 /** Looks for changed files in one folder: when asked (`scan`), and by itself when `poll` is sent every so often. */
 export const make = (options: { readonly folder: string; readonly every: Duration.Duration }) => {

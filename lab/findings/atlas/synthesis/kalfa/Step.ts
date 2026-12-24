@@ -58,7 +58,7 @@ export const Line = Schema.fromJsonString(Schema.toCodecJson(Schema.Union([Commi
 export interface AnyState {
   readonly name: string;
   readonly schema: Schema.Codec<any, any>;
-  readonly initial: unknown;
+  readonly defaultValue: () => unknown;
   readonly renamedFrom: ReadonlyArray<string>;
   readonly forwardOnly: boolean;
   /** The family that made it, for one state per key. */

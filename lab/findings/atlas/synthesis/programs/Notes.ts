@@ -11,7 +11,7 @@ export class Found extends Schema.TaggedClass<Found>()("found", { text: Schema.S
 export class Archived extends Schema.TaggedClass<Archived>()("archived", { note: Note }) {}
 export class Missing extends Schema.TaggedClass<Missing>()("missing", { id: Schema.Int }) {}
 
-export const notes = State.make("notes", { schema: Schema.Array(Note), initial: [] });
+export const notes = State.make("notes", { schema: Schema.Array(Note), defaultValue: () => [] });
 export const noteIds = Sequence.make("note-ids"); // a library's state, named by its caller
 
 /** Keeps short notes. It says only what a person asks for. */

@@ -7,7 +7,7 @@ import { type AnyFamily, type AnyState, Reads, Writes } from "./Step.ts";
 
 export interface State<in out A> extends AnyState {
   readonly schema: Schema.Codec<A, any>;
-  readonly initial: A;
+  readonly defaultValue: () => A;
 }
 export type Any = AnyState;
 
@@ -19,7 +19,7 @@ export const make = <A, I>(
   name: string,
   options: {
     readonly schema: Schema.Codec<A, I>;
-    readonly initial: NoInfer<A>;
+    readonly defaultValue: () => NoInfer<A>;
     readonly renamedFrom?: ReadonlyArray<string>;
     /** True for a state that only goes forward, such as a counter of ids or a timer's due time. No library can take its writes back. */
     readonly forwardOnly?: boolean;
@@ -27,7 +27,7 @@ export const make = <A, I>(
 ): State<A> => ({
   name,
   schema: options.schema,
-  initial: options.initial,
+  defaultValue: options.defaultValue,
   renamedFrom: options.renamedFrom ?? [],
   forwardOnly: options.forwardOnly ?? false,
 });

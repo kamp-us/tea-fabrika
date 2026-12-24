@@ -211,9 +211,9 @@ export const make = Effect.fnUntraced(function* <const Ins extends Program.Input
           const drafted = draft.get(state.name);
           if (drafted !== undefined && "state" in drafted) return Effect.succeed(drafted.value);
           if (drafted !== undefined)
-            return drafted.json === undefined ? Effect.succeed(state.initial) : decode(state, drafted.json);
+            return drafted.json === undefined ? Effect.succeed(state.defaultValue()) : decode(state, drafted.json);
           const saved = [state.name, ...state.renamedFrom].map((name) => mem.encoded.get(name)).find((each) => each !== undefined);
-          if (saved === undefined) return Effect.succeed(state.initial);
+          if (saved === undefined) return Effect.succeed(state.defaultValue());
           const known = mem.decoded.get(state.name);
           if (known !== undefined && known.from === saved) return Effect.succeed(known.value);
           return Effect.tap(decode(state, saved), (value) => Effect.sync(() => mem.decoded.set(state.name, { from: saved, value })));

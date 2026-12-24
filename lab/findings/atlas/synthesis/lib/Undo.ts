@@ -13,7 +13,7 @@ export class NothingToRedo extends Schema.TaggedClass<NothingToRedo>()("nothing-
 /** The steps taken back and not put back, those that can be put back (last one first out), and the last step Undo saw. */
 const stacks = State.make("Undo/stacks", {
   schema: Schema.Struct({ undone: Schema.Array(Schema.Int), redo: Schema.Array(Schema.Int), seen: Schema.Int }),
-  initial: { undone: [], redo: [], seen: 0 },
+  defaultValue: () => ({ undone: [], redo: [], seen: 0 }),
   forwardOnly: true,
 });
 

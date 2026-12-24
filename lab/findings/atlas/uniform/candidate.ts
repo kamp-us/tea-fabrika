@@ -5,14 +5,14 @@ import type { Model } from "./model.ts";
 import { sqlite } from "./stores.ts";
 
 class Bumped extends Schema.TaggedClass<Bumped>()("bumped", { n: Schema.Int }) {}
-const count = State.make("count", { schema: Schema.Int, initial: 0 });
+const count = State.make("count", { schema: Schema.Int, defaultValue: () => 0 });
 /** The candidate lists a program's states, so this collects the ones a test makes. Two of one name are refused, as they should be. */
 let listed: Array<State.State<any>> = [];
 export const model: Model = {
   name: "candidate",
   memory: true,
   state: (name, schema, initial) => {
-    const made = State.make(name, { schema: schema as any, initial: initial as any });
+    const made = State.make(name, { schema: schema as any, defaultValue: () => initial as any });
     listed.push(made);
     return { name, get: State.get(made) as any, set: (value) => State.set(made, value as any) };
   },
