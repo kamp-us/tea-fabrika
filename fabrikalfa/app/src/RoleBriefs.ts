@@ -9,10 +9,13 @@ export const Version = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)).
 );
 export type Version = typeof Version.Type;
 
-/** The first role whose brief this build cannot use. No job starts on such a build. `fault` is for the project's log. */
-class NoRoleBrief extends Schema.TaggedError<NoRoleBrief>()("NoRoleBrief", {
+/**
+ * The first role whose brief this build cannot use, or a role whose saved text is `lost`: gone, or not the one of its version. No job starts
+ * then. `fault` is for the project's log.
+ */
+export class NoRoleBrief extends Schema.TaggedError<NoRoleBrief>()("NoRoleBrief", {
   role: Role,
-  fault: Schema.Literals(["missing", "blank", "encoding"]),
+  fault: Schema.Literals(["missing", "blank", "encoding", "lost"]),
 }) {}
 
 /** The word that `plan_work` and `edit` have for it. Each says its own sentence for the room. */

@@ -16,7 +16,7 @@ import { Process } from "@kalfa/program";
 import { Effect, Equal, Option, Record, Redacted, Result, Schema, Semaphore } from "effect";
 import * as Digest from "effect/crypto/Digest";
 
-import { type Role, type RoleBriefs, Version } from "./RoleBriefs.ts";
+import { NoRoleBrief, type Role, type RoleBriefs, Version } from "./RoleBriefs.ts";
 import { strict, TicketFailure, unavailable } from "./TicketHistory.ts";
 
 const Target = { repository: RepositoryPath.RepositoryPath, branch: Ref.BranchName };
@@ -178,11 +178,15 @@ export const sessionFiles = (append: Append) => {
       return (yield* step((tx) => pins.first(tx, id, row))).commit;
     });
 
-    /** The saved text of a version that some row names. A text that is gone, or is not the one of its version, is a fault of the project. */
+    /**
+     * The saved text of a version that some row names. No row is ever changed, so a text that is gone, does not read or is not the one of its
+     * version stays so: that is `invalid`. Only a history that did not answer is `unavailable`.
+     */
     const textOf = Effect.fnUntraced(function* (version: Version) {
-      const row = yield* step((tx) => texts.read(tx, briefId(version), version));
+      const read = yield* step((tx) => Result.succeed(texts.read(tx, briefId(version), version)));
+      const row = Option.flatten(Result.getSuccess(read));
       if (Option.isNone(row) || (yield* versionOf(row.value.text)) !== version)
-        return yield* Effect.fail(unavailable("a role brief that is not what its version says"));
+        return yield* no("invalid", "a role brief that is not what its version says");
       return row.value.text;
     });
 
@@ -218,14 +222,28 @@ export const sessionFiles = (append: Append) => {
             // Another first step of this job may have saved another build's by now. Then these are nobody's.
             const first = yield* taken.first(tx, id, row);
             if (Equal.equals(first, row))
-              for (const each of Object.values(made))
-                yield* texts.first(tx, briefId(each.version), each);
+              for (const each of Object.values(made)) {
+                const id = briefId(each.version);
+                // One that does not read stays, and is lost to whoever asks for it below.
+                if (Result.isSuccess(texts.read(tx, id, each.version)))
+                  yield* texts.first(tx, id, each);
+              }
             return first;
           }),
         );
       }
       const version = kept[role];
-      return { version, text: yield* textOf(version) };
+      const text = yield* textOf(version).pipe(
+        Effect.catchIf(
+          ({ reason }) => reason === "invalid",
+          () =>
+            Effect.andThen(
+              Effect.logError("a saved role brief is lost", role, version),
+              new NoRoleBrief({ role, fault: "lost" }),
+            ),
+        ),
+      );
+      return { version, text };
     });
 
     /**
