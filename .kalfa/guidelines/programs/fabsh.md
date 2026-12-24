@@ -886,6 +886,8 @@ a project ticket and need no provider argument. An outside issue is brought into
   such job now. If the room had one before, fabsh says that `@scout` is an agent and asks. If it never had one, the agent
   ends with no question. A `--yes` ends an agent only as the answer to that question, so a late `stop @scout --yes` meant
   for a job that is over [ends nothing](https://github.com/kamp-us/tea-fabrika/issues/4387#issuecomment-7974735450).
+  A `--yes` sent before that whole question [is on the screen](https://github.com/kamp-us/tea-fabrika/issues/4078#issuecomment-8016134731)
+  ends no agent either. The question still comes, and the next `--yes` answers it.
 - While the root program needs a manual restart, a new `summon` that needs it [waits on the asker's Mac](https://github.com/kamp-us/tea-fabrika/issues/3645#issuecomment-7835761025).
   Only the asker sees a line like `to you · waiting for root · stop --request r7`. Closing the prompt leaves the request
   waiting. It can run while the asker is away. If it still waits on return, fabsh shows it again.
