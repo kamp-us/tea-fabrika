@@ -1,6 +1,7 @@
 // O2 of https://github.com/kamp-us/tea-fabrika/issues/3838: what the steps of the real `changerequest` program save, read from their journal.
 import { expect, it } from "@effect/vitest";
 import * as changerequest from "@kalfa/fabrika/changerequest";
+import { CommitId } from "@kalfa/fabrika/checks";
 import { RemoteLedger, Revision } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { Program, Tool } from "@kalfa/program";
@@ -16,7 +17,7 @@ type Pushed = Extract<changerequest.Event, { _tag: "pushed" }>;
 
 const repository = "local/try";
 const args = { repository, branch: "work/tea", target: "main" };
-const commitOf = (n: number) => Program.CommitId.make(n.toString(16).padStart(40, "0"));
+const commitOf = (n: number) => CommitId.make(n.toString(16).padStart(40, "0"));
 
 /** A finished step in a saved journal, with the place it wrote and its events. */
 const readStep = Schema.decodeUnknownOption(

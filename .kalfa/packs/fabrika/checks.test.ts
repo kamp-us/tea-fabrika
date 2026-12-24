@@ -11,25 +11,25 @@ const { CommitId, CommitIds } = checks;
 const hex = Schema.Literals([..."0123456789abcdef"]);
 const digits = Schema.Array(hex).check(Schema.isMinLength(40), Schema.isMaxLength(40));
 
-/** Every way to break one good id, each at the drawn place where it has one. */
-const broken = (id: string, at: number) => {
-  const put = (text: string) => id.slice(0, at) + text + id.slice(at + 1);
-  return [
-    id.slice(0, at) + id.slice(at + 1),
+/** Every way to break one good id, each at the first and at the drawn place where it has one. */
+const broken = (id: string, drawn: number) => [
+  ...[0, drawn].flatMap((at) => [
+    ...["", "g", "A", " ", "\n"].map((text) => id.slice(0, at) + text + id.slice(at + 1)),
     id.slice(0, at) + "0" + id.slice(at),
-    ...["g", "A", " ", "\n"].map(put),
-    " " + id,
-    id + " ",
-    id + "\n",
-    id + "\n" + id,
-    (id + id).slice(0, 64),
-    "",
-    1,
-    null,
-    undefined,
-    [id],
-  ];
-};
+  ]),
+  id + "0",
+  "g".repeat(40),
+  " " + id,
+  id + " ",
+  id + "\n",
+  id + "\n" + id,
+  (id + id).slice(0, 64),
+  "",
+  1,
+  null,
+  undefined,
+  [id],
+];
 
 // Plants: take 39 digits; take an empty list; drop the `u` flag of git's pattern, which takes the pattern out of the JSON Schema.
 it.prop(
