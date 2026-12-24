@@ -70,6 +70,7 @@ const world = Effect.gen(function* () {
   const until = Effect.fnUntraced(function* (what: string, is: () => boolean) {
     for (let left = 1200; left > 0; left--) {
       if (is()) return;
+      if (text("unfit")) return yield* Effect.die(new Error(text("unfit")));
       yield* Effect.sleep("25 millis");
     }
     return yield* Effect.die(
