@@ -176,7 +176,7 @@ and stability, not behavior.
   entities, "which rely on stored replies to know what already ran". One Watch tick leaves about 10 rows
   (`time.test.ts`). At one tick every 5 seconds that is about 170,000 rows a day.
 - **The code underneath:** the engine, its sharding, its storage and its entity manager are about 8,900 lines with
-  comments, all marked unstable.
+  comments. The public modules among them are marked unstable.
 - **Concepts that show through:** execution, activity, attempt, replay, suspend, durable clock, runner, shard. The author
   must hold the first six to write a correct handler.
 - In fairness, `ideal` folds its whole journal at each start, so its start grows with history. I did not measure where
@@ -197,7 +197,7 @@ and stability, not behavior.
 
 In `lib/`, public surface only, tested in `stranger.test.ts`.
 
-- **Rate** (at most n in a time window) went well: 11 lines, one state and the `Clock`. It holds under 20 at once, across
+- **Rate** (at most n in a time window) went well: 14 lines, one state and the `Clock`. It holds under 20 at once, across
   a restart, and a failed step gives its place back. A library that only needs state composes.
 - **Audit** (which step changed which state) did not. Like Undo, it can only wrap `Store`, so the order of two layers
   decides what happens, and both orders compile. Under Undo it logs Undo's own journal as if the program wrote it. Over
@@ -222,8 +222,8 @@ In `lib/`, public surface only, tested in `stranger.test.ts`.
 
 `surface.test.ts`. All of it compiles.
 
-- **A host call inside a step, or a step inside a step, hangs.** The step holds the only connection, and the inner
-  activity waits for it. An unrelated save in another process waits too. The message stays in the file, so the next start
+- **A host call inside a step, or a step inside a step, hangs.** My reading of the cause: the step holds the only
+  connection, and the inner activity waits for it. An unrelated save in another process waits too. The message stays in the file, so the next start
   hangs again. "Hangs" means no answer in 2.5 to 3 seconds. This is the mistake I came closest to making, since
   "call the host where you need it" is what the other models teach. The kernel could refuse it with one check for `Step`.
 - **Read-only code can write.** `view` stops `state.set`, not the public `Store.set`.
