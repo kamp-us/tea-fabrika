@@ -49,7 +49,8 @@ it.effect.prop(
       yield* s.see("? <tab> @tracker restart   any member may   waiting 12m");
       yield* s.see("restart tracker once?");
       expect(s.text()).toMatch(/\d\d:\d\d {2}tracker {2}\? {2}any member: restart tracker once\?/u);
-      expect(s.text().replaceAll(/\s+/gu, " ")).toContain(
+      // The row goes on under its bar when it is wider than the window.
+      expect(s.text().replaceAll(/\s+(?:│\s+)?/gu, " ")).toContain(
         `any member: restart tracker once? tea-fabrika · id ${f.actual.id} · failed pid ${failed}`,
       );
       f.state.broken = false;

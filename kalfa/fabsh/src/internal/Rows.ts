@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { CliOutput } from "effect/cli";
 
+import type { Drawn } from "./Lines.ts";
 import { afterResult } from "./result.ts";
 
 const name = Schema.NonEmptyString;
@@ -54,6 +55,9 @@ export const safe = (text: string) =>
     /[\p{Cc}\p{Bidi_Control}\u2028\u2029]/gu,
     (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"),
   );
+/** The same for a text that may take several lines: its line breaks stay. */
+export const lined = (text: string) =>
+  text.replaceAll("\r\n", "\n").split("\n").map(safe).join("\n");
 /** A step's line, in the parts that join up to it: whose it is when a nested step speaks, its result, and the rest. */
 export const stepLine = ({ step, result, text }: typeof Row.cases.step.Type) => [
   step ? step + ": " : "",
@@ -80,7 +84,7 @@ export function format(color: boolean) {
     family.actors.set(id, shade);
     return style(safe(name), family.colors[shade]);
   }
-  const render = (row: Printed) => {
+  const render = (row: Printed): Drawn => {
     const names = "senders" in row ? row.senders.map(actor).join(" + ") : "to you";
     const padding = " ".repeat(Math.max(2, 9 - CliOutput.displayWidth(names)));
     const sign = Row.matchOrElse(
@@ -93,13 +97,20 @@ export function format(color: boolean) {
       },
       () => "·",
     );
-    let text = safe(row.text);
+    let text = lined(row.text);
     if (Row.guards.step(row)) {
-      const [front, result, rest] = stepLine(row).map(safe);
+      const [front, result, rest] = stepLine(row);
       const shade = result === "passed" ? done : stuck;
-      text = front + style(result!, color && result !== "running" ? shade : undefined) + rest;
+      text =
+        safe(front!) +
+        style(result!, color && result !== "running" ? shade : undefined) +
+        lined(rest!);
     }
-    return time.format(row.at) + "  " + names + padding + sign + "  " + text;
+    return {
+      head: time.format(row.at) + "  " + names + padding + sign + "  ",
+      // A break at the very end says nothing.
+      text: text.replace(/\n$/u, ""),
+    };
   };
   return { render, actor };
 }

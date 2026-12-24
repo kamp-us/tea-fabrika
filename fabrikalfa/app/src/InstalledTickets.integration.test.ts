@@ -106,8 +106,10 @@ const requests = async (tab: Tab) => {
   const before = tab.count(back);
   tab.press("\x1b");
   await tab.see(back, before + 1);
-  // Without what frames the item: the heading and the keys.
-  return items.map((lines) => lines.slice(1, -1));
+  // Without what frames the item: the heading, the keys, and the bar in front of each line.
+  return items.map((lines) =>
+    lines.slice(1, -1).map((line) => line.replace(/^(?:\p{Cc}\[\?7l)? {2}│ {2}/u, "")),
+  );
 };
 /** What a line came to, where its person reads it. */
 const answerTo = (items: readonly (readonly string[])[], line: string) => {
