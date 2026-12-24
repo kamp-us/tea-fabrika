@@ -48,4 +48,12 @@ brief as today
 A person types the path and a name for the change for now. The same change told twice is a repeat. Another change to the
 same path is told again.
 
+When `brief` listens to the old notes and you move to the changed ones, connect the new job, then take the old connection
+out. Otherwise a late answer of the old job puts its shorter list back for a while. The line needs its fields too:
+
+```text
+@better: found -> @today.heard { text: text, notes: notes }
+disconnect @mine: found -> @today.heard { text: text, notes: notes }
+```
+
 `watch` does not start yet. It asks its project for the changed files of one folder, and no project supplies that.
