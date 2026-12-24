@@ -54,6 +54,9 @@ it("two live copies of one process on one file: every save lands once", async ()
 
 // `KERNEL=fixed` passes this one.
 (process.env["KERNEL"] === "fixed" || process.env["SHOW"] === "1" ? it : it.fails)("two live copies of a connected pair: every event is heard once", async () => {
-  const { heard } = await two();
-  expect([...heard].sort()).toEqual([...each("a"), ...each("b")].sort());
+  // The loss is a race: about 5 runs in 6 lose an event. Four worlds at once make it all but sure to show.
+  const worlds = await Promise.all([two(), two(), two(), two()]);
+  const want = [...each("a"), ...each("b")];
+  expect(worlds.map(({ heard }) => want.filter((text) => !heard.includes(text)))).toEqual([[], [], [], []]);
+  for (const { heard } of worlds) expect(heard.length).toBe(120);
 }, 60_000);
