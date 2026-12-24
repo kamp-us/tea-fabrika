@@ -84,4 +84,9 @@ on their own. Smaller ones are said to be noise.
 
 ## Changes since this was committed
 
-None yet.
+1. After the pilot (s001 to s004): the first attempt is the first copy whose `programs/` or `wiring.ts` differ from the
+   unchanged program, not simply the first copy. One subject ran `./check` on the untouched folder to see it work.
+   The pilot's trials are kept, and graded under the new rule.
+2. After the pilot, before any other trial: a rule for tasks that turn out too easy. If more than 85% of the end states
+   of round 1 (45 trials) are right, the tasks do not separate the models well enough. Round 2 then runs as planned, and
+   round 3 is replaced by harder tasks, written before looking at which model did well.
