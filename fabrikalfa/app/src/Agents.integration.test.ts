@@ -309,7 +309,7 @@ it.live(
               expect(yield* ended).toBe("ended");
               return expect(yield* runner.whereis(at.name)).toEqual(Option.none());
             }
-            const { heard, until } = yield* agentsProcess(folder);
+            const { heard } = yield* agentsProcess(folder);
             const live = yield* runner
               .whereis(at.name)
               .pipe(
