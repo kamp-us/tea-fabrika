@@ -9,13 +9,13 @@ import * as Supervisor from "../lib/Supervisor.ts"
 
 export class Bug extends Error {}
 
-/** Counts. `boom` is a bug in the first `faults.boom` lives of a process. */
+/** Counts. `boom` is a bug in the first `faults.boom` lives of a process, and in the lives in `faults.lives`. */
 export const Worker = Program.make("worker", {
   inputs: { add: { n: Schema.Int }, boom: {}, done: {}, say: { to: Schema.String, words: Schema.Array(Schema.String) } },
   events: { added: { total: Schema.Int } }
 }).pipe(Life.acting)
 const total = State.make("total", { schema: Schema.Int, defaultValue: () => 0 })
-export const faults = { boom: Number.POSITIVE_INFINITY, watcher: true }
+export const faults = { boom: Number.POSITIVE_INFINITY, lives: [] as ReadonlyArray<number>, watcher: true }
 
 export const heard = State.make("heard", { schema: Schema.Array(Schema.String), defaultValue: () => [] })
 const hear = (what: string) => State.update(heard, (all) => [...all, what])
@@ -24,6 +24,7 @@ const hear = (what: string) => State.update(heard, (all) => [...all, what])
 export const Watcher = Program.make("watcher", {
   inputs: {
     hire: { name: Schema.String, link: Schema.Boolean },
+    hireAll: { names: Schema.Array(Schema.String) },
     watch: { name: Schema.String },
     unwatch: { ref: Schema.String },
     tie: { name: Schema.String },
@@ -32,6 +33,7 @@ export const Watcher = Program.make("watcher", {
     /** Everything about a new child in one step. */
     errand: { name: Schema.String },
     word: { text: Schema.String },
+    nap: { seconds: Schema.Int },
     done: {},
     boom: {},
     down: Monitor.Down
@@ -52,7 +54,8 @@ export const WorkerLayer = Worker.toLayer(Effect.gen(function*() {
     yield* State.update(total, (n) => n + 1000)
     const me = yield* Life.Directory.use((directory) =>
       Effect.flatMap(State.CurrentProcess, ({ id }) => directory.find({ key: id })))
-    if (Number(Option.getOrThrow(me).pid.split(".").at(-1)) <= faults.boom) return yield* Effect.die(new Bug("a secret"))
+    const life = Number(Option.getOrThrow(me).pid.split(".").at(-1))
+    if (life <= faults.boom || faults.lives.includes(life)) return yield* Effect.die(new Bug("a secret"))
   }),
   done: () => Life.finish,
   say: ({ to, words }) =>
@@ -61,7 +64,8 @@ export const WorkerLayer = Worker.toLayer(Effect.gen(function*() {
 }))
 
 export const WatcherLayer = Watcher.toLayer({
-  hire: ({ link, name }) => Life.start(Worker, { name, link }),
+  hire: ({ link, name }) => Effect.asVoid(Life.start(Worker, { name, link })),
+  hireAll: ({ names }) => Effect.forEach(names, (name) => Life.start(Worker, { name }), { discard: true }),
   errand: Effect.fnUntraced(function*({ name }) {
     const child = yield* Life.start(Worker, { name })
     yield* Monitor.monitor(Watcher, "down", name)
@@ -77,6 +81,7 @@ export const WatcherLayer = Watcher.toLayer({
   untie: ({ pid }) => Link.unlink(pid),
   dismiss: ({ name }) => Life.stop(name),
   word: ({ text }) => hear(text),
+  nap: ({ seconds }) => Effect.sleep(seconds * 1000),
   done: () => Life.finish,
   boom: () => faults.watcher ? Effect.die(new Bug("watcher")) : Effect.void,
   down: ({ pid, process, reason }) =>

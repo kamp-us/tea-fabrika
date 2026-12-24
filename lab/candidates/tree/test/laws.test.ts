@@ -34,7 +34,7 @@ type Tools = {
   readonly heard: (key: string) => ReadonlyArray<string>
   readonly live: (name: string) => Effect.Effect<string | undefined>
 }
-const on = <A, E>(disk: Disk, f: (tools: Tools) => Effect.Effect<A, E, Scope.Scope>, spent: "child" | "all" = "child") =>
+const on = <A, E>(disk: Disk, f: (tools: Tools) => Effect.Effect<A, E, Scope.Scope>, spent: "child" | "all" = "child", landed?: Parameters<typeof makeHost>[2]) =>
   Effect.gen(function*() {
     const tree = yield* Tree.make({ programs })
     yield* settle
@@ -54,13 +54,14 @@ const on = <A, E>(disk: Disk, f: (tools: Tools) => Effect.Effect<A, E, Scope.Sco
     })
   }).pipe(
     Effect.scoped,
-    Effect.provide(layerWith(spent).pipe(Layer.provideMerge(makeHost(disk).journal)) as Layer.Layer<any, never, never>, { local: true })
+    Effect.provide(layerWith(spent).pipe(Layer.provideMerge(makeHost(disk, undefined, landed).journal)) as Layer.Layer<any, never, never>, { local: true })
   ) as Effect.Effect<A, E | Journal.JournalError | Journal.TakenOver>
 
 const law = (title: string, boom: number, f: (tools: Tools) => Effect.Effect<unknown, unknown, Scope.Scope>, spent?: "child" | "all") =>
   it(title, () => {
     faults.boom = boom
     faults.watcher = true
+    faults.lives = []
     started.length = 0
     return run(on(new Disk(), f, spent))
   })
@@ -242,6 +243,8 @@ describe("links, monitors and signals (G5b)", () => {
       yield* tree.stop("w")
       yield* settle
       expect([heard("e#2").at(-1), heard("f#3")]).toEqual(["down w w#1.1 shutdown", []])
+      // Nothing of a monitor that fired or was stopped is left behind.
+      expect(Object.entries(disk.states("table")).filter(([key, value]) => key.startsWith("monitor") && value !== undefined)).toEqual([])
     }))
   law("G5b.20 a new process under a watcher's name has none of its monitors", 0, ({ heard, live, post, start, tree }) =>
     Effect.gen(function*() {
@@ -292,6 +295,19 @@ describe("supervisors (G5c)", () => {
       expect(yield* live("a")).toBe("a#2.4")
       expect(disk.states("a#2").total).toBe(1000)
     }))
+  law("G5c.6 the count starts from zero once a life handled a message", 0, ({ live, post, start, tree }) =>
+    Effect.gen(function*() {
+      yield* start(Boss, "boss")
+      for (let round = 0; round < 2; round++) {
+        faults.lives = [[1, 2], [3, 4]][round]!
+        yield* post(Worker, "a", "boom")
+        yield* Effect.andThen(TestClock.adjust("10 seconds"), settle)
+        yield* Effect.andThen(TestClock.adjust("10 seconds"), settle)
+        // Life 3 got past it, so its own death is a first one: the policy allows two.
+        expect(yield* tree.send(Worker, "a", "add", { n: 1 })).toHaveLength(1)
+      }
+      expect(yield* live("a")).toBe("a#2.5")
+    }))
   law("G5c.4 a stop and a normal end never restart", 0, ({ live, post, start, tree }) =>
     Effect.gen(function*() {
       yield* start(Boss, "boss")
@@ -315,6 +331,43 @@ describe("supervisors (G5c)", () => {
 })
 
 describe("the host comes and goes", () => {
+  it("G5b.13 what a dead process said still arrives after a stop of the host, before the news of its end", () => {
+    faults.boom = 0
+    const disk = new Disk()
+    return run(Effect.gen(function*() {
+      yield* on(disk, ({ heard, live, post, start }) => Effect.gen(function*() {
+        yield* start(Watcher, "e")
+        yield* start(Worker, "w")
+        yield* post(Watcher, "e", "watch", { name: "w" })
+        yield* post(Watcher, "e", "nap", { seconds: 1000 })
+        yield* post(Worker, "w", "say", { to: "e", words: ["one", "two"] })
+        yield* post(Worker, "w", "done")
+        expect([yield* live("w"), heard("e#1")]).toEqual([undefined, []])
+      }))
+      yield* on(disk, ({ heard, tree }) => Effect.gen(function*() {
+        expect(heard("e#1")).toEqual(["one", "two", "down w w#2.1 normal"])
+        // Once its letters arrived it is forgotten.
+        expect((yield* tree.ps).map(({ key }) => key)).toEqual(["e#1"])
+      }))
+    }))
+  })
+  it("G5b.13 a kill that lands while a step is being saved: the step is kept, and all it asked for is done before its end", () => {
+    const disk = new Disk()
+    let tree: Tree.Tree | undefined
+    const names = ["v", "w", "x", "y", "z"]
+    return run(on(disk, (tools) => Effect.gen(function*() {
+      yield* tools.start(Watcher, "e")
+      tree = tools.tree
+      yield* tools.post(Watcher, "e", "hireAll", { names })
+      for (let i = 0; i < 20; i++) yield* settle
+      expect(yield* Effect.forEach([...names, "e"], tools.live)).toEqual(["v#2.1", "w#3.1", "x#4.1", "y#5.1", "z#6.1", undefined])
+      const table = disk.lines("table")
+      const end = table.findIndex(({ id }) => id === "e#1.1/exited")
+      expect(table.slice(end).some(({ id }) => /^e#1\/\d+$/.test(id ?? ""))).toBe(false)
+    }), "child", (process, line) =>
+      process === "e#1" && line.includes("asked") ? Effect.andThen(tree!.signal("e#1.1", "kill"), settle)
+        : process === "table" ? Effect.repeat(Effect.yieldNow, { times: 10 }) : Effect.void))
+  })
   it("G5a.26 the hole in today's product: a monitor made before a hard stop of the host still fires, once", () => {
     faults.boom = always
     const disk = new Disk()

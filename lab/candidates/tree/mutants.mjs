@@ -45,7 +45,7 @@ const run = ([title, file, from, to], i) =>
     writeFileSync(join(at, file), next)
     const report = join(tmpdir(), `${name}.json`)
     rmSync(report, { force: true })
-    const child = spawn("npx", ["vitest", "run", `candidates/${name}/test`, "--testTimeout", "15000", "--reporter", "json", "--outputFile", report], { cwd: lab, stdio: "ignore", detached: true })
+    const child = spawn("npx", ["vitest", "run", `candidates/${name}/test`, "--testTimeout", "10000", "--bail", "1", "--exclude", "**/conformance*", "--reporter", "json", "--outputFile", report], { cwd: lab, stdio: "ignore", detached: true })
     const timer = setTimeout(() => process.kill(-child.pid, "SIGKILL"), 45_000)
     child.on("close", () => {
       clearTimeout(timer)
@@ -64,7 +64,7 @@ await Promise.all(Array.from({ length: 4 }, async () => {
   for (let job; (job = queue.shift());) {
     const [title, failed] = await run(...job)
     if (failed.length === 0 && !title.startsWith("(")) missed++
-    console.log(`| ${title} | ${failed.length === 0 ? "**nothing**" : failed.length} | ${(failed[0] ?? "").slice(0, 90)} |`)
+    console.log(`| ${title} | ${failed[0] ?? "**nothing**"} |`)
   }
 }))
 console.log(`${missed} not noticed`)

@@ -23,7 +23,8 @@ export class Disk {
 
 export interface Cut { readonly at: number; readonly after: boolean }
 
-export const makeHost = (disk: Disk, cut?: Cut) => {
+/** `landed` runs after a line is on the disk and before its writer hears of it, as a slow disk would. */
+export const makeHost = (disk: Disk, cut?: Cut, landed: (process: string, line: string) => Effect.Effect<void> = () => Effect.void) => {
   const died = Deferred.makeUnsafe<void>()
   let dead = false
   let count = 0
@@ -38,7 +39,7 @@ export const makeHost = (disk: Disk, cut?: Cut) => {
         const lines = disk.files.get(process) ?? []
         if (lines.length !== at) return Effect.fail(new Journal.TakenOver({ process }))
         if (!last || cut?.after) disk.files.set(process, [...lines, line])
-        if (!last) return Effect.void
+        if (!last) return landed(process, line)
         dead = true
         Deferred.doneUnsafe(died, Exit.void)
         return gone
