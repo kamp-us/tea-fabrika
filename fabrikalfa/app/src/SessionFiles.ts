@@ -194,7 +194,7 @@ export const sessionFiles = (append: Append) => {
      * What an agent of this role is told in this job, for as long as the job runs: the briefs of the build that its first step ran on, whatever
      * is built later. That step takes all three, and saves nothing when one of them cannot be used. The job is the outermost one, as in `pin`.
      */
-    const brief = Effect.fn("SessionFiles.brief")(function* (
+    const brief = Effect.fnUntraced(function* (
       job: typeof Process.Id.Type,
       role: Role,
       build: RoleBriefs,
@@ -244,7 +244,7 @@ export const sessionFiles = (append: Append) => {
         ),
       );
       return { version, text };
-    });
+    }, Effect.withTracerEnabled(false));
 
     /**
      * What a session was asked for with, at the commit it was last moved to, or nothing. Whoever fills its home reads this, and never a
