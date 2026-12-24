@@ -9,7 +9,7 @@ import { nameOf } from "./Pause.test-support.ts";
 import type { Read } from "./Read.ts";
 import { setup as rooms } from "./RoomFlow.test-support.ts";
 import { shared } from "./RoomFlow.ts";
-import { id, read, wrap } from "./Send.test-support.ts";
+import { counted, id, read, wrap } from "./Send.test-support.ts";
 import { commands } from "./Send.ts";
 import { answer, asker, type Chain, rig, until } from "./SendExport.test-support.ts";
 import { sentence } from "./SendResult.ts";
@@ -55,41 +55,6 @@ const looks = Effect.fnUntraced(function* (f: Rig, source: Store, chain: Chain =
   const told = reader.run(Effect.flatMap(reader.posts.open(f.path), p.notices));
   return { ...reader, told, each, p };
 });
-
-/** Counts the rows each transaction takes from the Ledger, and how often it asks how far a stream goes. It hands on all the Ledger gives. */
-const counted = (ledger: Store) => {
-  const cost = { rows: 0, heads: 0, reads: new Map<string, number>() };
-  return {
-    cost,
-    ledger: Ledger.of({
-      ...ledger,
-      transaction: (step) =>
-        ledger.transaction((tx, ...rest) =>
-          step(
-            {
-              ...tx,
-              read: (...args) => {
-                const page = tx.read(...args);
-                cost.reads.set(args[0], (cost.reads.get(args[0]) ?? 0) + 1);
-                cost.rows += page.entries.length;
-                return page;
-              },
-              get: (...args) => {
-                const row = tx.get(...args);
-                cost.rows += Option.isSome(row) ? 1 : 0;
-                return row;
-              },
-              head: (stream) => {
-                cost.heads++;
-                return tx.head(stream);
-              },
-            },
-            ...rest,
-          ),
-        ),
-    }),
-  };
-};
 
 const settle = <A, E, R>(look: Effect.Effect<A, E, R>) =>
   Effect.map(Effect.exit(look), (exit) => (Exit.isSuccess(exit) ? exit.value : "failed"));

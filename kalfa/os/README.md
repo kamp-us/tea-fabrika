@@ -136,7 +136,7 @@ The project needs a kalfa that has agents, and its saved setup from [Start a pro
 summon agent --harness claude_code --model <model> --effort high as scout
 ```
 
-`--effort` may be left out. The answer has four lines: where the agent runs, who pays, that its model and effort are not checked yet, and the command that opens its room. The same line again gives the same answer and starts nothing new. An agent takes no turns yet.
+`--harness` takes a name from `[agents.harnesses]` in the project's file ([Run the agents](#run-the-agents)). A project without that table has no agents: a summon says so, and you can still stop one from before. `--effort` may be left out. The answer has four lines: where the agent runs, who pays, that its model and effort are not checked yet, and the command that opens its room. The same line again gives the same answer and starts nothing new. An agent takes no turns yet.
 
 | What you type                                              | What happens                                                                          |
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------------- |
@@ -383,10 +383,10 @@ An app adds such a process in the third argument of `runCommand`, and such a can
 
 The project's agents run in a process of their own too, the agents process. Each agent session gets an Apple container for itself. The process goes on while the project is down.
 
-**The project does not hand over any prompt yet** ([4422](https://github.com/kamp-us/tea-fabrika/issues/4422)). Until it does, this process starts and waits, and no agent runs.
+**Nobody can ask an agent yet.** A project whose file names harnesses is ready to hand its agents' prompts to this process and to take the answers back. No program and no line in a room asks for a turn until a mention does ([4191](https://github.com/kamp-us/tea-fabrika/issues/4191)). Until then this process starts and waits, and no agent runs.
 
 1. Build the image on the project computer and take its digest, as [the image for Claude Code](../agents/claude/README.md#build-it) says.
-2. Add these rows to `kalfa.toml`, with the name and the digest of your image. Each row of `[agents.harnesses]` is a program an agent may run as: its name, and its command inside the image. The version is in the path, so change both rows together. A process that finds no program at that path starts, and only the agent's own turn fails.
+2. Add these rows to `kalfa.toml`, with the name and the digest of your image. Each row of `[agents.harnesses]` is a program an agent may run as: its name, with no space, and its command inside the image. The version is in the path, so change both rows together. A process that finds no program at that path starts, and only the agent's own turn fails.
 
    ```toml
    [agents]
@@ -409,7 +409,7 @@ A second agents process for the same project is refused. So is a file that lacks
 
 Type `stop` to stop it. A turn that runs is cut, and its container stops. The session's files stay on this computer for the next start.
 
-The process reads its rows only when it starts. After a change to `kalfa.toml`, stop it with the others, run `kalfa project configure`, and start it again.
+The process and the project read their rows only when they start. After a change to `kalfa.toml`, stop it with the others, run `kalfa project configure`, and start it again.
 
 Every agent is started by its command alone, and speaks the Agent Client Protocol over its standard input and output. The process gives it no login yet.
 

@@ -22,7 +22,7 @@ export const resources = (to: To, scope?: TargetScope) => [
 
 // Only a broken stream needs the search. Its complete prefix can prove a
 // refusal but can never establish that use lasted until the present.
-function prefix(tx: Transaction, stream: string) {
+function prefix(tx: Pick<Transaction, "read" | "head">, stream: string) {
   const complete = rows(tx, stream);
   if (Result.isSuccess(complete)) return { entries: complete.success, through: Infinity };
   let entries: Entry[] = [];
@@ -39,7 +39,7 @@ function prefix(tx: Transaction, stream: string) {
 // Membership and grant evidence can fail independently. A proved loss on either
 // side still ends the send when the other history cannot be read.
 export function membership(
-  tx: Transaction,
+  tx: Pick<Transaction, "read" | "head">,
   { senders, project }: Pick<PostAttempt, "senders" | "project">,
   position: number,
   scope?: TargetScope,
@@ -67,7 +67,7 @@ export function membership(
   return now && members.through === Infinity ? "allowed" : "waiting";
 }
 export function continuity(
-  tx: Transaction,
+  tx: Pick<Transaction, "read" | "head">,
   request: Pick<PostAttempt, "senders" | "project" | "room">,
   position: number,
   to: To,
