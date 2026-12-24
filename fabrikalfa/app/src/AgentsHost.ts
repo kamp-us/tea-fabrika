@@ -6,7 +6,7 @@ import { NoSession } from "@kalfa/agents";
 import { AgentsUnavailable } from "@kalfa/agents/ledger";
 import * as Mac from "@kalfa/agents/mac";
 import * as Agent from "@kalfa/agents/program";
-import type { Refused } from "@kalfa/container";
+import { Refused } from "@kalfa/container";
 import { Membership, type ProjectId } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
 import { Ledger, RemoteLedger, type Transaction, Unreachable } from "@kalfa/ledger";
@@ -19,6 +19,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import {
   type Cause,
   Context,
+  Duration,
   Effect,
   Fiber,
   Layer,
@@ -27,6 +28,7 @@ import {
   Result,
   Schedule,
   Schema,
+  Stream,
 } from "effect";
 import * as Digest from "effect/crypto/Digest";
 import { Socket, SocketServer } from "effect/socket";
@@ -39,21 +41,14 @@ import type { Home } from "./SessionFill.ts";
 
 const later = (what: string) =>
   new AgentsUnavailable({ reason: new Unreachable({ cause: Redacted.make(what) }) });
-/** The most bytes that one program in a home reads or prints. */
+/**
+ * The most bytes that one program in a home reads or prints. Twice as much would take both processes over 2 GB for a moment. More is
+ * refused, for no later try would fit.
+ */
 export const MOST = 64 * 1024 * 1024;
 /** Nobody could read it, so nobody knows. That is never a no. */
 const unread = Effect.mapError(() => later("the project's rows"));
 
-/** The laws are red for these. */
-const unbuilt: {
-  readonly origin: (
-    reference: string,
-  ) => Effect.Effect<Agent.Origin, NoSession | AgentsUnavailable>;
-  readonly home: (origin: Agent.Origin) => Effect.Effect<Home<Refused | NoSession>, NoSession>;
-} = {
-  origin: () => Effect.die("not built yet"),
-  home: () => Effect.die("not built yet"),
-};
 type Side = Effect.Success<ReturnType<typeof Mac.projectSide>>;
 type MayUse = Parameters<typeof Mac.projectSide>[0]["mayUse"];
 
@@ -190,6 +185,9 @@ export const agentsHost = Effect.fnUntraced(function* (
       while: ({ _tag }) => _tag === "AgentsUnavailable",
       schedule: Schedule.spaced("250 millis"),
     });
+  /** The same for whoever has no word for "ask again": there is none left. */
+  const outlast = <A>(call: Effect.Effect<A, NoSession | AgentsUnavailable>) =>
+    Effect.catchTag(reach(call), "AgentsUnavailable", Effect.die);
   /** Ends once this agent is told to end. Its step would use up all the time it has for that, waiting for nobody. */
   const ending = Effect.fnUntraced(
     function* ({ agent }: Pick<Agent.TurnOperation, "agent">) {
@@ -232,10 +230,50 @@ export const agentsHost = Effect.fnUntraced(function* (
       yield* unread(on(files.prompt({ reference, ...origin })));
       return { reference };
     }, Effect.withTracerEnabled(false)),
-    ...unbuilt,
+    /** Whose session a prompt is for, by the project's own row. */
+    origin: Effect.fnUntraced(function* (reference: string) {
+      const { start, work, caller } = yield* promptOf(reference);
+      return { start, work, caller } satisfies Agent.Origin;
+    }, Effect.withTracerEnabled(false)),
+    // These three ask once: whoever asks looks again by itself.
     resume: (reference: string) => ask.resume({ reference }),
     outcome: (reference: string) => Effect.map(ask.outcome({ reference }), Option.getOrUndefined),
     said: (reference: string) => Effect.map(ask.said({ reference }), Option.getOrUndefined),
+    /**
+     * Where a session works. It waits while the agents process is away, and so does each program there: a fill that failed for that would
+     * cost the session. So a program can run again after one that was cut, and has to be made for that.
+     */
+    home: Effect.fnUntraced(function* (
+      origin: Agent.Origin,
+    ): Effect.fn.Return<Home<Refused | NoSession>, NoSession> {
+      const { folder, scratch } = yield* outlast(ask.home(origin));
+      return {
+        folder,
+        scratch,
+        read: Effect.fnUntraced(function* (command, { bytes, time }, stdin) {
+          const given = stdin ? yield* Stream.mkUint8Array(stdin) : null;
+          if (given && given.length > MOST)
+            return yield* new Refused({
+              reason: "failed",
+              detail: "too many bytes for one program",
+            });
+          const answer = yield* outlast(
+            ask.read({
+              origin,
+              command,
+              limit: {
+                bytes: Math.min(bytes, MOST),
+                milliseconds: Math.ceil(Duration.toMillis(time)),
+              },
+              stdin: given,
+            }),
+          );
+          if (answer._tag === "printed") return answer.bytes;
+          const detail = "the agents process keeps what it saw";
+          return yield* new Refused({ reason: answer.reason, detail });
+        }, Effect.withTracerEnabled(false)),
+      };
+    }, Effect.withTracerEnabled(false)),
   };
 });
 const answered = Schema.toCodecJson(Schema.TaggedStruct("ended", { data: Agent.Prompt.answer }));

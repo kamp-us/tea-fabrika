@@ -27,7 +27,26 @@ import { AgentsCalls, ProjectCalls, version } from "./AgentsCalls.ts";
 const header = "kalfa-build";
 /** Prompts, people, rooms and jobs cross here, and none of them belongs in a trace. */
 const hidden = Effect.withTracerEnabled(false);
-const lines = RpcSerialization.layerNdJsonRpc();
+const usual = RpcSerialization.ndJsonRpc({ maxBufferSize: "unbounded" });
+/** Effect looks through all it has of a line at each part that comes, so a long one would take minutes. Here it gets each line whole. */
+const lines = Layer.succeed(RpcSerialization.RpcSerialization)({
+  ...usual,
+  makeUnsafe: (options) => {
+    const parser = usual.makeUnsafe(options);
+    let parts: Uint8Array[] = [];
+    return {
+      ...parser,
+      decode: (data) => {
+        const part = typeof data === "string" ? Buffer.from(data) : data;
+        parts.push(part);
+        if (!part.includes(10)) return [];
+        const whole = Buffer.concat(parts);
+        parts = [];
+        return parser.decode(whole);
+      },
+    };
+  },
+});
 
 type Named<R> = Exclude<R, { readonly _tag: "build" }>;
 /**
@@ -176,7 +195,9 @@ const connect = Effect.fnUntraced(function* <R extends Rpc.Any>(
     Effect.forkScoped,
   );
   const ask = (name: string) => (input: unknown) => {
-    const call = name + JSON.stringify(input);
+    // By how many bytes it has, and not by each: as text those can be more than one string holds.
+    const call =
+      name + JSON.stringify(input, (_, part) => (part instanceof Uint8Array ? part.length : part));
     return Effect.flatMap(Clock.currentTimeMillis, (began) =>
       // It throws at once for an input that cannot be sent.
       Effect.suspend(() => send(name, input)).pipe(

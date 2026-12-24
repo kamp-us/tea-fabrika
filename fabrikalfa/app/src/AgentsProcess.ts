@@ -10,10 +10,11 @@ import { Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { dial, listen } from "@kalfa/os/socket";
 import { Program } from "@kalfa/program";
-import { type Cause, type Duration, Effect, Schema } from "effect";
+import { Cause, Duration, Effect, Option, Schema, Stream } from "effect";
 import { Socket, SocketServer } from "effect/socket";
 
 import { sockets } from "./AgentsCalls.ts";
+import { resuming } from "./AgentsResume.ts";
 import { askProject, serveAgents } from "./AgentsSocket.ts";
 
 /** What this process knows that nobody else may: every prompt, every answer and which harness ran. */
@@ -83,7 +84,7 @@ export const agentsProcess = Effect.fnUntraced(function* (
   const project = yield* askProject(other, away, stuck).pipe(
     Effect.provideServiceEffect(Socket.Socket, dial(folder, sockets.project)),
   );
-  const { provider, issue, takeUp, stopOver } = yield* Mac.makeApart(
+  const agents = yield* Mac.makeApart(
     book,
     {
       lookup: project.lookup,
@@ -108,19 +109,42 @@ export const agentsProcess = Effect.fnUntraced(function* (
     { ...local, fill: fill({ of: ({ start, work }) => project.files({ start, work }) }) },
     project,
   );
+  const { provider, issue, takeUp, stopOver } = agents;
   // Before anybody can ask. A request that came first would go through the whole book without it, and then a prompt that waits for
   // its session to be opened again is refused for good. It reads this book alone, and asks the project beside.
   yield* takeUp;
+  /** One program in an agent's home. It ends when whoever asked for it goes away. */
+  const read = Effect.fnUntraced(
+    function* ({
+      origin,
+      command,
+      limit: { bytes, milliseconds },
+      stdin,
+    }: Parameters<Parameters<typeof serveAgents>[0]["read"]>[0]) {
+      const home = yield* agents.home(origin);
+      const limit = { bytes, time: Duration.millis(milliseconds) };
+      const printed = yield* home.read(command, limit, stdin ? Stream.make(stdin) : undefined);
+      return { _tag: "printed", bytes: printed } as const;
+    },
+    Effect.catchTag("ContainerRefused", (refused) =>
+      Effect.as(failure(Cause.fail(refused)), {
+        _tag: "refused",
+        reason: refused.reason,
+      } as const),
+    ),
+  );
+  const resume = resuming({ ...agents, summoned: project.summoned });
   yield* serveAgents(
     {
       call: provider.call,
       retire: ({ start, how }) => provider.retire(start, how),
       issue: ({ origin, request }) => issue(origin, request),
-      resume: () => Effect.fail("not built yet"),
-      home: () => Effect.fail("not built yet"),
-      read: () => Effect.fail("not built yet"),
-      outcome: () => Effect.fail("not built yet"),
-      said: () => Effect.fail("not built yet"),
+      resume: ({ reference }) => resume(reference),
+      home: (origin) =>
+        Effect.map(agents.home(origin), ({ folder, scratch }) => ({ folder, scratch })),
+      read,
+      outcome: ({ reference }) => Effect.map(agents.outcome(reference), Option.fromUndefinedOr),
+      said: ({ reference }) => Effect.map(agents.said(reference), Option.fromUndefinedOr),
     },
     failure,
   ).pipe(Effect.provideServiceEffect(SocketServer.SocketServer, listen(folder, sockets.agents)));
