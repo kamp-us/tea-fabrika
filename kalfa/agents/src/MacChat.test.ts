@@ -6,7 +6,7 @@ import { inspect } from "node:util";
 
 import { expect, it } from "@effect/vitest";
 import { type Guest, Refused, type Spec } from "@kalfa/container";
-import { type Cause, Deferred, Effect, Fiber, Redacted, Schema } from "effect";
+import { type Cause, Effect, Fiber, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import {
@@ -535,42 +535,6 @@ it.effect.prop(
   { arbitrary: { runs: 80 } },
 );
 
-// Plant: stop without the home's lock.
-it.effect.prop(
-  "P3 the stop waits until nobody else works in this home, and then finds nothing left to stop",
-  inputs,
-  (draw) =>
-    Effect.gen(function* () {
-      const f = yield* chat(draw);
-      const reference = yield* f.send();
-      yield* answered(f, reference);
-      select(f, newer);
-      const now = yield* f.life();
-      yield* now.moved;
-      const [inside, go] = [yield* Deferred.make<void>(), yield* Deferred.make<void>()];
-      f.parts.at = (moment) =>
-        moment === "after open"
-          ? Effect.andThen(Deferred.succeed(inside, undefined), Deferred.await(go))
-          : Effect.void;
-      const home = yield* now.host.home(f.origin);
-      const reading = yield* Effect.forkChild(said(home, "names"));
-      yield* Deferred.await(inside);
-      const again = yield* Effect.forkChild(Effect.exit(now.host.reopen(f.origin, reference)));
-      yield* rest;
-      yield* TestClock.adjust("5 seconds");
-      yield* rest;
-      expect(f.box.cli.commands).toEqual([]);
-      expect(f.refusals).toEqual([]);
-      yield* Deferred.succeed(go, undefined);
-      yield* Fiber.join(reading);
-      expect((yield* Fiber.join(again))._tag).toBe("Failure");
-      expect(f.refusals).toEqual([ASKER]);
-      expect(f.box.cli.commands).toEqual([OWN(f.job.home.name).list]);
-      expect(f.started).toHaveLength(1);
-    }).pipe(Effect.provide(services)),
-  runs,
-);
-
 // Plants: leave the line to a try that is quiet; say the milder no for a question that waited.
 it.effect.prop(
   "P3 a mention that waited says its no by the image too: which image, or that nobody saw the older program stop",
@@ -735,14 +699,50 @@ it.effect.prop(
   runs,
 );
 
-/** A chat whose answer never comes, so its turn is open when the process ends. */
-const cut = Effect.fnUntraced(function* (draw: Parameters<typeof chat>[0]) {
+/** A chat with one turn. Where it stays open, its answer never comes before the process ends. */
+const cut = Effect.fnUntraced(function* (
+  draw: Parameters<typeof chat>[0],
+  turn: "open" | "answered" = "open",
+) {
   const f = yield* chat(draw);
-  f.answers.prompt = () => {};
+  if (turn === "open") f.answers.prompt = () => {};
   const reference = yield* f.send();
-  yield* reach("the prompt on the wire", () => f.job.wires.length > 0);
+  if (turn === "open") yield* reach("the prompt on the wire", () => f.job.wires.length > 0);
+  else yield* answered(f, reference);
   return { ...f, reference };
 });
+
+// Plants: stop without the home's lock, before a no or at a look.
+it.effect.prop(
+  "P3 while a stop goes on, before a no or at a look, nothing else works in this home: a read waits for it",
+  { ...inputs, by: Schema.Literals(["a reopening", "a look"]) },
+  ({ by, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* cut(draw, by === "a look" ? "open" : "answered");
+      const { name } = f.job.home;
+      select(f, newer);
+      f.box.cli.slow = "5 seconds";
+      const now = yield* f.life();
+      if (by === "a reopening") {
+        yield* now.moved;
+        yield* Effect.forkChild(Effect.exit(now.host.reopen(f.origin, f.reference)));
+      }
+      yield* reach("the first list of a stop", () => f.box.cli.commands.length > 0);
+      const home = yield* now.host.home(f.origin);
+      const read = yield* Effect.forkChild(Effect.exit(said(home, "names")));
+      yield* rest;
+      yield* TestClock.adjust("2 seconds");
+      yield* rest;
+      const { list, stop } = OWN(name);
+      expect(f.box.cli.commands).toEqual([list]);
+      expect(read.pollUnsafe(), "the read waits for the stop").toBeUndefined();
+      yield* minute;
+      expect((yield* Fiber.join(read))._tag).toBe("Failure");
+      expect(f.box.cli.commands.slice(0, 3)).toEqual([list, stop, list]);
+      expect(f.box.running(name)).toBe(false);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
 
 // Plants: open for the look in any image; take a name that is not listed for a stop; leave the unseen stop unsaid; try it at every look.
 it.effect.prop(
