@@ -89,6 +89,16 @@ describe("a cut at every storage call changes nothing that anybody sees", () => 
     ], forever, (disk) =>
       expect(disk.states("eye#1").heard).toEqual(["down nobody - noproc", "one", "two", "three", "down w w#2.1 defect:Bug"])))
 
+  it("start, monitor and send in one step: the child gets its work and its end is heard", () =>
+    everywhere([
+      start(Watcher, "eye"),
+      send(Watcher, "eye", "errand", { name: "w" }, "1"),
+      send(Watcher, "eye", "errand", { name: "w" }, "2")
+    ], 0, (disk) => {
+      expect(disk.states("eye#1").heard).toEqual(["down w w#2.1 normal", "down w w#3.1 normal"])
+      expect([disk.states("w#2").total, disk.states("w#3").total]).toEqual([7, 7])
+    }))
+
   it("link: a defect ends the linked life with the same reason, and one that lists `exit` hears of it and lives", () =>
     everywhere([
       start(Watcher, "eye"),

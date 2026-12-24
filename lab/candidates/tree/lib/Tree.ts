@@ -203,7 +203,7 @@ export const make = <const Programs extends ReadonlyArray<Program.Any>>(options:
       if (event._tag === "asked") {
         const id = `${box.key}/${index}`
         const request = event.request as Life.Request
-        if (request._tag === "send") post(request.to, { input: request.input, payload: request.payload, id, encoded: true }, box)
+        if (request._tag === "send" && "key" in request.to) post(request.to.key, { input: request.input, payload: request.payload, id, encoded: true }, box)
         else yield* report("asked", { from: box.key, request }, id)
       }
       box.forwarded = index + 1
@@ -255,6 +255,8 @@ export const make = <const Programs extends ReadonlyArray<Program.Any>>(options:
           if (letter === enough) return { _tag: "shutdown" } as Life.Reason
           yield* deliver(process, letter)
           box.head = undefined
+          // What this step asked for comes before the next message: it may have asked for its own end.
+          yield* forward(box, (yield* process.saved).events)
         }
         return { _tag: "normal" } as Life.Reason
       }))

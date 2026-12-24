@@ -15,7 +15,7 @@ export const Worker = Program.make("worker", {
   events: { added: { total: Schema.Int } }
 }).pipe(Life.acting)
 const total = State.make("total", { schema: Schema.Int, defaultValue: () => 0 })
-export const faults = { boom: Number.POSITIVE_INFINITY }
+export const faults = { boom: Number.POSITIVE_INFINITY, watcher: true }
 
 export const heard = State.make("heard", { schema: Schema.Array(Schema.String), defaultValue: () => [] })
 const hear = (what: string) => State.update(heard, (all) => [...all, what])
@@ -27,7 +27,10 @@ export const Watcher = Program.make("watcher", {
     watch: { name: Schema.String },
     unwatch: { ref: Schema.String },
     tie: { name: Schema.String },
+    untie: { pid: Schema.String },
     dismiss: { name: Schema.String },
+    /** Everything about a new child in one step. */
+    errand: { name: Schema.String },
     word: { text: Schema.String },
     done: {},
     boom: {},
@@ -36,7 +39,12 @@ export const Watcher = Program.make("watcher", {
 }).pipe(Life.acting)
 export const refs = State.make("refs", { schema: Schema.Array(Schema.String), defaultValue: () => [] })
 
-export const WorkerLayer = Worker.toLayer({
+/** The key of each life of a worker, as it starts. */
+export const started: Array<string> = []
+
+export const WorkerLayer = Worker.toLayer(Effect.gen(function*() {
+  started.push((yield* State.CurrentProcess).id)
+  return Worker.of({
   add: Effect.fnUntraced(function*({ n }) {
     yield* Worker.emit("added", { total: yield* State.updateAndGet(total, (now) => now + n) })
   }),
@@ -49,20 +57,28 @@ export const WorkerLayer = Worker.toLayer({
   done: () => Life.finish,
   say: ({ to, words }) =>
     Effect.orDie(Effect.forEach(words, (text) => Life.send(Watcher, to, "word", { text }), { discard: true }))
-})
+  })
+}))
 
 export const WatcherLayer = Watcher.toLayer({
   hire: ({ link, name }) => Life.start(Worker, { name, link }),
+  errand: Effect.fnUntraced(function*({ name }) {
+    const child = yield* Life.start(Worker, { name })
+    yield* Monitor.monitor(Watcher, "down", name)
+    yield* Effect.orDie(Life.send(Worker, child, "add", { n: 7 }))
+    yield* Effect.orDie(Life.send(Worker, child, "done", {}))
+  }),
   watch: Effect.fnUntraced(function*({ name }) {
     const ref = yield* Monitor.monitor(Watcher, "down", name)
     yield* State.update(refs, (all) => [...all, ref])
   }),
   unwatch: ({ ref }) => Monitor.demonitor(ref),
   tie: ({ name }) => Effect.asVoid(Link.link(name)),
+  untie: ({ pid }) => Link.unlink(pid),
   dismiss: ({ name }) => Life.stop(name),
   word: ({ text }) => hear(text),
   done: () => Life.finish,
-  boom: () => Effect.die(new Bug("watcher")),
+  boom: () => faults.watcher ? Effect.die(new Bug("watcher")) : Effect.void,
   down: ({ pid, process, reason }) =>
     hear(`down ${process} ${pid ?? "-"} ${reason._tag}${reason._tag === "defect" ? `:${reason.class}` : ""}`)
 })
@@ -82,5 +98,20 @@ export const TickerLayer = Ticker.toLayer(Effect.gen(function*() {
   yield* Every.make("tick", "1 second", Step.run(Ticker.emit("ticked", {})))
   return Ticker.of({ done: () => Life.finish, hang: () => Effect.never })
 }))
+
+/** Takes its time, and refuses. */
+export const Slow = Program.make("slow", {
+  inputs: { work: { seconds: Schema.Int }, refuse: {} },
+  error: Schema.Literal("no")
+}).pipe(Life.acting)
+const worked = State.make("worked", { schema: Schema.Int, defaultValue: () => 0 })
+export const SlowLayer = Slow.toLayer({
+  work: ({ seconds }) => Effect.andThen(Effect.sleep(seconds * 1000), State.update(worked, (n) => n + seconds)),
+  refuse: () => Effect.fail("no" as const)
+})
+
+/** Dies before it is ready. */
+export const Crash = Program.make("crash", { inputs: {} }).pipe(Life.acting)
+export const CrashLayer = Crash.toLayer(Effect.die(new Bug("never ready")) as Effect.Effect<{}>)
 
 export const Boss = Supervisor.make("boss")

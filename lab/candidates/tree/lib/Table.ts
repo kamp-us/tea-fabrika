@@ -110,6 +110,10 @@ const byPid = (pid: string) =>
   Effect.map(State.get(entry(pid.slice(0, pid.lastIndexOf(".")))), (found) =>
     found !== null && pidOf(found) === pid && (found.status === "live" || found.status === "starting") ? found : undefined)
 
+/** The life under a name that a caller could not see at its call. */
+const starting = (found: Entry | undefined) =>
+  found === undefined || found.status === "down" ? undefined : pidOf(found)
+
 const save = (next: Entry) => State.set(entry(next.key), next)
 
 const tell = (to: string, input: string, payload: unknown) =>
@@ -156,7 +160,8 @@ export const TableLayer: Layer.Layer<Program.Implementation<"table">, never, Ins
     })
 
     const asked = Effect.fnUntraced(function*({ from, request }: { from: string; request: Life.Request }) {
-      const child = "name" in request ? Option.getOrUndefined(yield* find({ name: request.name })) : undefined
+      const name = request._tag === "send" && "name" in request.to ? request.to.name : "name" in request ? request.name : undefined
+      const child = name !== undefined ? Option.getOrUndefined(yield* find({ name })) : undefined
       const mine = child !== undefined && child.parent === from
       switch (request._tag) {
         case "start": {
@@ -191,7 +196,8 @@ export const TableLayer: Layer.Layer<Program.Implementation<"table">, never, Ins
           return yield* child.status === "down" ? bury(child) : halt(child, { _tag: "shutdown" }, false)
         case "monitor": {
           const watch = { ref: request.ref, input: request.input, watcher: from }
-          if (request.pid !== undefined && (yield* byPid(request.pid))) return yield* Monitor.add(request.pid, watch)
+          const pid = request.pid ?? starting(child)
+          if (pid !== undefined && (yield* byPid(pid))) return yield* Monitor.add(pid, watch)
           const end = yield* State.get(lastEnd(request.name))
           return yield* tellDown(watch, request.name, request.pid !== undefined && end?.pid === request.pid ? end : nobody)
         }
@@ -199,9 +205,11 @@ export const TableLayer: Layer.Layer<Program.Implementation<"table">, never, Ins
           return yield* Monitor.remove(from, request.ref)
         case "link": {
           if ((yield* byPid(request.self)) === undefined) return
-          if (yield* byPid(request.pid)) return yield* Link.tie(request.self, request.pid)
-          const end = yield* State.get(lastEnd(request.pid.slice(0, request.pid.lastIndexOf("#"))))
-          return yield* land(request.self, request.pid, end?.pid === request.pid ? end.reason : { _tag: "noproc" })
+          const pid = request.pid ?? starting(child)
+          if (pid === undefined) return
+          if (yield* byPid(pid)) return yield* Link.tie(request.self, pid)
+          const end = yield* State.get(lastEnd(request.name))
+          return yield* land(request.self, pid, end?.pid === pid ? end.reason : { _tag: "noproc" })
         }
         case "unlink":
           return yield* Link.untie(request.self, request.pid)
@@ -216,13 +224,13 @@ export const TableLayer: Layer.Layer<Program.Implementation<"table">, never, Ins
             reason: { _tag: "shutdown" }
           })
         }
-        case "fail": {
+        case "end": {
           const self = yield* State.get(entry(from))
-          return self === null ? undefined : yield* halt(self, { _tag: "defect", class: request.class }, true)
+          return self === null ? undefined : yield* halt(self, request.reason, true)
         }
-        // The host carries these itself, from the sender's own events.
+        // The host carries a message to a key itself. This one goes to a child that its sender had only asked for.
         case "send":
-          return
+          return child !== undefined && (yield* tell(child.key, request.input, request.payload))
       }
     })
 

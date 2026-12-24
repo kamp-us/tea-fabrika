@@ -27,8 +27,9 @@ const self = Effect.gen(function*() {
 type Needs = Life.Acting | Life.Directory | State.CurrentProcess
 
 /**
- * Ties this life to the one that holds a name now. It returns that life's pid, or none when there is none, and then
- * ties nothing.
+ * Ties this life to the one that holds a name now, or that is starting under it when the tree takes the request.
+ *
+ * It returns the pid of the live one. When nothing holds the name it ties nothing.
  *
  * @stability experimental
  * @category operations
@@ -38,9 +39,10 @@ export const link = (name: string): Effect.Effect<Option.Option<string>, never, 
   Effect.gen(function*() {
     const mine = yield* self
     const other = yield* Life.whereis(name)
-    if (Option.isNone(mine) || Option.isNone(other)) return Option.none()
-    if (mine.value !== other.value.pid) yield* Life.ask({ _tag: "link", self: mine.value, pid: other.value.pid })
-    return Option.some(other.value.pid)
+    const pid = Option.map(other, (where) => where.pid)
+    if (Option.isNone(mine)) return Option.none()
+    yield* Life.ask({ _tag: "link", self: mine.value, name, ...(Option.isSome(pid) ? { pid: pid.value } : {}) })
+    return pid
   })
 
 /**

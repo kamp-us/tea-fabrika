@@ -42,6 +42,9 @@ export type Down = typeof Down.Type
  * `watcher` and `input` say which of the running program's inputs takes the message. An input that does not take a
  * {@link Down} does not compile. A monitor belongs to the process, not to one life of it.
  *
+ * It is bound to the life that is live at the call. When there is none, it is bound to the one that is starting when the
+ * tree takes the request, such as a child started in this very step.
+ *
  * **Example** (Hearing that a worker ended)
  *
  * ```ts

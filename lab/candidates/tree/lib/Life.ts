@@ -48,11 +48,16 @@ export const Request = Schema.Union([
   Schema.TaggedStruct("restart", { name: Schema.String, watch: Schema.optionalKey(Watch) }),
   Schema.TaggedStruct("release", { name: Schema.String }),
   Schema.TaggedStruct("stop", { name: Schema.String }),
-  Schema.TaggedStruct("send", { to: Schema.String, input: Schema.String, payload: Schema.Json }),
+  /** `to` is the receiver's key. One that the sender could not know yet is a name, and the table finds it. */
+  Schema.TaggedStruct("send", {
+    to: Schema.Union([Schema.Struct({ key: Schema.String }), Schema.Struct({ name: Schema.String })]),
+    input: Schema.String,
+    payload: Schema.Json
+  }),
   Schema.TaggedStruct("monitor", { ...Watch.fields, name: Schema.String, pid: Schema.optionalKey(Schema.String) }),
-  Schema.TaggedStruct("fail", { class: Schema.String }),
+  Schema.TaggedStruct("end", { reason: Reason }),
   Schema.TaggedStruct("demonitor", { ref: Schema.String }),
-  Schema.TaggedStruct("link", { self: Schema.String, pid: Schema.String }),
+  Schema.TaggedStruct("link", { self: Schema.String, name: Schema.String, pid: Schema.optionalKey(Schema.String) }),
   Schema.TaggedStruct("unlink", { self: Schema.String, pid: Schema.String }),
   Schema.TaggedStruct("signal", { pid: Schema.String, signal: Schema.Literals(["shutdown", "kill"]) })
 ])
@@ -201,9 +206,23 @@ export const startRequest = <P extends Program.Any>(
   )
 
 /**
+ * A child that this step asked for. It does not run yet, and it can be sent to all the same.
+ *
+ * @stability experimental
+ * @category models
+ * @since 0.1.0
+ */
+export interface Child<out P extends Program.Any> {
+  readonly name: string
+  readonly program: P
+}
+
+/**
  * Starts a child. It runs after this step is kept.
  *
  * **Details**
+ *
+ * What the same step then asks of that name, a monitor, a link or a message to the {@link Child}, finds this child.
  *
  * `link` ties the child's first life to this process in the same step. A child without it outlives its parent.
  *
@@ -214,7 +233,8 @@ export const startRequest = <P extends Program.Any>(
 export const start = <P extends Program.Any>(
   program: P,
   options: StartOptions<P> & { readonly link?: boolean }
-): Effect.Effect<void, never, Acting> => Effect.flatMap(startRequest(program, options), ask)
+): Effect.Effect<Child<P>, never, Acting> =>
+  startRequest(program, options).pipe(Effect.flatMap(ask), Effect.as({ name: options.name, program }))
 
 /**
  * Asks a child of this process to stop. It finishes the messages it already has, or is killed when its time is up.
@@ -237,7 +257,7 @@ export const whereis = (name: string): Effect.Effect<Option.Option<Where>, never
 
 /**
  * Sends a message to the process that holds a name now. It is delivered once, also when that process is down for a
- * while. A later process under the same name never gets it.
+ * while. A later process under the same name never gets it. `to` is a name, or a child that this step started.
  *
  * @stability experimental
  * @category operations
@@ -245,19 +265,27 @@ export const whereis = (name: string): Effect.Effect<Option.Option<Where>, never
  */
 export const send = <P extends Program.Any, const Tag extends keyof Program.Payloads<P> & string>(
   program: P,
-  name: string,
+  to: string | Child<P>,
   input: Tag,
   payload: Program.Payloads<P>[Tag]
 ): Effect.Effect<void, NoProcess, Acting | Directory> =>
   Effect.gen(function*() {
-    const found = yield* Directory.use((directory) => directory.find({ name }))
-    if (Option.isNone(found) || found.value.program !== program.name) return yield* new NoProcess({ name })
+    const name = typeof to === "string" ? to : to.name
+    const found = typeof to === "string" ? yield* Directory.use((directory) => directory.find({ name })) : Option.none()
+    if (typeof to === "string" && (Option.isNone(found) || found.value.program !== program.name)) {
+      return yield* new NoProcess({ name })
+    }
     const schema = (program.inputs[input] ?? program.merged[input])!
     const encoded = yield* Effect.orDie(Effect.flatMap(
       schema.makeEffect(payload as never),
       Schema.encodeUnknownEffect(Schema.toCodecJson(schema)) as (a: unknown) => Effect.Effect<Schema.Json, unknown>
     ))
-    yield* ask({ _tag: "send", to: found.value.key, input, payload: encoded })
+    yield* ask({
+      _tag: "send",
+      to: Option.isSome(found) ? { key: found.value.key } : { name },
+      input,
+      payload: encoded
+    })
   })
 
 /**
@@ -277,4 +305,4 @@ export const finish: Effect.Effect<void, never, Step.CurrentStep> = Step.last
  * @since 0.1.0
  */
 export const fail = (defect: string): Effect.Effect<void, never, Acting> =>
-  Effect.andThen(ask({ _tag: "fail", class: defect }), Step.last)
+  Effect.andThen(ask({ _tag: "end", reason: { _tag: "defect", class: defect } }), Step.last)
