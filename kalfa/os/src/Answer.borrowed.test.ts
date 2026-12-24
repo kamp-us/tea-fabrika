@@ -366,7 +366,7 @@ it.effect.prop(
         yield* f.quiet;
         expect(yield* f.mail(name)).toEqual([]);
         expect(yield* f.rows).toEqual([]);
-        expect((yield* noor.told).filter((text) => !text.endsWith(" was answered."))).toEqual([]);
+        expect(yield* noor.told).toEqual([]);
         continue;
       }
       yield* f.grant("person", "user", f.them, "Delete");
@@ -429,7 +429,7 @@ it.effect.prop(
         [f.member, "early"],
       ]);
       // Nobody typed that line, so nobody waits to hear of it.
-      expect((yield* noor.told).filter((text) => !text.endsWith(" was answered."))).toEqual([]);
+      expect(yield* noor.told).toEqual([]);
     }).pipe(Effect.scoped),
   times,
 );

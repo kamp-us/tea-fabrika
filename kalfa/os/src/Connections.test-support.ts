@@ -827,6 +827,16 @@ export const world = Effect.fnUntraced(function* (
     const { p, sendDoor } = yield* connect(rooms, people[who]);
     return yield* p.find().pipe(Effect.provideService(SendDoor, sendDoor));
   });
+  /** What a prompt of this person tells of their own sends, and which of them My requests lists. */
+  const own = Effect.fnUntraced(function* (who: Who) {
+    const { p, sendDoor } = yield* connect(rooms, people[who]);
+    const { read: pin } = yield* (yield* f.browser(people[who], source)).open(here.path);
+    return yield* Effect.gen(function* () {
+      const told = (yield* p.notices(pin)).map(({ text }) => text);
+      const { team } = yield* p.inspect({ read: pin });
+      return { told, requests: team.map(({ send }) => send.local) };
+    }).pipe(Effect.provideService(SendDoor, sendDoor));
+  });
   /** Send any message as Noor, as a client of the project can. */
   const submit = Effect.fnUntraced(function* (message: Schema.Json) {
     const { p, sendDoor } = yield* connect(rooms, people.noor);
@@ -924,6 +934,7 @@ export const world = Effect.fnUntraced(function* (
     listen,
     sends,
     seen,
+    own,
     submit,
     events,
     timersOf,

@@ -3,6 +3,7 @@ import { expect, it } from "@effect/vitest";
 import { Change } from "@kalfa/identity";
 import { STREAM } from "@kalfa/identity/ledger";
 import { EntryId, Ledger } from "@kalfa/ledger";
+import { Program } from "@kalfa/program";
 import { Context, Deferred, Effect, Fiber, Schedule, Schema, type Scope, Stream } from "effect";
 
 import { released } from "./Confirmation.test-support.ts";
@@ -17,6 +18,8 @@ import { decisions, mailOf, setupOwner } from "./RoomFlow.test-support.ts";
 import { place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
 import { read } from "./Send.test-support.ts";
+import { commands } from "./Send.ts";
+import { enter, screen, type } from "./Terminal.test-support.ts";
 import { SendDoor } from "./Tree.ts";
 import { stream as tree } from "./TreeLedger.ts";
 import { stamped } from "./Writers.ts";
@@ -278,12 +281,8 @@ law("J7 an ordinary pause or resume is said once, also when the notices were rea
           yield* Deferred.succeed(answered, undefined);
           const first = seen ? yield* Fiber.join(seen) : [];
           const all = [...first, ...(yield* texts(prompt)), ...(yield* texts(prompt))];
-          const own = new Map(
-            // The two starts before this say that they were answered.
-            all
-              .filter((row) => !row.text.startsWith("Your input "))
-              .map((row) => [row.id, row.text]),
-          );
+          // The two starts before this went well, so they say nothing.
+          const own = new Map(all.map((row) => [row.id, row.text]));
           expect([...own.values()], [kind, early, name].join(" ")).toEqual(
             name === "t7" ? [words] : [],
           );
@@ -498,3 +497,78 @@ for (const [kind, lost] of losses)
         expect([...seen].sort()).toEqual([0, 1]);
       }),
   );
+
+/** Types one line at an open prompt and waits until its receipt is saved. It answers with the id of the input. */
+const typed = Effect.fnUntraced(function* (
+  r: Room,
+  tab: Effect.Success<ReturnType<typeof screen>>,
+  line: string,
+) {
+  const before = (yield* read(r.f.ledger, "os/sends")).length;
+  yield* tab.send(type(line), enter);
+  const rows = yield* Effect.repeat(read(r.f.ledger, "os/sends"), {
+    until: (rows) => rows.length > before,
+    schedule: Schedule.spaced("10 millis"),
+  });
+  const { send } = Schema.decodeUnknownSync(
+    Schema.Struct({ send: Schema.Struct({ local: Schema.String }) }),
+  )(rows.at(-1)!.body);
+  return send;
+});
+const terminal = (r: Room) =>
+  screen({ run: r.ask }, r.runner.fabsh({ remote: r.calls.join(r.link) }), r.f.path);
+
+// Plants: leave out good results in the project's own prompts only; leave them out only when a prompt opens; leave out the refusal too.
+law(
+  "J12 a laptop's prompt, open or opened again, shows a job's own rows and each refusal, and nothing of an input that went well",
+  (r) =>
+    Effect.gen(function* () {
+      const seen = (log: readonly string[]) => log.filter((line) => line.includes("Your input"));
+      const bad: string[] = [];
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const tab = yield* terminal(r);
+          for (const words of ["note", "publish"]) {
+            yield* typed(r, tab, "@t7 check --commit " + words);
+            yield* tab.see(words === "note" ? "noted" : "failed job-words");
+          }
+          // Two failures are two rows. A look that tells them has told all that went before.
+          for (let n = 0; n < 2; n++) {
+            const { local } = yield* typed(r, tab, "@t7 refuse");
+            bad.push("Your input " + local + " was refused.");
+            yield* tab.see(bad[n]!);
+          }
+          expect(seen(tab.log)).toHaveLength(2);
+          for (const text of bad) expect(tab.log.join("\n")).toContain(text);
+        }),
+      );
+      const again = yield* terminal(r);
+      yield* again.see(bad[1]!);
+      const all = again.log.join("\n");
+      for (const text of ["noted", "failed job-words", ...bad]) expect(all).toContain(text);
+      expect(seen(again.log)).toHaveLength(2);
+    }),
+);
+
+// Plant: say first that the input went well. The prompt shows one id once, so the refusal never comes.
+law(
+  "J13 an input that went well and is set aside later says at the open prompt that it was refused",
+  (r) =>
+    Effect.gen(function* () {
+      const { f, rooms } = r;
+      const tab = yield* terminal(r);
+      const first = yield* typed(r, tab, "@t7 check --commit note");
+      yield* tab.see("noted");
+      // This refusal is told by a look that came after the first input's good end.
+      const { local } = yield* typed(r, tab, "@t7 refuse");
+      yield* tab.see("Your input " + local + " was refused.");
+      const { to } = (yield* rooms.local(f.room, "t7"))!;
+      const mail = yield* read(f.ledger, "inbox/" + to.name);
+      const entry = mail.find((row) => mailOf(row).send.local === first.local)!;
+      const { runner } = yield* stamped(Context.make(Ledger, f.ledger), f.chain);
+      const { computer } = f.installed;
+      const p = commands(runner, computer, f.chain, rooms.programs, f.root, undefined, rooms);
+      yield* p.scripts.setAside(to, Program.DeliveryId.make(entry.id));
+      yield* tab.see("Your input " + first.local + " was refused.");
+    }),
+);
