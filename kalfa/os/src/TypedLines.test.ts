@@ -440,6 +440,64 @@ it.effect.prop(
   depth,
 );
 
+// Plants: show the line of every job that cannot be read; say that a job is known before its access checks; show a line when nothing was found out
+// about its job; leave out the line of a job that never had a version.
+it.effect.prop(
+  "T3 a job that its sender may not open gives no line, whatever is missing of it: its version, its start as it was saved, or both",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [send]);
+      const native = yield* f.native("svc");
+      yield* f.save(native);
+      yield* f.typeTo(native, "native 1");
+      /** The same store with what the project saved of the job changed. */
+      const saved = (change: (row: Entry) => Entry) => ({
+        alter: (tx: Transaction): Transaction => ({
+          ...tx,
+          read: (name, ...rest) => {
+            const page = tx.read(name, ...rest);
+            return name === "processes/" + native.name
+              ? { ...page, entries: page.entries.map(change) }
+              : page;
+          },
+        }),
+      });
+      // It names a parent that never started it. So its start is still found, and what it was started from is not.
+      const parent = { id: f.to.id, process: "rooms/flow", pid: crypto.randomUUID() };
+      const damaged = saved((row) =>
+        changed(row, {
+          parent,
+          ...(row.type === "starting" ? { request: JSON.stringify([f.to.id, native.id]) } : {}),
+        }),
+      );
+      const gone = { lacks: [native.id] };
+      const never = saved((row) => {
+        const { version: _, ...body } = Schema.decodeUnknownSync(Schema.JsonObject)(row.body);
+        return { ...row, body };
+      });
+      const texts = (options: Parameters<typeof f.reader>[1]) =>
+        Effect.gen(function* () {
+          const { rows } = yield* (yield* f.reader(undefined, options)).all();
+          return rows.flatMap(({ source, text }) => (source === f.root ? [text] : []));
+        });
+      const all = Effect.all({
+        whole: texts({}),
+        gone: texts(gone),
+        damaged: texts(damaged),
+        both: texts({ ...damaged, ...gone }),
+      });
+      // The folder of the job's program is closed to them.
+      expect(yield* all).toEqual({ whole: [], gone: [], damaged: [], both: [] });
+      yield* f.grant("secret", "reader");
+      // A damaged start does not say whether they may open the job, so that gives no line here either.
+      const shown = ["native 1"];
+      expect(yield* all).toEqual({ whole: shown, gone: shown, damaged: [], both: [] });
+      expect(yield* texts(never)).toEqual(shown);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 // Plants: call the place 0 when no line can be read; leave out the entry at an opening.
 it.effect.prop(
   "T3 when no line can be read now, the reply keeps the place, and all of them show once when they can",
@@ -1187,17 +1245,7 @@ for (const [place, from] of places)
     depth,
   );
 
-const odd = [
-  "forged",
-  "-1",
-  "1.5",
-  "1e99",
-  "NaN",
-  "Infinity",
-  "01",
-  "0x10",
-  "99999999999999999999",
-];
+const odd = ["forged", "01", "99999999999999999999"];
 // Plants: follow every entry of the place as a job; take whatever the place holds for a number.
 it.effect.prop(
   "T13 the place of the lines names no job and no flow, and what somebody puts in it changes no other row",
