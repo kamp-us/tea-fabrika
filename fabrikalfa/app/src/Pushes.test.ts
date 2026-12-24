@@ -5,7 +5,7 @@ import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import * as changerequest from "@kalfa/fabrika/changerequest";
 import { isReceiptFor } from "@kalfa/fabrika/changerequest";
-import { EntryId } from "@kalfa/ledger";
+import { child, EntryId, EntryName } from "@kalfa/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Effect, Layer, Schema } from "effect";
 import { Digest } from "effect/crypto";
@@ -530,6 +530,60 @@ it.effect.each([
       );
     }),
   ),
+);
+
+const ID = "0123456789abcdef0123456789abcdef01234567";
+/** Rows as they were saved before the checks moved to the pack, as text. */
+const givenRow = (script: string, request: string, on: string, commits: readonly string[]) =>
+  `{"_tag":"given","request":"${request}","script":"${script}","edit":"write-0","job":"${script}","turn":"turn-0","kind":"push","on":"${on}","commits":${JSON.stringify(commits)}}`;
+const readRow = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.StructWithRest(
+      Schema.Struct({
+        _tag: Schema.String,
+        request: Schema.String,
+        given: Schema.optionalKey(Schema.String),
+      }),
+      [Schema.Record(Schema.String, Schema.Json)],
+    ),
+  ),
+);
+/** Each place of a row that holds a commit, with the row that has this one there. */
+const holding = {
+  "the commit it stands on": (script, request, commit) => givenRow(script, request, commit, [ID]),
+  "its list": (script, request, commit) => givenRow(script, request, ID, [ID, commit]),
+  "the commit that landed": (_, request, commit) =>
+    `{"_tag":"ended","given":"${request}","request":"report-${request}","end":{"_tag":"pushed","change":7,"patchSet":2,"commit":"${commit}"}}`,
+} satisfies Record<string, (script: string, request: string, commit: string) => string>;
+// Plants (R): ask for uppercase ids in `checks.ts`; take any text as a commit in `Pushes.ts`.
+it.effect.each(Object.entries(holding))(
+  "R rows saved before the checks moved to the pack are read whole, and a bad commit in one stops the reader: %s",
+  ([, row]) =>
+    law((s) =>
+      Effect.gen(function* () {
+        const life = yield* s.life;
+        const h = yield* hands(s, life, 1);
+        const script = h.job.to.id;
+        const put = (text: string) => {
+          const body = readRow(text);
+          const id = child(EntryName.make(body._tag), EntryId.make(body.given ?? body.request));
+          return life.ledger.append("pushes/trial", id, { type: body._tag, body: { ...body } });
+        };
+        const made = yield* s.verified(life, h.job, yield* s.commits(s.root, ["a"]));
+        // What each submit below was told in an earlier life. `push` says the same again.
+        yield* put(givenRow(script, "one", ID, [ID, ID]));
+        yield* put(givenRow(script, "two", ID, [ID]));
+        yield* put(row(script, "old", ID));
+        yield* life.sendTo(h.job, "publisher", "one", submitOf(made));
+        expect(yield* h.next("publisher")).toEqual({
+          name: "push",
+          data: { job: script, turn: "turn-0", parent: ID, commits: [ID, ID] },
+        });
+        yield* put(row(script, "broken", ID.slice(1)));
+        yield* life.sendTo(h.job, "publisher", "two", submitOf(made));
+        expect(yield* h.silent("publisher")).toBe(true);
+      }),
+    ),
 );
 
 // Plant (P2): count only the requests of this script.

@@ -204,5 +204,6 @@
     "vitest.setup.ts",
     "oxlint.config.ts"
   ],
-  "configImports": ["kalfa-quality"]
+  "configImports": ["kalfa-quality"],
+  "allowImportNames": { ".kalfa/packs/fabrika": { "kalfa/git": ["CommitId"] } }
 }

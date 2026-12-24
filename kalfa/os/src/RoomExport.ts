@@ -7,7 +7,7 @@ import { Effect, Equal, FileSystem, Layer, Option, Path, Result, Schema } from "
 
 import { readersOf } from "./Access.ts";
 import { formatHistory, gapRow, jobRows, postRows, privateReplies } from "./ExportRows.ts";
-import { capture, type Gap, Revoked, type Source } from "./FollowLedger.ts";
+import { capture, type Gap, permission, Revoked, type Source } from "./FollowLedger.ts";
 import { roomName } from "./Pause.ts";
 import type { Content } from "./PostContent.ts";
 import { projectRoom, records, unavailable } from "./PostLedger.ts";
@@ -80,6 +80,7 @@ function jobs(tx: Transaction, gate: Gate, host: Host, read: Read, through: Head
   const { room, readers } = read;
   const build = rooms && waitingOf(rooms.executable);
   const seen = new Set<string>();
+  let reader: ReturnType<typeof permission> | undefined;
   for (const row of Result.getOrThrow(rows(tx, "os/steps", through.revision))) {
     const step = stepDecision(row);
     const { to, entry } = step;
@@ -128,11 +129,9 @@ function jobs(tx: Transaction, gate: Gate, host: Host, read: Read, through: Head
     const { launch, selected, choices, launched } = launchOf(record.message);
     let data: ReturnType<typeof capture>;
     try {
+      reader ??= permission(tx, gate, senders, { project, place, readers });
       data = capture(
-        tx,
-        gate,
-        senders,
-        { project, place, readers },
+        reader,
         target.name,
         target.id,
         build,

@@ -12,7 +12,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { type Array as Arrays, Effect, Equal, Option, Result, Schema, Stream } from "effect";
 
 import { readersOf } from "./Access.ts";
-import { capture, frozen, Revoked, type Source } from "./FollowLedger.ts";
+import { capture, frozen, permission, Revoked, type Source } from "./FollowLedger.ts";
 import { eventKey, project } from "./FollowSteps.ts";
 import { declaration as Launch } from "./InterpreterBuild.ts";
 import { publicName, registration, waiting } from "./Pause.ts";
@@ -35,6 +35,7 @@ import {
 import { refuses } from "./SendResult.ts";
 import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
+import { projectOf } from "./Writers.ts";
 
 /** What `ps` says of a held service where no page can approve a restart. The old name stays stopped for good. */
 export const noWayBack = "stop, then start it under a new name";
@@ -208,6 +209,8 @@ export function join(
   const { saved, message } = record;
   const { to: destination, decision, send } = saved;
   if (saved.project !== project || saved.home !== place || destination.room !== room) return;
+  // What a program sent by its own right is nobody's request.
+  if (Option.isSome(projectOf(row.metadata))) return;
   const { senders } = Option.getOrThrow(stamp(row.metadata.identity));
   const writers = readersOf(senders);
   if (!Equal.equals(writers, saved.senders)) {
@@ -298,6 +301,7 @@ function collect(
   }[] = [];
   const hidden = new Set<Id>();
   const denied = new Set<string>();
+  let reader: ReturnType<typeof permission> | undefined;
   const add = (job: typeof to.Type, room?: typeof to.Type) => {
     if (targets.has(job.id) || hidden.has(job.id)) return;
     const { original, holder, effective } = registration(tx, job);
@@ -307,15 +311,8 @@ function collect(
       throw failure("unavailable");
     if (!original.version) return;
     try {
-      const { sources } = capture(
-        tx,
-        gate,
-        chain,
-        { project, place, readers },
-        job.name,
-        job.id,
-        executable,
-      );
+      reader ??= permission(tx, gate, chain, { project, place, readers });
+      const { sources } = capture(reader, job.name, job.id, executable);
       const starter = room
         ? readersOf([Result.getOrThrow(roomStarter(tx, room, job))])[0].id
         : undefined;
