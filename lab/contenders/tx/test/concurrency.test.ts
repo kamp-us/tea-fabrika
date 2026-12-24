@@ -130,6 +130,26 @@ describe("T11 a slow step", () => {
   );
 });
 
+describe("T11 the other way: ask the host between steps", () => {
+  it.effect("while Watch's own scan waits for the host, the process still takes inputs", () =>
+    Effect.gen(function* () {
+      const disk = new Disk();
+      const gate = yield* Latch.make();
+      let asked = 0;
+      const slow = Layer.succeed(Folder)({ changes: Effect.suspend(() => (++asked === 1 ? Effect.as(gate.await, []) : Effect.succeed([]))) });
+      const seen = yield* disk.life(
+        Effect.gen(function* () {
+          const watch = yield* Process.open(Watch, "w");
+          yield* Effect.yieldNow; // the background scan is now waiting for the host, outside any step
+          yield* watch.send("scan", {});
+          return { asked, said: (yield* watch.events).length };
+        }).pipe(Effect.provide(slow)),
+      );
+      expect(seen).toMatchObject({ value: { asked: 2, said: 1 } });
+    }),
+  );
+});
+
 describe("T3 interruption during the call to the host", () => {
   it.effect("the step is dropped whole, the host call is interrupted, and the process takes the next input", () =>
     Effect.gen(function* () {
