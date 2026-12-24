@@ -1,0 +1,1364 @@
+{
+ "V3 one closure for both": {
+  "today": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "0/3/3",
+   "heard": [
+    "first",
+    "closure 1",
+    "second",
+    "closure 2",
+    "first",
+    "closure 3"
+   ],
+   "records": 17,
+   "shown": []
+  },
+  "of": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "2/3/3",
+   "heard": [
+    "first",
+    "closure 1",
+    "second",
+    "closure 2",
+    "first",
+    "closure 1"
+   ],
+   "records": 17,
+   "shown": []
+  },
+  "names": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "2/3/3",
+   "heard": [
+    "first",
+    "closure 1",
+    "second",
+    "closure 2",
+    "first",
+    "closure 1"
+   ],
+   "records": 17,
+   "shown": []
+  },
+  "table": {
+   "bind": "accepted",
+   "before": "0/0/0 table 1",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "2/3/3 table 3",
+   "heard": [
+    "first",
+    "closure 1",
+    "second",
+    "closure 2",
+    "first",
+    "closure 1"
+   ],
+   "records": 17,
+   "shown": []
+  },
+  "given": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "2/3/3",
+   "heard": [
+    "first",
+    "closure 1",
+    "second",
+    "closure 2",
+    "first",
+    "closure 1"
+   ],
+   "records": 17,
+   "shown": []
+  },
+  "each": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "2/3/3",
+   "heard": [
+    "first",
+    "closure 1",
+    "second",
+    "closure 2",
+    "first",
+    "closure 1"
+   ],
+   "records": 17,
+   "shown": []
+  },
+  "yield": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "2/3/3",
+   "heard": [
+    "first",
+    "closure 1",
+    "second",
+    "closure 2",
+    "first",
+    "closure 1"
+   ],
+   "records": 17,
+   "shown": []
+  }
+ },
+ "V4 an input named outputs": {
+  "today": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "0/3/3",
+   "heard": [
+    "outputs",
+    "closure 1",
+    "second",
+    "closure 2",
+    "outputs",
+    "closure 3"
+   ],
+   "records": 17,
+   "shown": [
+    {
+     "total": 1
+    },
+    {
+     "total": 2
+    },
+    {
+     "total": 3
+    }
+   ]
+  },
+  "of": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "2/3/3",
+   "heard": [
+    "outputs",
+    "closure 1",
+    "second",
+    "closure 2",
+    "outputs",
+    "closure 1"
+   ],
+   "records": 17,
+   "shown": [
+    {
+     "total": 1
+    },
+    {
+     "total": 2
+    },
+    {
+     "total": 3
+    }
+   ]
+  },
+  "names": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "2/3/3",
+   "heard": [
+    "outputs",
+    "closure 1",
+    "second",
+    "closure 2",
+    "outputs",
+    "closure 1"
+   ],
+   "records": 17,
+   "shown": [
+    {
+     "total": 1
+    },
+    {
+     "total": 2
+    },
+    {
+     "total": 3
+    }
+   ]
+  },
+  "table": {
+   "bind": "accepted",
+   "before": "0/0/0 table 1",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "2/3/3 table 3",
+   "heard": [
+    "outputs",
+    "closure 1",
+    "second",
+    "closure 2",
+    "outputs",
+    "closure 1"
+   ],
+   "records": 17,
+   "shown": [
+    {
+     "total": 1
+    },
+    {
+     "total": 2
+    },
+    {
+     "total": 3
+    }
+   ]
+  },
+  "given": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "2/3/3",
+   "heard": [
+    "outputs",
+    "closure 1",
+    "second",
+    "closure 2",
+    "outputs",
+    "closure 1"
+   ],
+   "records": 17,
+   "shown": [
+    {
+     "total": 1
+    },
+    {
+     "total": 2
+    },
+    {
+     "total": 3
+    }
+   ]
+  },
+  "each": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "2/3/3",
+   "heard": [
+    "outputs",
+    "closure 1",
+    "second",
+    "closure 2",
+    "outputs",
+    "closure 1"
+   ],
+   "records": 17,
+   "shown": [
+    {
+     "total": 1
+    },
+    {
+     "total": 2
+    },
+    {
+     "total": 3
+    }
+   ]
+  },
+  "yield": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "2/3/3",
+   "heard": [
+    "outputs",
+    "closure 1",
+    "second",
+    "closure 2",
+    "outputs",
+    "closure 1"
+   ],
+   "records": 17,
+   "shown": [
+    {
+     "total": 1
+    },
+    {
+     "total": 2
+    },
+    {
+     "total": 3
+    }
+   ]
+  }
+ },
+ "N1 missing": {
+  "today": {
+   "bind": "refused handler inputs.second",
+   "before": "0/0/0",
+   "exits": [],
+   "after": "0/0/0",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  },
+  "of": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "die InvalidProgram handler inputs.second",
+    "die InvalidProgram handler inputs.second"
+   ],
+   "after": "2/0/0",
+   "heard": [],
+   "records": 4,
+   "shown": []
+  },
+  "names": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "die InvalidProgram handler inputs.second",
+    "die InvalidProgram handler inputs.second"
+   ],
+   "after": "2/0/0",
+   "heard": [],
+   "records": 4,
+   "shown": []
+  },
+  "table": {
+   "bind": "refused handler inputs.second",
+   "before": "0/0/0 table 1",
+   "exits": [],
+   "after": "0/0/0 table 1",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  },
+  "given": {
+   "bind": "refused handler inputs.second",
+   "before": "0/0/0",
+   "exits": [],
+   "after": "0/0/0",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  },
+  "each": {
+   "bind": "refused handler inputs.second",
+   "before": "0/0/0",
+   "exits": [],
+   "after": "0/0/0",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  },
+  "yield": {
+   "bind": "refused handler inputs.second",
+   "before": "0/0/0",
+   "exits": [],
+   "after": "0/0/0",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  }
+ },
+ "N2 one too many": {
+  "today": {
+   "bind": "refused handler inputs.extra",
+   "before": "0/0/0",
+   "exits": [],
+   "after": "0/0/0",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  },
+  "of": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "die InvalidProgram handler inputs.extra",
+    "die InvalidProgram handler inputs.extra"
+   ],
+   "after": "2/0/0",
+   "heard": [],
+   "records": 4,
+   "shown": []
+  },
+  "names": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "die InvalidProgram handler inputs.extra",
+    "die InvalidProgram handler inputs.extra"
+   ],
+   "after": "2/0/0",
+   "heard": [],
+   "records": 4,
+   "shown": []
+  },
+  "table": {
+   "bind": "refused handler inputs.extra",
+   "before": "0/0/0 table 1",
+   "exits": [],
+   "after": "0/0/0 table 1",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  },
+  "given": {
+   "bind": "refused handler inputs.extra",
+   "before": "0/0/0",
+   "exits": [],
+   "after": "0/0/0",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  },
+  "each": {
+   "bind": "refused handler inputs.extra",
+   "before": "0/0/0",
+   "exits": [],
+   "after": "0/0/0",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  },
+  "yield": {
+   "bind": "refused handler inputs.extra",
+   "before": "0/0/0",
+   "exits": [],
+   "after": "0/0/0",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  }
+ },
+ "N3 not a function": {
+  "today": {
+   "bind": "refused handler inputs.second",
+   "before": "0/0/0",
+   "exits": [],
+   "after": "0/0/0",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  },
+  "of": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "die InvalidProgram handler inputs.second",
+    "die InvalidProgram handler inputs.second"
+   ],
+   "after": "2/0/0",
+   "heard": [],
+   "records": 4,
+   "shown": []
+  },
+  "names": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "die InvalidProgram handler inputs.second",
+    "die InvalidProgram handler inputs.second"
+   ],
+   "after": "2/0/0",
+   "heard": [],
+   "records": 4,
+   "shown": []
+  },
+  "table": {
+   "bind": "refused handler inputs.second",
+   "before": "0/0/0 table 1",
+   "exits": [],
+   "after": "0/0/0 table 1",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  },
+  "given": {
+   "bind": "refused handler inputs.second",
+   "before": "0/0/0",
+   "exits": [],
+   "after": "0/0/0",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  },
+  "each": {
+   "bind": "refused handler inputs.second",
+   "before": "0/0/0",
+   "exits": [],
+   "after": "0/0/0",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  },
+  "yield": {
+   "bind": "refused handler inputs.second",
+   "before": "0/0/0",
+   "exits": [],
+   "after": "0/0/0",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  }
+ },
+ "N4 second path, good": {
+  "today": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "0/3/3",
+   "heard": [
+    "first",
+    "closure 1",
+    "second",
+    "closure 2",
+    "first",
+    "closure 3"
+   ],
+   "records": 17,
+   "shown": []
+  },
+  "of": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "2/3/3",
+   "heard": [
+    "first",
+    "closure 1",
+    "second",
+    "closure 2",
+    "first",
+    "closure 1"
+   ],
+   "records": 17,
+   "shown": []
+  },
+  "names": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "2/3/3",
+   "heard": [
+    "first",
+    "closure 1",
+    "second",
+    "closure 2",
+    "first",
+    "closure 1"
+   ],
+   "records": 17,
+   "shown": []
+  },
+  "table": {
+   "bind": "accepted",
+   "before": "0/0/0 table 1",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "2/3/3 table 3",
+   "heard": [
+    "first",
+    "closure 1",
+    "second",
+    "closure 2",
+    "first",
+    "closure 1"
+   ],
+   "records": 17,
+   "shown": []
+  },
+  "given": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "2/3/3",
+   "heard": [
+    "first",
+    "closure 1",
+    "second",
+    "closure 2",
+    "first",
+    "closure 1"
+   ],
+   "records": 17,
+   "shown": []
+  },
+  "each": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "2/3/3",
+   "heard": [
+    "first",
+    "closure 1",
+    "second",
+    "closure 2",
+    "first",
+    "closure 1"
+   ],
+   "records": 17,
+   "shown": []
+  },
+  "yield": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "2/3/3",
+   "heard": [
+    "first",
+    "closure 1",
+    "second",
+    "closure 2",
+    "first",
+    "closure 1"
+   ],
+   "records": 17,
+   "shown": []
+  }
+ },
+ "N4 second path, bad": {
+  "today": {
+   "bind": "refused handler inputs.second",
+   "before": "0/0/0",
+   "exits": [],
+   "after": "0/0/0",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  },
+  "of": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "die InvalidProgram handler inputs.second",
+    "die InvalidProgram handler inputs.second"
+   ],
+   "after": "2/0/0",
+   "heard": [],
+   "records": 4,
+   "shown": []
+  },
+  "names": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "die InvalidProgram handler inputs.second",
+    "die InvalidProgram handler inputs.second"
+   ],
+   "after": "2/0/0",
+   "heard": [],
+   "records": 4,
+   "shown": []
+  },
+  "table": {
+   "bind": "accepted",
+   "before": "0/0/0 table 1",
+   "exits": [
+    "die InvalidProgram handler inputs.second",
+    "die InvalidProgram handler inputs.second"
+   ],
+   "after": "2/0/0 table 3",
+   "heard": [],
+   "records": 4,
+   "shown": []
+  },
+  "given": {
+   "bind": "refused handler inputs.second",
+   "before": "0/0/0",
+   "exits": [],
+   "after": "0/0/0",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  },
+  "each": {
+   "bind": "refused handler inputs.second",
+   "before": "0/0/0",
+   "exits": [],
+   "after": "0/0/0",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  },
+  "yield": {
+   "bind": "refused handler inputs.second",
+   "before": "0/0/0",
+   "exits": [],
+   "after": "0/0/0",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  }
+ },
+ "N5 spread and computed, good": {
+  "today": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "0/3/3",
+   "heard": [
+    "first",
+    "closure 1",
+    "second",
+    "closure 2",
+    "first",
+    "closure 3"
+   ],
+   "records": 17,
+   "shown": []
+  },
+  "of": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "2/3/3",
+   "heard": [
+    "first",
+    "closure 1",
+    "second",
+    "closure 2",
+    "first",
+    "closure 1"
+   ],
+   "records": 17,
+   "shown": []
+  },
+  "names": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "2/3/3",
+   "heard": [
+    "first",
+    "closure 1",
+    "second",
+    "closure 2",
+    "first",
+    "closure 1"
+   ],
+   "records": 17,
+   "shown": []
+  },
+  "table": {
+   "bind": "accepted",
+   "before": "0/0/0 table 1",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "2/3/3 table 3",
+   "heard": [
+    "first",
+    "closure 1",
+    "second",
+    "closure 2",
+    "first",
+    "closure 1"
+   ],
+   "records": 17,
+   "shown": []
+  },
+  "given": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "2/3/3",
+   "heard": [
+    "first",
+    "closure 1",
+    "second",
+    "closure 2",
+    "first",
+    "closure 1"
+   ],
+   "records": 17,
+   "shown": []
+  },
+  "each": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "2/3/3",
+   "heard": [
+    "first",
+    "closure 1",
+    "second",
+    "closure 2",
+    "first",
+    "closure 1"
+   ],
+   "records": 17,
+   "shown": []
+  },
+  "yield": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "2/3/3",
+   "heard": [
+    "first",
+    "closure 1",
+    "second",
+    "closure 2",
+    "first",
+    "closure 1"
+   ],
+   "records": 17,
+   "shown": []
+  }
+ },
+ "N5 spread and computed, bad": {
+  "today": {
+   "bind": "refused handler inputs.second",
+   "before": "0/0/0",
+   "exits": [],
+   "after": "0/0/0",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  },
+  "of": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "die InvalidProgram handler inputs.second",
+    "die InvalidProgram handler inputs.second"
+   ],
+   "after": "2/0/0",
+   "heard": [],
+   "records": 4,
+   "shown": []
+  },
+  "names": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "die InvalidProgram handler inputs.second",
+    "die InvalidProgram handler inputs.second"
+   ],
+   "after": "2/0/0",
+   "heard": [],
+   "records": 4,
+   "shown": []
+  },
+  "table": {
+   "bind": "refused handler inputs.second",
+   "before": "0/0/0 table 1",
+   "exits": [],
+   "after": "0/0/0 table 1",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  },
+  "given": {
+   "bind": "refused handler inputs.second",
+   "before": "0/0/0",
+   "exits": [],
+   "after": "0/0/0",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  },
+  "each": {
+   "bind": "refused handler inputs.second",
+   "before": "0/0/0",
+   "exits": [],
+   "after": "0/0/0",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  },
+  "yield": {
+   "bind": "refused handler inputs.second",
+   "before": "0/0/0",
+   "exits": [],
+   "after": "0/0/0",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  }
+ },
+ "N6 another declaration": {
+  "today": {
+   "bind": "refused implementation implementation",
+   "before": "0/0/0",
+   "exits": [],
+   "after": "0/0/0",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  },
+  "of": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "die InvalidProgram implementation implementation",
+    "die InvalidProgram implementation implementation"
+   ],
+   "after": "2/0/0",
+   "heard": [],
+   "records": 4,
+   "shown": []
+  },
+  "names": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "die InvalidProgram implementation implementation",
+    "die InvalidProgram implementation implementation"
+   ],
+   "after": "2/0/0",
+   "heard": [],
+   "records": 4,
+   "shown": []
+  },
+  "table": {
+   "bind": "refused handler inputs",
+   "before": "0/0/0 table 1",
+   "exits": [],
+   "after": "0/0/0 table 1",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  },
+  "given": {
+   "bind": "refused implementation implementation",
+   "before": "0/0/0",
+   "exits": [],
+   "after": "0/0/0",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  },
+  "each": {
+   "bind": "refused implementation implementation",
+   "before": "0/0/0",
+   "exits": [],
+   "after": "0/0/0",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  },
+  "yield": {
+   "bind": "refused implementation implementation",
+   "before": "0/0/0",
+   "exits": [],
+   "after": "0/0/0",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  }
+ },
+ "N7 undeclared service": {
+  "today": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "die Service not found: probe-a/hidden",
+    "die Service not found: probe-a/hidden"
+   ],
+   "after": "0/3/1",
+   "heard": [
+    "first",
+    "closure 1",
+    "second",
+    "second"
+   ],
+   "records": 9,
+   "shown": []
+  },
+  "of": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "die Service not found: probe-a/hidden",
+    "die Service not found: probe-a/hidden"
+   ],
+   "after": "2/3/1",
+   "heard": [
+    "first",
+    "closure 1",
+    "second",
+    "second"
+   ],
+   "records": 9,
+   "shown": []
+  },
+  "names": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "die Service not found: probe-a/hidden",
+    "die Service not found: probe-a/hidden"
+   ],
+   "after": "2/3/1",
+   "heard": [
+    "first",
+    "closure 1",
+    "second",
+    "second"
+   ],
+   "records": 9,
+   "shown": []
+  },
+  "table": {
+   "bind": "accepted",
+   "before": "0/0/0 table 1",
+   "exits": [
+    "die Service not found: probe-a/hidden",
+    "die Service not found: probe-a/hidden"
+   ],
+   "after": "2/3/1 table 3",
+   "heard": [
+    "first",
+    "closure 1",
+    "second",
+    "second"
+   ],
+   "records": 9,
+   "shown": []
+  },
+  "given": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "die Service not found: probe-a/hidden",
+    "die Service not found: probe-a/hidden"
+   ],
+   "after": "2/3/1",
+   "heard": [
+    "first",
+    "closure 1",
+    "second",
+    "second"
+   ],
+   "records": 9,
+   "shown": []
+  },
+  "each": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "die Service not found: probe-a/hidden",
+    "die Service not found: probe-a/hidden"
+   ],
+   "after": "2/3/1",
+   "heard": [
+    "first",
+    "closure 1",
+    "second",
+    "second"
+   ],
+   "records": 9,
+   "shown": []
+  },
+  "yield": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "die Service not found: probe-a/hidden",
+    "die Service not found: probe-a/hidden"
+   ],
+   "after": "1/3/1",
+   "heard": [
+    "first",
+    "closure 1",
+    "second",
+    "second"
+   ],
+   "records": 9,
+   "shown": []
+  }
+ },
+ "N9 checked and loaded differ": {
+  "today": {
+   "bind": "refused handler inputs.third",
+   "before": "0/0/0",
+   "exits": [],
+   "after": "0/0/0",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  },
+  "of": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "die InvalidProgram handler inputs.third",
+    "die InvalidProgram handler inputs.third"
+   ],
+   "after": "2/0/0",
+   "heard": [],
+   "records": 4,
+   "shown": []
+  },
+  "names": {
+   "bind": "refused handler inputs.third",
+   "before": "0/0/0",
+   "exits": [],
+   "after": "0/0/0",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  },
+  "table": {
+   "bind": "refused handler inputs.third",
+   "before": "0/0/0 table 1",
+   "exits": [],
+   "after": "0/0/0 table 1",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  },
+  "given": {
+   "bind": "refused handler inputs.third",
+   "before": "0/0/0",
+   "exits": [],
+   "after": "0/0/0",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  },
+  "each": {
+   "bind": "refused handler inputs.third",
+   "before": "0/0/0",
+   "exits": [],
+   "after": "0/0/0",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  },
+  "yield": {
+   "bind": "refused handler inputs.third",
+   "before": "0/0/0",
+   "exits": [],
+   "after": "0/0/0",
+   "heard": [],
+   "records": 0,
+   "shown": []
+  }
+ },
+ "E1 with an init": {
+  "today": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "0/3/3",
+   "heard": [
+    "init",
+    "first",
+    "closure 1",
+    "second",
+    "closure 2",
+    "first",
+    "closure 3"
+   ],
+   "records": 20,
+   "shown": []
+  },
+  "of": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "die InvalidProgram handler init",
+    "die InvalidProgram handler init"
+   ],
+   "after": "2/0/0",
+   "heard": [],
+   "records": 4,
+   "shown": []
+  },
+  "names": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "2/3/3",
+   "heard": [
+    "init",
+    "first",
+    "closure 1",
+    "second",
+    "closure 2",
+    "first",
+    "closure 1"
+   ],
+   "records": 20,
+   "shown": []
+  },
+  "table": {
+   "bind": "accepted",
+   "before": "0/0/0 table 1",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "2/3/3 table 3",
+   "heard": [
+    "init",
+    "first",
+    "closure 1",
+    "second",
+    "closure 2",
+    "first",
+    "closure 1"
+   ],
+   "records": 20,
+   "shown": []
+  },
+  "given": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "2/3/3",
+   "heard": [
+    "init",
+    "first",
+    "closure 1",
+    "second",
+    "closure 2",
+    "first",
+    "closure 1"
+   ],
+   "records": 20,
+   "shown": []
+  },
+  "each": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "2/3/3",
+   "heard": [
+    "init",
+    "first",
+    "closure 1",
+    "second",
+    "closure 2",
+    "first",
+    "closure 1"
+   ],
+   "records": 20,
+   "shown": []
+  },
+  "yield": {
+   "bind": "accepted",
+   "before": "0/0/0",
+   "exits": [
+    "ok",
+    "ok"
+   ],
+   "after": "2/3/3",
+   "heard": [
+    "init",
+    "first",
+    "closure 1",
+    "second",
+    "closure 2",
+    "first",
+    "closure 1"
+   ],
+   "records": 20,
+   "shown": []
+  }
+ }
+}
