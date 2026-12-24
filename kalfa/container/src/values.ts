@@ -232,8 +232,9 @@ export interface Containers {
   /** Makes the network, the volume and the container that are missing, and starts nothing. */
   readonly make: (spec: Spec) => Effect.Effect<void, Refused>;
   /**
-   * Restarts the container, sets the rules and tests them. It makes a missing network or container again, and never a
-   * volume: without the volume it refuses with `lost`. When the scope closes the container stops.
+   * Restarts the container, sets the rules and tests them. It makes a missing network or container again, also one that
+   * was made from another image, and never a volume: without the volume it refuses with `lost`. When the scope closes the
+   * container stops.
    */
   readonly open: (spec: Spec) => Effect.Effect<Guest, Refused, Scope.Scope>;
   /**

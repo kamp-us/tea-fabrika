@@ -165,15 +165,29 @@ export const makeWith = (
     const inspect = (name: string) =>
       ran(["inspect", name]).pipe(Effect.flatMap(Answers.container));
 
+    /** Whether a stopped container was made from the approved image. The name can move between our look and `create`. */
+    const right = Effect.fnUntraced(function* ({ name, image }: Spec) {
+      const made = yield* inspect(name);
+      if (made.state !== "stopped") return yield* no("failed", "did not stop");
+      return image.endsWith(`@${made.image}`);
+    });
+    const renew = Effect.fnUntraced(function* (spec: Spec) {
+      yield* prepare(spec, { newContainer: true });
+      if (!(yield* right(spec))) return yield* no("image", "the container got another image");
+    });
+
     /** From a container in any state to a tested one. Nothing an earlier start did or proved counts. */
     const start = Effect.fnUntraced(function* (spec: Spec) {
       const { name } = spec;
       // A stopped container stops again without an error.
       yield* ran(["stop", name]);
-      if ((yield* inspect(name)).state !== "stopped") return yield* no("failed", "did not stop");
-      // One that cannot start, as on a network that is gone, is made again.
+      // Before the start, since the first program of the image runs with it.
+      const fits = yield* right(spec);
+      if (!fits) yield* renew(spec);
+      // One that cannot start, as on a network that is gone, is made again. One start does that once.
       if ((yield* run(["start", name])).code !== 0) {
-        yield* prepare(spec, { newContainer: true });
+        if (!fits) return yield* no("failed", "a container that was just made did not start");
+        yield* renew(spec);
         yield* ran(["start", name]);
       }
       const { state, mounts, networks } = yield* inspect(name);
