@@ -12,6 +12,7 @@ import {
   judgeSets,
   Pack,
   PackRefused,
+  Publications,
   standingOf,
 } from "@kalfa/os";
 import type { PublishingHost } from "@kalfa/os/node";
@@ -19,7 +20,9 @@ import { type Process, Program, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, type Duration, Effect, Option, Redacted, Result, Schedule, Schema } from "effect";
 
+import { placeOf } from "./ChangePlaces.ts";
 import type { buildPacks } from "./Packs.ts";
+import { unavailable } from "./TicketHistory.ts";
 
 type Input = typeof changerequest.publish.input.Type;
 const { args: Args, message: Message } = changerequest.publish.input.fields;
@@ -33,14 +36,16 @@ const isSent = (saved: Schema.Json, message: Input["message"]) =>
 interface Options {
   /** The one repository whose changes this app publishes. */
   readonly repository: RepositoryPath.RepositoryPath;
+  /** The branch that a change goes to when its writer was not told another one. */
+  readonly target: Ref.BranchName;
   /** The reviewed rows that say which program may push which branches. */
   readonly relationships: readonly ReturnType<typeof BranchSettings.relationship>["Type"][];
   /** How long a publish or a watch waits before it looks at the host again. */
   readonly poll: Duration.Duration;
 }
 
-const refused = (why: changerequest.Why): changerequest.Answer => ({
-  _tag: "refused",
+const refused = (why: changerequest.Why) => ({
+  _tag: "refused" as const,
   why,
   head: null,
 });
@@ -80,7 +85,7 @@ const saidIn = (events: readonly { readonly event: typeof ProcessLedger.Event.Ty
  * `AcceptedEdits` that says which edit a sender may name, must outlive each runner opened on it. */
 export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* (
   pack: Effect.Success<ReturnType<typeof buildPacks>>,
-  { repository, relationships, poll }: Options,
+  { repository, target, relationships, poll }: Options,
 ) {
   const selected = yield* pack.inspect("/packs/fabrika", "changerequest");
   const loaded = yield* pack.resolve(selected);
@@ -101,20 +106,48 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
       Map<string, { readonly answer: changerequest.Answer; isSent: boolean }>
     >();
     const read = answering(host.ledger, { project, place: computer }, { name, version });
+    /**
+     * Where a request goes, with all that its writer was started without. What was saved of the request already stays as it was, so a new
+     * target in the project's file changes no request that is on its way. `answer` is the saved end of one that was named here.
+     */
+    const placed = Effect.fnUntraced(function* (
+      { args, id }: Pick<Input, "args" | "id">,
+      process: typeof Process.Name.Type,
+      writer: typeof Process.Id.Type,
+    ) {
+      const { repository: at, branch, target: to } = args;
+      if (at !== undefined && branch !== undefined && to !== undefined)
+        return { repository: at, branch, target: to, answer: undefined };
+      const request = EntryId.make(id);
+      const found = yield* host.ledger.transaction((tx) =>
+        Result.gen(function* () {
+          const rows = yield* Result.mapError(Publications.requests(tx, { project }), unavailable);
+          const row = rows.find((one) => one.id === writer && one.request === request);
+          const asked = { args, name: process, id: writer, request, row };
+          const place = yield* placeOf(tx, { project, repository }, asked);
+          return { ...place, target: to ?? row?.target ?? target, answer: row?.answer };
+        }),
+      );
+      return yield* Effect.fromResult(found);
+    });
     const publish = Effect.fnUntraced(function* (
-      { args, id, change, message }: Input,
+      { id, change, message }: Input,
+      { branch, target, ...place }: Effect.Success<ReturnType<typeof placed>>,
       request: Parameters<PublishingHost["bind"]>,
     ) {
-      if (args.repository !== repository) return refused("denied");
-      if (!Schema.is(Ref.BranchName)(args.branch)) return refused("host");
+      if (place.answer) return place.answer;
+      if (place.repository !== repository) return refused("denied");
+      if (branch === undefined) return refused("ticket");
+      if (!Schema.is(Ref.BranchName)(branch)) return refused("host");
+      // The writer sees this by itself only when it was told both.
+      if (message._tag === "propose" && branch === target) return refused("target");
       const binding = {
         entry: loaded,
         repository,
-        branch: args.branch,
+        branch,
         request: EntryId.make(id),
         relationships,
       };
-      const { target } = args;
       const ask =
         message._tag === "propose"
           ? { _tag: "propose", target, description: "", commits: [], ...message.data }
@@ -134,7 +167,7 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
       const known = ended.get(recipient) ?? new Map<string, never>();
       ended.set(recipient, known);
       const asker = yield* read(id);
-      if (asker._tag === "Gone") {
+      if (asker._tag === "Gone" || !recipient) {
         ended.delete(recipient);
         yield* Effect.logWarning("a publish stops, its process has ended or changed");
         return true;
@@ -145,9 +178,18 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
       }
       const request: Parameters<PublishingHost["bind"]> = [name, version, id, asker.message];
       // The request goes to its end first, whoever may hear of it. For an asker who lost access that end takes no more writes.
-      const end = known.get(id) ?? { answer: yield* publish(input, request), isSent: false };
-      known.set(id, end);
-      if (recipient) yield* follow(asker.process, recipient);
+      let end = known.get(id);
+      if (!end) {
+        const place = yield* placed(input, asker.process, recipient);
+        const answer = yield* publish(input, place, request);
+        const { repository } = place;
+        end = {
+          answer: answer._tag === "pushed" ? { ...answer, repository } : answer,
+          isSent: false,
+        };
+        known.set(id, end);
+      }
+      yield* follow(asker.process, recipient);
       if (asker._tag === "Lost") return false;
       // It may be down or without access by now. Then this fails, and the next look says which.
       const original = yield* host.bind(...request);
@@ -237,8 +279,9 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
           return false;
         }
         const args = yield* Schema.decodeUnknownEffect(Args)(now.args);
+        const { branch, ...place } = yield* placed({ args, id: own.request }, process, recipient);
         // Its push was for these, so only a project that publishes another repository since then has none of them.
-        if (args.repository !== repository || !Schema.is(Ref.BranchName)(args.branch)) {
+        if (place.repository !== repository || !Schema.is(Ref.BranchName)(branch)) {
           yield* Effect.logWarning(
             "a change watch stops, this project publishes another repository",
           );
@@ -250,7 +293,7 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
         const { sets, over } = yield* setsOf(own.change);
         const last = sets.at(-1)?.patchSet ?? 0;
         if (!over && last === quiet) return false;
-        const at = { project, repository, branch: args.branch, writer: recipient };
+        const at = { project, repository, branch, writer: recipient };
         const judged = yield* judgeSets(at, sets).pipe(
           Effect.provideContext(hosts),
           Effect.provideService(Ledger, host.ledger),
@@ -269,7 +312,7 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
           news.delete(recipient);
           return over;
         }
-        news.set(recipient, { change: own.change, sets: outside });
+        news.set(recipient, { repository, change: own.change, sets: outside });
         // Nobody can be told while the job that pushed last has no access. What there is to tell stays on the host.
         if (asker._tag === "Live") yield* host.wake(name, version, own.request, asker.message);
         return false;

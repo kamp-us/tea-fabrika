@@ -11,11 +11,11 @@ const commit = Schema.Struct({ commit: Schema.String });
 const notes = Schema.Struct({ notes: Schema.String });
 const none = Schema.Struct({});
 /** A program with a paid input, and one that only makes it say a word. */
-const board = (() => {
-  const declaration = Program.make("board", {
+const boardOf = (name: string, at: number, go: string) => {
+  const declaration = Program.make(name, {
     args: {},
     inputs: {
-      go: commit.annotate({ actions: ["turn"], description: "Start a paid turn." }),
+      go: commit.annotate({ actions: ["turn"], description: go }),
       note: commit.annotate({ actions: ["note"], description: "Write to a file." }),
       say: notes.annotate({ actions: [] }),
       end: none.annotate({ actions: [] }),
@@ -33,8 +33,11 @@ const board = (() => {
       end: () => Process.finish,
     },
   });
-  return native("board", { declaration, implementation }, version(12));
-})();
+  return native(name, { declaration, implementation }, version(at));
+};
+const board = boardOf("board", 12, "Start a paid turn.");
+/** Another program that takes and says the same. */
+const second = boardOf("second", 13, "Start a turn on another machine.");
 /** A script that others borrow. It has a paid step, and says what that one says. */
 const box = `from . use board
 inputs go deep.go
@@ -52,12 +55,17 @@ build as last
 @last: pushed -> pushed
 @last: ended -> gone!
 outputs gone {}`;
+/** A step that a script can tell a word: nothing it does with it needs a person. */
+const quiet = `
+board as quiet
+@quiet: said -> heard
+@quiet: paid -> stuck`;
 /** One that starts nothing with what it hears. */
-const writes = (limit = "") => `from . use build
+const writes = (limit = "") => `from . use build, board
 use @provider
 inputs end last.end
-build as last
-@provider: paid -> heard${limit}
+build as last${quiet}
+@provider: paid -> @quiet.say { notes: commit }${limit}
 @last: pushed -> pushed
 @last: ended -> gone!
 outputs gone {}`;
@@ -185,7 +193,12 @@ it.effect.prop(
   ({ starts, last, ...draw }) =>
     Effect.gen(function* () {
       const f = yield* answers(draw, {
-        files: { land: sends, box, other, writes: writes(" max 2 then -> stuck") },
+        files: {
+          land: sends,
+          box,
+          other,
+          writes: writes(" max 2 then -> @quiet.say { notes: commit }"),
+        },
         extra: [board],
         authority: costs(ada20).authority,
         lend: { provider: { program: "board", room: "there" } },
@@ -221,13 +234,13 @@ it.effect.prop(
 );
 
 /** One whose line only another borrowed process fills again. */
-const refills = `from . use build
+const refills = `from . use build, board
 use @provider
 use @second
 inputs end last.end
-build as last
-@provider: paid -> heard max 2 per @second: said then -> stuck
-@second: said -> said
+build as last${quiet}
+@provider: paid -> @quiet.say { notes: commit } max 2 per @second: said then -> @quiet.say { notes: commit }
+@second: said -> @quiet.say { notes: notes }
 @last: pushed -> pushed
 @last: ended -> gone!
 outputs gone {}`;
@@ -245,7 +258,9 @@ it.effect.prop(
       const land = own
         ? using(asks)
             .replace("use @provider", "use @second")
-            .replace("-> @deliver.ready", "-> @deliver.ready" + cap) + "\n@second: said -> heard"
+            .replace("-> @deliver.ready", "-> @deliver.ready" + cap) +
+          quiet.replace("-> stuck", "-> spent") +
+          "\n@second: said -> @quiet.say { notes: notes }"
         : sends.replace(", writes", ", writes, refills");
       const f = yield* answers(draw, {
         files: { land, box, other, writes: writes(), refills },
@@ -445,6 +460,110 @@ it.effect.prop(
       expect((yield* ada.answer(fix, shown.id))._tag).toBe("accepted");
       yield* f.quiet;
       expect(yield* f.inbox(to)).toEqual([[f.owner, "rename the flag"]]);
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// Plants: leave out the lines on a role that had no program when the script was loaded; or read those of the job's own programs alone, so that no
+// question is left while one of them is away.
+it.effect.prop(
+  "Q2 a question on a line of a role that had no program when the script was loaded is shown with who asked, stays while the program behind that role is away and when the host opens again, and is answered once",
+  { ...draws, capped: Arbitrary.schema(Schema.Boolean), away: Arbitrary.schema(Schema.Boolean) },
+  ({ capped, away, ...draw }) =>
+    Effect.gen(function* () {
+      const absent: { program?: string } = {};
+      const first =
+        "@provider: said -> @builder.fix { notes: notes } max 1 then -> ? -> @builder.fix";
+      const f = yield* answers(draw, {
+        absent,
+        files: {
+          land: hears(capped ? first : "@provider: said -> ? -> @builder.fix"),
+          box,
+          other,
+          writes: writes(),
+        },
+        extra: [board],
+        lend: { provider: { program: "board" } },
+      });
+      const { ada, to } = f;
+      const say = Effect.fnUntraced(function* (text: string) {
+        const message = { _tag: "say", data: { notes: text } };
+        expect((yield* ada.submit(f.lent("provider"), text, message))._tag).toBe("accepted");
+        yield* f.quiet;
+      });
+      if (capped) yield* say("goes on");
+      yield* say("asks");
+      const sent = capped ? [[f.owner, "goes on"]] : [];
+      const shown = yield* ada.question(fix);
+      expect(shown.details[1]).toBe(`Job ${to.id.slice(0, 8)} · asked by provider, said`);
+      if (away) absent.program = "/packs/sample/board";
+      expect(yield* ada.question(fix)).toEqual(shown);
+      yield* f.reopen;
+      expect(yield* ada.question(fix)).toEqual(shown);
+      delete absent.program;
+      expect(yield* ada.question(fix)).toEqual(shown);
+      expect(yield* f.inbox(to)).toEqual(sent);
+      expect((yield* ada.answer(fix, shown.id))._tag).toBe("accepted");
+      yield* f.quiet;
+      expect(yield* f.inbox(to)).toEqual([...sent, [f.owner, "rename the flag"]]);
+      expect(yield* f.latest(to)).toMatchObject({ questions: [] });
+      expect((yield* ada.answer(fix, shown.id))._tag).toBe("refused");
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// Plants: name what a borrowed process can do by the program that the script was loaded with; or read no question of a job while a program it was
+// given is away.
+it.effect.prop(
+  "Q5 a question of a job that was given another program than its project names says what that one does, waits while that one is away, and its answer goes on through it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const absent: { program?: string } = {};
+      const f = yield* answers(draw, {
+        absent,
+        files: {
+          land: sends.replace("board, box", "board, second, box"),
+          box,
+          other,
+          writes: writes(),
+        },
+        extra: [board, second],
+        authority: costs(ada20).authority,
+        lend: { provider: { program: "board" }, other: { program: "second" } },
+      });
+      const { ada } = f;
+      const own = yield* f.begin("land", "t8", { given: " with { provider: @my_other }" });
+      const line = '@t8 fix --notes "rename the flag"';
+      yield* f.report(own, 1, "failed", "c4");
+      const asked = yield* ada.question(line);
+      expect(asked.details.slice(3)).toEqual([
+        "ada pays · $20",
+        "builder may push a commit.",
+        "provider may start a turn on another machine.",
+        "deliver may queue this commit for merge.",
+      ]);
+      // While that program is away the question stays, says so, and nothing is sent.
+      const rows = f.ledger.transaction((tx) => tx.head("os/sends").position);
+      yield* f.quiet;
+      const before = yield* rows;
+      absent.program = "/packs/sample/second";
+      const why =
+        "The version of provider this job uses is not installed, so @t8 fix cannot be answered.";
+      const away = yield* ada.question(line);
+      expect(away.details.slice(3)).toEqual([why]);
+      for (const id of [asked.id, away.id])
+        expect((yield* ada.answer(line, id))._tag).toBe("confirmationRequired");
+      yield* f.quiet;
+      expect([yield* rows, f.calls, (yield* f.rows).length]).toEqual([before, [], 0]);
+      delete absent.program;
+      expect((yield* ada.answer(line, asked.id))._tag).toBe("accepted");
+      yield* f.quiet;
+      expect(f.calls).toEqual(["rename the flag"]);
+      expect(yield* f.latest(own)).toMatchObject({ questions: [] });
+      // The job on the program that its project names asks for itself.
+      yield* f.report(f.to, 1, "failed", "c4");
+      expect((yield* ada.question(fix)).details).toContain("provider may start a paid turn.");
     }).pipe(Effect.scoped),
   times,
 );

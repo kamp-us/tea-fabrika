@@ -104,7 +104,7 @@ it.effect.prop(
           ),
         );
         const pushed = { change: 1, patchSet, commit, account: "bot" };
-        const answer = { _tag: "pushed", ...pushed } as const;
+        const answer = { _tag: "pushed", repository, ...pushed } as const;
         yield* life({ _tag: "@published", data: Tool.succeed(token, { request, answer }) });
         head = commit;
         tells({ _tag: "pushed", ...pushed, repository, asker: { ...from, request } });
@@ -123,7 +123,9 @@ it.effect.prop(
           told = fresh.at(-1)?.patchSet ?? told;
           yield* life(
             { _tag: "@wake", data: {} },
-            fresh.length || again ? { change: 1, sets: again ? [...outside] : fresh } : null,
+            fresh.length || again
+              ? { repository, change: 1, sets: again ? [...outside] : fresh }
+              : null,
           );
           // No cut can come between the news and the place, since one step saves both.
           const last = (yield* steps).at(-1);

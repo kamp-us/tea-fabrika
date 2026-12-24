@@ -68,11 +68,7 @@ it.effect.prop(
   { ...draws, updates: some(4) },
   ({ updates, ...draw }) =>
     Effect.gen(function* () {
-      const f = yield* world(draw, { bare: "use @x\nuse @y\n@x: synced -> @y.synced" }, [], {
-        provider: "provider",
-        x: "provider",
-        y: "provider",
-      });
+      const f = yield* world(draw, { bare: "use @x\nuse @y\n@x: synced -> @y.synced" });
       const [one, two] = [yield* f.serve("one", "provider"), yield* f.serve("two", "provider")];
       const job = yield* f.start("bare with { x: @one, y: @two } as bare", { one, two });
       yield* f.still;
@@ -377,17 +373,12 @@ for (const [end, role, word, taken] of [
         [true, false],
         (early) =>
           Effect.gen(function* () {
-            const f = yield* world(
-              draw,
-              {
-                last: `from ./tickets use sync_log, relay
+            const f = yield* world(draw, {
+              last: `from ./tickets use sync_log, relay
 use @x
 ${role === "y" ? "use @y\n" : ""}sync_log as log
 @x: synced -> @log.confirm${aloneAfter(role, word)}`,
-              },
-              [],
-              { x: "provider", y: "provider", provider: "provider" },
-            );
+            });
             const a = yield* f.serve("a", "provider");
             const line = `last with { x: @a${role === "y" ? ", y: @a" : ""} } as job`;
             let log: To | undefined;
@@ -436,17 +427,12 @@ for (const [role, word] of [
     draws,
     (draw) =>
       Effect.gen(function* () {
-        const f = yield* world(
-          draw,
-          {
-            last: `from ./tickets use sync_log, relay
+        const f = yield* world(draw, {
+          last: `from ./tickets use sync_log, relay
 use @x
 ${role === "y" ? "use @y\n" : ""}sync_log as log
 @x: synced -> @log.confirm${word ? aloneAfter(role, word) : ""}`,
-          },
-          [],
-          { x: "provider", y: "provider", provider: "provider" },
-        );
+        });
         const a = yield* f.serve("a", "provider");
         yield* f.tracker(a, "first");
         const there = yield* f.stopAt({ at: "send", side: "before", of: yield* f.room });

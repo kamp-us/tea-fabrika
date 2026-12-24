@@ -101,10 +101,19 @@ export const BorrowedList = Schema.Array(
 );
 
 type Registered = Result.Result.Success<ReturnType<typeof ProcessLedger.registration>>;
+/**
+ * Whether a process can still act under its registration. A `held` one has no live pid but holds its name: its restarts ran
+ * out, or it is between two of them or still starting. It may come back, so nothing of it may be ended or thrown away. One that a person
+ * stopped or killed never comes back, though its host may still be closing it.
+ */
+export const standingOf = ({ holder, life }: Pick<Registered, "holder" | "life">, id: Id) => {
+  if (holder?.id !== id || life.closing || life.stopping) return "gone";
+  return life.fate._tag === "live" && life.fate.id === id ? "live" : "held";
+};
 const changesOf = ({ selections }: Registered, id: Id) =>
   Array.from(selections.values(), ({ fact }) => fact).filter((fact) => fact.id === id);
 /** The program and version a launch's choice of a process saw, and whether the process has changed version since. */
-const launched = (read: Registered, { to, change }: Lone) => {
+export const launched = (read: Registered, { to, change }: Lone) => {
   const changes = changesOf(read, to.id);
   const saved = changes.find((fact) => fact.change === change);
   if (!read.original || (change !== undefined && !saved)) return;
@@ -124,31 +133,19 @@ export const lend = (tx: Reads, role: string, to: To): Lone => {
 };
 
 /**
- * Why `@by` cannot take this role of a script, or none when it can. A role nobody `chosen` means the program the script was checked with. A
- * chosen one may be another, which then has to answer the arguments that ask it. Either has to serve what the steps need.
+ * Why `@by` cannot take this role of a script, or none when it can. Any program may: it has to answer the arguments that ask the role, and
+ * to serve what the steps need of it.
  */
 export function cannotFill(
-  script: {
-    readonly actors: ReadonlyMap<string, Provider & { readonly room: string }>;
-    readonly uses: ReadonlyArray<Traced>;
-  },
+  script: { readonly uses: ReadonlyArray<Traced> },
   role: string,
   by: string,
-  target: Provider & { readonly room: string },
-  chosen = false,
+  target: Provider,
 ): string | undefined {
-  const actor = script.actors.get(role);
-  const differs =
-    actor && (["registration", "room", "version"] as const).find((of) => actor[of] !== target[of]);
-  if (differs && !chosen) {
-    const what = differs === "registration" ? "program" : differs;
-    return `Role "${role}" of this script means one program, and @${by} is not it. What differs: ${what}.`;
-  }
   for (const use of script.uses) {
     if (use.role !== role) continue;
     if (!("need" in use)) {
-      // The project's own program was checked with the script.
-      for (const asked of (differs && use.defaults) || []) {
+      for (const asked of use.defaults ?? []) {
         const why = cannotAnswer(asked, by, target.declaration);
         if (why) return why;
       }
@@ -322,6 +319,30 @@ export function chosen(tx: Reads, entry: Borrowed | undefined, use: Traced): Tra
     ...use,
     requirement: actorOf(use.requirement.role, version ? { registration, version } : undefined),
   };
+}
+
+/** Whether the program a launch chose for a script's own role serves what the script needs from it. A version nobody knows may come back. */
+export function suits(
+  tx: Reads,
+  entry: Borrowed | undefined,
+  uses: ReadonlyArray<Traced>,
+  declarations: Declarations,
+): boolean {
+  if (entry?._tag !== "process") return true;
+  const read = ProcessLedger.registration(tx, entry.to.name, entry.to.id);
+  const choice = Result.isSuccess(read) ? launched(read.success, entry) : undefined;
+  if (choice?.version === undefined) return true;
+  const { program: registration, version } = choice;
+  const declaration = declarations(registration, version);
+  return (
+    !declaration ||
+    uses.every(
+      (use) =>
+        use.role !== entry.role ||
+        !("need" in use) ||
+        Result.isSuccess(serves(use, { declaration, registration, version })),
+    )
+  );
 }
 
 /** A nested script's view of its enclosing script: its uses, its steps' names and versions. */

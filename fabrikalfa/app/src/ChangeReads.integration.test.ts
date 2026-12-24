@@ -58,6 +58,37 @@ const cases: Record<
   },
 };
 
+/** One start of the project's own process, over the hosts of this scene. */
+const starts = (
+  s: Effect.Success<typeof scene>,
+  mode: typeof Mode.Type,
+  work: typeof Work.Type,
+  at: Place["repository"] = repository,
+) =>
+  ChildProcess.make(
+    process.execPath,
+    [
+      import.meta.dirname + "/ChangeReads.process.test-support.ts",
+      mode,
+      s.place.settings,
+      Schema.encodeSync(Schema.fromJsonString(Place))(s.place),
+      s.base,
+      work,
+      at,
+    ],
+    { stdin: "ignore", stdout: "inherit", stderr: "inherit" },
+  );
+/** What that process wrote in a file of this name, once it is there. It dies of what the process died of. */
+const wroteIn = (root: string, name: string) =>
+  until(
+    name,
+    Effect.suspend(() => {
+      const error = sees(root + "/error");
+      return error === undefined ? Effect.succeed(sees(root + "/" + name)) : Effect.die(error);
+    }),
+    (text) => text !== undefined,
+    60,
+  ).pipe(Effect.map(String));
 const sees = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : undefined);
 // It also holds W8 of the ticket: while the reader waits, the job list says why, and after the answer it does not.
 // Plants: leave the wait words off the reader; count the publish rows of today's repository name alone; do not ask the saved question again after a restart; count only the present holder's requests; push without the parent check.
@@ -82,30 +113,8 @@ for (const [what, { work, hand, later, renamed, tells }] of Object.entries(cases
           const db = fromNodeSqlite(yield* database(s.place.changes));
           const name = renamed ? RepositoryPath.RepositoryPath.make("local/renamed") : repository;
           const local = yield* deliveryHost(git, db, undefined, [repository, name]);
-          const project = (mode: typeof Mode.Type, at = repository) =>
-            ChildProcess.make(
-              process.execPath,
-              [
-                import.meta.dirname + "/ChangeReads.process.test-support.ts",
-                mode,
-                root,
-                Schema.encodeSync(Schema.fromJsonString(Place))(s.place),
-                s.base,
-                work,
-                at,
-              ],
-              { stdin: "ignore", stdout: "inherit", stderr: "inherit" },
-            );
-          const wrote = (name: string) =>
-            until(
-              name,
-              Effect.suspend(() => {
-                const error = sees(file("error"));
-                return error === undefined ? Effect.succeed(sees(file(name))) : Effect.die(error);
-              }),
-              (text) => text !== undefined,
-              60,
-            ).pipe(Effect.map(String));
+          const project = (mode: typeof Mode.Type, at = repository) => starts(s, mode, work, at);
+          const wrote = (name: string) => wroteIn(root, name);
           /** Puts commits on the branch as a person at another computer does. */
           const byHand = (count: number) => {
             s.git("fetch", "--quiet", "origin", BRANCH);
@@ -207,3 +216,26 @@ for (const [what, { work, hand, later, renamed, tells }] of Object.entries(cases
       ),
     180_000,
   );
+
+// In every case above the job that published is over, and with it its writer. A message to a process that is gone is over whatever it was, so
+// no case above can see what a living writer was sent.
+// Plant: count the start message of the writer as a request.
+it.live(
+  "R8 scenario: a job whose script started its writer, and whose push is over, finds its own open change while that writer lives",
+  () =>
+    law(
+      Effect.gen(function* () {
+        const s = yield* scene;
+        yield* s.child("builds");
+        yield* s.child("queue");
+        yield* s.ready;
+        yield* starts(s, "ask", "own");
+        const { commit, ...proposed } = JSON.parse(yield* wroteIn(s.place.settings, "proposed"));
+        expect(proposed).toMatchObject({ _tag: "pushed" });
+        expect(JSON.parse(yield* wroteIn(s.place.settings, "told"))).toMatchObject([
+          { _tag: "ending", name: "open", data: { commit } },
+        ]);
+      }),
+    ),
+  180_000,
+);

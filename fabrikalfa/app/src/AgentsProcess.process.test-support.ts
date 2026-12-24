@@ -46,6 +46,7 @@ import { SocketServer } from "effect/socket";
 
 import { sockets } from "./AgentsCalls.ts";
 import { agentsHost } from "./AgentsHost.ts";
+import { saying } from "./AgentsLines.ts";
 import { type AgentsLocal, agentsProcess } from "./AgentsProcess.ts";
 import { serveAgents } from "./AgentsSocket.ts";
 import { gitSettings } from "./Changes.test-support.ts";
@@ -80,7 +81,9 @@ export const Order = Schema.fromJsonString(
     dies: Schema.NullOr(Schema.Union([Schema.Int, Schema.Literals(["taking", "taken"])])),
     /**
      * Null where no law looks at an agent's files. Else its home is filled as the installed command does it, from the repository
-     * `store.git`, by what the project answers for its session: the saved row, no row, or nothing it could read.
+     * `store.git`. `row` asks the project over the socket for the row it saved. The other two are answers made in the agents process,
+     * that there is no row, or that nobody could read it. They do not cross the socket here: W2 and W1 in `AgentsSocket.test.ts` hold
+     * that an empty answer to `files` arrives as it was given, and that a fault arrives as "ask again".
      */
     fill: Schema.NullOr(Schema.Literals(["row", "none", "fault"])),
     /** The second turn is for a job of its own. */
@@ -275,6 +278,8 @@ const agentsSide = Effect.fnUntraced(function* (
   yield* agentsProcess(folder, local, {
     failure,
     other: Effect.die("another build"),
+    away: Effect.void,
+    stuck: Effect.void,
     // Short, so that no law waits for a real minute.
     waits: { over: "1 second", cancel: "1 second", cost: "1 second" },
   });
@@ -583,11 +588,18 @@ if (import.meta.main) {
   const [folder = "", text = ""] = process.argv.slice(2);
   const order = Schema.decodeSync(Order)(text);
   process.umask(0o077);
+  /** What the installed command would say of it to a person. */
+  const says = saying((_state, { say }) =>
+    Effect.sync(() => appendFileSync(join(folder, "said-" + order.side), say + "\n")),
+  );
   const failure = (cause: Cause.Cause<unknown>) =>
-    Effect.sync(() => {
-      for (const kind of kinds(cause))
-        appendFileSync(join(folder, "failures"), order.side + " " + kind + "\n");
-    });
+    Effect.andThen(
+      Effect.sync(() => {
+        for (const kind of kinds(cause))
+          appendFileSync(join(folder, "failures"), order.side + " " + kind + "\n");
+      }),
+      says.failure(cause),
+    );
   await Effect.runPromise(
     Effect.gen(function* () {
       yield* order.side === "agents"

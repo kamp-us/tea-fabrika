@@ -203,6 +203,8 @@ const world = Effect.gen(function* () {
       }),
     /** What is in the project's file. Nobody may have it open. */
     saved: on("project.db", savedOn),
+    /** What the agents process said of its failures, in all its lives. */
+    said: () => text("said-agents"),
     /** How long the last open took, in milliseconds. */
     took: () => Number(text("opened")),
     /** How long the agents process took until its socket was open, the last time. */
@@ -274,6 +276,8 @@ for (const [when, known] of [
         yield* agents.kill;
         expect(w.prompts()).toBe(1);
         expect(yield* w.saved).toEqual({ told, answers: ["stuck"] });
+        // All of that is the way it goes on by itself, so its person hears of no failure.
+        expect(w.said()).toBe("");
       }).pipe(Effect.scoped),
     90_000,
   );
@@ -667,6 +671,7 @@ it.live(
   90_000,
 );
 
+// Only the first asks the project. The other two answers are made in the agents process, as `fill` in the test support says.
 // Plants: with no row, take the branch's newest commit; take what nobody could read for no row.
 for (const [fill, what, prompts, answers] of [
   [
@@ -677,11 +682,16 @@ for (const [fill, what, prompts, answers] of [
   ],
   [
     "none",
-    "does not start where the project has no row for its session, and its step hears a no",
+    "does not start on an answer that its session has no row, and its step hears a no",
     0,
     ["refused"],
   ],
-  ["fault", "does not start while the project cannot read that row, and its prompt waits", 0, []],
+  [
+    "fault",
+    "does not start on an answer that nobody could read that row, and its prompt waits",
+    0,
+    [],
+  ],
 ] as const)
   it.live(
     "C2 an agent " + what,

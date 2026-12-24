@@ -6,7 +6,7 @@ import { beforeAll, expect, inject, it } from "@effect/vitest";
 import { Effect, Fiber, FileSystem, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
-import { BRANCH, first } from "./ChangeReads.process.test-support.ts";
+import { BRANCH, first, named as given } from "./ChangeReads.process.test-support.ts";
 import { repository } from "./LocalHosts.test-support.ts";
 import type * as PrepareChange from "./PrepareChange.test-support.ts";
 import type * as ScriptStage from "./ScriptStage.test-support.ts";
@@ -23,7 +23,7 @@ let pack: Pack;
 let withFirst: Pack;
 beforeAll(async () => {
   const compiled = inject("pack");
-  const bytes = new TextEncoder().encode(first(repository));
+  const bytes = new TextEncoder().encode(first(given(repository)));
   const both = Effect.all([
     loadPack(compiled),
     loadPack({ ...compiled, files: [...compiled.files, { path: "first.fab", bytes }] }),
@@ -153,7 +153,7 @@ for (const { what, says, calls, ends } of rows)
           yield* f.heard("prepare");
           yield* f.askAgain(life, job);
         }
-        if (says.turn === "asks") yield* f.choose(life, job, "support");
+        if (says.turn === "asks") yield* f.choose(life, "support");
         expect(yield* life.ends(job)).toMatchObject(ends);
         expect(f.calls).toEqual(calls);
       }),
@@ -208,7 +208,7 @@ for (const [step, hows, after] of silences)
               Effect.gen(function* () {
                 const life = yield* f.open;
                 const started = yield* f.start(life);
-                if (step === "answer") yield* f.choose(life, started, "support");
+                if (step === "answer") yield* f.choose(life, "support");
                 yield* nothing();
                 expect(yield* life.told(started)).toEqual([]);
                 return started;
@@ -279,7 +279,7 @@ for (const [at, answered] of stops)
             const reached = stop === undefined ? undefined : yield* f.stopAt(stop, answered);
             job ??= yield* f.start(life);
             if (!chosen && (stop === undefined || stop === asking.calls.length)) {
-              yield* f.choose(life, job, "support");
+              yield* f.choose(life, "support");
               chosen = true;
             }
             if (reached) return yield* reached;

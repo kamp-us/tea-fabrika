@@ -14,7 +14,6 @@ import { command } from "@kalfa/agents/claude";
 import { able, build as imageOf, tool } from "@kalfa/container/test/image";
 
 import {
-  by,
   computer,
   CONFIGURE,
   configure,
@@ -227,18 +226,6 @@ esac`,
   120_000,
 );
 
-/** Every container, volume and network of an agent's session that is on this computer. */
-const homes = async () =>
-  (
-    await Promise.all(
-      [
-        ["list", "--all"],
-        ["volume", "list"],
-        ["network", "list"],
-      ].map((list) => by(...list, "--format", "json")),
-    )
-  ).filter((all) => all.includes("kalfa.session") || all.includes("kalfa-look"));
-
 // Plants: say `ready` before the socket is there; make a container for the look; leave the socket's process running after a stop.
 it.runIf(able)(
   "the README's own rows, with an image that is there, make an agents process ready, and a stop and a Ctrl-C leave nothing running",
@@ -250,7 +237,6 @@ it.runIf(able)(
     expect(text).toContain(image);
     expect(rows, "the program that the image ships").toContain(`claude_code = ["${command[0]}"]`);
     const home = await computer("agents-real", text);
-    const before = await homes();
     const calls = join(temp, "agents-calls");
     const path = await programs("agents-container", {
       container: `printf '%s\\n' "$*" >> ${calls}\nexec ${tool} "$@"`,
@@ -264,16 +250,18 @@ it.runIf(able)(
     );
     await setTimeout(6_000);
     expect(waiting(host)).toEqual([AWAY]);
-    expect(
-      asked().filter((call) => /^(create|start|run|delete|volume (create|delete))/u.test(call)),
-    ).toEqual([]);
     expect(await host.stop()).toEqual({ state: "stopped" });
     const again = run(home, SERVE, path);
     await again.sees("ready");
     process.kill(again.pid, "SIGINT");
     expect(await again.ended()).toBe(130);
     expect(again.said.at(-1)).toEqual({ state: "stopped" });
-    expect(await homes()).toEqual(before);
+    // Every call of both processes went through our own `container`, so this sees all that they made, and nothing of another run.
+    expect(
+      asked().filter((call) =>
+        /^(create|start|run|delete|build|(volume|network) (create|delete))\b/u.test(call),
+      ),
+    ).toEqual([]);
   },
   120_000,
 );

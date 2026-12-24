@@ -289,6 +289,13 @@ sink as s
 /** A question asked two levels down. */
 const asking = () =>
   script("asking", "inputs go k.fix\nlooped as k\n@k: done -> x\n@k: done -> y", [nested(looped)]);
+/** A question to a script that can end, whose last word nobody hears further. */
+const unheard = () =>
+  script(
+    "unheard",
+    "inputs go k.go\n       again k.fix\nworker as w\nlooped as k\n@w: edited -> ? -> @k.go\n@k: done -> x",
+    [pick(worker), nested(looped)],
+  );
 /** One caller of two such steps, with a fix, a saved count and a role of its own. */
 const caller = () => {
   const at = { ...kid, actors: new Map([["a", pick(worker)]]) };
@@ -390,15 +397,17 @@ it("each loop of the check draws on the work: these scripts take exactly these s
   expect({
     looped: steps(looped, 0),
     asking: steps(asking(), 0, [0]),
+    unheard: steps(unheard(), 0, [1]),
     caller: steps(caller(), 1),
     finals: steps(finals, 0, [], 0),
     loose: inspect(loose).spent,
     full: inspect(full()).spent,
   }).toEqual({
-    looped: [3114, 84, 1769, 149],
-    asking: [2073, 97, 1680, 165],
-    caller: [9085, 7992, 7094, 8484],
-    finals: [3234, 354, 1487, 357],
+    looped: [2776, 84, 1381, 149],
+    asking: [1750, 97, 1325, 165],
+    unheard: [2176, 118, 1652, 200],
+    caller: [6912, 7992, 4921, 8484],
+    finals: [3046, 354, 1253, 357],
     loose: 754,
     full: 1110,
   });

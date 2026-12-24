@@ -25,23 +25,31 @@ const lines = [
   "@receipts: pushed -> pushed",
   "@receipts: stuck -> stuck",
 ];
-const source = `from . use changerequest
+const sourceWith = (started: string) => `from . use changerequest
 from ./work use push, check_push
 
 args   --reviewMaxAge push.reviewMaxAge
 inputs submit publisher.submit
 
 push --reviewMaxAge $reviewMaxAge as publisher
-changerequest --repository example/app --branch help --target main as writer
+changerequest ${started}as writer
 check_push as receipts
 
 ${lines.join("\n")}
 `;
 
+/** Everything the writer can be started with, all of it or none: ticket 3833 lets the app fill in what is left out. */
+const starts = {
+  "all three arguments": "--repository example/app --branch help --target main ",
+  "a branch alone": "--branch help ",
+  "no argument": "",
+};
+
 // Plants (C1): give a field of `check_push` its own copy of a check; read who asked from the event. Plant (P1): let `push` make its own list.
-it.effect(
-  "C1 a script takes every line between the three programs, for the pack's own writer",
-  () =>
+// Plant (N1): ask for one of the three.
+it.effect.each(Object.entries(starts))(
+  "C1 and N1 a script takes every line between the three programs, and starts the pack's own writer with %s",
+  ([, started]) =>
     Effect.gen(function* () {
       const native = (name: string, digit: string, module: object) => {
         const version = ProgramVersion.make(digit.repeat(64));
@@ -51,7 +59,7 @@ it.effect(
         native("changerequest", "1", changerequest),
         native("work/push", "2", push),
         native("work/check_push", "3", check),
-        { path: "lines.fab", bytes: new TextEncoder().encode(source) },
+        { path: "lines.fab", bytes: new TextEncoder().encode(sourceWith(started)) },
       ]);
       const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
       const file = dir + "/project.db";
