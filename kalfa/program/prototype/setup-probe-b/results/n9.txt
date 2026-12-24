@@ -4,6 +4,8 @@ today | built file: handler `second` taken out
     refused at opening (handler inputs.second), author's code run: 0
 today | built file: handler `second` is 5
     refused at opening (handler inputs.second), author's code run: 0
+today | built file: the body of `first` changed
+    ACCEPTED, author's code run before the start: 0, then: another body t, handler second t
 today | built file: handler `third` put in
     refused at opening (handler inputs.third), author's code run: 0
 setup | built file: no edit
@@ -12,6 +14,8 @@ setup | built file: handler `second` taken out
     ACCEPTED, author's code run before the start: 0, then: setup | ended: handler inputs.second
 setup | built file: handler `second` is 5
     ACCEPTED, author's code run before the start: 0, then: setup | ended: handler inputs.second
+setup | built file: the body of `first` changed
+    ACCEPTED, author's code run before the start: 0, then: setup, another body t, handler second t
 setup | built file: handler `third` put in
     ACCEPTED, author's code run before the start: 0, then: setup | ended: handler inputs.third
 setup | built file, its bytes pinned: no edit
@@ -24,6 +28,10 @@ setup | built file, its bytes pinned: handler `second` is 5
     This kalfa is not the one that was built. Install it again.
 setup | built file, and the pinned hash with it: handler `second` is 5
     ACCEPTED, author's code run before the start: 0, then: setup | ended: handler inputs.second
+setup | built file, its bytes pinned: the body of `first` changed
+    This kalfa is not the one that was built. Install it again.
+setup | built file, and the pinned hash with it: the body of `first` changed
+    ACCEPTED, author's code run before the start: 0, then: setup, another body t, handler second t
 setup | built file, its bytes pinned: handler `third` put in
     This kalfa is not the one that was built. Install it again.
 setup | built file, and the pinned hash with it: handler `third` put in
@@ -36,6 +44,10 @@ setup | source: edited between the check and the load, no look at the loaded byt
     ACCEPTED, author's code run before the start: 0, then: setup | ended: handler inputs.second
 setup | source: edited between the check and the load
     refused at opening (Not the code that was checked: kalfa/program/prototype/setup-probe-b/out9/srcsetupedited/demo.fab.ts), author's code run: 0
+today | source: the body of `first` changed between the check and the load
+    ACCEPTED, author's code run before the start: 0, then: another body t, handler second t
+setup | source: the body of `first` changed between the check and the load
+    refused at opening (Not the code that was checked: kalfa/program/prototype/setup-probe-b/out9/srcsetupbody/demo.fab.ts), author's code run: 0
 setup | source: edited after the check, before the build
     refused at the build: Checked other bytes than the compiler: kalfa/program/prototype/setup-probe-b/out9/srcsetupstale/demo.fab.ts
 setup | source: never checked

@@ -1,0 +1,128 @@
+s1_two | S1 `.of`: login in setup, fetch in the step
+  check: checked | tsc: says nothing | loaded
+  life 1 [die tool login was used outside a step] shown [] | setup
+  life 2 [die tool login was used outside a step] shown [] | setup
+  life 3 [die tool login was used outside a step] shown [] | setup
+  life 4 [die tool login was used outside a step] shown [] | setup
+s1_same | S1 `.of`: the same tool in setup and in the step
+  check: checked | tsc: says nothing | loaded
+  life 1 [die tool login was used outside a step] shown [] | setup
+  life 2 [die tool login was used outside a step] shown [] | setup
+  life 3 [die tool login was used outside a step] shown [] | setup
+  life 4 [die tool login was used outside a step] shown [] | setup
+s1_two_today | S1 today: both tools in the handler
+  check: plain | tsc: says nothing | loaded
+  life 1 [die host fell over] shown [1] | login runs: login, fetch runs: item 1, step 1: login<login> fetch<item 1>, login runs: login, fetch runs: item 2, step 2: login<login> fetch<item 2>
+  life 2 [ok] shown [3] | step 2: login<login> fetch<item 2>
+  life 3 [ok] shown [] |
+  life 4 [ok] shown [6] | login runs: login, fetch runs: item 3, step 3: login<login> fetch<item 3>
+s1_same_today | S1 today: the same tool twice in the handler
+  check: plain | tsc: says nothing | loaded
+  life 1 [die host fell over] shown [1] | login runs: login, login runs: item 1, step 1: login<login> login<item 1>, login runs: login, login runs: item 2, step 2: login<login> login<item 2>
+  life 2 [ok] shown [3] | step 2: login<login> login<item 2>
+  life 3 [ok] shown [] |
+  life 4 [ok] shown [6] | login runs: login, login runs: item 3, step 3: login<login> login<item 3>
+closures | `.of`: setup only makes helpers, the same tool twice in the step
+  check: checked | tsc: says nothing | loaded
+  life 1 [die host fell over] shown [1] | setup, login runs: for 1, login runs: item 1, step 1: login<for 1> login<item 1>, login runs: for 2, login runs: item 2, step 2: login<for 2> login<item 2>
+  life 2 [ok] shown [3] | setup, step 2: login<for 2> login<item 2>
+  life 3 [ok] shown [] | setup
+  life 4 [ok] shown [6] | setup, login runs: for 3, login runs: item 3, step 3: login<for 3> login<item 3>
+closures_today | today: the same helpers in the module
+  check: plain | tsc: says nothing | loaded
+  life 1 [die host fell over] shown [1] | login runs: for 1, login runs: item 1, step 1: login<for 1> login<item 1>, login runs: for 2, login runs: item 2, step 2: login<for 2> login<item 2>
+  life 2 [ok] shown [3] | step 2: login<for 2> login<item 2>
+  life 3 [ok] shown [] |
+  life 4 [ok] shown [6] | login runs: for 3, login runs: item 3, step 3: login<for 3> login<item 3>
+service | `.of`: setup takes an answer from a service
+  check: checked | tsc: says nothing | loaded
+  life 1 [die host fell over] shown [1] | setup, service: login, fetch runs: item 1, step 1: login no. 1 fetch<item 1>, fetch runs: item 2, step 2: login no. 1 fetch<item 2>
+  life 2 [ok] shown [3] | setup, service: login, step 2: login no. 2 fetch<item 2>
+  life 3 [ok] shown [] | setup, service: login
+  life 4 [ok] shown [6] | setup, service: login, fetch runs: item 3, step 3: login no. 4 fetch<item 3>
+service_today | today: the same call in the handler
+  check: plain | tsc: says nothing | loaded
+  life 1 [die host fell over] shown [1] | service: login, fetch runs: item 1, step 1: login no. 1 fetch<item 1>, service: login, fetch runs: item 2, step 2: login no. 2 fetch<item 2>
+  life 2 [ok] shown [3] | service: login, step 2: login no. 3 fetch<item 2>
+  life 3 [ok] shown [] |
+  life 4 [ok] shown [6] | service: login, fetch runs: item 3, step 3: login no. 4 fetch<item 3>
+kept | `.of`: setup keeps its services for a helper that writes state and uses a tool
+  check: checked | tsc: says nothing | loaded
+  life 1 [die host fell over] shown [1] | setup, login runs: item 1, step 1: login<item 1>, login runs: item 2, step 2: login<item 2>
+  life 2 [ok] shown [3] | setup, step 2: login<item 2>
+  life 3 [ok] shown [] | setup
+  life 4 [ok] shown [6] | setup, login runs: item 3, step 3: login<item 3>
+worker | `.of`: setup starts a worker
+  check: checked | tsc: says nothing | loaded
+  life 1 [die host fell over] shown [1] | setup, step 1: worker done, step 2: worker done
+  life 2 [ok] shown [3] | setup, step 2: worker done
+  life 3 [ok] shown [] | setup
+  life 4 [ok] shown [6] | setup, step 3: worker done
+scope_open | `.of`: setup opens a resource, scope left open
+  check: Setup uses Scope, and the declaration's `needs` allows it Box alone. | tsc: TS2379 Argument of type 'Effect<TableOf<Declaration<"demo", { readonly args: {}; readonly inputs: { readonly go: Struct<{ readonly n: Int; }>; }; readonly event | refused by the loader; forced
+  life 1 [die host fell over] shown [1] | setup, open, step 1: open, step 2: open, close
+  life 2 [ok] shown [3] | setup, open, step 2: open, close
+  life 3 [ok] shown [] | setup, open, close
+  life 4 [ok] shown [6] | setup, open, step 3: open, close
+scope_shut | `.of`: the resource inside `Effect.scoped`
+  check: checked | tsc: says nothing | loaded
+  life 1 [die host fell over] shown [1] | setup, open, close, step 1: CLOSED, step 2: CLOSED
+  life 2 [ok] shown [3] | setup, open, close, step 2: CLOSED
+  life 3 [ok] shown [] | setup, open, close
+  life 4 [ok] shown [6] | setup, open, close, step 3: CLOSED
+state | `.of`: setup writes a state
+  check: Setup uses State<"total", number> | Write, and the declaration's `needs` allows it Box alone. | tsc: TS2379 Argument of type 'Effect<TableOf<Declaration<"demo", { readonly args: {}; readonly inputs: { readonly go: Struct<{ readonly n: Int; }>; }; readonly event | refused by the loader; forced
+  life 1 [die a state was used outside a step or an outputs run] shown [] | setup
+  life 2 [die a state was used outside a step or an outputs run] shown [] | setup
+  life 3 [die a state was used outside a step or an outputs run] shown [] | setup
+  life 4 [die a state was used outside a step or an outputs run] shown [] | setup
+step_id | `.of`: setup reads the step's id
+  check: Setup uses Step, and the declaration's `needs` allows it Box alone. | tsc: TS2379 Argument of type 'Effect<TableOf<Declaration<"demo", { readonly args: {}; readonly inputs: { readonly go: Struct<{ readonly n: Int; }>; }; readonly event | refused by the loader; forced
+  life 1 [die Service not found: @kalfa/program/Step] shown [] | setup
+  life 2 [die Service not found: @kalfa/program/Step] shown [] | setup
+  life 3 [die Service not found: @kalfa/program/Step] shown [] | setup
+  life 4 [die Service not found: @kalfa/program/Step] shown [] | setup
+timer | `.of`: setup starts a timer
+  check: Setup uses Listed<{ readonly _tag: "timeout"; readonly ref: string & Brand<"@kalfa/program/Ref">; readonly at: Utc; }>, and the declaration's `needs` allows it Box alone. | tsc: TS2379 Argument of type 'Effect<TableOf<Declaration<"demo", { readonly args: {}; readonly inputs: { readonly go: Struct<{ readonly n: Int; }>; }; readonly event | refused by the loader; forced
+  life 1 [die a timer was set outside a step or an init] shown [] | setup
+  life 2 [die a timer was set outside a step or an init] shown [] | setup
+  life 3 [die a timer was set outside a step or an init] shown [] | setup
+  life 4 [die a timer was set outside a step or an init] shown [] | setup
+counter | `.of`: a counter in a closure of setup
+  check: checked | tsc: says nothing | loaded
+  life 1 [die host fell over] shown [1] | setup, step 1: count 1, step 2: count 3
+  life 2 [ok] shown [2] | setup, step 2: count 2
+  life 3 [ok] shown [] | setup
+  life 4 [ok] shown [3] | setup, step 3: count 3
+counter_today | today: the counter in the module
+  check: plain | tsc: says nothing | loaded
+  life 1 [die host fell over] shown [1] | step 1: count 1, step 2: count 3
+  life 2 [ok] shown [5] | step 2: count 5
+  life 3 [ok] shown [] |
+  life 4 [ok] shown [8] | step 3: count 8
+dies | `.of`: setup dies
+  check: checked | tsc: says nothing | loaded
+  life 1 [die setup broke] shown [] | setup
+  life 2 [die setup broke] shown [] | setup
+  life 3 [die setup broke] shown [] | setup
+  life 4 [die setup broke] shown [] | setup
+alias | Chief 1's alias: a table in a variable, one handler deleted without a cast
+  check: Write the handlers in place: `.of({ name: handler, ... })`. The build does not follow a table made somewhere else. | tsc: says nothing | refused by the loader; forced
+  life 1 [die handler inputs.go] shown [] | setup
+  life 2 [die handler inputs.go] shown [] | setup
+  life 3 [die handler inputs.go] shown [] | setup
+  life 4 [die handler inputs.go] shown [] | setup
+
+saved rows of `closures`, both forms: the same (29 rows)
+
+a worker started in setup, one supervised restart: when the process is over: ok, 2 setups, 0 workers stopped; when the fiber that ran it is over: 2 setups, 2 workers stopped
+
+counts of setup, by the program `closures`
+  two processes of one program at the same moment: 2
+  two boots under one pid: 2
+  outputs of a stopped process, two readers at the same moment, no services given: ok, setups 0 (its own life had 1)
+  another process reads the publications before any message, twice at the same moment, no services given: ok, setups 0
+
+a program with a tool in setup, run inside a step of another program (`s1_same` inside today's shape)
+  [die host fell over] setup, login runs: login, login runs: item 1, step 1: login<login> login<item 1>, inner ok, login runs: outer item, outer: login<outer item>
+  [ok] setup, login runs: item 1, step 1: login<login> login<item 1>, inner ok, outer: login<outer item>

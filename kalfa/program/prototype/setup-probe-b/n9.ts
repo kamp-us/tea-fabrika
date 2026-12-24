@@ -89,6 +89,7 @@ const built = async (form: Form, pin = false) => {
     "no edit": (text) => text,
     "handler `second` taken out": (text) => text.replace(/,\s*second: \(\{ text[^\n]*\n(?:[^\n]*\n)*?\s*\}\)(?=\s*\})/u, ""),
     "handler `second` is 5": (text) => text.replace(/second: \(\{ text[^\n]*\n(?:[^\n]*\n)*?\s*\}\)(?=\s*\})/u, "second: 5"),
+    "the body of `first` changed": (text) => text.replaceAll("handler first ", "another body "),
     "handler `third` put in": (text) => text.replace(/(\s)second: \(\{ text/u, "$1third: () => {}, second: ({ text"),
   };
   const rows: Array<ReadonlyArray<string>> = [];
@@ -126,16 +127,16 @@ import { Ask, ask } from "./shared.ts";
 void Program;
 ${tell()}
 const file = ${JSON.stringify(join(folder, pack, "demo.fab.ts"))};
-const edit = () => writeFileSync(file, readFileSync(file, "utf8").replace(/^second: .*$/mu, ""));
+const edit = () => writeFileSync(file, readFileSync(file, "utf8")${what === "body" ? `.replace("handler first ", "another body ")` : `.replace(/^second: .*$/mu, "")`});
 ${what === "stale" ? "// The check ran on the old text, and its answer was kept.\nawait Effect.runPromiseExit(prove(file, new Map()));\nedit();" : ""}
 const compiled: any = await Effect.runPromiseExit(compilePack(new URL("./${pack}/", import.meta.url), "node26").pipe(Effect.provide(services)));
-${what === "edited" ? "edit();" : ""}
+${what === "edited" || what === "body" ? "edit();" : ""}
 if (Exit.isFailure(compiled)) console.log("refused at the build: " + (Redacted.value((Cause.squash(compiled.cause) as any).cause) as any)?.message);
 else await tell(loadPack(compiled.value).pipe(Effect.provide(services)));
 closeCheckers();
 `,
   );
-  return [[form, "source: " + { edited: "edited between the check and the load", stale: "edited after the check, before the build", whole: "no edit", unchecked: "never checked" }[what] + ("PROBE_NO_HOOK" in env ? ", no look at the loaded bytes" : ""), await run([script], env)]];
+  return [[form, "source: " + { edited: "edited between the check and the load", body: "the body of `first` changed between the check and the load", stale: "edited after the check, before the build", whole: "no edit", unchecked: "never checked" }[what] + ("PROBE_NO_HOOK" in env ? ", no look at the loaded bytes" : ""), await run([script], env)]];
 };
 const rows = (
   await Promise.all([
@@ -147,6 +148,8 @@ const rows = (
       ...(await sourced("today", "edited", { PROBE_NO_HOOK: "1" })),
       ...(await sourced("setup", "edited", { PROBE_NO_HOOK: "1" })),
       ...(await sourced("setup", "edited", {})),
+      ...(await sourced("today", "body", {})),
+      ...(await sourced("setup", "body", {})),
       ...(await sourced("setup", "stale", {})),
       ...(await sourced("setup", "unchecked", { PROBE_NO_CHECK: "1" })),
     ])(),

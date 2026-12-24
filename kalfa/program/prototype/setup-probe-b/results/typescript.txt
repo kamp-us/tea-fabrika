@@ -1,0 +1,8 @@
+49 cases, 14 accepted by the checker as it is
+isTypeAssignableTo gives an empty list: wrong programs that get through: n7_handler n7_setup; right ones refused: 0
+27 breaks, 26 let nothing new through
+49 cases, 14 accepted by the checker as it is
+isTypeAssignableTo gives yes: wrong programs that get through: n7_handler n7_setup; right ones refused: 0
+27 breaks, 26 let nothing new through
+49 cases, 14 accepted by the checker as it is
+26 breaks, 26 let nothing new through
