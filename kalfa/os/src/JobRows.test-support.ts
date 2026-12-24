@@ -118,6 +118,7 @@ export const setup = Effect.fnUntraced(function* (
     job: typeof ProcessLedger.Addressed.fields.to.Type,
     text: string,
     senders: Senders = [f.guest],
+    message: Schema.Json = { _tag: "note", data: {} },
   ) {
     const { runner } = yield* f.install(senders);
     const send = { issuer: id(), local: delivery(crypto.randomUUID()) };
@@ -131,7 +132,6 @@ export const setup = Effect.fnUntraced(function* (
       to: job,
       sourceHash: yield* digest(text),
     };
-    const message = { _tag: "note", data: {} };
     const claim = { ...request, fingerprint: yield* digest({ ...request, message }) };
     yield* runner.transaction((tx) =>
       tx.append("os/sends", keyOf(send), {
@@ -149,9 +149,11 @@ export const setup = Effect.fnUntraced(function* (
       /** Says which transactions the store loses. */
       readonly lose?: () => boolean;
       readonly path?: string;
+      /** The processes whose program version this host does not have. */
+      readonly lacks?: readonly string[];
     } = {},
   ) {
-    const { alter = (tx) => tx, between, lose, path = "/public" } = options;
+    const { alter = (tx) => tx, between, lose, path = "/public", lacks = [] } = options;
     const host = yield* f.install(senders);
     const selected = installation(f.plan.programs, f.plan.versions);
     const seen = new Set<string>();
@@ -189,7 +191,11 @@ export const setup = Effect.fnUntraced(function* (
         raw,
       ),
       executable: bare((start: Parameters<typeof selected.executable>[0]) =>
-        start.program === "/public/secret/tool" ? tool : selected.executable(start),
+        lacks.includes(start.id)
+          ? undefined
+          : start.program === "/public/secret/tool"
+            ? tool
+            : selected.executable(start),
       ),
     };
     const posts = (settings?: Parameters<typeof projectPosts>[5]) =>

@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Ledger, Position, type Transaction } from "@kalfa/ledger";
+import { type Entry, Ledger, Position, type Transaction } from "@kalfa/ledger";
 import type { Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Option, Schema, Scope } from "effect";
@@ -10,7 +10,7 @@ import { setup } from "./JobRows.test-support.ts";
 import { delivery } from "./node.test-support.ts";
 import { older, opening } from "./OldPrompt.test-support.ts";
 import type { JobQuery, JobReply, JobRow } from "./RoutingLedger.ts";
-import { send } from "./ScriptOrder.test-support.ts";
+import { message, send, stream } from "./ScriptOrder.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { keyOf } from "./Send.ts";
 import { depth, draws } from "./Tree.test-support.ts";
@@ -290,73 +290,189 @@ it.effect.prop(
   depth,
 );
 
-// Plants: drop a line that could not be checked; tell the later lines and keep no place before it.
+/** The same row with other fields in what it saved. */
+const changed = (row: Entry, fields: object): Entry => ({
+  ...row,
+  body: { ...Schema.decodeUnknownSync(Schema.JsonObject)(row.body), ...fields },
+});
+// Plants: stop at the line; leave out every line of a job that cannot be read whole; tell a line whose records do not agree.
 it.effect.prop(
-  "T3 a line that cannot be checked now is told later, nothing before it is told twice, and the jobs' rows go on",
+  "T3 a line whose records do not agree is left out alone, for good, and each line before and after it shows once, live and after a reopening",
   draws,
   (draw) =>
     Effect.gen(function* () {
       const f = yield* world(draw);
       const a = [yield* f.step("box", "a"), "a"] as const;
-      yield* f.step("box", "b");
+      const b = yield* f.step("box", "b");
       const who = draw.order ? "noor" : "ada";
       const opening = (yield* (yield* f.reader(f.chains[who][0])).all()).after;
       const one = yield* f.put(who, "@a check --commit one");
       const two = yield* f.put(who, "@b check --commit two");
       const three = yield* f.loud(who, a);
       const key = two.occurrence.slice("typed:".length);
-      const faults = {
-        // Something that is no refusal stands where its refusal would.
-        refusal: altered((tx) => ({
+      /** Both ways to read the row of the second line. */
+      const receipt = (change: (row: Entry) => Entry) =>
+        altered((tx) => ({
+          get: (stream, entry) =>
+            Option.map(tx.get(stream, entry), (row) =>
+              stream === "os/sends" && row.id === key ? change(row) : row,
+            ),
+          read: (stream, ...rest) => {
+            const page = tx.read(stream, ...rest);
+            return stream === "os/sends"
+              ? {
+                  ...page,
+                  entries: page.entries.map((row) => (row.id === key ? change(row) : row)),
+                }
+              : page;
+          },
+        }));
+      const damaged = {
+        "its row is not readable": receipt((row) => ({ ...row, body: "spoiled" })),
+        "its text is not the one that was sent": receipt((row) => changed(row, { source: "x" })),
+        "nobody signed it": receipt((row) => ({ ...row, metadata: {} })),
+        "another person signed it": receipt((row) => ({
+          ...row,
+          metadata: {
+            ...row.metadata,
+            identity: { _tag: "stamped", senders: f.chains[who === "ada" ? "noor" : "ada"][0] },
+          },
+        })),
+        "it was sent to another computer": receipt((row) =>
+          changed(row, { to: { ...b, computer: "elsewhere" } }),
+        ),
+        "its mail is gone": altered((tx) => ({
+          get: (stream, entry) =>
+            stream === "inbox/" + b.name ? Option.none() : tx.get(stream, entry),
+        })),
+        "no refusal stands where its refusal would": altered((tx) => ({
           get: (stream, entry) =>
             tx.get(stream === "os/refusals" && entry === key ? "os/sends" : stream, entry),
         })),
-        // Its text is not the one that was sent.
-        text: altered((tx) => ({
-          get: (stream, entry) =>
-            Option.map(tx.get(stream, entry), (row) =>
-              stream === "os/sends" && row.id === key
-                ? {
-                    ...row,
-                    body: { ...Schema.decodeUnknownSync(Schema.JsonObject)(row.body), source: "x" },
-                  }
-                : row,
-            ),
+        "its job's start is not readable": altered((tx) => ({
+          read: (stream, ...rest) => {
+            const page = tx.read(stream, ...rest);
+            return stream === "processes/" + b.name
+              ? { ...page, entries: page.entries.map((row) => ({ ...row, body: "spoiled" })) }
+              : page;
+          },
         })),
       };
-      for (const from of [undefined, opening])
-        for (const [name, fault] of Object.entries(faults)) {
-          // The place of `opening` belongs to the prompt that got it. Another prompt opens under its own name.
-          const follow = from ? undefined : name;
-          const blind = yield* f.reader(f.chains[who][0], fault, follow);
-          const first = yield* blind.all(from);
-          expect(f.typed(first.rows)).toEqual([one]);
-          expect(said(first.rows, a[0].id)).toHaveLength(1);
-          const second = yield* blind.all(first.after);
-          expect(f.typed(second.rows)).toEqual([]);
-          expect(second.after).toEqual(first.after);
-          const well = yield* f.reader(f.chains[who][0], undefined, follow);
-          const third = yield* well.all(second.after);
-          expect(f.typed(third.rows)).toEqual([two, three]);
-          expect((yield* well.all(third.after)).rows).toEqual([]);
-        }
-      // Nothing of the lines can be read, and then all of it can.
-      const spoiled = altered((tx) => ({
+      const four = yield* Effect.cached(f.put(who, "@a check --commit four"));
+      const names = Object.keys(damaged) as (keyof typeof damaged)[];
+      // All of them, over the runs.
+      const picked = names.filter((_, n) => (n + draw.word) % 2 === 0);
+      const live = yield* Effect.forEach(picked, (name) =>
+        Effect.gen(function* () {
+          const blind = yield* f.reader(f.chains[who][0], damaged[name]);
+          const first = yield* blind.all(opening);
+          expect(f.typed(first.rows), name).toEqual([one, three]);
+          expect(said(first.rows, a[0].id), name).toHaveLength(1);
+          expect((yield* blind.all(first.after)).rows, name).toEqual([]);
+          return { name, blind, after: first.after };
+        }),
+      );
+      const last = yield* four;
+      for (const { name, blind, after } of live) {
+        expect(f.typed((yield* blind.all(after)).rows), name).toEqual([last]);
+        const again = yield* f.reader(
+          f.chains[who][0],
+          damaged[name],
+          name.replaceAll(/\W/gu, "-"),
+        );
+        expect(f.typed((yield* again.all()).rows), name).toEqual([one, three, last]);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: leave out a line whose job cannot be read whole; show a line whose job its reader may not open.
+it.effect.prop(
+  "T3 a line shows when a version is gone, that of its job or of a step of it, or a part of what the job said, and never to who may not open the job",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [send]);
+      yield* f.grant("secret", "reader");
+      const native = yield* f.native("svc");
+      yield* f.save(f.to);
+      yield* f.publish(0, "one", "a");
+      yield* f.typeTo(f.to, "script 1", undefined, message("report", "x"));
+      yield* f.typeTo(native, "native 1");
+      const step = f.children[draw.word % 2]!;
+      const hosts = {
+        whole: {},
+        "no version of a step": { lacks: [step.id] },
+        "no version of either job": { lacks: [f.to.id, native.id] },
+        "a hole in what both said": {
+          alter: (tx: Transaction): Transaction => ({
+            ...tx,
+            read: (name, after, options) =>
+              [stream(f.to), stream(native)].includes(name)
+                ? { entries: [], next: Option.none() }
+                : tx.read(name, after, options),
+          }),
+        },
+      };
+      const texts = (rows: readonly JobRow[]) =>
+        rows.flatMap(({ source, text }) => (source === f.root ? [text] : []));
+      const live = yield* Effect.forEach(Object.entries(hosts), ([name, options]) =>
+        Effect.gen(function* () {
+          const reader = yield* f.reader(undefined, options);
+          const { rows, after } = yield* reader.all();
+          expect(texts(rows), name).toEqual(["script 1", "native 1"]);
+          return { name, reader, after };
+        }),
+      );
+      yield* f.typeTo(f.to, "script 2", undefined, message("report", "x"));
+      yield* f.typeTo(native, "native 2");
+      for (const { name, reader, after } of live) {
+        const next = yield* reader.all({ history: true, ...(after ? { after } : {}) });
+        expect(texts(next.rows), name).toEqual(["script 2", "native 2"]);
+      }
+      // The folder of the native job's program is closed to them now.
+      yield* f.grant("secret", "reader", undefined, "Delete");
+      for (const [name, options] of Object.entries(hosts)) {
+        const { rows } = yield* (yield* f.reader(undefined, options)).all();
+        expect(texts(rows), name).toEqual(["script 1", "script 2"]);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: call the place 0 when no line can be read; leave out the entry at an opening.
+it.effect.prop(
+  "T3 when no line can be read now, the reply keeps the place, and all of them show once when they can",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const a = [yield* f.step("box", "a"), "a"] as const;
+      const who = draw.order ? "noor" : "ada";
+      const opening = (yield* (yield* f.reader(f.chains[who][0])).all()).after;
+      const one = yield* f.put(who, "@a check --commit one");
+      const then = (yield* (yield* f.reader(f.chains[who][0])).all(opening)).after;
+      const two = yield* f.loud(who, a);
+      // A hole in the saved sends, which says nothing of any one line.
+      const holed = altered((tx) => ({
         read: (stream, ...rest) => {
           const page = tx.read(stream, ...rest);
-          return stream === "os/sends"
-            ? { ...page, entries: page.entries.map((row) => ({ ...row, body: "spoiled" })) }
-            : page;
+          return stream === "os/sends" ? { ...page, entries: page.entries.slice(1) } : page;
         },
       }));
-      for (const from of [undefined, opening]) {
-        const follow = from ? undefined : "spoiled";
-        const none = yield* f.reader(f.chains[who][0], spoiled, follow);
+      for (const [from, due] of [
+        [undefined, [one, two]],
+        [opening, [one, two]],
+        [then, [two]],
+      ] as const) {
+        const follow = from ? undefined : "holed";
+        const none = yield* f.reader(f.chains[who][0], holed, follow);
         const first = yield* none.all(from);
         expect(f.typed(first.rows)).toEqual([]);
+        expect(placeOf(f, first.after)).toBe(from ? placeOf(f, from) : "0");
         expect(said(first.rows, a[0].id)).toHaveLength(1);
         const well = yield* f.reader(f.chains[who][0], undefined, follow);
-        expect(f.typed((yield* well.all(first.after)).rows)).toEqual([one, two, three]);
+        expect(f.typed((yield* well.all(first.after)).rows)).toEqual(due);
       }
     }).pipe(Effect.scoped),
   depth,
