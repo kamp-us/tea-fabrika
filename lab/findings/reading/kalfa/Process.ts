@@ -4,7 +4,7 @@
  * @stability experimental
  * @since 0.1.0
  */
-import { Context, Effect, Exit, Option, Schema, type Scope, Semaphore, Stream, SubscriptionRef } from "effect"
+import { Context, Effect, Option, Schema, Scope, Semaphore, Stream, SubscriptionRef } from "effect"
 import { Journal, type JournalError } from "./Journal.ts"
 import type * as Middleware from "./Middleware.ts"
 import * as Program from "./Program.ts"
@@ -76,6 +76,7 @@ export const make = <P extends Program.Any>(
   Effect.gen(function*() {
     const id = options.id
     const journal = yield* Journal
+    const scope = yield* Scope.Scope
     const lock = yield* Semaphore.make(1)
     const args = yield* Effect.orDie(program.argsSchema.makeEffect(options.args ?? {}))
 
@@ -177,6 +178,8 @@ export const make = <P extends Program.Any>(
       const own = yield* built.build.pipe(
         Effect.provideService(Step.Self, self),
         Effect.provideService(CurrentProcess, { id, read: (state) => read(state, new Map()) }),
+        // The layer's context holds the layer's own scope. What a program forks must end with the process instead.
+        Effect.provideService(Scope.Scope, scope),
         Effect.provideContext(context)
       ) as Effect.Effect<Record<string, Handler>, never, Scope.Scope>
       for (const [tag, handler] of Object.entries(own)) {

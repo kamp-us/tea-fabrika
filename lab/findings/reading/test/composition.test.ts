@@ -1,0 +1,188 @@
+/**
+ * The composition test: libraries that know nothing of each other, of Notes or of the kernel's insides.
+ */
+import { assert, describe, it } from "@effect/vitest"
+import { Array, Context, Duration, Effect, Fiber, Layer, Schema } from "effect"
+import { TestClock } from "effect/testing"
+import { Journal, Process, Program, State, Step } from "../kalfa/index.ts"
+import * as Audit from "../lib/Audit.ts"
+import * as Every from "../lib/Every.ts"
+import * as RateLimit from "../lib/RateLimit.ts"
+import * as Sequence from "../lib/Sequence.ts"
+import * as Undo from "../lib/Undo.ts"
+import { Notes, NotesLayer } from "../programs/Notes.ts"
+import { Watch, WatchLayer, Worktree, type Change } from "../programs/Watch.ts"
+
+const tags = (events: ReadonlyArray<{ readonly _tag: string }>) => events.map((event) => event._tag)
+
+describe("a program with every library", () => {
+  const items = State.make("items", { schema: Schema.Array(Schema.String), defaultValue: () => [] })
+  const ids = Sequence.make("item-ids")
+  const Todo = Program.make("todo", {
+    inputs: { add: { title: Schema.String } },
+    events: { added: { id: Schema.Int } }
+  }).pipe(Undo.undoable, Audit.audited, RateLimit.limited)
+  const TodoLayer = Todo.toLayer({
+    add: Effect.fnUntraced(function*({ title }) {
+      yield* State.update(items, Array.append(title))
+      yield* Todo.emit("added", { id: yield* Sequence.next(ids) })
+    })
+  }).pipe(
+    Layer.provide([Undo.layer(), Audit.layer, RateLimit.layer({ limit: 3, window: "1 minute" })]),
+    Layer.provideMerge(Journal.layerMemory)
+  )
+
+  it.effect("undo leaves the trail, the limit and the sequence alone, with no word from the program", () =>
+    Effect.gen(function*() {
+      const todo = yield* Process.make(Todo, { id: "one" })
+      yield* todo.send("add", { title: "a" })
+      yield* todo.send("add", { title: "b" })
+      const undone = yield* todo.send("undo", {})
+      assert.deepStrictEqual(undone, [{ _tag: "undone", states: ["items"] }])
+      assert.deepStrictEqual(yield* todo.query(State.get(items)), ["a"])
+      const again = yield* todo.send("add", { title: "c" })
+      assert.deepStrictEqual(again, [{ _tag: "added", id: 3 }])
+      const trail = yield* todo.query(Audit.entries)
+      assert.deepStrictEqual(trail.map((entry) => entry.input), ["add", "add", "undo", "add"])
+    }).pipe(Effect.scoped, Effect.provide(TodoLayer)))
+
+  it.effect("a refused message keeps nothing, and its typed error reaches the sender", () =>
+    Effect.gen(function*() {
+      const todo = yield* Process.make(Todo, { id: "one" })
+      yield* Effect.forEach(["a", "b", "c"], (title) => todo.send("add", { title }))
+      const error = yield* Effect.flip(todo.send("add", { title: "d" }))
+      assert.strictEqual(error._tag, "RateLimited")
+      if (error._tag === "RateLimited") assert.strictEqual(Duration.toSeconds(error.retryAfter), 60)
+      assert.lengthOf(yield* todo.query(State.get(items)), 3)
+      assert.lengthOf(yield* todo.query(Audit.entries), 3)
+      yield* TestClock.adjust("1 minute")
+      yield* todo.send("add", { title: "d" })
+    }).pipe(Effect.scoped, Effect.provide(TodoLayer)))
+})
+
+describe("Notes", () => {
+  const live = Layer.provideMerge(NotesLayer, Journal.layerMemory)
+
+  it.effect("undo and redo survive a restart, and undo twice walks back two steps", () =>
+    Effect.gen(function*() {
+      yield* Effect.scoped(Effect.gen(function*() {
+        const notes = yield* Process.make(Notes, { id: "mine" })
+        yield* notes.send("save", { text: "one" })
+        yield* notes.send("archive", { id: 1 })
+        yield* notes.send("undo", {})
+      }))
+      const notes = yield* Process.make(Notes, { id: "mine" })
+      const texts = Effect.map(notes.send("find", { text: "" }), (events) => {
+        const [found] = events
+        return found?._tag === "found" ? found.notes.map((note) => note.text) : undefined
+      })
+      assert.deepStrictEqual(yield* texts, ["one"])
+      yield* notes.send("redo", {})
+      assert.deepStrictEqual(yield* texts, [])
+      yield* notes.send("undo", {})
+      yield* notes.send("undo", {})
+      assert.deepStrictEqual(yield* texts, [])
+      assert.deepStrictEqual(tags(yield* notes.send("undo", {})), ["nothingToUndo"])
+    }).pipe(Effect.scoped, Effect.provide(live)))
+})
+
+describe("a step", () => {
+  class Broken extends Schema.TaggedError<Broken>()("Broken", {}) {}
+  const a = State.make("a", { schema: Schema.Int, defaultValue: () => 0 })
+  const b = State.make("b", { schema: Schema.Int, defaultValue: () => 0 })
+  const Pair = Program.make("pair", {
+    inputs: { both: { fail: Schema.Boolean } },
+    events: { did: {} },
+    error: Broken
+  })
+  const PairLayer = Pair.toLayer({
+    both: Effect.fnUntraced(function*({ fail }) {
+      yield* State.set(a, 1)
+      yield* Pair.emit("did", {})
+      yield* State.set(b, 1)
+      if (fail) return yield* new Broken()
+    })
+  })
+
+  it.effect("that fails keeps no write and no event, and the same id can be sent again", () =>
+    Effect.gen(function*() {
+      const pair = yield* Process.make(Pair, { id: "p" })
+      const error = yield* Effect.flip(pair.send("both", { fail: true }, { id: "m" }))
+      assert.strictEqual(error._tag, "Broken")
+      assert.deepStrictEqual(yield* pair.query(Effect.all([State.get(a), State.get(b)])), [0, 0])
+      assert.deepStrictEqual(yield* (yield* Journal.Journal).read("p"), [])
+      assert.deepStrictEqual(tags(yield* pair.send("both", { fail: false }, { id: "m" })), ["did"])
+    }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(PairLayer, Journal.layerMemory))))
+
+  it.effect("two declarations of one key are a defect that says so", () =>
+    Effect.gen(function*() {
+      const twin = State.make("a", { schema: Schema.String, defaultValue: () => "" })
+      const pair = yield* Process.make(Pair, { id: "p" })
+      yield* pair.query(State.get(a))
+      const exit = yield* Effect.exit(pair.query(State.get(twin)))
+      assert.include(String(exit), `two states have the key`)
+    }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(PairLayer, Journal.layerMemory))))
+
+  it("a change turned around twice is the same change", () => {
+    const change = { state: "a", after: 1 }
+    assert.deepStrictEqual(Step.invert(change), { state: "a", before: 1 })
+    assert.deepStrictEqual(Step.invert(Step.invert(change)), change)
+  })
+})
+
+describe("Watch by itself", () => {
+  it.effect("tells each new change once, across a restart, and keeps its rhythm", () =>
+    Effect.gen(function*() {
+      const disk: { changes: ReadonlyArray<Change>; asked: number } = { changes: [], asked: 0 }
+      const Host = Layer.succeed(Worktree, {
+        changes: () => Effect.sync(() => (disk.asked++, disk.changes))
+      })
+      yield* Effect.gen(function*() {
+        const live = Effect.gen(function*() {
+          const watch = yield* Process.make(Watch, { id: "w", args: { folder: "src" } })
+          yield* Effect.yieldNow
+          return watch
+        })
+        disk.changes = [{ path: "a", change: "1" }]
+        yield* Effect.scoped(Effect.andThen(live, TestClock.adjust("1 minute")))
+        assert.strictEqual(disk.asked, 1)
+        yield* live
+        yield* TestClock.adjust("1 minute")
+        assert.strictEqual(disk.asked, 1)
+        disk.changes = [{ path: "a", change: "1" }, { path: "b", change: "2" }]
+        yield* TestClock.adjust("4 minutes")
+        assert.strictEqual(disk.asked, 2)
+      }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(Layer.provide(WatchLayer, Host), memory)))
+      const lines = yield* memoryRead("w")
+      assert.deepStrictEqual(
+        lines.flatMap((line) => JSON.parse(line).events).map(({ event, tag }: any) => [tag, event.path]),
+        [["changed", "a"], ["changed", "b"]]
+      )
+    }))
+
+  const kept = new Map<string, Array<string>>()
+  const memoryRead = (id: string) => Effect.sync(() => kept.get(id) ?? [])
+  const memory = Layer.succeed(Journal.Journal, {
+    read: memoryRead,
+    append: (id, line) => Effect.sync(() => void kept.set(id, [...(kept.get(id) ?? []), line]))
+  })
+
+  it.effect("a slow host does not hold up other messages while the timer waits for it", () =>
+    Effect.gen(function*() {
+      const Slow = Program.make("slow", { inputs: { ping: {} }, events: { pong: {} } })
+      const SlowLayer = Slow.toLayer(Effect.gen(function*() {
+        yield* Every.make("tick", "1 hour", Effect.never)
+        return Slow.of({ ping: () => Slow.emit("pong", {}) })
+      }))
+      yield* Effect.gen(function*() {
+        const slow = yield* Process.make(Slow, { id: "s" })
+        const fiber = yield* Effect.forkChild(slow.send("ping", {}))
+        assert.deepStrictEqual(tags(yield* Fiber.join(fiber)), ["pong"])
+      }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(SlowLayer, Journal.layerMemory)))
+    }))
+})
+
+it("a declaration is a value with no handlers in it", () => {
+  assert.deepStrictEqual(Object.keys({ ...Notes.inputs, ...Notes.merged }), ["save", "find", "archive", "undo", "redo"])
+  assert.isTrue(Context.get(State.make("x", { schema: Schema.Int, defaultValue: () => 0 }).annotations, State.Reversible))
+})
