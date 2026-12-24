@@ -1,5 +1,5 @@
 /** A script's question to people, as the second kind beside whether a job ends. */
-import { linesWritten, type Reply } from "@kalfa/fabsh";
+import { linesWritten, type Looked, type Reply } from "@kalfa/fabsh";
 import { type HumanId, Sender } from "@kalfa/identity";
 import type { AnswerRequest } from "@kalfa/kernel";
 import { child, EntryId, EntryName, Revision, type Transaction } from "@kalfa/ledger";
@@ -15,6 +15,7 @@ import {
   joined,
   listeners,
   type Reading,
+  type Reads,
   rolesIn,
   slotsOf,
 } from "./BorrowedLines.ts";
@@ -44,10 +45,10 @@ import { canonical, evidence, keyOf, refusals } from "./Send.ts";
 import { strict } from "./TreeLedger.ts";
 
 /** Whether these senders may answer a question. The permission starts off for agents, wherever one stands in the chain. */
-const mayAnswer = (senders: readonly Sender[]) => !senders.some(Sender.guards.agent);
+export const mayAnswer = (senders: readonly { readonly _tag: string }[]) =>
+  !senders.some(({ _tag }) => _tag === "agent");
 
 type Id = typeof Process.Id.Type;
-type Reads = Pick<Transaction, "read" | "head" | "get">;
 const { to: To, send: Send } = ProcessLedger.Addressed.fields;
 type To = typeof To.Type;
 type Script = NonNullable<ReturnType<typeof scriptStart>>;
@@ -126,7 +127,7 @@ function savedState(tx: Reads, journal: string) {
 }
 
 interface Machines {
-  readonly tx: Transaction;
+  readonly tx: Reads;
   readonly host: Host;
   readonly root: Id;
   /** What this host knows of a saved process. It finds no program behind a start while it lacks that version. */
@@ -423,8 +424,6 @@ type Refusal =
   | { readonly _tag: "waits"; readonly line: string };
 /** What a sender reads who may not know more. */
 export const plain = "The accepting computer refused this request.";
-/** A prompt that showed a question only looks at its input from then on, so another line there needs a new prompt. */
-const reopen = "Open the prompt again to send to it.";
 export const say = (why: Refusal | Block): string => {
   switch (why._tag) {
     case "denied":
@@ -436,9 +435,9 @@ export const say = (why: Refusal | Block): string => {
     case "answered":
       return `${why.who} answered ${why.line}${why.work ? " for " + why.work : ""}. Your notes weren't sent.`;
     case "notWaiting":
-      return `${why.line} is not waiting for an answer now. ` + reopen;
+      return `${why.line} is not waiting for an answer now.`;
     case "severalOpen":
-      return `${why.count} questions take ${why.line}.`;
+      return `${why.count} questions take ${why.line}. Press Tab to choose one.`;
     case "mayNot":
       return `${why.who} may not answer ${why.line}.`;
     case "waits":
@@ -651,27 +650,28 @@ interface Asked {
   readonly way: readonly Place[];
 }
 
-export interface Asking<Placed> extends Machines {
-  readonly issuer: Id;
+/** What a look has: enough to read a question, and nothing to send or save with. */
+export interface Looking extends Machines {
   readonly request: AnswerRequest;
-  /** Only read the question again. Nothing is sent, whatever is true now. */
-  readonly look: boolean;
+}
+export interface Asking<Placed> extends Looking {
+  readonly tx: Transaction;
+  readonly issuer: Id;
   /** Put the message in the job's inbox. */
   readonly place: (origin?: typeof Origin.Type) => Placed;
 }
 
-type Here = Asking<unknown> & { readonly state: State; readonly line: string };
+type Here = Looking & { readonly state: State; readonly line: string };
 
-/** A script's question to people. Undefined means that no question waits here, so the line is an ordinary send. */
-export function answerKind<Placed extends Result.Result<unknown, unknown>>(
-  on: Asking<Placed>,
-): Kind<Asked, Verdict | Placed | undefined> {
-  const { tx, host, issuer, look, place } = on;
-  const { name, to, local: id, question: given } = on.request;
+const lineOf = ({ name, input }: AnswerRequest) => "@" + name + " " + input._tag;
+/** The question that waits at a line now. A look hears why there is none. For an ordinary line that is undefined, and the line is a send. */
+function waitsAt(on: Looking, look: boolean) {
+  const { tx, host } = on;
+  const { name, to, question: given } = on.request;
   const { _tag: input } = on.request.input;
-  const line = "@" + name + " " + input;
+  const line = lineOf(on.request);
   const [want, seen] = given?.split(".") ?? [];
-  const now = (state: State): Asked | Verdict | undefined => {
+  return (state: State): Asked | Verdict | undefined => {
     if (Result.isFailure(state.gate.check(to.room, "use")))
       return given || look ? refused({ _tag: "denied" }) : undefined;
     const { life } = Result.getOrThrow(ProcessLedger.registration(tx, to.name));
@@ -737,14 +737,40 @@ export function answerKind<Placed extends Result.Result<unknown, unknown>>(
         }
       : first;
   };
+}
+const display = ({ shown, blocked }: Asked): Verdict => ({
+  _tag: "confirmationRequired",
+  question: shown,
+  ...(blocked ? { blocked } : {}),
+});
+
+/** Only read the question. It has nothing to send with, so whatever is true now, it shows. */
+export const lookKind = (on: Looking): Kind<Asked, Verdict | undefined> => ({
+  now: waitsAt(on, true),
+  shown: () => undefined,
+  display,
+  commit: display,
+});
+/** What a prompt reads of a look. A question that nobody can answer at this moment still waits. */
+export const looked = (verdict: Verdict | undefined): Looked => {
+  if (!verdict) return { _tag: "away", why: plain };
+  if (verdict._tag !== "refused") return { _tag: "open", question: verdict.question };
+  const why = say(verdict.why);
+  if (verdict.questions) return { _tag: "choose", why, questions: verdict.questions };
+  return { _tag: ["restarting", "noVersion"].includes(verdict.why._tag) ? "away" : "over", why };
+};
+
+/** A script's question to people. Undefined means that no question waits here, so the line is an ordinary send. */
+export function answerKind<Placed extends Result.Result<unknown, unknown>>(
+  on: Asking<Placed>,
+): Kind<Asked, Verdict | Placed | undefined> {
+  const { tx, host, issuer, place } = on;
+  const { local: id, input } = on.request;
+  const line = lineOf(on.request);
   return {
-    now,
-    shown: ({ seen, blocked }) => (look || blocked || seen === undefined ? undefined : [seen]),
-    display: ({ shown, blocked }) => ({
-      _tag: "confirmationRequired",
-      question: shown,
-      ...(blocked ? { blocked } : {}),
-    }),
+    now: waitsAt(on, false),
+    shown: ({ seen, blocked }) => (blocked || seen === undefined ? undefined : [seen]),
+    display,
     commit: ({ facts, question, way }) => {
       const placed = place({ by: "answer", words: line });
       if (Result.isFailure(placed) || !Schema.is(Accepted)(placed.success)) return placed;
@@ -759,7 +785,7 @@ export function answerKind<Placed extends Result.Result<unknown, unknown>>(
         question: questionId(question),
         seen: facts,
         owner: level.job,
-        input,
+        input: input._tag,
         sends,
         senders: readersOf(host.senders),
         ...workOf(question),

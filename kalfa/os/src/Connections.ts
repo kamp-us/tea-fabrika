@@ -23,6 +23,7 @@ import {
   lookWith,
   linesIn,
   type Reading,
+  type Reads,
   STREAM as listening,
   typedIn,
 } from "./BorrowedLines.ts";
@@ -99,7 +100,7 @@ export interface Room extends Known {
 
 type Of<A> = A & { readonly row: Entry };
 /** Every line a flow answered, by its number, and the first removal of each number. Rows are never changed. */
-export function recordOf(tx: Transaction, flow: Id) {
+export function recordOf(tx: Reads, flow: Id) {
   const decided = new Map<RevisionType, Of<Decided>>();
   const removed = new Map<RevisionType, Of<typeof Removed.Type>>();
   for (const row of Result.getOrThrow(rows(tx, connectionsOf(flow)))) {
@@ -140,7 +141,7 @@ export function toldOf(tx: Transaction, room: Known, flow: To, key: EntryId, lin
 
 /** Whether everyone behind a line kept use without a break. A break ends it, and a new grant does not bring it back. */
 export const standing = (
-  tx: Transaction,
+  tx: Reads,
   { project }: Pick<Room, "project">,
   flow: To,
   senders: Decided["contributors"],
@@ -148,7 +149,7 @@ export const standing = (
 ) => continuity(tx, { senders, project, room: flow.room }, since, flow);
 
 /** The connections that are neither removed nor ended, oldest first. `settled` is false while access cannot be read. */
-export function liveOf(tx: Transaction, room: Pick<Room, "project">, flow: To) {
+export function liveOf(tx: Reads, room: Pick<Room, "project">, flow: To) {
   const { decided, removed } = recordOf(tx, flow.id);
   return [...decided].flatMap(([number, { result, contributors, since }]) => {
     if (result._tag !== "connected" || removed.has(number)) return [];
@@ -175,7 +176,7 @@ export const isGone = (
 
 /** One step of this room, by the id a line saved, with the program this host has for it. */
 export function endOf(
-  tx: Transaction,
+  tx: Reads,
   { executable }: Known,
   flow: To,
   { actor, id }: Pick<Edge["from"], "actor" | "id">,

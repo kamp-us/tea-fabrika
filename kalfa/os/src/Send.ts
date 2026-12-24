@@ -29,7 +29,7 @@ import { Digest } from "effect/crypto";
 
 import { Reader, readersOf, takesFrom } from "./Access.ts";
 import { pathOf } from "./AccessSetup.ts";
-import { arrival, plain, say, type Verdict } from "./Answer.ts";
+import { arrival, looked, plain, say, type Verdict } from "./Answer.ts";
 import { lend, standingOf } from "./Bindings.ts";
 import type { Reading } from "./BorrowedLines.ts";
 import { ConnectionFailed } from "./ConnectionFailed.ts";
@@ -1099,8 +1099,10 @@ export function commands(
       tell: (id) => tell(room, id, ask, last?.behind),
     });
   };
+  /** What this person sent from the room came to. `joined` when a prompt on a joined computer reads it. */
   const notices = Effect.fnUntraced(function* (
     pin: Read,
+    joined = false,
   ): Effect.fn.Return<readonly Notice[], SendFailed, SendDoor> {
     const original = reader(ledger, project, home, senders);
     yield* original.resume(pin).pipe(Effect.mapError(() => failure("denied")));
@@ -1127,7 +1129,8 @@ export function commands(
           const jobs = controlsHere.consequences(tx, prefix);
           const readable = Result.isSuccess(gate.check(pin.room, "read"));
           for (const { key, send, job, ...told } of readable ? own : [])
-            if ("text" in told) show("send:" + key, actor.id, told.text, []);
+            if ("text" in told)
+              show("send:" + key, actor.id, (joined && told.joined) || told.text, []);
             else
               show(
                 "send:" + key,
@@ -1215,9 +1218,38 @@ export function commands(
           .transaction((tx) => authenticate(tx, door, computer, senders))
           .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
       }),
+      waits: Effect.fnUntraced(function* (local, { actor, to, message: input, question }) {
+        const installed = bound ?? (yield* controls(computer, senders));
+        if (!executable || !actor || !Schema.is(AnswerRequest.fields.input)(input))
+          return looked(undefined);
+        const door = yield* SendDoor;
+        const name = Process.Name.make(aliasOf(to.name));
+        const about = question ? { question } : {};
+        const request = { _tag: "answer", name, to, local, input, ...about } as const;
+        const verdict = yield* ledger
+          .transaction((tx) =>
+            Result.map(authenticate(tx, door, computer, senders), () =>
+              installed.look({
+                // Only what reads. A look has nothing to write with.
+                tx: { read: tx.read, head: tx.head, get: tx.get },
+                root,
+                reading,
+                request,
+              }),
+            ),
+          )
+          .pipe(
+            Effect.mapError(unavailable),
+            Effect.flatMap(Effect.fromResult),
+            Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
+          );
+        return Schema.is(ControlFailed)(verdict)
+          ? yield* failure(verdict.reason, verdict)
+          : looked(verdict);
+      }),
       send: Effect.fnUntraced(function* (issuer, local, request) {
         const installed = bound ?? (yield* controls(computer, senders));
-        const { to, question, look = false, message } = request;
+        const { to, question, message } = request;
         const name = aliasOf(to.name);
         const about = question ? { question } : {};
         const outcome = yield* execute<Verdict>(
@@ -1240,7 +1272,6 @@ export function commands(
                   root,
                   reading,
                   issuer,
-                  look,
                   place,
                   request: { _tag: "answer", name, to, local, input: message, ...about },
                 });

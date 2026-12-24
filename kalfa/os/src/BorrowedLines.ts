@@ -25,6 +25,8 @@ import type { Inspected, Occurrence, Saved } from "./ScriptDecision.ts";
 import { rows } from "./TreeLedger.ts";
 
 type Id = typeof Process.Id.Type;
+/** What only reads. */
+export type Reads = Pick<Transaction, "read" | "head" | "get">;
 const To = ProcessLedger.Addressed.fields.to;
 type To = typeof To.Type;
 type Paths = Parameters<typeof checkPaths>[0];
@@ -68,7 +70,7 @@ export interface Reading extends Programs {
     id: Id,
   ) => "live" | "held" | "gone";
   /** What stands in the room of this flow. */
-  readonly linesOf: (tx: Transaction, flow: To, look?: Look) => RoomLines;
+  readonly linesOf: (tx: Reads, flow: To, look?: Look) => RoomLines;
 }
 type Registered = Result.Result.Success<ReturnType<typeof ProcessLedger.registration>>;
 /** The borrowed process at one slot of a script's lines. */
@@ -93,17 +95,17 @@ export const borrows = (paths: Paths, seen = new Set<Paths>()): boolean => {
     paths.slots.some((slot) => !!slot.paths && borrows(slot.paths, seen))
   );
 };
-const registered = (tx: Transaction, { name, id }: Pick<To, "name" | "id">) =>
+const registered = (tx: Reads, { name, id }: Pick<To, "name" | "id">) =>
   Result.getOrThrow(ProcessLedger.registration(tx, name, id));
 
-const read = (tx: Transaction, job: Id) =>
+const read = (tx: Reads, job: Id) =>
   Option.getOrUndefined(
     Option.map(tx.get(STREAM, EntryId.make(job)), ({ body }) =>
       Schema.decodeUnknownSync(Listening)(body),
     ),
   );
 /** The processes behind these roles, as the launch gave them. */
-const given = (tx: Transaction, roles: readonly string[], borrowed: readonly Borrowed[]) =>
+const given = (tx: Reads, roles: readonly string[], borrowed: readonly Borrowed[]) =>
   roles.map((role) => {
     const entry = borrowed.find((b) => b.role === role);
     if (!entry) throw new Error("a line names a role nobody filled");
@@ -157,7 +159,7 @@ const once = <A>(
   return known.get(key)!;
 };
 /** The program behind one role, at the version the launch chose. A script comes with the lines of its own job. None when this host lacks it. */
-const programOf = (tx: Transaction, host: Programs, entry: Borrowed, look: Look) =>
+const programOf = (tx: Reads, host: Programs, entry: Borrowed, look: Look) =>
   once(
     look,
     look.programs,
@@ -165,7 +167,7 @@ const programOf = (tx: Transaction, host: Programs, entry: Borrowed, look: Look)
     () => readProgram(tx, host, entry, look),
   );
 const readProgram = (
-  tx: Transaction,
+  tx: Reads,
   host: Programs,
   entry: Borrowed,
   look: Look,
@@ -207,7 +209,7 @@ const answers = new WeakMap<
  * Everybody who reads a job's lines asks here. None when this host has no such program now: another version's never stands in for it.
  */
 export const scriptLines = (
-  tx: Transaction,
+  tx: Reads,
   host: Programs,
   contract: Inspected,
   borrowed: readonly Borrowed[],
@@ -221,7 +223,7 @@ export const scriptLines = (
       )
     : Result.succeed(contract);
 const readLines = (
-  tx: Transaction,
+  tx: Reads,
   host: Programs,
   contract: Inspected,
   borrowed: readonly Borrowed[],
@@ -266,7 +268,7 @@ const faultOf = (checked: Result.Result<unknown, Fault>) =>
   Result.isFailure(checked) ? checked.failure : undefined;
 /** Why a start with these processes cannot run its lines, before anybody looks at what runs beside it. */
 export const wrongLines = (
-  tx: Transaction,
+  tx: Reads,
   host: Programs,
   contract: Inspected,
   borrowed: readonly Borrowed[],
@@ -288,7 +290,7 @@ export const wrongLines = (
 
 /** The borrowed processes this script has lines on, as they are now. Saved ones stay the ones they were. */
 export const endsOf = (
-  tx: Transaction,
+  tx: Reads,
   host: Reading,
   job: Id,
   { paths }: Pick<Inspected, "paths">,
@@ -410,7 +412,7 @@ export const behind = (
 const Asked = Schema.Struct({ flow: Schema.Struct({ send: ProcessLedger.Addressed.fields.send }) });
 const Receipt = Schema.Struct({ decision: Schema.Struct({ position: Schema.Natural }) });
 /** The place of the line that started this outermost script. Without one it is the place of its own start. No step can be older. */
-const sinceOf = (tx: Transaction, { process, id }: ProcessLedger.Starting) => {
+const sinceOf = (tx: Reads, { process, id }: ProcessLedger.Starting) => {
   const row = Option.getOrThrow(
     tx.get(ProcessLedger.streamOf(process), EntryId.make("starting:" + id)),
   );
@@ -442,7 +444,7 @@ export const linesIn = (jobs: readonly Job[]) => [...new Set(jobs.flatMap(({ lin
  * no lines any more, so it takes part in no loop and needs none of the processes it was given.
  */
 export const jobOf = (
-  tx: Transaction,
+  tx: Reads,
   host: Programs,
   start: ProcessLedger.Starting,
   look: Look,
@@ -472,13 +474,7 @@ export const jobOf = (
  * What runs beside a line: the scripts that share a process with these, and the lines typed in a room between them, however far. Both kinds
  * can lead to more of the other. Scripts are in the order they began to listen.
  */
-export const beside = (
-  tx: Transaction,
-  host: Reading,
-  ends: Iterable<To>,
-  look: Look,
-  without?: Id,
-) => {
+export const beside = (tx: Reads, host: Reading, ends: Iterable<To>, look: Look, without?: Id) => {
   const listening = Result.getOrThrow(rows(tx, STREAM)).flatMap(({ body }) => {
     const row = Schema.decodeUnknownSync(Listening)(body);
     // An outermost script's lines include those of every script it calls.
@@ -548,7 +544,7 @@ const checkBeside = (paths: Paths, options: Options, { read, unread }: TypedLine
 };
 
 /** The scripts that run now and have a line on a process they borrowed, by that process. */
-export const listeners = (tx: Transaction, host: Pick<Reading, "standingOf">) => {
+export const listeners = (tx: Reads, host: Pick<Reading, "standingOf">) => {
   const all = Result.getOrThrow(rows(tx, STREAM)).map(({ body }) =>
     Schema.decodeUnknownSync(Listening)(body),
   );
@@ -612,7 +608,7 @@ export const listen = (
  * stop, if they may read its room: `where` answers that job's name and room, or none. Otherwise it says only that there is one.
  */
 export const loopBeside = (
-  tx: Transaction,
+  tx: Reads,
   host: Reading,
   contract: Inspected,
   given: readonly (To & { readonly role: string })[],
@@ -627,7 +623,7 @@ export const loopBeside = (
   );
 };
 const loopWith = (
-  tx: Transaction,
+  tx: Reads,
   host: Reading,
   contract: Inspected,
   given: readonly (To & { readonly role: string })[],
