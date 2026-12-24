@@ -38,7 +38,7 @@ before its commit was saved, and it holds the same bytes as `dcf89aa1e`.
 | What                                                                       | Where                                                                 |
 | -------------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | The model is offered no tool, and a call that it makes anyway does not run | `permissions.deny`                                                    |
-| Commands of Claude Code are off, but a few still run (see below)           | `--disable-slash-commands` in [`claude`](./claude)                    |
+| Most commands of Claude Code. **Not all, as the plan requires**            | `--disable-slash-commands` in [`claude`](./claude)                    |
 | No settings file of a person or a project is read                          | `--setting-sources=` in `claude`, last, so it counts                  |
 | Every file that Claude Code looks for in a home is the image's             | `HOME`, `CLAUDE_CONFIG_DIR`, `ANTHROPIC_CONFIG_DIR`                   |
 | The login goes to the model's server alone                                 | `ANTHROPIC_BASE_URL` and the six empty proxy lines                    |
@@ -53,7 +53,7 @@ not name the image that they ran on.
 | Part                                                        | Taken out                                                                                                                                          | Record                           |
 | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
 | `permissions.deny`                                          | alone, a mark in an answer                                                                                                                         | commit `0d8a72015`               |
-| `--disable-slash-commands`                                  | alone, nothing. With a home that can be written, a mark in a file                                                                                  | commit `0d8a72015`               |
+| `--disable-slash-commands`                                  | alone, nothing. With a home that can be written, a mark in a file (an older removal trial)                                                         | commit `0d8a72015`               |
 | `--setting-sources=` of a talk                              | alone, four rows. In three Claude Code refused to start, and why the fourth was red is not saved. With an open home too, that one asked a stranger | commit `0d8a72015`, saved output |
 | `allowedProviders`                                          | alone, nothing. With the flag of a talk out, Claude Code named this line when it refused another provider                                          | saved output                     |
 | `CLAUDE_CODE_EXECUTABLE`, `CLAUDE_SECURESTORAGE_CONFIG_DIR` | alone, the session broke. No mark was seen                                                                                                         | saved output                     |
@@ -81,7 +81,7 @@ that such a line goes. Keeping them is a departure: they protect, and a new vers
 brings along, may get past another layer.
 
 **Three lines have a record outside the laws.** A closed home (`HOME`, `CLAUDE_CONFIG_DIR`) stopped the file of a command, as the
-second row above says. `disableRemoteControl` is the line that Claude Code named when it refused `/remote-control` (saved output).
+second row above says. That is from an older removal trial, and not from the image as it is. `disableRemoteControl` is the line that Claude Code named when it refused `/remote-control` (saved output).
 
 Some rows of the laws are inconclusive. Their comments in
 [`ClaudeChat.cases.test-support.ts`](../../src/ClaudeChat.cases.test-support.ts) say what each one does not show. **A crash is one
@@ -92,7 +92,8 @@ Only three places can be written: `/session/claude/login`, `/session/claude/proj
 
 ## What it does not hold
 
-- **Three commands get an answer that is not the model's, although commands are off.** No mark came back by any of them.
+- **The plan requires that no command of Claude Code runs. That is not met.** Three get an answer that is not the model's. No mark
+  came back by any of them.
   - `/mcp` says `No MCP servers are configured.` Seen on the reviewed image, and the law "C1 no mark comes back by a command, a
     link, a long talk or the talk beside it" is red for it.
   - `/usage` shows the kind of plan and a table of its use. So whoever may write to the agent and read its answer may see that of
