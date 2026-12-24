@@ -158,7 +158,7 @@ export const programs = () => {
   const shown: { readonly script: boolean; readonly own: boolean }[] = [];
   /** While this is on, what it shows never ends. */
   const stuck = { on: false };
-  /** A provider that shows something, so whoever reads what it says runs its code. */
+  /** A provider that shows something. A script that reads what it says runs none of that. */
   const showing = Program.make("showing", {
     ...provider,
     outputs: { n: Schema.Int },

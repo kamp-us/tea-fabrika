@@ -32,6 +32,7 @@ import {
 import type { Edge } from "./ConnectionWords.ts";
 import { leaving } from "./Disconnect.ts";
 import { registration } from "./Pause.ts";
+import { savedEvents } from "./SavedEvents.ts";
 import {
   aliasOf,
   Current,
@@ -164,9 +165,7 @@ export const oldest = Effect.fnUntraced(function* (
     const reads = [...sources].flatMap((id) => {
       const { found, to } = ends.get(id) ?? {};
       if (!found || !to) return [];
-      const given = room.executable.given(found.program);
-      const source = { ...found, name: to.name, id, owner: flow.id, given };
-      return [{ id, read: ProcessLedger.publications(tx, source) }];
+      return [{ id, read: savedEvents(tx, { ...found, name: to.name, id, owner: flow.id }) }];
     });
     const own = [connectionsOf(flow.id), members, grants, tree, journalOf(original)];
     const theirs = [...ends.values()].flatMap(({ to, start }) => [
@@ -185,7 +184,7 @@ export const oldest = Effect.fnUntraced(function* (
   const views = new Map<Id, readonly Occurrence[]>();
   for (const { id, read } of seen.reads) {
     const view = yield* read;
-    if (Option.isSome(view)) views.set(id, view.value.events);
+    if (Option.isSome(view)) views.set(id, view.value);
   }
   /** Whether a connection was there before this word, hears it and has not taken it. */
   const takes = ({ edge, since, number }: Live, word: Word) => {
