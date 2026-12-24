@@ -2,6 +2,7 @@
  * The readability test: the five mistakes an agent or a newcomer is most likely to make when changing Notes, and what
  * catches each. The ones the compiler catches are in types.ts. The ones here get past the compiler.
  */
+import { writeFileSync } from "node:fs";
 import { it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { expect } from "vitest";
@@ -73,8 +74,9 @@ it.effect("facts: time to start a process and to handle 1,000 inputs, on this bo
     yield* start(Notes, "notes-2", store);
     const t3 = performance.now();
     const bytes = store.get("notes-1")!.reduce((sum: number, line: string) => sum + line.length, 0);
-    console.log(
-      `FACTS 1000 saves: ${(t1 - t0).toFixed(0)} ms. Start over a 1000-line journal: ${(t2 - t1).toFixed(0)} ms. Start empty: ${(t3 - t2).toFixed(1)} ms. Journal: ${(bytes / 1024).toFixed(0)} KiB.`,
+    writeFileSync(
+      new URL("./FACTS.txt", import.meta.url),
+      `1000 saves: ${(t1 - t0).toFixed(0)} ms. Start over a 1000-line journal: ${(t2 - t1).toFixed(0)} ms. Start empty: ${(t3 - t2).toFixed(1)} ms. Journal: ${(bytes / 1024).toFixed(0)} KiB.\n`,
     );
     expect(store.get("notes-1")!.length).toBe(1000);
   }),

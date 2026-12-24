@@ -4,11 +4,14 @@
  */
 import { Context, Effect, Schema } from "effect";
 
-/** One state's change in a step, encoded. A missing side means the state had no saved value. */
+/**
+ * One state's change in a step: a JSON Patch (upstream `JsonPatch`) from the old encoded value to the new one, and the
+ * patch back. The patched document is `{ v: value }`, or `{}` for a state with no saved value, so paths start at `/v`.
+ */
 export class Write extends Schema.Class<Write>("kalfa/Step/Write")({
   state: Schema.String,
-  before: Schema.optionalKey(Schema.Json),
-  after: Schema.optionalKey(Schema.Json),
+  forward: Schema.Array(Schema.Json),
+  backward: Schema.Array(Schema.Json),
 }) {}
 
 /** Where a delivered message came from: event number `index` of step `seq` of process `process`. */
@@ -61,7 +64,7 @@ export class Writes extends Context.Service<
   Writes,
   {
     readonly set: (state: AnyState, value: unknown) => Effect.Effect<void>;
-    readonly restore: (state: string, encoded: Schema.Json | undefined) => Effect.Effect<void>;
+    readonly patch: (state: string, patch: ReadonlyArray<Schema.Json>) => Effect.Effect<void>;
     readonly once: <A, E, R>(
       key: string,
       schema: Schema.Codec<A, any>,
@@ -73,9 +76,13 @@ export class Writes extends Context.Service<
 /** Every committed step of this process, oldest first. */
 export const history: Effect.Effect<ReadonlyArray<Commit>, never, Reads> = Effect.flatMap(Reads, (reads) => reads.history);
 
-/** Puts one state back to an encoded value from a `Write`. `undefined` removes the saved value. */
-export const restore = (state: string, encoded: Schema.Json | undefined): Effect.Effect<void, never, Writes> =>
-  Effect.flatMap(Writes, (writes) => writes.restore(state, encoded));
+/** Takes one write of an earlier step back, inside the current step. */
+export const revert = (write: Write): Effect.Effect<void, never, Writes> =>
+  Effect.flatMap(Writes, (writes) => writes.patch(write.state, write.backward));
+
+/** Makes one reverted write again, inside the current step. */
+export const reapply = (write: Write): Effect.Effect<void, never, Writes> =>
+  Effect.flatMap(Writes, (writes) => writes.patch(write.state, write.forward));
 
 /**
  * Asks the outside world once per message. The answer is stored under `key` before the step goes on, so a second try

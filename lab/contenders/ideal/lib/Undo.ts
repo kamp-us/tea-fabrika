@@ -1,6 +1,6 @@
 /**
  * Undo and redo for any program. Written against the public surface only: it reads the write sets of earlier steps
- * from `Step.history` and puts values back with `Step.restore`. The kernel has no hook for it.
+ * from `Step.history` and takes them back with `Step.revert`. The kernel has no hook for it.
  *
  * Opt in by spreading the inputs into a program: `...Undo.inputs({ keep: [Sequence.state(noteIds)] })`.
  */
@@ -32,7 +32,7 @@ export const inputs = (options: { readonly keep?: ReadonlyArray<State.Any> } = {
         const mine = yield* State.get(stacks);
         const target = history.findLast((step) => ordinary(step) && !mine.undone.includes(step.seq));
         if (target === undefined) return new NothingToUndo();
-        for (const write of target.writes) if (!kept.has(write.state)) yield* Step.restore(write.state, write.before);
+        for (const write of target.writes) if (!kept.has(write.state)) yield* Step.revert(write);
         // A step taken since the last undo or redo makes the old redo list stale.
         const stale = history.some((step) => step.seq > mine.seen + 1 && ordinary(step));
         yield* State.set(stacks, {
@@ -52,7 +52,7 @@ export const inputs = (options: { readonly keep?: ReadonlyArray<State.Any> } = {
         const seq = stale ? undefined : mine.redo.at(-1);
         const target = history.find((step) => step.seq === seq);
         if (target === undefined) return new NothingToRedo();
-        for (const write of target.writes) if (!kept.has(write.state)) yield* Step.restore(write.state, write.after);
+        for (const write of target.writes) if (!kept.has(write.state)) yield* Step.reapply(write);
         yield* State.set(stacks, {
           undone: mine.undone.filter((each) => each !== target.seq),
           redo: mine.redo.slice(0, -1),

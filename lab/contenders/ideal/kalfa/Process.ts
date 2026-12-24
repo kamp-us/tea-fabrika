@@ -2,7 +2,7 @@
  * A process is one running copy of a program with its own journal. It handles one input at a time. Each handled input
  * is one step and one appended line: the input's id, the write set and the events, all or nothing.
  */
-import { Cause, Effect, PubSub, Schedule, Schema, type Scope, Semaphore, Stream } from "effect";
+import { Cause, Effect, JsonPatch, PubSub, Schedule, Schema, type Scope, Semaphore, Stream } from "effect";
 import { Journal, JournalError } from "./Journal.ts";
 import type * as Program from "./Program.ts";
 import { Answer, type AnyState, Commit, Line, Origin, Reads, Write, Writes } from "./Step.ts";
@@ -71,6 +71,9 @@ const json = (schema: Schema.Codec<any, any>): Schema.Codec<any, Schema.Json> =>
   if (codec === undefined) codecs.set(schema, (codec = Schema.toCodecJson(schema) as Schema.Codec<any, Schema.Json>));
   return codec;
 };
+const wrap = (value: Schema.Json | undefined): Schema.Json => (value === undefined ? {} : { v: value });
+const patched = (value: Schema.Json | undefined, patch: ReadonlyArray<Schema.Json>): Schema.Json | undefined =>
+  (JsonPatch.apply(patch as JsonPatch.JsonPatch, wrap(value)) as { readonly v?: Schema.Json }).v;
 const isAfter = (a: Origin, b: Origin) => a.seq > b.seq || (a.seq === b.seq && a.index > b.index);
 const encodeLine = Schema.encodeSync(Line);
 const decodeLine = Schema.decodeUnknownEffect(Line);
@@ -92,8 +95,9 @@ export const make = Effect.fnUntraced(function* <const Ins extends Program.Input
     if (line._tag === "answer") return void into.answers.set(`${line.id}/${line.key}`, line.value);
     into.history.push(line);
     for (const write of line.writes) {
-      if (write.after === undefined) into.encoded.delete(write.state);
-      else into.encoded.set(write.state, write.after);
+      const after = patched(into.encoded.get(write.state), write.forward);
+      if (after === undefined) into.encoded.delete(write.state);
+      else into.encoded.set(write.state, after);
       into.decoded.delete(write.state);
     }
     if (line.id !== undefined) into.seen.set(line.id, line);
@@ -185,7 +189,17 @@ export const make = Effect.fnUntraced(function* <const Ins extends Program.Input
 
   const writesOf = (mem: Memory, draft: Map<string, Draft>, message: string | undefined): Writes["Service"] => ({
     set: (state, value) => Effect.suspend(() => declare(state) ?? Effect.sync(() => void draft.set(state.name, { state, value }))),
-    restore: (state, encoded) => Effect.sync(() => void draft.set(state, { json: encoded })),
+    patch: (state, patch) =>
+      Effect.gen(function* () {
+        const drafted = draft.get(state);
+        const current =
+          drafted === undefined
+            ? mem.encoded.get(state)
+            : "state" in drafted
+              ? yield* Effect.orDie(Schema.encodeUnknownEffect(json(drafted.state.schema))(drafted.value))
+              : drafted.json;
+        draft.set(state, { json: patched(current, patch) });
+      }),
     once: (key, schema, effect) =>
       Effect.suspend(() => {
         if (message === undefined) return effect;
@@ -219,8 +233,9 @@ export const make = Effect.fnUntraced(function* <const Ins extends Program.Input
               ),
             )
           : drafted.json;
-      if (JSON.stringify(before) === JSON.stringify(after)) continue;
-      writes.push(new Write({ state: name, ...(before === undefined ? {} : { before }), ...(after === undefined ? {} : { after }) }));
+      const forward = JsonPatch.get(wrap(before), wrap(after)) as ReadonlyArray<Schema.Json>;
+      if (forward.length === 0) continue;
+      writes.push(new Write({ state: name, forward, backward: JsonPatch.get(wrap(after), wrap(before)) as ReadonlyArray<Schema.Json> }));
     }
     return writes;
   });

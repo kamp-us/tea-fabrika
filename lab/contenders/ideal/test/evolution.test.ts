@@ -107,8 +107,8 @@ it.effect("T7c notes changes from a list to a map by id: a union schema decodes 
     expect(Object.keys((yield* listed(process)) as object)).toEqual(["1", "2"]);
     yield* process.send.save({ text: "new" });
     const write = (yield* process.history).at(-1)?.writes.find((each) => each.state === "notes");
-    expect(Array.isArray(write?.before)).toBe(true);
-    expect(Object.keys(write?.after as object)).toEqual(["1", "2", "3"]);
+    // The first write after the change replaces the saved list with the map, in one patch.
+    expect(write?.forward.map((op) => [(op as { op: string }).op, (op as { path: string }).path])).toEqual([["replace", "/v"]]);
     expect(Object.keys((yield* listed(yield* start(later(notes, (all) => all), "notes-1", store))) as object)).toEqual(["1", "2", "3"]);
   }),
 );
