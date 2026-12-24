@@ -3,9 +3,6 @@
  "model": "eventlog",
  "task": "rename-state",
  "trial": 2,
- "models": [
-  "claude-haiku-5-5"
- ],
  "done": true,
  "turns": 11,
  "seconds": 953.049,

@@ -3,9 +3,6 @@
  "model": "tx",
  "task": "rename-note",
  "trial": 1,
- "models": [
-  "claude-haiku-5-5"
- ],
  "done": true,
  "turns": 7,
  "seconds": 280.262,

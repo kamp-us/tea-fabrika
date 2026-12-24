@@ -3,9 +3,6 @@
  "model": "service",
  "task": "receipt",
  "trial": 1,
- "models": [
-  "claude-haiku-5-5"
- ],
  "done": true,
  "turns": 10,
  "seconds": 294.761,

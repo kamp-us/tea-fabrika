@@ -3,9 +3,6 @@
  "model": "ideal",
  "task": "rename-state",
  "trial": 2,
- "models": [
-  "claude-haiku-5-5"
- ],
  "done": true,
  "turns": 17,
  "seconds": 1060.642,

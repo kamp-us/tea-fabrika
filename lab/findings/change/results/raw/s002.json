@@ -3,9 +3,6 @@
  "model": "eventlog",
  "task": "receipt",
  "trial": 1,
- "models": [
-  "claude-haiku-5-5"
- ],
  "done": true,
  "turns": 7,
  "seconds": 164.763,

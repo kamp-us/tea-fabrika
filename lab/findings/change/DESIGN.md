@@ -33,7 +33,7 @@ Two demands are stated in every task and are easy to forget: old saved data must
 
 ## Subjects
 
-The smallest current model that the session's Agent tool offers (`haiku`), at its usual effort, one fresh agent for
+The smallest current model that the session's Agent tool offers, at its usual effort, one fresh agent for
 each trial, no contact with other trials. A stronger agent would succeed nearly everywhere and show nothing.
 
 ## What is measured

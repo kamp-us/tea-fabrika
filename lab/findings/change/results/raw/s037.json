@@ -3,9 +3,6 @@
  "model": "service",
  "task": "rename-note",
  "trial": 1,
- "models": [
-  "claude-haiku-5-5"
- ],
  "done": true,
  "turns": 8,
  "seconds": 318.05,

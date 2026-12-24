@@ -3,9 +3,6 @@
  "model": "workflow",
  "task": "receipt",
  "trial": 1,
- "models": [
-  "claude-haiku-5-5"
- ],
  "done": true,
  "turns": 6,
  "seconds": 319.627,

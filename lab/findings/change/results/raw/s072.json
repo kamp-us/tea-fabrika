@@ -3,9 +3,6 @@
  "model": "sql",
  "task": "connect-2",
  "trial": 2,
- "models": [
-  "claude-haiku-5-5"
- ],
  "done": true,
  "turns": 13,
  "seconds": 962.111,

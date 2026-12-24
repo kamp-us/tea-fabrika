@@ -3,9 +3,6 @@
  "model": "cluster",
  "task": "tag",
  "trial": 1,
- "models": [
-  "claude-haiku-5-5"
- ],
  "done": true,
  "turns": 7,
  "seconds": 285.29,

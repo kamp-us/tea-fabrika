@@ -14,11 +14,18 @@ for (const p of read("plan.json")) {
   rows.push({ ...p, outcome, first: how(first), last: how(last), extra: last.checks.find((c) => c.check.startsWith("extra"))?.ok, outside: last.changedOutside, failed: failed(outcome === "B" ? first : last).map((c) => `${c.kind}: ${c.check}`) });
 }
 writeFileSync(at("outcomes.json"), "[\n" + rows.map((r) => " " + JSON.stringify(r)).join(",\n") + "\n]\n");
-const models = [...new Set(rows.map((r) => r.model))].sort(), tasks = [...new Set(rows.map((r) => r.task))];
-const cell = (rs) => ["A", "B", "C", "D"].map((o) => rs.filter((r) => r.outcome === o).length).join("/");
-console.log("| model | " + tasks.join(" | ") + " | all (A/B/C/D) | first attempts wrong: types / raised / silent |\n|" + " --- |".repeat(tasks.length + 3));
-for (const m of [...models, "all"]) {
-  const rs = rows.filter((r) => m === "all" || r.model === m);
-  console.log(`| ${m} | ${tasks.map((t) => cell(rs.filter((r) => r.task === t))).join(" | ")} | ${cell(rs)} | ${["types", "raised", "silent"].map((h) => rs.filter((r) => r.first === h).length).join(" / ")} |`);
-}
-if (process.argv[2]) for (const r of rows.filter((r) => r.outcome !== "A" || r.outside.length)) console.log(r.id, r.model, r.task, r.outcome, "first", r.first, "last", r.last, r.outside.join(), "\n   ", r.failed.join("\n    "));
+const models = [...new Set(rows.map((r) => r.model))].sort();
+const cell = (rs) => rs.length ? ["A", "B", "C", "D"].map((o) => rs.filter((r) => r.outcome === o).length).join("/") : "";
+const table = (title, all) => {
+  const tasks = [...new Set(all.map((r) => r.task))].sort();
+  console.log(`\n**${title}** (${all.length} trials)\n\n| model | ${tasks.join(" | ")} | all A/B/C/D | first attempts wrong: types / raised / silent |\n|${" --- |".repeat(tasks.length + 3)}`);
+  for (const m of [...models, "all"]) {
+    const rs = all.filter((r) => m === "all" || r.model === m);
+    console.log(`| ${m} | ${tasks.map((t) => cell(rs.filter((r) => r.task === t))).join(" | ")} | ${cell(rs)} | ${["types", "raised", "silent"].map((h) => rs.filter((r) => r.first === h).length).join(" / ")} |`);
+  }
+};
+table("Open book", rows.filter((r) => !r.book && r.task !== "connect"));
+table("Closed book", rows.filter((r) => r.book));
+table("Not counted: connect, whose words misled", rows.filter((r) => r.task === "connect"));
+console.log("");
+if (process.argv[2]) for (const r of rows.filter((r) => r.outcome !== "A" || r.outside.length)) console.log(r.id, r.model, r.task, r.book ?? "open", r.outcome, "first", r.first, "last", r.last, r.outside.join(), "\n   ", r.failed.join("\n    "));

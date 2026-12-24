@@ -3,9 +3,6 @@
  "model": "ideal",
  "task": "follow",
  "trial": 2,
- "models": [
-  "claude-haiku-5-5"
- ],
  "done": true,
  "turns": 16,
  "seconds": 1036.862,

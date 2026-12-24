@@ -3,9 +3,6 @@
  "model": "today",
  "task": "states",
  "trial": 2,
- "models": [
-  "claude-haiku-5-5"
- ],
  "done": true,
  "turns": 19,
  "seconds": 984.849,

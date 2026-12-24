@@ -3,9 +3,6 @@
  "model": "tx",
  "task": "connect-2",
  "trial": 2,
- "models": [
-  "claude-haiku-5-5"
- ],
  "done": true,
  "turns": 8,
  "seconds": 973.569,

@@ -3,9 +3,6 @@
  "model": "workflow",
  "task": "connect-2",
  "trial": 2,
- "models": [
-  "claude-haiku-5-5"
- ],
  "done": true,
  "turns": 12,
  "seconds": 979.285,
