@@ -279,7 +279,7 @@ export const make = Effect.fnUntraced(function* <const Ins extends Program.Input
         // A message from a connection that the handler refuses is recorded as handled, so the connection moves on.
         // A defect or an interrupt is not: the message stays with the sender and is delivered again.
         if (meta.from !== undefined && memory !== undefined && Cause.hasFails(exit.cause) && !Cause.hasDies(exit.cause))
-          yield* append(mem, new Commit({ ...base, writes: [], events: [], failed: String(Cause.squash(exit.cause)) }));
+          yield* append(mem, new Commit({ ...base, writes: [], events: [], failed: JSON.stringify(Cause.squash(exit.cause)) }));
         return yield* Effect.failCause(exit.cause);
       }
       const commit = new Commit({ ...base, writes: exit.value.writes, events: exit.value.events });
