@@ -13,7 +13,7 @@ import {
 import { STREAM as grants } from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { type Context, Effect, Equal, Option, Result, Schema } from "effect";
+import { Effect, Equal, Option, Result, Schema } from "effect";
 
 import {
   beside,
@@ -23,6 +23,7 @@ import {
   lookWith,
   linesIn,
   type Reading,
+  type Reads,
   STREAM as listening,
   typedIn,
 } from "./BorrowedLines.ts";
@@ -41,8 +42,9 @@ import {
 import { continuity } from "./Continuity.ts";
 import { registration, stepName } from "./Pause.ts";
 import { Input } from "./programs/Flow.ts";
+import { savedEvents } from "./SavedEvents.ts";
 import { contractOf, scriptStart } from "./Script.ts";
-import { Saved } from "./ScriptDecision.ts";
+import { type Occurrence, Saved } from "./ScriptDecision.ts";
 import { childName } from "./ScriptRunner.ts";
 import { keyOf, standingOf } from "./Send.ts";
 import { rows, strict, stream as tree } from "./TreeLedger.ts";
@@ -94,15 +96,11 @@ interface Known {
 export interface Room extends Known {
   readonly ledger: Ledger["Service"];
   readonly project: ProjectId;
-  /** The program of a start, and what that program is given: whoever reads its events runs its code. */
-  readonly executable: ((start: ProcessLedger.Starting) => Program.Any | undefined) & {
-    readonly given: (program: object) => Context.Context<never>;
-  };
 }
 
 type Of<A> = A & { readonly row: Entry };
 /** Every line a flow answered, by its number, and the first removal of each number. Rows are never changed. */
-export function recordOf(tx: Transaction, flow: Id) {
+export function recordOf(tx: Reads, flow: Id) {
   const decided = new Map<RevisionType, Of<Decided>>();
   const removed = new Map<RevisionType, Of<typeof Removed.Type>>();
   for (const row of Result.getOrThrow(rows(tx, connectionsOf(flow)))) {
@@ -143,7 +141,7 @@ export function toldOf(tx: Transaction, room: Known, flow: To, key: EntryId, lin
 
 /** Whether everyone behind a line kept use without a break. A break ends it, and a new grant does not bring it back. */
 export const standing = (
-  tx: Transaction,
+  tx: Reads,
   { project }: Pick<Room, "project">,
   flow: To,
   senders: Decided["contributors"],
@@ -151,7 +149,7 @@ export const standing = (
 ) => continuity(tx, { senders, project, room: flow.room }, since, flow);
 
 /** The connections that are neither removed nor ended, oldest first. `settled` is false while access cannot be read. */
-export function liveOf(tx: Transaction, room: Pick<Room, "project">, flow: To) {
+export function liveOf(tx: Reads, room: Pick<Room, "project">, flow: To) {
   const { decided, removed } = recordOf(tx, flow.id);
   return [...decided].flatMap(([number, { result, contributors, since }]) => {
     if (result._tag !== "connected" || removed.has(number)) return [];
@@ -178,7 +176,7 @@ export const isGone = (
 
 /** One step of this room, by the id a line saved, with the program this host has for it. */
 export function endOf(
-  tx: Transaction,
+  tx: Reads,
   { executable }: Known,
   flow: To,
   { actor, id }: Pick<Edge["from"], "actor" | "id">,
@@ -482,20 +480,13 @@ function survey(tx: Transaction, room: Room, flow: To, edge: Edge, until?: Posit
   const source = ends.get(edge.from.id);
   const before =
     until ?? Position.make(1 + (source ? tx.head(journalOf(source.start)).position : 0));
-  const events: Seen<{ events: readonly { event: typeof ProcessLedger.Event.Type }[] }> =
-    source?.found
-      ? ProcessLedger.publications(
-          tx,
-          {
-            ...source.found,
-            name: source.to.name,
-            id: source.to.id,
-            owner: flow.id,
-            given: room.executable.given(source.found.program),
-          },
-          before,
-        )
-      : Effect.succeedNone;
+  const events: Seen<readonly Pick<Occurrence, "event">[]> = source?.found
+    ? savedEvents(
+        tx,
+        { ...source.found, name: source.to.name, id: source.to.id, owner: flow.id },
+        before,
+      )
+    : Effect.succeedNone;
   /**
    * None while something cannot be read, unless this is the last look. Then a count that cannot be read is left out of the total. A source
    * that cannot be read may have finished, so the line is refused.
@@ -508,7 +499,7 @@ function survey(tx: Transaction, room: Room, flow: To, edge: Edge, until?: Posit
     const unread = Option.isNone(words) || counts.some(Option.isNone);
     if (!last && !missing && unread) return Option.none();
     const over = Option.exists(words, (seen) =>
-      seen.events.some(({ event }) => !ProcessLedger.Event.guards.event(event)),
+      seen.some(({ event }) => !ProcessLedger.Event.guards.event(event)),
     );
     if (look.work.left < 0) return Option.some({ over, fault: "size" });
     const actor = missing ?? (Option.isNone(words) ? edge.from.actor : undefined);

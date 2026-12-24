@@ -74,13 +74,16 @@ export const until = Effect.fnUntraced(function* <A, E, R>(
   return yield* Effect.die(what + " never came");
 });
 
+/** An event and its fields. */
+export type Said = readonly [event: string, data: unknown];
 /**
  * A program with the arguments, inputs and events of the real one, so a script cannot tell them apart. It passes on every request it gets, with
- * the request's own id and the program's arguments, and says an event when a law sends it `say_` and the event's name.
+ * the request's own id and the program's arguments, and says at once what it gets back for it. It also says an event when a law sends it `say_`
+ * and the event's name.
  */
 export const standIn = (
   { name, args, inputs, events }: Program.Declaration,
-  asked: (id: Program.DeliveryId, input: string, body: unknown, args: unknown) => void,
+  asked: (id: Program.DeliveryId, input: string, body: unknown, args: unknown) => Said | undefined,
 ) => {
   const asks = Object.entries(inputs).filter(([input]) => !input.startsWith("@"));
   const says = Object.entries(events).map(([event, data]) => ({
@@ -105,7 +108,10 @@ export const standIn = (
         asks.map(([input]) => [
           input,
           (body: unknown, given: { readonly args?: unknown }) =>
-            Effect.map(Program.Step, ({ id }) => asked(id, input, body, given.args)),
+            Effect.flatMap(Program.Step, ({ id }) => {
+              const says = asked(id, input, body, given.args);
+              return says ? Program.emit(declaration, ...says) : Effect.void;
+            }),
         ]),
       ),
       ...Object.fromEntries(
@@ -227,7 +233,9 @@ export const stage = Effect.fnUntraced(function* <E, R>(
           packs: new Map([["fabrika", pack]]),
           script: ({ name }) =>
             Effect.succeed(
-              [...prepared].find(([path]) => path.endsWith("/" + name))![1].declaration,
+              // One that is prepared here and is a step of another is one program with that step.
+              Program.binding([...known].find(([path]) => path.endsWith("/" + name))![1][0])
+                .declaration!,
             ),
         })
         .prompt("/public"),
@@ -235,10 +243,13 @@ export const stage = Effect.fnUntraced(function* <E, R>(
     /** Types one line, as the answer to a waiting question when it is given. */
     const type = (line: string, id: string, question?: string) =>
       live(
-        prompt.submit({ source: line, ...(question && { question }) }, Program.DeliveryId.make(id)),
+        prompt.submit(
+          { source: line, ...(question && { question, kind: "script" as const }) },
+          Program.DeliveryId.make(id),
+        ),
       );
     /** What a person reads of the question that waits for this line, before they answer it. */
-    const asks = questionOn((line) => live(prompt.submit({ source: line, look: true })));
+    const asks = questionOn((line) => live(prompt.look({ source: line })));
     /** Every private line this person can read now, about what they sent before. */
     const notices = live(
       Effect.flatMap(prompt.display, ({ notices }) =>

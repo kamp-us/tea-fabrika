@@ -3,15 +3,28 @@
 import { expect } from "@effect/vitest";
 import * as Builds from "@kalfa/ci/local";
 import { Check, CodeHost, Errors, Read, RepositoryPath } from "@kalfa/codehost";
+import * as deliver from "@kalfa/fabrika/deliver";
 import * as review from "@kalfa/fabrika/review";
 import type { CommitId } from "@kalfa/git/CommitId";
+import * as Ref from "@kalfa/git/Ref";
 import { NoSuchCommit, Repository } from "@kalfa/git/Repository";
 import type { TreeId } from "@kalfa/git/Tree";
 import { type Ledger, Revision } from "@kalfa/ledger";
 import { BranchSettings, SendFailed } from "@kalfa/os";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Deferred, Duration, Effect, Redacted, Schema, Semaphore, Stream } from "effect";
+import {
+  Context,
+  Deferred,
+  Duration,
+  Effect,
+  Option,
+  Redacted,
+  Result,
+  Schema,
+  Semaphore,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import { editRows } from "./Authors.test-support.ts";
@@ -27,6 +40,7 @@ import { plan, project, request } from "./Tracker.test-support.ts";
 
 const BRANCH = "work/1";
 const NAME = "/packs/fabrika/review";
+const follower = { name: "/packs/fabrika/deliver", version: "installed" };
 /** One agent of the project, by its id, under the name it is asked by. */
 export const agents = {
   forge: agentOf("a-forge", "forge"),
@@ -48,6 +62,12 @@ const readReply = Schema.decodeUnknownSync(
     _tag: Schema.Literal("@reviewed"),
     data: Schema.Struct({ result: Schema.Struct({ value: Schema.Json }) }),
   }),
+);
+const follows = Result.getOrThrow(
+  Program.bind(
+    { declaration: deliver.declaration, implementation: deliver.implementation },
+    { name: follower.name },
+  ),
 );
 const down = () => new Errors.HostUnavailable({ cause: Redacted.make("down") });
 type Values = typeof values;
@@ -112,6 +132,47 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
     yield* push(made);
     yield* builds.add(made.commit);
     return made.commit;
+  });
+
+  /** The script of a job, this one unless a law names another, asks a program of its own about a commit, `deliver` unless a law names another. */
+  const slots = new Map<string, number>();
+  const follow = Effect.fnUntraced(function* (
+    commit: CommitId,
+    {
+      by = job,
+      input = "observe",
+      program = follower.name,
+    }: {
+      readonly by?: Pick<typeof job, "owner">;
+      readonly input?: string;
+      readonly program?: string;
+    } = {},
+  ) {
+    const { id } = by.owner;
+    // The scripts of these jobs have four steps of their own.
+    const slot = slots.get(id) ?? 4;
+    slots.set(id, slot + 1);
+    const step = yield* s.writer(BRANCH, { step: { program, of: by.owner, slot }, args: null });
+    const send = s.ask(step, id, id, [], { _tag: input, data: { commit } });
+    yield* send.accepted;
+    const delivery = { project, repository, name: step.name, id: step.id, request: send.id };
+    return {
+      ...send,
+      /** The last rows that a delivery saves, once nothing of it can merge any more. Its program tells this end, or keeps quiet of `own`. */
+      ends: Effect.fnUntraced(function* (end: Schema.JsonObject) {
+        const save = (tag: string, more: Schema.JsonObject) =>
+          s.append("os/deliveries", tag + send.id, tag, { _tag: tag, ...delivery, ...more });
+        yield* save("leaving", { end, out: [] });
+        yield* save("left", {});
+      }),
+      lands: (commit: CommitId, merged: CommitId) =>
+        s.append("os/deliveries", "landed" + send.id, "landed", {
+          _tag: "landed",
+          ...delivery,
+          commit,
+          merged,
+        }),
+    };
   });
 
   // ---- where a life stops
@@ -320,6 +381,7 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
         version: "installed",
         program: s.writes,
       },
+      follower: { ...follower, program: follows },
       poll: Duration.seconds(1),
     }).pipe(Effect.provideContext(context));
     const services = yield* install(
@@ -421,10 +483,21 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
     edit,
     build,
     builds,
+    follow,
     move,
     /** A commit that is on no change of this ticket. */
     elsewhere: s.commit("work/elsewhere"),
     commitOn: (branch: string) => s.commit(branch),
+    /** Merged by hand. The host looks at the branch first, as it does before each merge. */
+    mergeByHand: (...at: Parameters<typeof s.mergeByHand>) =>
+      Effect.andThen(codeHost.get(Read.Read.changeRequest(at[0])), s.mergeByHand(...at)),
+    /** The host looks at the branch, and gives its newest commit a number when it has none. */
+    numbered: Effect.suspend(() => codeHost.get(Read.Read.changeRequest(opened!))),
+    /** Somebody puts the branch back on an older commit. */
+    putBack: Effect.fnUntraced(function* (from: CommitId, to: CommitId) {
+      const ref = Ref.toRef(Ref.BranchName.make(BRANCH));
+      yield* git.moveRef({ ref, from: Option.some(from), to });
+    }),
     /** The one process that writes this change. */
     writing: writer,
     /** Another program, or a person, writes the check. Without more it has no state and no words. */

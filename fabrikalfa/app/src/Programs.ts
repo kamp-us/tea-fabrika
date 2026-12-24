@@ -22,6 +22,7 @@ import { Program } from "@kalfa/program";
 import { answers } from "@kampus/etc/settings";
 import { Effect, Layer, Schema } from "effect";
 
+import { projectAgents } from "./Agents.ts";
 import { turnHosts } from "./AgentTurns.ts";
 import { ciServices, whyBytes } from "./CI.ts";
 import { gitSettings } from "./LocalGit.ts";
@@ -29,7 +30,8 @@ import { buildsOf } from "./LocalHosts.ts";
 import { ticketHosts } from "./Tickets.ts";
 import { tracker } from "./Tracker.ts";
 
-const group = SettingGroup.make(
+/** What `ci` reads of the project's file when the project starts. */
+export const ciSettings = SettingGroup.make(
   "kalfa",
   Settings.classes,
   Settings.slots,
@@ -66,8 +68,8 @@ const ciHost: ProjectHosts<ProjectPlace> = {
       lookEvery,
       whyBytes: why,
       ...values
-    } = yield* group.pipe(
-      Effect.provide(SettingGroup.layer(group, { version: "0.0.0", repo: place.settings })),
+    } = yield* ciSettings.pipe(
+      Effect.provide(SettingGroup.layer(ciSettings, { version: "0.0.0", repo: place.settings })),
       Effect.mapError(settingsRefused),
     );
     const database = yield* Effect.acquireRelease(
@@ -114,7 +116,8 @@ const ciHost: ProjectHosts<ProjectPlace> = {
   }, Effect.provide(NodeServices.layer)),
 };
 
-const paying = SettingGroup.make("kalfa", TurnSettings.budget);
+/** What the turns of an agent read of it. */
+export const paying = SettingGroup.make("kalfa", TurnSettings.budget);
 const tickets = tracker();
 export const programs: ProjectPrograms<ProjectPlace> = {
   packs,
@@ -140,4 +143,5 @@ export const programs: ProjectPrograms<ProjectPlace> = {
       Effect.map(({ budget }) => turnHosts(tickets, budget)),
       Effect.provide(NodeServices.layer),
     ),
+  agents: projectAgents(tickets),
 };

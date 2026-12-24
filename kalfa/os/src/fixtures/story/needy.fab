@@ -1,0 +1,9 @@
+from . use say
+use @helper
+
+args    --words
+outputs done { words }
+
+say --words $words as first
+
+@first: said -> done!

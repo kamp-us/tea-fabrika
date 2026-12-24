@@ -17,7 +17,6 @@ import {
 } from "@kalfa/ledger";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
-import { ProcessLedger } from "@kalfa/program/ledger";
 import { ConnectWait } from "@kalfa/transport";
 import {
   Arbitrary,
@@ -51,7 +50,7 @@ import { SendDoor, Tree } from "./index.ts";
 import { host } from "./MiniReceiver.ts";
 import { delivery, disk, fileOf, loopback, scratch, seed, started } from "./node.test-support.ts";
 import { Computer, openWith, prepare as personal, type ProjectHost, setUp } from "./node.ts";
-import { native, source, version } from "./Pack.test-support.ts";
+import { limits, native, source, version } from "./Pack.test-support.ts";
 import { openPersonal } from "./Personal.ts";
 import { prepare, type ProjectPrograms, withoutActions } from "./Project.ts";
 import type { ProjectPlace } from "./ProjectSetup.ts";
@@ -125,7 +124,7 @@ const lab = Effect.fnUntraced(function* (drawn: { id: number; word: number }) {
           ...beside,
         ],
       },
-      { restart: ProcessLedger.restartAfter([10]) },
+      limits(),
     );
     const folder = dirname(file);
     const place = {
@@ -521,7 +520,7 @@ it.effect.prop(
       const files = [native("worker", source("worker", "v1", []), version(1))];
       const { changes } = yield* prepare(
         { packs: [{ name: "sample", files, documents: [] }], hosts: [] },
-        { restart: ProcessLedger.restartAfter([10]) },
+        limits(),
       );
       const set = (text: string, n: number) => f.set(text, n, changes);
       // Each file gives the pack's program a right of its own, which the host must hand to its installer.
@@ -604,7 +603,7 @@ it.effect.prop(
         const files = [native("worker", source("worker", "v" + n, calls), version(n))];
         const ready = yield* prepare(
           { packs: [{ name: "sample", files, documents: [] }], hosts: [] },
-          { restart: ProcessLedger.restartAfter([10]) },
+          limits(),
         );
         const access = yield* f.set(text, 1, ready.changes);
         const open = Effect.gen(function* () {
@@ -740,7 +739,7 @@ it.live(
           packs: [{ name: "sample", files: [native("worker", pair, version(1))], documents: [] }],
           hosts: [],
         },
-        { restart: ProcessLedger.restartAfter([10]) },
+        limits(),
       );
       const access = yield* f.set(smallest, 1, changes);
       const open = openWith(
@@ -813,7 +812,7 @@ it.live(
       const files = [native("worker", pair, version(1))];
       const { changes, installation } = yield* prepare(
         { packs: [{ name: "sample", files, documents: [] }], hosts: [] },
-        { restart: ProcessLedger.restartAfter([10]) },
+        limits(),
       );
       const access = yield* f.set(smallest, 1, changes);
       const runner = yield* openWith(

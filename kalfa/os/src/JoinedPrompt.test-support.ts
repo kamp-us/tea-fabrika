@@ -20,13 +20,15 @@ export const joined = Effect.fnUntraced(function* (
   draw: Parameters<typeof setupOwner>[0],
   /** Opens the laptop for this agent of its person, in front of the laptop itself. */
   helper?: string,
+  /** Stands between the project's rooms and what they save, so that a test can hold one write open. */
+  rooming: (ledger: Ledger["Service"]) => Ledger["Service"] = (ledger) => ledger,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const home = yield* Effect.flatMap(fs.makeTempDirectoryScoped(), (path) =>
     Effect.promise(() => realpath(path)),
   );
   const f = yield* setupOwner(draw);
-  const { rooms } = yield* f.memory();
+  const { rooms } = yield* f.memory(undefined, rooming(f.ledger));
   const host = yield* projectHost(f.ledger, f.installed.computer, f.root, rooms.programs, {
     rooms,
     options: f.options,
@@ -64,5 +66,5 @@ export const joined = Effect.fnUntraced(function* (
     },
   );
   const calls = yield* runner.attach(binding, []);
-  return { f, rooms, host, binding, link, runner, calls, ledger: ledger! };
+  return { f, rooms, prepared, host, binding, link, runner, calls, ledger: ledger! };
 });

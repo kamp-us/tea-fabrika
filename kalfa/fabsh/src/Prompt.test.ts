@@ -162,3 +162,41 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   checks,
 );
+
+it.effect.prop(
+  "CF6 a typed input sent again under its key only looks at the question it showed, and no question comes without a kind",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      const seen: unknown[] = [];
+      const line = "@" + name + " fix";
+      const question = { id: "q", details: [name], line } as const;
+      const prompt = yield* openPrompt("prompt").pipe(
+        Effect.provideService(LineHost, {
+          prepare: ({ question: id, kind }) =>
+            Effect.sync(() => {
+              seen.push({ id, kind });
+              return { _tag: "confirmationRequired", question } as const;
+            }),
+          look: ({ question: id }) =>
+            Effect.sync(() => {
+              seen.push({ look: id });
+              return { _tag: "over", why: "over" } as const;
+            }),
+          admit: () => Effect.die("unexpected dispatch"),
+        }),
+      );
+      const send = prompt.line(line, Program.DeliveryId.make(name));
+      expect(yield* send).toHaveProperty("question.id", "q");
+      expect(yield* send).toMatchObject({ _tag: "refused", fault: { explanation: "over" } });
+      expect(yield* prompt.look({ source: line })).toEqual({ _tag: "over", why: "over" });
+      yield* prompt.submit({ source: line, question: "q", kind: "script" });
+      expect(seen).toEqual([
+        { id: undefined, kind: undefined },
+        { look: "q" },
+        { look: undefined },
+        { id: "q", kind: "script" },
+      ]);
+    }).pipe(Effect.scoped),
+  checks,
+);

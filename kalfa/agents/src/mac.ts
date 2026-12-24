@@ -16,7 +16,7 @@ import type { NoSession } from "./values.ts";
 export type { Host, Local, Sessions } from "./mac/guard.ts";
 export type { Finished, Leftover, SessionHome } from "./mac/homes.ts";
 export { Allowed, Ask, projectSide, type ProjectSide, Summoned } from "./mac/project.ts";
-export { keptWords, Sentence } from "./mac/words.ts";
+export { keptWords, Sentence, words } from "./mac/words.ts";
 export type { Origin, Requested } from "./program/work.ts";
 
 /** Install once for the process that starts the agents, with a private book. Each job gets a home of its own when its first
@@ -93,8 +93,8 @@ const joined = Effect.fnUntraced(function* <D extends Program.Declaration, S, R>
       .finish(origin, release(origin))
       .pipe(Effect.catchTag("AgentsRefused", Effect.die), Effect.withTracerEnabled(false));
   /**
-   * The jobs whose home was saved here and is not removed yet, each as `finish` takes it. Why one stays only `finish` can say. A
-   * container that was made just before a crash, before its home was saved, is not in it. No agent ran there, so it holds no work.
+   * The jobs of which something may be on this computer, each as `finish` takes it. Why one stays only `finish` can say. A very
+   * first start that was cut or refused before its container was ready is in it too: what it made is removed like any other home.
    */
   const kept: Effect.Effect<readonly Origin[], AgentsUnavailable> = checked.homes.kept.pipe(
     // A read asks the book to keep nothing, so there is nothing to refuse.

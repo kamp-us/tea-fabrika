@@ -3,11 +3,9 @@ import { NoSession } from "@kalfa/agents";
 import type { Origin } from "@kalfa/agents/program";
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as Worktree from "@kalfa/git/Worktree";
-import type { Ledger } from "@kalfa/ledger";
 import { Duration, Effect, Option, Stream } from "effect";
-import type * as Digest from "effect/crypto/Digest";
 
-import type { tracker } from "./Tracker.ts";
+import type { Session } from "./SessionFiles.ts";
 
 /** Where an agent's session works: its folder, a folder for scratch files, and a way to run a program there. */
 export interface Home<E> {
@@ -48,12 +46,13 @@ export const refilling =
  * Fills a session's folder with the commit that session was asked for with, before any agent runs there, whatever its role. Each step can
  * run again on what a stopped one left. A fault of our own side is a defect, so the turn waits and its asker is not told.
  */
-export const filling = Effect.fnUntraced(function* <O>(
-  files: Pick<ReturnType<ReturnType<typeof tracker>["files"]>, "of">,
+export const filling = Effect.fnUntraced(function* <O, R>(
+  /** The project's rows: in its own process from its history, and in another one over the socket. */
+  files: { readonly of: (origin: Origin) => Effect.Effect<Option.Option<Session>, unknown, R> },
   ours: Ours<O>,
   limit: Worktree.Limit,
 ) {
-  const context = yield* Effect.context<Ledger | Digest.Digest>();
+  const context = yield* Effect.context<R>();
   const fill = refilling(ours, limit);
   return <E>(origin: Origin, home: Pick<Home<E>, "folder" | "read">) =>
     Effect.gen(function* () {

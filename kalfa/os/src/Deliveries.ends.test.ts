@@ -20,13 +20,20 @@ import {
   waiting,
   world,
 } from "./Deliveries.test-support.ts";
+import { Deliveries } from "./Deliveries.ts";
 
 type World = Effect.Success<ReturnType<typeof world>>;
 type Site = Effect.Success<ReturnType<World["site"]>>;
 type Binding = ReturnType<World["bindingOf"]>;
 type Plan = Parameters<World["meet"]>[0];
 type Account = Parameters<World["takeOut"]>[3];
-const replaced = (commit: CommitId) => ({ _tag: "replaced", commit });
+/** The change's first commit is patch set 1. Each push after it is the next one. */
+const replaced = (commit: CommitId, patchSet = 2) => ({
+  _tag: "replaced",
+  commit,
+  change: expect.any(Number),
+  patchSet,
+});
 const withdrawn = (name: string | null) => ({ _tag: "withdrawn", account: name });
 const checks = (...names: readonly string[]) => waiting({ _tag: "checks", names });
 const leaving = (commit: CommitId) => ({ ...queued(commit), missing: [proof] });
@@ -60,6 +67,12 @@ const rowsOf = (w: World, { request }: Binding) =>
       .map(({ type }) => type),
   );
 
+/** What later readers of the rows are told: how this one delivery has ended, or nothing. */
+const endOf = (w: World, { project, name, id, request }: Binding) =>
+  w.ledger
+    .transaction((tx) => Deliveries.end(tx, { project, name, id, request }))
+    .pipe(Effect.flatMap(Effect.fromResult), Effect.orDie);
+
 const ends = ["replaced", "own", "conflict", "checks", "closed"] as const;
 type End = (typeof ends)[number];
 /** Makes what ends the delivery happen, and says how it must end, what the host shows from then on, and how a person undoes it. */
@@ -72,7 +85,8 @@ const strike = Effect.fnUntraced(function* (
   if (end === "replaced" || end === "own") {
     const next = yield* pushOn(w, at);
     if (end === "own") yield* w.publish(at, next, { patchSet: 2 });
-    return { look: { _tag: end, commit: next }, over: {}, undo: back };
+    const look = end === "own" ? { _tag: end, commit: next } : replaced(next);
+    return { look, over: {}, undo: back };
   }
   if (end === "conflict") {
     yield* move(w, { [at.file]: "theirs\n" });
@@ -103,7 +117,8 @@ const upTo = (maximum: number) =>
   Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum })));
 
 // Plants: tell the end before the entry is out; save no `leaving`; take the reply of a withdrawal for the end; look at the place no more once
-// `leaving` is saved; end a saved `landed` a second time.
+// `leaving` is saved; end a saved `landed` a second time; say the end of a delivery by its `leaving`, without its `landed`, or by the
+// rows of another.
 it.effect.prop(
   "RP2 over its own entry, replaced, a conflict, a red check, a closed change and our own push each end once, whatever is killed or lost, and `landed` is said exactly when c1 merged",
   { ...draws, cut: upTo(30), step: upTo(30), lost: upTo(2) },
@@ -152,7 +167,9 @@ it.effect.prop(
             w.meet(over);
             const shown = yield* w.look(b);
             looks.push(shown._tag);
-            if (shown._tag !== "queued" && shown._tag !== "waiting") break;
+            const isEnd = shown._tag !== "queued" && shown._tag !== "waiting";
+            expect(yield* endOf(w, b), name).toEqual(isEnd ? Option.some(shown) : Option.none());
+            if (isEnd) break;
             // The place in the queue is still open: no end is said before it is known.
             expect([queued(at.c1), leaving(at.c1)], name).toContainEqual(shown);
             yield* w.merge;
@@ -167,6 +184,8 @@ it.effect.prop(
           const rows = yield* rowsOf(w, b);
           const tally = (type: string) => rows.filter((each) => each === type).length;
           expect([tally("landed"), tally("left")], name).toEqual(won ? [1, 0] : [0, 1]);
+          const other = { ...b, request: EntryId.make("another") };
+          expect(yield* endOf(w, other), name).toEqual(Option.none());
           expect(tally("leaving"), name).toBeLessThanOrEqual(1);
           expect(tally("asked"), name).toBe(1);
           // What ended it is undone, and still nothing merges.
@@ -278,7 +297,7 @@ it.effect.prop(
   depth,
 );
 
-// Plants: leave the entry in the queue; tell a `ready` that was replaced that c1 is back.
+// Plants: leave the entry in the queue; tell a `ready` that was replaced that c1 is back; number a commit that is put back as it was at first.
 it.effect.prop(
   "RP3 replaced and then pushed back to c1, nothing merges until a new `ready` asks, and that one lands once",
   { ...draws, early: Arbitrary.schema(Schema.Boolean) },
@@ -298,6 +317,11 @@ it.effect.prop(
       expect(yield* w.look(b)).toEqual(replaced(next));
       expect(yield* w.merge).toBeUndefined();
       expect(yield* w.look(b)).toEqual(replaced(next));
+      // The commit that is put back is a new patch set, so whoever follows the other one hears of it.
+      const other = w.bindingOf({ ...at, c1: next }, "observe", {
+        request: EntryId.make("other" + at.n),
+      });
+      expect(yield* w.look(other)).toEqual({ ...replaced(at.c1, 3), change: at.change.number });
       expect(w.sends()).toBe(0);
       const again = w.bindingOf(at, "ready", { request: EntryId.make("again" + at.n) });
       expect(yield* w.look(again)).toEqual(queued(at.c1));
@@ -418,6 +442,76 @@ it.effect.prop(
       yield* w.takeOut(at.change, at.c1, second, account(6, "second"));
       expect(yield* w.look(b)).toEqual(withdrawn("second"));
       expect(w.sends()).toBe(0);
+    }),
+  depth,
+);
+
+// `finish_change` follows a commit before its review, and asks for it to land after that. By hand: the end of the `ready`, and what the
+// `observe` shows then. Plants: tell the `observe` of each entry that is gone; of none that this process asked for or not.
+const both = ["conflict", "checks", "taken out", "replaced", "landed"] as const;
+it.effect.prop(
+  "RP5 of an `observe` and a later `ready` of one process, the `ready` alone tells what became of its own entry, and both tell a merge or a push",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      for (const what of both) {
+        const at = yield* allowed(w);
+        const watch = w.bindingOf(at, "observe", { request: EntryId.make("watch" + at.n) });
+        const b = w.bindingOf(at, "ready", { request: EntryId.make("ready" + at.n) });
+        w.meet({});
+        expect(yield* w.look(watch), what).toEqual(waiting());
+        for (const each of [b, watch]) expect(yield* w.look(each), what).toEqual(queued(at.c1));
+        let ends: unknown;
+        let shows: unknown;
+        if (what === "conflict") {
+          yield* move(w, { [at.file]: "theirs\n" });
+          ends = { _tag: "failed", why: what };
+          shows = waiting({ _tag: "merge" });
+        } else if (what === "checks") {
+          yield* w.check(at.c1, "Failed");
+          ends = { _tag: "failed", why: what };
+          shows = checks("ci");
+        } else if (what === "taken out") {
+          yield* w.takeOut(at.change, at.c1, (yield* w.requestOf(at.change))!, stranger);
+          ends = withdrawn(stranger.name);
+          shows = waiting();
+        } else if (what === "replaced") ends = shows = replaced(yield* pushOn(w, at));
+        else ends = shows = landed(yield* w.merge);
+        for (const _again of [1, 2]) {
+          expect(yield* w.look(b), what).toEqual(ends);
+          expect(yield* w.look(watch), what).toEqual(shows);
+        }
+      }
+    }),
+  depth,
+);
+
+// Plants: skip a request that any process sent; skip each one once this process has sent its own.
+it.effect.prop(
+  "RP5 an `observe` tells who took out the entry that another process asked for, also after its own process had one taken out",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      for (const hadOwn of [false, true]) {
+        const at = yield* allowed(w);
+        const watch = w.bindingOf(at, "observe", { request: EntryId.make("watch" + at.n) });
+        const asks = Effect.fnUntraced(function* (over: Parameters<World["bindingOf"]>[2]) {
+          const b = w.bindingOf(at, "ready", over);
+          for (const each of [b, watch]) expect(yield* w.look(each)).toEqual(queued(at.c1));
+          yield* w.takeOut(at.change, at.c1, (yield* w.requestOf(at.change))!, stranger);
+          expect(yield* w.look(b)).toEqual(withdrawn(stranger.name));
+        });
+        w.meet({});
+        if (hadOwn) {
+          yield* asks({ request: EntryId.make("own" + at.n) });
+          expect(yield* w.look(watch)).toEqual(waiting());
+        }
+        const { name, id } = (yield* w.site()).job;
+        yield* asks({ request: EntryId.make("theirs" + at.n), name, id });
+        expect(yield* w.look(watch)).toEqual(withdrawn(stranger.name));
+      }
     }),
   depth,
 );

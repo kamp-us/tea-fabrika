@@ -1,8 +1,9 @@
 /**
- * The three processes of a project on one computer, over the same Git repository and two SQLite files: the build host, the queue process,
+ * Three processes of a project on one computer, over the same Git repository and two SQLite files: the build host, the queue process,
  * and the hosts the project itself gets. Each reads the project's own file at its start and stops when the others work by another one.
  *
- * The build host and the queue process each run once at a time for a project: a second one stops and says so.
+ * The build host, the queue process and the agents process each run once at a time for a project: a second one stops and says so. Of the
+ * agents process only that lock is here. The rest is in `AgentsCommand.ts`.
  *
  * After a change to the file, start them again in this order: build host, queue process, project.
  */
@@ -187,6 +188,9 @@ export const hasBuildHost = (place: Pick<Place, "builds">) =>
       return isBusy(error);
     }
   });
+/** Makes this process the one agents process of the project, until its scope closes: two would stop each other's containers. */
+export const holdAgents = ({ settings }: Pick<Place, "settings">) =>
+  onlyOne(join(settings, "agents.db.host"), "agents process", "agents process");
 /** What the project's file says of its build host, without where a job runs. */
 export const buildOptions = Effect.fnUntraced(function* (place: Pick<Place, "settings">) {
   const { commands } = yield* readRows(place.settings);

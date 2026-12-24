@@ -67,6 +67,9 @@ gives each program's inputs, results, access and cost. Landing has three direct 
   new push by requesting CI directly. For an open change it observes existing checks and requests a new check
   only if observation confirms `unchecked`. For a queued or merged change it follows existing delivery.
   It reviews passing changes and uses `deliver` to queue an approved change or observe one already queued. Missing replies remain pending. It observes replacements before deciding whether a check is needed.
+  Each passing commit is first followed in `deliver` and then reviewed. So when a newer push covers it, `review` buys
+  no turn and says nothing, and `deliver` says which commit goes on. A script that asks `review` alone hears
+  `stuck: a newer commit is on this change`.
 
 The `outputs` line declares both endings. Only `@checks: landed` leads to `done!`, so `done { commit }`
 carries the actual merged commit. `stopped {}` carries no fields.
@@ -459,8 +462,9 @@ including `help` and `deps`, as well as the scripts it inspects.
   filled when a job starts. `help --process @land` assumes a process named `land` is running. To inspect the running process
   named `t7` above, use `help --process @t7`.
 - `deps --program land` shows who uses what and where each limit comes from. The path
-  `land → work/build_change → changerequest` traces those uses to the review watch. A new run on the same open pull
-  request uses [the same branch writer](https://github.com/kamp-us/tea-fabrika/issues/3512#issuecomment-7729177149).
+  `land → work/finish_change → review` ends at the one step that uses the review age. Each new run on the same open pull
+  request has a branch writer of its own today. [4595](https://github.com/kamp-us/tea-fabrika/issues/4595) is the ticket
+  that would let a later run go on with that branch.
   Each run keeps its own maximum age for review observations. `deps --program try_once` shows the same need
   through the same builder. An edge can pass the typed result to another step.
   `deps` ends with `listed` and `help` with `described`. Either ends with `refused` and the reason: `invalid`,
@@ -873,6 +877,15 @@ a project ticket and need no provider argument. An outside issue is brought into
 - `summon <program> as <name>` starts a process and hands it to the root program, so it outlives the flow that
   summoned it. It is quiet when the same program already holds the name, so a profile read at every login does not
   fail on day two ([3592](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
+- `summon agent --harness claude_code --model <model> --effort high as scout` starts the asker's own agent, `@scout`. It
+  runs in its own room, `/users/<person>/agents/scout`, whatever the asker may do in the room they typed it in. It is the
+  one line that names a harness, a model and an effort, and `--effort` may be left out. It
+  [answers each time](https://github.com/kamp-us/tea-fabrika/issues/4387#issuecomment-7969651577) that the agent runs,
+  also when it ran already. The same name with other settings is refused.
+- `stop @scout` and `kill @scout` mean a job of the room first. They reach the asker's own agent only when the room has no
+  such job now. If the room had one before, fabsh says that `@scout` is an agent and asks. If it never had one, the agent
+  ends with no question. A `--yes` ends an agent only as the answer to that question, so a late `stop @scout --yes` meant
+  for a job that is over [ends nothing](https://github.com/kamp-us/tea-fabrika/issues/4387#issuecomment-7974735450).
 - While the root program needs a manual restart, a new `summon` that needs it [waits on the asker's Mac](https://github.com/kamp-us/tea-fabrika/issues/3645#issuecomment-7835761025).
   Only the asker sees a line like `to you · waiting for root · stop --request r7`. Closing the prompt leaves the request
   waiting. It can run while the asker is away. If it still waits on return, fabsh shows it again.

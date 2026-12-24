@@ -38,13 +38,13 @@ export const publishedOn = (ledger: Ledger["Service"]) =>
   });
 
 type Shown = { readonly id: string; readonly details: readonly string[] };
-type Seen = { readonly _tag: string; readonly question?: Shown | undefined };
+type Seen = { readonly _tag: string; readonly question?: Shown };
 /** The question that this line would answer, once it waits there. It only looks, so nothing is sent. */
 export const questionOn = <E, R>(look: (line: string) => Effect.Effect<Seen, E, R>) =>
   Effect.fnUntraced(function* (line: string) {
     for (let n = 0; n < 60; n++) {
       const reply = yield* look(line);
-      if (reply._tag === "confirmationRequired" && reply.question) return reply.question;
+      if (reply._tag === "open" && reply.question) return reply.question;
       yield* TestClock.adjust("10 seconds");
       yield* TestClock.withLive(Effect.sleep("20 millis"));
     }

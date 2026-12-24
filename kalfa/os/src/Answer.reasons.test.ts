@@ -26,9 +26,6 @@ it.effect.prop(
       yield* f.setup("vault");
       const { ada, noor, to } = f;
       const helper = yield* f.as([f.agent]);
-      const look = Effect.flatMap(ada.prompt, (prompt) =>
-        prompt.submit({ source: fix, look: true }),
-      );
       /** The one verdict of this line, and what its person read. */
       const last = Effect.fnUntraced(function* <A, E, R>(run: Effect.Effect<A, E, R>) {
         const before = f.verdicts.length;
@@ -55,11 +52,10 @@ it.effect.prop(
         expect(reply).toEqual({ _tag: "confirmationRequired", question });
         expect(question.details.at(-1)).toBe(words);
       });
-      yield* refuses(
-        look,
-        { _tag: "notWaiting", line },
-        "@t7 fix is not waiting for an answer now. Open the prompt again to send to it.",
-      );
+      expect(yield* last(ada.look(fix))).toEqual({
+        verdict: { _tag: "refused", reason: "question", why: { _tag: "notWaiting", line } },
+        reply: { _tag: "over", why: "@t7 fix is not waiting for an answer now." },
+      });
       yield* f.report(to, 1, "failed", "c4");
       const free = yield* last(ada.ask(fix));
       expect(free.verdict).toEqual(free.reply);
@@ -93,13 +89,16 @@ it.effect.prop(
       absent.program = "/packs/sample/deliver";
       yield* blocks(...version("deliver"));
       absent.program = "/packs/sample/land";
+      const [, why] = version("t7");
       yield* refuses(ada.answer(fix, id), ...version("t7"));
+      // It may be installed again, so the question is not over.
+      expect(yield* ada.look(fix, id)).toEqual({ _tag: "away", why });
       delete absent.program;
       yield* f.report(to, 1, "failed", "c5");
       yield* refuses(
         ada.ask(fix),
         { _tag: "severalOpen", line, count: 2 },
-        "2 questions take @t7 fix.",
+        "2 questions take @t7 fix. Press Tab to choose one.",
       );
       expect((yield* noor.answer(fix, id))._tag).toBe("accepted");
       yield* refuses(
@@ -174,7 +173,7 @@ it.effect.prop(
         expect(yield* noor.answer(text, question), text).toMatchObject({
           _tag: "refused",
           fault: {
-            explanation: `${line} is not waiting for an answer now. Open the prompt again to send to it.`,
+            explanation: `${line} is not waiting for an answer now.`,
           },
         });
         expect(f.verdicts.at(-1), text).toMatchObject({ why: { _tag: "notWaiting", line } });
