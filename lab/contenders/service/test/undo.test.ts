@@ -133,3 +133,37 @@ it.effect("T9 undo is one atomic step: killed at any storage call it is whole or
       }
   }),
 );
+
+// A counterexample the report tells: undo sees every step, so "the last step" may be a library's background step.
+const beats = State.make("bg/beats", { schema: Schema.Int, defaultValue: () => 0 });
+const word = State.make("bg/word", { schema: Schema.String, defaultValue: () => "" });
+const bgUndo = Undo.make("bg/undo");
+const Bg = Program.make("bg", {
+  inputs: { word: Schema.Struct({ word: Schema.String }), undo: Schema.Struct({}) },
+  events: { ...Undo.events },
+});
+const BgLive = Program.implement(Bg, {
+  around: bgUndo.track,
+  inputs: {
+    word: ({ word: next }) => word.set(next),
+    undo: () => Effect.flatMap(bgUndo.undo, (out) => (out ? Bg.say("undone", out) : Bg.say("nothing", {}))),
+  },
+  background: Effect.never,
+});
+
+it.effect("T9 counterexample: a background step after the person's step is what undo takes back first", () =>
+  Effect.gen(function* () {
+    yield* life(
+      Store.makeDisk(),
+      Effect.gen(function* () {
+        const process = yield* Process.make(BgLive, "bg-1");
+        yield* process.call("word", { word: "tea" }, { id: "m1" });
+        yield* process.run(beats.update((n) => n + 1)); // what a timer library does between two inputs
+        expect(yield* process.call("undo", {})).toEqual([
+          { name: "undone", payload: { step: null, states: ["bg/beats"] } },
+        ]);
+        expect(yield* process.read(Effect.all([word, beats]))).toEqual(["tea", 0]); // the word is still there
+      }),
+    );
+  }),
+);

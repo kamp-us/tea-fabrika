@@ -141,6 +141,25 @@ it.effect("T8 one library twice, a state in a branch, a state per key in a loop,
   }),
 );
 
+it.effect("T8 counterexample: two libraries that picked one name and one shape share the value, silently", () =>
+  Effect.gen(function* () {
+    const mine = State.make("shared/count", { schema: Schema.Int, defaultValue: () => 0 });
+    const theirs = State.make("shared/count", { schema: Schema.Int, defaultValue: () => 0 });
+    const Both = Program.make("both", { inputs: { go: Schema.Struct({}) }, events: {} });
+    const BothLive = Program.implement(Both, {
+      inputs: { go: () => Effect.andThen(mine.update((n) => n + 1), theirs.update((n) => n + 10)) },
+    });
+    yield* life(
+      Store.makeDisk(),
+      Effect.gen(function* () {
+        const process = yield* Process.make(BothLive, "both-1");
+        yield* process.call("go", {});
+        expect(yield* process.read(Effect.all([mine, theirs]))).toEqual([11, 11]);
+      }),
+    );
+  }),
+);
+
 it.effect("T8 two declarations with one name and different shapes stop the step, and nothing is saved", () =>
   Effect.gen(function* () {
     const disk = Store.makeDisk();
