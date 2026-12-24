@@ -552,6 +552,9 @@ echo $c`,
         (text) => text.trim(),
       ),
     rest,
+    ours: on.ours,
+    file,
+    at,
   };
 });
 export type Scene = Effect.Success<ReturnType<typeof sceneOf>>;
@@ -565,6 +568,49 @@ export const law = <A, E>(
 ) =>
   run(Effect.flatMap(sceneOf(...scene), (f) => use(f).pipe(Effect.provideService(Rest, f.rest))));
 
+
+/** PROBE: a git that holds one write, before or after it. In `late` the write is of an orphan, which outlives the project that started it. */
+const holding = Effect.fnUntraced(function* (mode: "before" | "after" | "late", ref: string, th: number) {
+  const bin = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+  const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const script = `#!/bin/sh
+hold() { : > "${bin}/held"; while [ -d "${bin}" ] && [ ! -e "${bin}/release" ]; do sleep 0.05; done; [ -d "${bin}" ] || exit 1; }
+if [ "$1" = orphan ]; then shift; hold; "${real}" "$@" > "${bin}/orphan.out" 2>&1; echo $? > "${bin}/orphan.code"; exit; fi
+case "$*" in *" update-ref "*" ${ref}"*)
+  nth=1
+  until mkdir "${bin}/$nth" 2>/dev/null; do nth=$((nth + 1)); done
+  if [ "$nth" = ${th} ]; then
+    case ${mode} in
+      before) hold; "${real}" "$@"; exit ;;
+      after) "${real}" "$@"; code=$?; hold; exit $code ;;
+      late) setsid "$0" orphan "$@" < /dev/null > /dev/null 2>&1 &
+        while [ ! -e "${bin}/orphan.code" ]; do sleep 0.05; done; exit "$(cat "${bin}/orphan.code")" ;;
+    esac
+  fi ;;
+esac
+exec "${real}" "$@"
+`;
+  writeFileSync(bin + "/git", script, { mode: 0o755 });
+  const env = ConfigProvider.fromEnv({
+    env: { ...process.env, PATH: `${bin}:${process.env["PATH"]}` },
+  });
+  return { env, bin, isHeld: () => existsSync(bin + "/held"), release: () => writeFileSync(bin + "/release", "") };
+});
+export const probe = <A, E>(
+  use: (scene: Scene, git: Effect.Success<ReturnType<typeof holding>>) => Effect.Effect<A, E, Layer.Success<typeof NodeServices.layer> | Digest.Digest | Scope.Scope>,
+  pack: Pack,
+  ...hold: Parameters<typeof holding>
+) =>
+  run(
+    Effect.gen(function* () {
+      const git = yield* holding(...hold);
+      const whole = Effect.gen(function* () {
+        const f = yield* sceneOf(pack, "fits", [passing, passing], "land");
+        return yield* use(f, git).pipe(Effect.provideService(Rest, f.rest));
+      });
+      return yield* whole.pipe(Effect.provideService(ConfigProvider.ConfigProvider, git.env));
+    }),
+  );
 /**
  * Runs one law on a `land` whose project is killed as it pushes: the edit's `last` commit is on the branch, and nothing that the project saved says so. The law
  * goes on from the closed project.

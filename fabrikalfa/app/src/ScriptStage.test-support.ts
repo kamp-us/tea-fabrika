@@ -303,6 +303,7 @@ export const stage = Effect.fnUntraced(function* <E, R>(
     return {
       host,
       ledger,
+      display: live(prompt.display),
       type,
       asks,
       notices,

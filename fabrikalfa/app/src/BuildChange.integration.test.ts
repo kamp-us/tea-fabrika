@@ -234,10 +234,12 @@ it.effect(
 
 // L10 of https://github.com/kamp-us/tea-fabrika/issues/3848: `land` over the same real builder, writer and hosts. Plants: a reader that calls an
 // open change `absent`; a writer that does not know its own commit on the branch.
-// The case of a job stopped before its change is open is https://github.com/kamp-us/tea-fabrika/issues/4595.
 for (const [what, stops] of [
-  ["the job goes on", false],
-  ["the job is stopped once its change is open, and `land` is typed again", true],
+  ["the job goes on", undefined],
+  ["the job is stopped once its change is open, and `land` is typed again", "open"],
+  // Red: its writer is gone before it opened the change, and no later job may finish that branch. The second `land` waits for good, as in
+  // https://github.com/kamp-us/tea-fabrika/issues/4595.
+  ["the job is stopped at once, and `land` is typed again", "once"],
 ] as const)
   it.effect(
     `L10 a project is killed after its push reached the branch and before it knew. Opened again, ${what}: nothing is pushed, opened, paid or built twice`,
@@ -254,10 +256,11 @@ for (const [what, stops] of [
           const life = yield* f.open;
           let job = first;
           if (stops) {
-            yield* until(
-              "the change",
-              Effect.map(f.changes, ([change]) => change),
-            );
+            if (stops === "open")
+              yield* until(
+                "the change",
+                Effect.map(f.changes, ([change]) => change),
+              );
             yield* life.type("kill @tea --yes", "kill");
             yield* life.ends(first);
             job = yield* f.start(life, "again");
