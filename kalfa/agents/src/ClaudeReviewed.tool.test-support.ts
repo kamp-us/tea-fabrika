@@ -21,6 +21,8 @@ export interface Script {
   /** The digest of the image that is there. */
   readonly digest: string;
   readonly acts: Readonly<Record<string, Act>>;
+  /** So many times `delete` finds no container, as while one is still being made. */
+  readonly deaf?: number;
 }
 /** One line for each call, and one more when a `run` is done. */
 export interface Call {
@@ -33,7 +35,11 @@ const main = async () => {
   const folder = dirname(process.argv[1]!);
   const args = process.argv.slice(2);
   const note = (call: Call) => appendFileSync(join(folder, "calls"), JSON.stringify(call) + "\n");
-  const { digest, acts }: Script = JSON.parse(readFileSync(join(folder, "script.json"), "utf8"));
+  const {
+    digest,
+    acts,
+    deaf = 0,
+  }: Script = JSON.parse(readFileSync(join(folder, "script.json"), "utf8"));
   if (args[0] === "image") {
     note({ args });
     process.stdout.write(JSON.stringify([{ configuration: { descriptor: { digest } } }]));
@@ -73,7 +79,10 @@ const main = async () => {
     note({ args, cases, done: true });
   } else {
     note({ args });
-    if (args[0] === "delete") writeFileSync(join(folder, args.at(-1)!), "");
+    if (args[0] !== "delete") return;
+    const times = readFileSync(join(folder, "calls"), "utf8").split('"delete"').length - 1;
+    if (times > deaf) writeFileSync(join(folder, args.at(-1)!), "");
+    else process.exitCode = 1;
   }
 };
 // The laws import the types above, and only a copy has a script beside it.

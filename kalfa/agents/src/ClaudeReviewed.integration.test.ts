@@ -67,8 +67,8 @@ const setup = async (cases: ReadonlyArray<string>, acts: Record<string, Act> = {
   const commit = git("rev-parse", "HEAD");
   const tool = at("tool/container");
   await copyFile(path("./ClaudeReviewed.tool.test-support.ts"), `${tool}.ts`);
-  const script = (digest: string) =>
-    writeFile(at("tool/script.json"), JSON.stringify({ digest, acts }));
+  const script = (digest: string, deaf = 0) =>
+    writeFile(at("tool/script.json"), JSON.stringify({ digest, acts, deaf }));
   await script(DIGEST);
   const right = listOf({ digest: DIGEST, commit, cases });
   await writeFile(at("list.json"), right);
@@ -380,6 +380,24 @@ it("S4 an interruption in the middle ends the attempt, and that container is del
   expect((await calls()).filter(({ args }) => args[0] === "delete")).toHaveLength(1);
   expect((await record()).at(-1)).toMatchObject({ event: "attempt ended", outcome: "interrupted" });
   expect(await attempt(given)).toBe("refused");
+});
+
+it("S4 a container that was still being made at the interruption is deleted once it is there", async () => {
+  const { given, script, calls, started, record } = await setup([one, two], {
+    [one]: { hangs: true },
+  });
+  await script(DIGEST, 2);
+  const stop = new AbortController();
+  const running = attempt({ ...given, signal: stop.signal });
+  await until(async () => (await started()).length === 1);
+  stop.abort();
+  expect(await running).toBe("interrupted");
+  const all = await calls();
+  expect(all.filter(({ args }) => args[0] === "delete")).toHaveLength(3);
+  // So its container has ended before the attempt does.
+  expect(all.filter(({ done }) => done)).toHaveLength(1);
+  expect(await started()).toStrictEqual([[one]]);
+  expect((await record()).at(-2)).toMatchObject({ event: "container deleted", shown: true });
 });
 
 it("S4 an interruption before the first case starts nothing", async () => {
