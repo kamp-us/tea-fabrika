@@ -107,3 +107,6 @@ on their own. Smaller ones are said to be noise.
      Both were picked for what they ask of any model, not for which model they would favor.
    - 9 models x 4 tasks x 2 trials = 72, so 117 in all. Fewer than the 135 planned.
 6. The prompt now also says not to send messages. Two subjects had sent a status line to the session above this one.
+7. Before round 2: the `today` harness now carries messages between processes all the time, as the others do. Before,
+   it did so only inside `settle()`. The control run on the unchanged program showed it. No round 1 grade rests on it
+   apart from `connect`, which counts for no model anyway.

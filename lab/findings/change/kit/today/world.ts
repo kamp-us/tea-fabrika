@@ -19,6 +19,19 @@ export const open = async (folder: string): Promise<World> => {
   const start = { notes: (await app.events("notes")).length, brief: (await app.events("brief")).length };
   const seen: Record<string, ReadonlyArray<Event>> = { notes: [], brief: [] };
   const look = async (name: "notes" | "brief") => (seen[name] = (await app.events(name)).slice(start[name]).map(event));
+  // The connections run by themselves, over and over, as a room's flow does.
+  let open = true;
+  const flow = (async () => {
+    while (open) {
+      await app.settle();
+      await look("notes");
+      await look("brief");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  })();
+  flow.catch((error) => {
+    if (open) console.error("a connection stopped:", error);
+  });
   return {
     send: async (name, input, payload, id = crypto.randomUUID()) => {
       const before = (await look(name)).length;
@@ -28,10 +41,15 @@ export const open = async (folder: string): Promise<World> => {
     },
     said: (name) => seen[name]!,
     settle: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 150));
       await app.settle();
       await look("notes");
       await look("brief");
     },
-    close: () => app.close(),
+    close: async () => {
+      open = false;
+      await flow.catch(() => undefined);
+      await app.close();
+    },
   };
 };
