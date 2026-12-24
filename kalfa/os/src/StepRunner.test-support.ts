@@ -3,7 +3,7 @@
 import type { Sender } from "@kalfa/identity";
 import { defaults, EntryId, Ledger, type NewEntry, RemoteLedger } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
-import { Journal, Process, Program } from "@kalfa/program";
+import { Journal, Process, Program, State } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import {
   type Array as Arrays,
@@ -41,14 +41,14 @@ export type Job = { readonly name: typeof Process.Name.Type; readonly id: Id };
 export type Row = Effect.Success<ReturnType<typeof read>>[number];
 
 /** The row that lets a program start its own steps, and the text for a line that lacks it. Both are the plan's own words, not the product's. */
-export const driver = (program: string) =>
+export const stepRunner = (program: string) =>
   ({
     subject: `program:sample/${program}`,
-    relation: "driver",
+    relation: "step_runner",
     object: `steps:sample/${program}`,
   }) as const;
 export const missingRow = (program: string) =>
-  `The project does not let sample/${program} start its own steps. Add a row [[access.relationships]] to kalfa.toml with subject 'program:sample/${program}', relation 'driver', object 'steps:sample/${program}'. Then run kalfa project configure again.`;
+  `The project does not let sample/${program} start its own steps. Add a row [[access.relationships]] to kalfa.toml with subject 'program:sample/${program}', relation 'step_runner', object 'steps:sample/${program}'. Then run kalfa project configure again.`;
 
 /** What the project itself signs. */
 export const stampOf = (project: string) => ({
@@ -71,6 +71,21 @@ const sink = Program.make("sink", {
   events: {},
 });
 
+/** Says two numbers in a row, each on a timer of its own: 1 and 2 on the timers of its `init`, and two more for whoever asks it. */
+const ticker = Program.make("ticker", {
+  ...common,
+  inputs: { again: N.annotate({ actions: [] }) },
+  events: { made: N },
+});
+const Ticks = State.make("ticks", {
+  schema: Schema.Record(Schema.String, Schema.Struct({ n: Schema.Int, more: Schema.Boolean })),
+  defaultValue: () => ({}),
+});
+const tick = Effect.fnUntraced(function* (n: number, more: boolean) {
+  const ref = yield* Process.startTimer(1000);
+  yield* Ticks.set({ ...(yield* Ticks), [ref]: { n, more } });
+});
+
 const watch = {
   role: "provider",
   operation: "watch",
@@ -80,7 +95,9 @@ const watch = {
   answer: Schema.Int,
   events: {},
 };
-class Watch extends Context.Service<Watch, Program.Provider<typeof watch>>()("test/drives/Watch") {}
+class Watch extends Context.Service<Watch, Program.Provider<typeof watch>>()(
+  "test/stepRunner/Watch",
+) {}
 /** Runs in a room of its own, `far`, and serves what `asker` needs. */
 const keeper = Program.make("keeper", {
   ...common,
@@ -144,11 +161,28 @@ const ordinary = [
   "@a: made -> @b.take { n: n }",
 ].join("\n");
 const scripts = {
-  drive: ordinary,
+  relay: ordinary,
   /** The same script under another name, with its own row. */
   other: ordinary,
+  /** Its first step speaks on its own timers. */
+  ticks: [
+    "from . use ticker, sink",
+    "inputs again a.again",
+    "ticker as a",
+    "sink as b",
+    "@a: made -> @b.take { n: n }",
+  ].join("\n"),
+  /** Each event goes to its own step and to a process that the line lends it. */
+  passer: [
+    "from . use source, sink",
+    "use @provider",
+    "source as a",
+    "sink as b",
+    "@a: made -> @b.take { n: n }",
+    "@a: made -> @provider.take { n: n }",
+  ].join("\n"),
   /** It calls a script, so each needs a row of its own. */
-  outer: ["from . use drive, sink", "drive as inner", "sink as end"].join("\n"),
+  outer: ["from . use relay, sink", "relay as inner", "sink as end"].join("\n"),
   /** Its steps say nothing by themselves. */
   still: ["from . use sink", "inputs take b.take", "sink as b"].join("\n"),
   /** Its step needs a provider, which the line lends it. */
@@ -215,13 +249,18 @@ const Receipt = Schema.Struct({
   send: Schema.Struct({ issuer: Schema.String, local: Schema.String }),
   senders: Schema.Array(Schema.Json),
   to: Schema.Struct({ name: Schema.String, id: Schema.optionalKey(Schema.String) }),
+  decision: Schema.Json,
+});
+const Mail = Schema.Struct({
+  senders: Schema.Array(Schema.Json),
+  message: Schema.Struct({ data: Schema.Struct({ n: Schema.Int }) }),
 });
 const real = (millis: number) =>
   Effect.promise(() => new Promise<void>((done) => setTimeout(done, millis)));
 
 export const lab = Effect.fnUntraced(function* (
   draw: Parameters<typeof fixture>[0],
-  names: readonly ScriptName[] = ["drive"],
+  names: readonly ScriptName[] = ["relay"],
 ) {
   /** Which process took which number, across every open. A step that is run again is counted again, so laws read the inbox instead. */
   const taken: Array<{ id: Id | undefined; n: number }> = [];
@@ -240,7 +279,7 @@ export const lab = Effect.fnUntraced(function* (
     ),
   );
   const wrote = new Set<ScriptName>(names);
-  if (wrote.has("outer")) wrote.add("drive");
+  if (wrote.has("outer")) wrote.add("relay");
   const natives = [
     native("source", {
       declaration: source,
@@ -266,6 +305,19 @@ export const lab = Effect.fnUntraced(function* (
       },
       version(2),
     ),
+    native("ticker", {
+      declaration: ticker,
+      implementation: Program.implement(ticker, {
+        init: () => tick(1, true),
+        inputs: { again: ({ n }) => tick(n, true) },
+        timeout: ({ ref }) =>
+          Effect.gen(function* () {
+            const { n, more } = (yield* Ticks)[ref]!;
+            yield* Program.emit(ticker, "made", { n });
+            if (more) yield* tick(n + 1, false);
+          }),
+      }),
+    }),
     native("asker", {
       declaration: asker,
       implementation: Program.implement(asker, { inputs: {} }),
@@ -303,18 +355,18 @@ export const lab = Effect.fnUntraced(function* (
         ),
     });
   const installation = yield* installed(pack);
-  const drive = Program.make("drive", { ...common, inputs: {}, events: {} });
+  const relay = Program.make("relay", { ...common, inputs: {}, events: {} });
   const plain = native(
-    "drive",
-    { declaration: drive, implementation: Program.implement(drive, { inputs: {} }) },
+    "relay",
+    { declaration: relay, implementation: Program.implement(relay, { inputs: {} }) },
     version(7),
   );
-  /** What a deploy installs that leaves the script `drive` out: nothing at its path, or a plain program. */
+  /** What a deploy installs that leaves the script `relay` out: nothing at its path, or a plain program. */
   const without = (what: "nothing" | "a plain program") =>
     Effect.flatMap(
       build([
         ...natives,
-        ...files.filter(({ path }) => path !== "drive.fab"),
+        ...files.filter(({ path }) => path !== "relay.fab"),
         ...(what === "nothing" ? [] : [plain]),
       ]),
       installed,
@@ -541,8 +593,17 @@ export const lab = Effect.fnUntraced(function* (
     Effect.map(rowsOf("inbox/" + name), (rows) =>
       rows.map((row) => ({ row, text: JSON.stringify(row.body) })),
     );
+  /** The numbers a sink was sent, in order, each with whom it is from. */
+  const heard = (name: string) =>
+    Effect.map(rowsOf("inbox/" + name), (rows) =>
+      rows.map(({ body }) => {
+        const { senders, message } = Schema.decodeUnknownSync(Mail)(body);
+        return { n: message.data.n, senders };
+      }),
+    );
   return {
     ...f,
+    heard,
     ledger,
     /** Brings what the people's own rows say since the lab was made to the project's Ledger. */
     share: copy(f.ledger, ledger),

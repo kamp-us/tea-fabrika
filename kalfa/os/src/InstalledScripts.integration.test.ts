@@ -231,15 +231,15 @@ it.effect.prop(
   depth,
 );
 
-// Fixed: one line under two builds. Plant: do not refuse a script's line.
+// Fixed: one line under two approved files. Plant: do not refuse a script's line that has no row.
 it.effect(
-  "S3 scenario: a refused start line for a script leaves nothing saved, so a later kalfa starts the very same line",
+  "S3 scenario: a refused start line for a script leaves nothing saved, so the very same line starts once the approved file has its row",
   () =>
     Effect.gen(function* () {
       const f = yield* lab({ id: 1, word: 1, order: false }, [1]);
       const source = "from /packs/story use script0\nsummon script0 --words a as one";
       const reason =
-        'script0 is a script. This kalfa starts scripts only at a prompt. Open a room, type "from /packs/story use script0", then script0.';
+        "The project does not let story/script0 start its own steps. Add a row [[access.relationships]] to kalfa.toml with subject 'program:story/script0', relation 'step_runner', object 'steps:story/script0'. Then run kalfa project configure again.";
       for (let n = 0; n < 2; n++)
         yield* visit(
           Effect.gen(function* () {
@@ -250,7 +250,7 @@ it.effect(
             expect(yield* p.jobs).toEqual([]);
           }),
         );
-      const p = yield* f.open({}, { startLines: true });
+      const p = yield* f.open({}, { stepRunner: "script0" });
       expect(yield* p.startup.deploySource(source)).toMatchObject([
         { name: "one", status: "started" },
       ]);

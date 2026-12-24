@@ -14,9 +14,10 @@ import { readAccess } from "./AccessFile.ts";
 import { job as controlOf, line as typed } from "./Confirmation.test-support.ts";
 import { approvals } from "./Control.test-support.ts";
 import { controls } from "./Control.ts";
+import { guardFor } from "./Execution.ts";
 import {
   type Crash,
-  driver,
+  stepRunner,
   elsewhere,
   type Job,
   lab,
@@ -25,15 +26,14 @@ import {
   packed,
   type Row,
   stampOf,
-} from "./Drives.test-support.ts";
-import { guardFor } from "./Execution.ts";
+} from "./StepRunner.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
 import { stamped } from "./Writers.ts";
 
 const depth = { arbitrary: { runs: runsFor({ fast: 3, full: 6 }) }, timeout: 120_000 };
 const oneOf = <const A extends readonly (string | boolean)[]>(values: A) =>
   Arbitrary.schema(Schema.Literals(values));
-const row = [driver("drive")];
+const row = [stepRunner("relay")];
 const program = (name: string) => ({ _tag: "program", id: "sample/" + name });
 
 /** Every write between a start line and the first event that its script passes on, in order. */
@@ -94,7 +94,7 @@ const begunOnce = Effect.fnUntraced(function* (f: Lab, why: string) {
   return { job, a, b };
 });
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const line = (f: Lab, request = "first") => f.file(request, ["summon drive as job"]);
+const line = (f: Lab, request = "first") => f.file(request, ["summon relay as job"]);
 
 /** How many of the points the second host may die at, for each death of the first. A fast run turns through them, a full one takes them all. */
 const seconds = runsFor({ fast: 3, full: pointNames.length });
@@ -137,11 +137,11 @@ it.effect.each(deathsOf)(
 );
 
 const linesOf = {
-  drive: { name: "one", needs: ["drive"] },
+  relay: { name: "one", needs: ["relay"] },
   other: { name: "two", needs: ["other"] },
-  outer: { name: "three", needs: ["outer", "drive"] },
+  outer: { name: "three", needs: ["outer", "relay"] },
 } as const;
-const three = ["drive", "other", "outer"] as const;
+const three = ["relay", "other", "outer"] as const;
 
 it.effect.prop(
   "R2 property: a line starts exactly when every row its script needs is there, and one that lacks a row is told each of them, saves nothing, and starts once the rows are there",
@@ -150,10 +150,10 @@ it.effect.prop(
     Effect.gen(function* () {
       const classes = new Set<string>();
       // Every way to have or lack the row of the called script, with the two others drawn.
-      for (const drives of [false, true]) {
+      for (const relays of [false, true]) {
         const f = yield* lab(draw, three);
-        const has = { drive: drives, other: among[0], outer: among[1] };
-        const rows = three.filter((name) => has[name]).map(driver);
+        const has = { relay: relays, other: among[0], outer: among[1] };
+        const rows = three.filter((name) => has[name]).map(stepRunner);
         const source = [
           ...three.map((name) => `summon ${name} as ${linesOf[name].name}`),
           "summon sink as plain",
@@ -177,7 +177,9 @@ it.effect.prop(
             ),
           ).toEqual([]);
         }
-        const again = yield* f.life(three.map(driver), (p) => p.deploy(f.file("second", source)));
+        const again = yield* f.life(three.map(stepRunner), (p) =>
+          p.deploy(f.file("second", source)),
+        );
         for (const { name, status } of Option.getOrThrow(again.value))
           expect(["started", "running"], String(name)).toContain(status);
         for (const script of three) {
@@ -198,7 +200,9 @@ it.effect(
       const f = yield* lab({ id: 1, word: 2, order: false }, ["still"]);
       const ids: Array<readonly [Job, Job]> = [];
       for (const open of ["first", "second", "third"]) {
-        yield* f.life([driver("still")], (p) => p.deploy(f.file(open, ["summon still as job"])));
+        yield* f.life([stepRunner("still")], (p) =>
+          p.deploy(f.file(open, ["summon still as job"])),
+        );
         const job = yield* jobOf(f);
         ids.push([job, yield* f.stepOf(job.id, 0)]);
       }
@@ -224,7 +228,7 @@ it.effect.prop(
           Effect.gen(function* () {
             yield* p.deploy(line(f));
             const guest = yield* p.as(f.guest);
-            const reply = yield* guest.line("drive", "mine");
+            const reply = yield* guest.line("relay", "mine");
             expect(reply._tag).toBe("accepted");
             yield* f.settle();
             // The person's job runs the same script, and still may not send as the program.
@@ -246,7 +250,7 @@ it.effect.prop(
           ({ to, send }) => to.name.startsWith("flow/") && send.local !== "own",
         );
         const byPerson = takes.filter(({ senders }) => same(senders, [person]));
-        const byProgram = takes.filter(({ senders }) => same(senders, [program("drive")]));
+        const byProgram = takes.filter(({ senders }) => same(senders, [program("relay")]));
         // The person's job sends one start message and one event, and so does the project's where it may.
         expect(byPerson, "sent as the person").toHaveLength(2);
         expect(byProgram, "sent as the program").toHaveLength(granted ? 2 : 0);
@@ -263,7 +267,7 @@ it.effect.prop(
           }),
         );
         const after = (yield* f.sends).filter(({ to }) => to.name === b.name);
-        expect(after.map(({ senders }) => senders)).toEqual([[program("drive")], [person]]);
+        expect(after.map(({ senders }) => senders)).toEqual([[program("relay")], [person]]);
       }
     }).pipe(Effect.scoped),
   depth,
@@ -321,7 +325,7 @@ it.effect.prop(
       const asked: Array<{ readonly stream: string; readonly entry: NewEntry }> = [];
       let starts: Parameters<typeof guardFor>[6];
       // The host dies as it is about to save the first step, so the step's own start is still to come.
-      const rows = [driver("drive"), driver("source")];
+      const rows = [stepRunner("relay"), stepRunner("source")];
       const crash: Crash = {
         saved: false,
         at: (stream, entry) => {
@@ -338,7 +342,7 @@ it.effect.prop(
         rows,
         (p) => {
           ({ starts } = p);
-          return p.deploy(f.file("first", ["summon source as native", "summon drive as job"]));
+          return p.deploy(f.file("first", ["summon source as native", "summon relay as job"]));
         },
         crash,
       );
@@ -419,12 +423,12 @@ it.effect(
   "R4 scenario: only a start line's own script begins on a timer. One that a script calls and one that a person starts begin by their start message",
   () =>
     Effect.gen(function* () {
-      const f = yield* lab({ id: 2, word: 3, order: true }, ["outer", "drive"]);
-      yield* f.life([driver("outer"), driver("drive")], (p) =>
+      const f = yield* lab({ id: 2, word: 3, order: true }, ["outer", "relay"]);
+      yield* f.life([stepRunner("outer"), stepRunner("relay")], (p) =>
         Effect.gen(function* () {
           yield* p.deploy(f.file("first", ["summon outer as job"]));
           const guest = yield* p.as(f.guest);
-          expect((yield* guest.line("drive", "mine"))._tag).toBe("accepted");
+          expect((yield* guest.line("relay", "mine"))._tag).toBe("accepted");
         }),
       );
       const job = yield* jobOf(f);
@@ -452,7 +456,7 @@ it.effect(
       const f = yield* lab({ id: 5, word: 6, order: true });
       yield* f.life(row, (p) =>
         Effect.gen(function* () {
-          yield* p.deploy(f.file("first", ["summon sink as plain", "summon drive as job"]));
+          yield* p.deploy(f.file("first", ["summon sink as plain", "summon relay as job"]));
           yield* f.settle();
           const [job, plain] = [yield* jobOf(f), yield* jobOf(f, "plain")];
           const b = yield* f.stepOf(job.id, 1);
@@ -479,7 +483,7 @@ it.effect(
   { timeout: 120_000 },
 );
 
-it.effect.each([{ rows: [] }, { rows: [driver("starter")] }])(
+it.effect.each([{ rows: [] }, { rows: [stepRunner("starter")] }])(
   "R6 scenario: a native program that starts a child is refused, and sends nothing as the project, with these rows: $rows",
   ({ rows }) =>
     Effect.gen(function* () {
@@ -527,7 +531,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const f = yield* lab({ id: 5, word: 7, order: false }, ["lender"]);
-      yield* f.life([driver("lender")], (p) =>
+      yield* f.life([stepRunner("lender")], (p) =>
         Effect.gen(function* () {
           yield* p.deploy(
             f.file("first", [
@@ -551,6 +555,33 @@ it.effect(
         }),
       );
       expect(yield* f.inbox("board")).toEqual([]);
+    }).pipe(Effect.scoped),
+  { timeout: 120_000 },
+);
+
+it.effect.each([
+  { program: "keeper", where: "another room" },
+  { program: "sink", where: "its own room" },
+] as const)(
+  "R6 scenario: an event that goes to the script's own step and to a process its line lent it from $where reaches the step alone, and the other send is refused and saved",
+  ({ program: board }) =>
+    Effect.gen(function* () {
+      const f = yield* lab({ id: 6, word: 3, order: false }, ["passer"]);
+      const { value } = yield* f.life([stepRunner("passer")], (p) =>
+        p.deploy(
+          f.file("first", [
+            `summon ${board} as board`,
+            "summon passer with { provider: @board } as job",
+          ]),
+        ),
+      );
+      expect(Option.getOrThrow(value).map(({ status }) => status)).toEqual(["started", "started"]);
+      const b = yield* f.stepOf((yield* jobOf(f)).id, 1);
+      expect(yield* f.heard(b.name)).toEqual([{ n: 1, senders: [program("passer")] }]);
+      expect(yield* f.inbox("board")).toEqual([]);
+      expect((yield* f.sends).filter(({ to }) => to.name === "board")).toMatchObject([
+        { senders: [program("passer")], decision: { _tag: "refused", reason: "denied" } },
+      ]);
     }).pipe(Effect.scoped),
   { timeout: 120_000 },
 );
@@ -588,12 +619,12 @@ it.effect.each([
         Effect.gen(function* () {
           const reports = yield* p.deploy(line(f, "second"));
           const used = yield* p.use(EntryId.make("used"), [nameOf("job")]);
-          expect(used).toMatchObject({ _tag: "refused", reason: missingRow("drive") });
+          expect(used).toMatchObject({ _tag: "refused", reason: missingRow("relay") });
           return reports;
         }),
       );
       expect(Option.getOrThrow(away.value)).toMatchObject([
-        { name: "job", status: "waiting", reason: missingRow("drive"), actual: { id: job.id } },
+        { name: "job", status: "waiting", reason: missingRow("relay"), actual: { id: job.id } },
       ]);
       expect(doings(yield* f.history)).toEqual(before);
       expect(f.taken).toEqual([]);
@@ -602,6 +633,79 @@ it.effect.each([
         { name: "job", status: "running", actual: { id: job.id } },
       ]);
       expect((yield* begunOnce(f, point)).job).toEqual(job);
+    }).pipe(Effect.scoped),
+  { timeout: 120_000 },
+);
+
+const ticks = (f: Lab, request: string) => f.file(request, ["summon ticks as job"]);
+const askedFor = (["its own init", "a person"] as const).flatMap((asker) =>
+  (["no stop", "a stop", "the row gone"] as const).map((between) => ({ asker, between })),
+);
+it.effect.each(askedFor)(
+  "S2 scenario: what a step says on timers that $asker asked for goes on once each as whoever asked, with $between between the event and its read",
+  ({ asker, between }) =>
+    Effect.gen(function* () {
+      const f = yield* lab({ id: 8, word: 5, order: between === "a stop" }, ["ticks"]);
+      const rows = [stepRunner("ticks")];
+      const mine = asker === "a person";
+      const person = { _tag: "human", id: "b5" };
+      if (mine) yield* f.life(rows, (p) => p.deploy(ticks(f, "first")));
+      // The first event of this asker is saved, and nobody has read it yet.
+      const spoken: Crash = {
+        saved: true,
+        at: (stream, entry) => {
+          const text = JSON.stringify(entry.body);
+          return points["the event"](stream, text) && text.includes(`"n":${mine ? 7 : 1}`);
+        },
+      };
+      const first = yield* f.life(
+        rows,
+        (p) =>
+          Effect.gen(function* () {
+            yield* p.deploy(ticks(f, "second"));
+            if (!mine) return;
+            const guest = yield* p.as(f.guest);
+            yield* guest.send(yield* jobOf(f), "asked", { _tag: "again", data: { n: 7 } });
+          }),
+        between === "no stop" ? undefined : spoken,
+      );
+      expect(first.died).toBe(between !== "no stop");
+      const job = yield* jobOf(f);
+      const b = yield* f.stepOf(job.id, 1);
+      const own = [1, 2].map((n) => ({ n, senders: [program("ticks")] }));
+      const theirs = [7, 8].map((n) => ({ n, senders: [person] }));
+      if (between !== "no stop") expect(yield* f.heard(b.name)).toEqual(mine ? own : []);
+      if (between === "the row gone") {
+        const before = doings(yield* f.history);
+        yield* f.life([], (p) => p.deploy(ticks(f, "third")));
+        expect(doings(yield* f.history)).toEqual(before);
+      }
+      yield* f.life(rows, (p) => p.deploy(ticks(f, "fourth")));
+      expect(yield* f.heard(b.name)).toEqual(mine ? [...own, ...theirs] : own);
+    }).pipe(Effect.scoped),
+  { timeout: 120_000 },
+);
+it.effect(
+  "S2 scenario: without the row the script's line starts nothing, and the same script that a person started sends each timer's event as that person",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* lab({ id: 8, word: 6, order: false }, ["ticks"]);
+      const { value } = yield* f.life([], (p) =>
+        Effect.gen(function* () {
+          const reports = yield* p.deploy(ticks(f, "first"));
+          const guest = yield* p.as(f.guest);
+          expect((yield* guest.line("ticks", "mine"))._tag).toBe("accepted");
+          return reports;
+        }),
+      );
+      expect(Option.getOrThrow(value)).toMatchObject([
+        { name: "job", status: "refused", reason: missingRow("ticks") },
+      ]);
+      expect(yield* f.startsOf("job")).toEqual([]);
+      const person = { _tag: "human", id: "b6" };
+      const sink = (yield* f.sends).find(({ to }) => to.name.endsWith("/1"));
+      expect(yield* f.heard(sink!.to.name)).toEqual([1, 2].map((n) => ({ n, senders: [person] })));
+      expect((yield* f.sends).filter(({ senders }) => !same(senders, [person]))).toEqual([]);
     }).pipe(Effect.scoped),
   { timeout: 120_000 },
 );
@@ -619,7 +723,7 @@ it.effect.each(waitsAt)(
       expect(first.died).toBe(true);
       const job = yield* jobOf(f);
       const before = doings(yield* f.history);
-      if (gone === "its grant") f.denied.add(packed + "drive");
+      if (gone === "its grant") f.denied.add(packed + "relay");
       // A deploy may put another program at the path of the script, or leave the path empty.
       const other = {
         "its grant": undefined,
@@ -681,7 +785,7 @@ it.effect.each([false, true])(
       const before = doings(yield* f.history);
       const away = yield* f.life([], (p) => p.deploy(line(f, "second")));
       const [report] = Option.getOrThrow(away.value);
-      expect(report).toMatchObject({ name: "job", reason: missingRow("drive") });
+      expect(report).toMatchObject({ name: "job", reason: missingRow("relay") });
       expect(["refused", "pending"]).toContain(report!.status);
       expect(doings(yield* f.history)).toEqual(before);
       yield* f.life(row, (p) => p.deploy(line(f, "third")));
@@ -699,7 +803,7 @@ it("type: a sender is a person, an agent or one of the project's programs, and a
 const Words = Schema.Literals(["sync_tickets", "deliver", "worker"]);
 const Drawn = Schema.Struct({
   subject: Words,
-  relation: Schema.Literals(["driver", "pusher", "feeder"]),
+  relation: Schema.Literals(["step_runner", "driver", "pusher", "feeder"]),
   object: Schema.Literals(["own steps", "another's steps", "a pattern", "bare", "a queue"]),
 });
 const head = [
@@ -728,17 +832,19 @@ const reading = (row: object) => {
   );
 };
 it.effect.prop(
-  "R1 property: only a program's row for its own steps is a driver row, read back as written, and every other one is refused at its line with what a program can have",
+  "R1 property: only a program's row for its own steps is a step_runner row, read back as written, and every other one is refused at its line with what a program can have",
   { rows: Arbitrary.schema(Schema.Array(Drawn).check(Schema.isMaxLength(3))) },
   ({ rows }) =>
     Effect.gen(function* () {
       const seen = { yes: 0, no: 0 };
       const all: ReadonlyArray<typeof Drawn.Type> = [
         ...rows,
-        { subject: "sync_tickets", relation: "driver", object: "own steps" },
-        { subject: "sync_tickets", relation: "driver", object: "another's steps" },
-        { subject: "deliver", relation: "driver", object: "a pattern" },
+        { subject: "sync_tickets", relation: "step_runner", object: "own steps" },
+        { subject: "sync_tickets", relation: "step_runner", object: "another's steps" },
+        { subject: "deliver", relation: "step_runner", object: "a pattern" },
         { subject: "worker", relation: "feeder", object: "own steps" },
+        // The word that this row had on its branch. No file was ever read with it.
+        { subject: "worker", relation: "driver", object: "own steps" },
       ];
       for (const { subject, relation, object } of all) {
         const objects = {
@@ -754,7 +860,7 @@ it.effect.prop(
           object: objects[object],
         };
         const read = yield* reading(row);
-        if (relation === "driver" && object === "own steps") {
+        if (relation === "step_runner" && object === "own steps") {
           seen.yes++;
           expect(Result.getOrThrow(read).relationships).toEqual([row]);
           continue;

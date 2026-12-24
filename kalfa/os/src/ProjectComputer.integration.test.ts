@@ -16,8 +16,8 @@ import { Revision } from "@kalfa/ledger";
 import { Effect, Option, Schema, Stream } from "effect";
 
 import { restart } from "./ApprovalWords.ts";
-import * as sinkProgram from "./fixtures/drives/sink.fab.ts";
-import * as sourceProgram from "./fixtures/drives/source.fab.ts";
+import * as sinkProgram from "./fixtures/passing/sink.fab.ts";
+import * as sourceProgram from "./fixtures/passing/source.fab.ts";
 import { Tree } from "./index.ts";
 import { disk } from "./node.test-support.ts";
 import { computer, lines, usage } from "./ProjectLines.ts";
@@ -46,7 +46,7 @@ const build = async (root: string, output: string) => {
       "--pack",
       "src/fixtures/sample",
       "--pack",
-      "src/fixtures/drives",
+      "src/fixtures/passing",
     ],
     { cwd: root, stdio: "inherit" },
   );
@@ -426,17 +426,17 @@ const historyIn = (home: string, start: string) =>
 const quoted = (value: unknown) => JSON.stringify(value);
 
 it("I1 the installed kalfa refuses a script's line without its row, and with the row the script begins its steps once, over a kill", async () => {
-  const home = await paired("drives");
+  const home = await paired("passing");
   const lines = [
-    "from /packs/drives use drive, sink",
-    "summon drive as job",
+    "from /packs/passing use relay, sink",
+    "summon relay as job",
     "summon sink as plain",
   ];
   const row =
-    'relationships = [{ subject = "program:drives/drive", relation = "driver", object = "steps:drives/drive" }]';
+    'relationships = [{ subject = "program:passing/relay", relation = "step_runner", object = "steps:passing/relay" }]';
   await give(home, {
     "start.fab": lines.join("\n") + "\n",
-    "kalfa.toml": settings("sample/drives"),
+    "kalfa.toml": settings("sample/passing"),
   });
   await run(home, ...configure(home)).all(0);
   const without = run(home, ...serve);
@@ -446,14 +446,14 @@ it("I1 the installed kalfa refuses a script's line without its row, and with the
     [
       "job",
       "refused",
-      "The project does not let drives/drive start its own steps. Add a row [[access.relationships]] to kalfa.toml with subject 'program:drives/drive', relation 'driver', object 'steps:drives/drive'. Then run kalfa project configure again.",
+      "The project does not let passing/relay start its own steps. Add a row [[access.relationships]] to kalfa.toml with subject 'program:passing/relay', relation 'step_runner', object 'steps:passing/relay'. Then run kalfa project configure again.",
     ],
     ["plain", "started", undefined],
     [undefined, undefined, undefined],
   ]);
   expect(await historyIn(home, "processes/job")).toEqual([]);
 
-  await give(home, { "kalfa.toml": settings("sample/drives").replace("relationships = []", row) });
+  await give(home, { "kalfa.toml": settings("sample/passing").replace("relationships = []", row) });
   await run(home, ...configure(home)).all(0);
   const first = run(home, ...serve);
   const [job] = await first.upTo("ready");
@@ -473,14 +473,14 @@ it("I1 the installed kalfa refuses a script's line without its row, and with the
   );
   expect(starts.map(({ body }) => body)).toMatchObject(
     [sourceProgram, sinkProgram].map(({ declaration }) => ({
-      program: "/packs/drives/" + declaration.name,
+      program: "/packs/passing/" + declaration.name,
     })),
   );
   const sink = `flow/${job!["id"]}/1`;
   const mail = await historyIn(home, "inbox/" + sink);
   expect(mail.map(({ body }) => body)).toMatchObject([
     {
-      senders: [{ _tag: "program", id: "drives/drive" }],
+      senders: [{ _tag: "program", id: "passing/relay" }],
       message: { _tag: "take", data: { n: 1 } },
     },
   ]);
@@ -672,7 +672,7 @@ it("the kalfa of a checkout sets a project up, and says that it holds no program
 }, 120_000);
 
 const aged = "from . use config\nsummon config as config\n" + start("job");
-/** A line for a script of the pack. A start file cannot start one yet. */
+/** A line for a script of the pack, which starts only with a row for it. */
 const unstarted = "from /packs/sample use hello\nsummon hello as script\n";
 const age = (text: string) => `[delivery]\nreview-max-age = "${text}"\n`;
 const told = (said: readonly (typeof Line.Type)[]) =>
@@ -710,7 +710,7 @@ it("C5 C7 the project's own setting alone reaches its start file, a broken one s
     {
       line: "summon hello as script",
       reason:
-        'hello is a script. This kalfa starts scripts only at a prompt. Open a room, type "from /packs/sample use hello", then hello.',
+        "The project does not let sample/hello start its own steps. Add a row [[access.relationships]] to kalfa.toml with subject 'program:sample/hello', relation 'step_runner', object 'steps:sample/hello'. Then run kalfa project configure again.",
     },
   ]);
   await first.kill();
@@ -750,6 +750,22 @@ it("C5 C7 the project's own setting alone reaches its start file, a broken one s
   expect(await Promise.all(["os/startup", Tree.stream].map((name) => rowsIn(home, name)))).toEqual(
     before,
   );
+  // With its row, the line that was refused starts, and what ran goes on.
+  await give(home, {
+    "start.fab": aged + unstarted,
+    "kalfa.toml": settings("sample/one", jobs + age("40 seconds")).replace(
+      "relationships = []",
+      'relationships = [{ subject = "program:sample/hello", relation = "step_runner", object = "steps:sample/hello" }]',
+    ),
+  });
+  await run(home, ...configure(home, "e".repeat(40))).all(0);
+  const last = run(home, ...serve);
+  expect(told(await last.upTo("ready"))).toEqual([
+    ["config", "running"],
+    ["job", "running"],
+    ["script", "started"],
+  ]);
+  await last.stop();
 }, 120_000);
 
 // Plant: let the death in the `init` fail the open. Each serve then says `refused` and ends, and no other program ever runs.

@@ -15,7 +15,7 @@ import { contextOf } from "./Given.ts";
 import { Script } from "./index.ts";
 import { copy } from "./node.test-support.ts";
 import { native, script, source, version } from "./Pack.test-support.ts";
-import { driversOf } from "./ProgramRights.test-support.ts";
+import { stepRunnersOf } from "./ProgramRights.test-support.ts";
 import { contractOf } from "./Script.ts";
 import { id } from "./Send.test-support.ts";
 import { ScriptHost, standingOf } from "./Send.ts";
@@ -416,7 +416,7 @@ export const lab = Effect.fnUntraced(function* (
     computer,
     root,
     installation,
-    relationships: driversOf(installation),
+    relationships: stepRunnersOf(installation),
     ledger: Ledger.of({
       ...ledger,
       transaction: (step) =>

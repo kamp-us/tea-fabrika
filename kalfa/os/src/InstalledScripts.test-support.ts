@@ -71,12 +71,12 @@ const filesOf = (graph: Graph, idle: boolean, build: Build) => {
 interface Options {
   /** Whether the member may start jobs at the desk. */
   readonly use?: boolean;
-  /** Whether start lines may name scripts, as in a kalfa that begins such a script. */
-  readonly startLines?: boolean;
   /** The member's prompts are open here, and not the prompts of the project's own computer. */
   readonly member?: boolean;
   /** A script that the approved file gives a right to push. */
   readonly pusher?: string;
+  /** A script that the approved file lets start its own steps. */
+  readonly stepRunner?: string;
 }
 /** One call of the steps' service: the process that asked, the id of its step, and what it asked. */
 interface Call {
@@ -154,7 +154,7 @@ export const lab = Effect.fnUntraced(function* (
   /** Opens the project with this build, as `serve` does. */
   const open = Effect.fnUntraced(function* (
     build: Build = {},
-    { use = true, startLines = false, member = false, pusher }: Options = {},
+    { use = true, member = false, pusher, stepRunner }: Options = {},
   ) {
     const prepared = yield* prepare<string>(
       {
@@ -178,7 +178,7 @@ export const lab = Effect.fnUntraced(function* (
           "[access]",
           'repository = "sample/one"',
           "roles = []",
-          ...(pusher ? [] : ["relationships = []"]),
+          ...(pusher || stepRunner ? [] : ["relationships = []"]),
           'controls = { pause = "allow", resume = "allow", stop = "allow", kill = "allow" }',
           "[[access.rooms]]",
           'id = "desk"',
@@ -194,6 +194,14 @@ export const lab = Effect.fnUntraced(function* (
                 'object = "branches:sample/one/work/**"',
               ]
             : []),
+          ...(stepRunner
+            ? [
+                "[[access.relationships]]",
+                `subject = "program:story/${stepRunner}"`,
+                'relation = "step_runner"',
+                `object = "steps:story/${stepRunner}"`,
+              ]
+            : []),
         ].join("\n"),
         ++revision,
       ),
@@ -201,7 +209,6 @@ export const lab = Effect.fnUntraced(function* (
       faulty: prepared.faulty,
     });
     const senders = [member ? f.guest : f.host] as const;
-    const { onlyAtPrompt: _, ...later } = prepared.installation;
     let host: ProjectHost | undefined;
     const runner = yield* openWith(
       {
@@ -211,11 +218,7 @@ export const lab = Effect.fnUntraced(function* (
         senders,
         programs: [],
         admissions: prepared.admissions,
-        startup: {
-          // What a kalfa that begins such a script will hold.
-          installation: startLines ? later : prepared.installation,
-          grants: withoutActions,
-        },
+        startup: { installation: prepared.installation, grants: withoutActions },
       },
       (opened) => {
         host = opened;
