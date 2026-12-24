@@ -164,6 +164,56 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "S15 `submit` answers only the question it names, `line` the one it was asked, and a retry what its first try did",
+  { name: identifier, gap, action: from("stop", "kill") },
+  ({ name, gap, action }) =>
+    Effect.gen(function* () {
+      const offered = action + " @" + name;
+      const source = gap + action + gap + "@" + name + gap + "--yes" + gap;
+      let seen: (string | undefined)[] = [];
+      const p = yield* openPrompt("prompt").pipe(
+        Effect.provideService(LineHost, {
+          prepare: (line) =>
+            Effect.sync(() => {
+              if (line.source === offered)
+                return {
+                  _tag: "confirmationRequired",
+                  question: { id: name, line: offered + " --yes", details: ["ends"] },
+                } as const;
+              seen.push(line.question);
+              return { _tag: "pending" } as const;
+            }),
+          admit: () => Effect.die("unexpected dispatch"),
+        }),
+      );
+      const [early, typed, late, meant] = ["early", "typed", "late", "meant"].map((key) =>
+        Program.DeliveryId.make(name + key),
+      );
+      // No question came yet.
+      yield* p.submit({ source }, early);
+      yield* p.line(source, typed);
+      yield* p.line(offered);
+      yield* p.submit({ source }, late);
+      yield* p.submit({ source });
+      expect(seen).toEqual([undefined, undefined, undefined, undefined]);
+      seen = [];
+      for (const key of [early, typed, late]) {
+        yield* p.submit({ source }, key);
+        yield* p.line(source, key);
+      }
+      expect(seen).toEqual(Array.from({ length: 6 }, () => undefined));
+      seen = [];
+      yield* p.submit({ source, question: name }, meant);
+      yield* p.submit({ source, question: name }, meant);
+      yield* p.submit({ source }, meant);
+      yield* p.line(source, meant);
+      yield* p.line(source);
+      expect(seen).toEqual([name, name, name, name, name]);
+    }).pipe(Effect.scoped),
+  checks,
+);
+
+it.effect.prop(
   "CF6 a typed input sent again under its key only looks at the question it showed, and no question comes without a kind",
   { name: identifier },
   ({ name }) =>
