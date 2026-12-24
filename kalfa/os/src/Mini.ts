@@ -21,6 +21,7 @@ import {
 } from "effect";
 
 import { Approval } from "./AccessFile.ts";
+import { roomAgents } from "./AgentLine.ts";
 import { restart, terminal, trust } from "./ApprovalWords.ts";
 import { limit } from "./Authority.ts";
 import { Computer } from "./Computer.ts";
@@ -398,10 +399,17 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
   const name = (yield* history(ledger)).saved?.file.name;
   if (!name) return yield* storage();
   const restarts = yield* restartLines(ledger, p);
+  const agents = roomAgents({
+    project: p.project,
+    author: p.author,
+    device: credential(ledger, p.human, false, "os/device"),
+    ask: restarts.exchange,
+  });
   yield* listen(
     folder,
     prompts({
       restarts: restarts.rooms,
+      agents,
       line: () => project,
       wakes,
       scope: yield* Effect.scope,

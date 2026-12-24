@@ -874,6 +874,15 @@ a project ticket and need no provider argument. An outside issue is brought into
 - `summon <program> as <name>` starts a process and hands it to the root program, so it outlives the flow that
   summoned it. It is quiet when the same program already holds the name, so a profile read at every login does not
   fail on day two ([3592](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
+- `summon agent --harness claude_code --model <model> --effort high as scout` starts the asker's own agent, `@scout`. It
+  runs in its own room, `/users/<person>/agents/scout`, whatever the asker may do in the room they typed it in. It is the
+  one line that names a harness, a model and an effort, and `--effort` may be left out. It
+  [answers each time](https://github.com/kamp-us/tea-fabrika/issues/4387#issuecomment-7969651577) that the agent runs,
+  also when it ran already. The same name with other settings is refused.
+- `stop @scout` and `kill @scout` mean a job of the room first. They reach the asker's own agent only when the room has no
+  such job now. If the room had one before, fabsh says that `@scout` is an agent and asks. If it never had one, the agent
+  ends with no question. A `--yes` ends an agent only as the answer to that question, so a late `stop @scout --yes` meant
+  for a job that is over [ends nothing](https://github.com/kamp-us/tea-fabrika/issues/4387#issuecomment-7974735450).
 - While the root program needs a manual restart, a new `summon` that needs it [waits on the asker's Mac](https://github.com/kamp-us/tea-fabrika/issues/3645#issuecomment-7835761025).
   Only the asker sees a line like `to you · waiting for root · stop --request r7`. Closing the prompt leaves the request
   waiting. It can run while the asker is away. If it still waits on return, fabsh shows it again.
