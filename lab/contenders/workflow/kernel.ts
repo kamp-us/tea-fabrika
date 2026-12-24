@@ -18,6 +18,7 @@ import { Activity, Workflow, WorkflowEngine } from "effect/workflow"
 export class Store extends Context.Service<Store, {
   readonly get: (process: string, name: string) => Effect.Effect<Option.Option<string>>
   readonly set: (process: string, name: string, value: string) => Effect.Effect<void>
+  readonly remove: (process: string, name: string) => Effect.Effect<void>
 }>()("kalfa/Store") {
   static readonly layer = Layer.effect(
     Store,
@@ -33,7 +34,9 @@ export class Store extends Context.Service<Store, {
           ),
         set: (process, name, value) =>
           sql`INSERT INTO kalfa_state (process, name, value) VALUES (${process}, ${name}, ${value})
-              ON CONFLICT (process, name) DO UPDATE SET value = ${value}`.pipe(Effect.asVoid, Effect.orDie)
+              ON CONFLICT (process, name) DO UPDATE SET value = ${value}`.pipe(Effect.asVoid, Effect.orDie),
+        remove: (process, name) =>
+          sql`DELETE FROM kalfa_state WHERE process = ${process} AND name = ${name}`.pipe(Effect.asVoid, Effect.orDie)
       })
     })
   )
@@ -202,11 +205,19 @@ export const program = <const Name extends string, I extends Shapes, E extends S
       current.said.push({ event, payload: encoded })
     })
 
-  const toLayer = <R>(handlers: { readonly [K in keyof I]: (body: I[K]["Type"]) => Effect.Effect<void, never, R> }) =>
-    workflow.toLayer((message) =>
+  const toLayer = <H extends { readonly [K in keyof I]: (body: I[K]["Type"]) => Effect.Effect<void, never, any> }>(
+    handlers: H
+  ) =>
+    workflow.toLayer((message): Effect.Effect<
+      ReadonlyArray<Said>,
+      never,
+      Exclude<Exclude<Effect.Services<ReturnType<H[keyof I]>>, Execution>, Process>
+    > =>
       Effect.gen(function*() {
         const schema = shape.inputs[message.input]
-        const handler = handlers[message.input]
+        const handler = handlers[message.input] as
+          | ((body: unknown) => Effect.Effect<void, never, Effect.Services<ReturnType<H[keyof I]>>>)
+          | undefined
         if (!schema || !handler) return yield* Effect.die(`${name} has no input "${message.input}"`)
         const body = yield* Effect.orDie(Schema.decodeUnknownEffect(Schema.toCodecJson(schema))(message.body))
         const said: Array<Said> = []
