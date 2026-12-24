@@ -12,7 +12,7 @@ import * as Memory from "@kalfa/ledger/memory";
 import { listen } from "@kalfa/os/socket";
 import { Process } from "@kalfa/program";
 import { Arbitrary, Effect, Exit, Fiber, Logger, Option, Redacted, Result, Schema } from "effect";
-import { Digest } from "effect/crypto";
+import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { SocketServer } from "effect/socket";
 
@@ -233,9 +233,7 @@ it.live.prop(
         ),
       );
       const on = <A, E>(run: Effect.Effect<A, E, Ledger | Repository | Digest.Digest>) =>
-        w.on(
-          run.pipe(Effect.provideService(Repository, git), Effect.provide(Digest.layerWebCrypto)),
-        );
+        w.on(Effect.provideService(run, Repository, git));
       const words3 = { planner: text, builder: text, reviewer: text };
       const { version } = yield* on(w.files.brief(w.job, role, roleBriefs(documents(words3))));
       const { start } = origin;
@@ -276,7 +274,7 @@ it.live.prop(
         });
       away = false;
       expect(yield* w.ask.roleBrief({ start, work })).toEqual(Option.some(text));
-    }).pipe(Effect.scoped, Effect.provide(layer)),
+    }).pipe(Effect.scoped, Effect.provide([layer, Digest.layerWebCrypto])),
   few,
 );
 
@@ -295,9 +293,7 @@ it.live.each(["invalid", "denied", "unavailable"] as const)(
         briefOf: () => Effect.fail(new TicketFailure({ reason, cause: Redacted.make(secret) })),
       });
       const on = <A, E>(run: Effect.Effect<A, E, Ledger | Repository | Digest.Digest>) =>
-        w.on(
-          run.pipe(Effect.provideService(Repository, git), Effect.provide(Digest.layerWebCrypto)),
-        );
+        w.on(Effect.provideService(run, Repository, git));
       const { version, text } = yield* on(w.files.brief(w.job, "reviewer", changed));
       const files = { commit: commits[0], edits: false, roleBrief: version };
       yield* on(w.files.ask(step(1), origin, prompt, files, () => Effect.void));
@@ -309,6 +305,6 @@ it.live.each(["invalid", "denied", "unavailable"] as const)(
       expect(seen.includes(versionOf(text))).toBe(reason !== "unavailable");
       for (const hidden of [text.trim(), secret, work.starter, work.room, work.job])
         expect(seen).not.toContain(hidden);
-    }).pipe(Effect.scoped, Effect.provide([layer, Logger.layer([log])]));
+    }).pipe(Effect.scoped, Effect.provide([layer, Digest.layerWebCrypto, Logger.layer([log])]));
   },
 );

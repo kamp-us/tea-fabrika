@@ -463,6 +463,8 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
               ServersDiffer: no,
               SignedOut: no,
               SummonRefused: no,
+              SystemPromptDiffers: no,
+              SystemPromptUnsupported: no,
               UnknownTurn: no,
             }),
           );

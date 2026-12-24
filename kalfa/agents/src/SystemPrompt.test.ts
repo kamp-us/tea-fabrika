@@ -122,13 +122,12 @@ for (const [capabilities, can] of offers)
             ]);
             const got = yield* using(
               p.row,
-              Agents.use((a) =>
-                Effect.asVoid(
-                  how === "session/new"
-                    ? a.open({ ...options(n), ...told(systemPrompt) })
-                    : a.reopen(session, { ...options(n), ...told(systemPrompt) }),
-                ),
-              ),
+              Effect.gen(function* () {
+                const a = yield* Agents;
+                const given = { ...options(n), ...told(systemPrompt) };
+                if (how === "session/new") return yield* a.open(given);
+                return yield* a.reopen(session, given);
+              }),
             ).pipe(Effect.result);
             if (works) expect(got._tag).toBe("Success");
             else
@@ -262,7 +261,7 @@ it.effect.prop(
               ]),
             ),
           );
-          refusals.push(yield* Effect.scoped(using(peer(n, [reply]).row, direct)));
+          refusals.push(yield* using(peer(n, [reply]).row, Effect.scoped(direct)));
         }
         return { refusals, rows: yield* read(book, id) };
       });
