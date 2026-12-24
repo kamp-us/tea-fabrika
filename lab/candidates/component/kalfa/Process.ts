@@ -157,7 +157,7 @@ interface Job {
   readonly encoded?: boolean | undefined
   readonly reply: Deferred.Deferred<Receipt, Refused>
 }
-interface Receipt { readonly seq: number; readonly events: ReadonlyArray<unknown>; readonly print?: number | undefined }
+interface Receipt { readonly seq: number; readonly events: ReadonlyArray<unknown>; readonly print?: number | undefined; /** Its events no longer fit the program. */ readonly lost?: Refused }
 
 export interface Process<C extends Program> {
   readonly id: string
@@ -259,8 +259,9 @@ export const make = <C extends Program>(program: C, options: Options<C> & NeedsP
     const seen = new Map<string, Receipt>()
     if (named.length > 0)
       for (const row of yield* journal.find(id, named)) {
-        const { events = [], print } = entryOf(row)
-        seen.set(row.id!, { seq: row.seq, print, events: events.map(decodeEvent) })
+        const { print } = entryOf(row)
+        const events = yield* Effect.result(eventsOf(row))
+        seen.set(row.id!, events._tag === "Success" ? { seq: row.seq, print, events: events.success } : { seq: row.seq, print, events: [], lost: events.failure })
       }
     const rows: Array<Row> = []
     const after: Array<Effect.Effect<unknown>> = []
@@ -279,6 +280,10 @@ export const make = <C extends Program>(program: C, options: Options<C> & NeedsP
       const print = job.id === undefined ? undefined : printOf(job.message)
       if (repeated !== undefined && repeated.print !== print) {
         after.push(Deferred.fail(job.reply, new Refused({ process: id, message: `the id "${job.id}" was already used for another message` })))
+        continue
+      }
+      if (repeated?.lost !== undefined) {
+        after.push(Deferred.fail(job.reply, repeated.lost))
         continue
       }
       if (repeated !== undefined || (job.from !== undefined && !isAfter(job.from, draft.cursors.get(wireOf(job.from))))
@@ -352,10 +357,9 @@ export const make = <C extends Program>(program: C, options: Options<C> & NeedsP
   })
   const safe = (message: unknown): Json => { try { return encodeMessage(message) } catch { return String(message) } }
   const printOf = (message: unknown) => Hash.string(JSON.stringify(encodeMessage(message)))
-  const decodeEvent = (json: Json): unknown => {
-    const exit = Effect.runSyncExit(decode(definition.events, json))
-    return exit._tag === "Success" ? exit.value : json
-  }
+  const eventsOf = (row: Row): Effect.Effect<ReadonlyArray<unknown>, Refused> =>
+    Effect.forEach(entryOf(row).events ?? [], (json) => decode(definition.events, json)).pipe(
+      Effect.mapError((error) => new Refused({ process: id, message: `step ${row.seq} took this message and is saved, and what it said does not fit "${definition.name}" as it is now: ${error.message}` })))
   const decodeMessage = Schema.decodeUnknownSync(Schema.toCodecJson(program.message) as unknown as Schema.Codec<unknown, Json>)
 
   if (saved.seq === 0) {
@@ -404,10 +408,9 @@ export const make = <C extends Program>(program: C, options: Options<C> & NeedsP
       const { seq } = yield* offer({ message, id: options?.id })
       yield* until((saved) => ![...saved.waiting.values()].some((wait) => wait.cause === seq))
       const events: Array<unknown> = []
-      yield* Stream.runForEach(allRows(seq - 1), (row) => Effect.sync(() => {
-        const entry = entryOf(row)
-        if (entry.cause === seq) events.push(...(entry.events ?? []).map(decodeEvent))
-      })).pipe(Effect.mapError((error) => new Closed({ process: id, reason: "unavailable", message: error.message })))
+      yield* Stream.runForEach(allRows(seq - 1), (row) => entryOf(row).cause !== seq ? Effect.void :
+        Effect.map(eventsOf(row), (said) => { events.push(...said) })
+      ).pipe(Effect.catchTag("JournalError", (error) => Effect.fail(new Closed({ process: id, reason: "unavailable", message: error.message }))))
       return events as ReadonlyArray<EventsOf<C>>
     }),
     model: Effect.map(SubscriptionRef.get(current), (saved) => saved.model as ModelOf<C>),
