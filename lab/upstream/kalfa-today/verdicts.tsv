@@ -1,0 +1,266 @@
+G1.1	P	A program's declaration can be inspected, and inspection shows only the declared public description.
+G1.2	P	Every map and action list of a declaration must be complete, and `bind` checks the exact pair and every handler before any setup runs.
+G1.3	P	A malformed start is refused before the journal, the input or any callback is touched.
+G1.4	K	A bound entry runs only the selected input and keeps its delivery and host context.
+G1.5	X	Shared field schemas hold: positive integers, non-blank text, an actor name as a record. (shape)
+G1.6	K	Each optional member of a need is checked and shown as a contract, and the author's own contract is kept.
+G1.7	K	`provides` is checked, frozen and described. A bad offer, a repeated operation and version, or a bad minimum is refused with its path.
+G1.8	E	Author callbacks, service layers and the stream's type agree with the declaration. (type-level)
+G1.9	K	A program run needs the journal and what its steps use, and nothing per state: a state is a requirement of the step only. (type-level)
+G1.10	K	Two declarations of one state name with different types do not compile, in steps, across init and steps, or across a step and outputs. (type-level)
+G1.11	K	Outputs can only read states: a write, another service or a typed failure inside outputs does not compile. (type-level)
+G1.12	E	Args are typed by the args schema everywhere, and a program with no args takes none. (type-level)
+G1.13	K	A program has one inputs, one outputs and one init, and a supervised program is final. (type-level)
+G1.14	K	A state declaration's types: a read needs the declaration, a write adds `Write`, the value type is invariant, the name is a literal word, the schema needs no service. (type-level)
+G1.15	X	A state has no reset and no delete: its own keys are exactly name, schema, first value, set and update. (shape)
+G1.16	E	The stream's error is the input's and the init's alone, and a program's step errors are covariant. (type-level)
+G1.17	X	A journal's place cannot be made by hand. (type-level)
+G1.18	K	Only an input handler can read `Program.Step` or finish a step: init, outputs and outside code cannot. (type-level, plus one scenario)
+G1.19	E	Deliveries are typed: a plain string id, a non-JSON metadata slot or another message's delivery does not compile. (type-level)
+G1.20	X	A combinator handed something that is no program throws, naming `Program.make`.
+G1.21	X	The root exports exactly Program, State, Journal, Supervisor, Tool and Process, and shows no name of the engine under it. (shape)
+G1.22	X	Each entry point holds exactly its modules and imports only what its rule allows (root, memory, ledger, view, cloudflare). (shape)
+G1.23	X	The build copies no package in, and the package ships on no patch of the engine. (shape)
+G1.24	K	Words on an event or on a waited output (`say`, `sayWait`) change no contract, and a reader gets the words or a plain "none, quiet or broken", never an error.
+G1.25	X	A hacker's short program runs as written and imports only effect and the package.
+G1.26	P	One step can be tested alone: it equals the same step inside a run, and needs no journal.
+G2.1	K	A run equals a plain fold of its messages: one output after each step that ended well, none before the first.
+G2.2	K	A read inside a step sees that step's own writes.
+G2.3	P	A step that fails with a typed error keeps none of its writes, shows no output, and the process goes on.
+G2.4	P	Each typed error of a step is reported exactly once (within one life), with that step's own delivery id and metadata.
+G2.5	K	A defect ends the process. A typed error beside a defect becomes a defect too, and none of that step's writes is shown or saved.
+G2.6	K	A step that interrupts itself is a defect, and nothing of it is saved.
+G2.7	K	A write its schema cannot encode is a defect, and a second declaration of a used state name dies at its first touch.
+G2.8	K	The saved Model is one record of encoded values, one key per state written so far. A step that changed nothing makes no save, and one that changed something makes exactly one.
+G2.9	E	A read gives back the decoded value (a date written reads back as the same date).
+G2.10	P	Each process has its own values, also when two programs share the same state declarations.
+G2.11	E	A generator step and a function that gives an Effect behave the same.
+G2.12	P	Args reach init, every step and every outputs run, decoded, and a program with no args gets no args key.
+G2.13	K	A program with no outputs emits nothing but still runs and saves. Several outputs are one struct.
+G2.14	K	Outputs that write, past the types, end the stream as a defect naming the program and the state.
+G2.15	K	A state used outside any step or outputs run is a defect that says so.
+G2.16	K	Init runs once before the first step, sees its own writes, and leaves them for later reads, also on empty input.
+G2.17	K	A failed init stops the start: no step runs, nothing is shown, nothing is saved past the empty Model.
+G2.18	P	Each step reads its own delivery: a plain message gets a new unique id and no metadata, and a delivery handed in is carried untouched.
+G2.19	K	A bad delivery id or bad metadata ends the process as a defect naming what was wrong, and no step runs for it or after it.
+G2.20	K	Each output and each refusal says which step (delivery id) it answers.
+G2.21	K	A gentle stop: when the input ends, the process ends after its last step.
+G2.22	P	A hard stop or a time limit saves nothing of the step in flight, keeps earlier saves, and runs the step's own `onInterrupt`.
+G2.23	K	A step can finish its process: the whole last step is kept, then no more input is taken. A failed step drops the finish.
+G2.24	K	Only a successful handler publishes its events, as one frozen batch. The declaration owns the event's name and body.
+G2.25	X	Spans: one run span per process, one step span per message, one per state call, each recording how it ended, and no span holds a state value or metadata.
+G3.1	P	Only the unfinished step runs again: a process cut inside step k and started again runs step k's body once more and no earlier body.
+G3.2	P	A confirmed step never runs again, and its typed error is not reported again.
+G3.3	P	A recovered step reads the values as they were after the step before it.
+G3.4	E	A step run again reads its first delivery: the same id and metadata.
+G3.5	P	A defect leaves its step unconfirmed, so the next life runs it again first.
+G3.6	K	A step whose answer was kept but whose confirmation was lost runs its body once more, and none of that second run's writes are folded in.
+G3.7	P	A typed error is reported at least once across a stop right after its confirmation.
+G3.8	K	An init that did not end well runs again in the next life. One that ended well never does.
+G3.9	P	A saved value that no longer fits its state's schema is a defect at its first read, not at boot.
+G3.10	K	A record in a shape the machine never wrote is a defect at start, and boot checks every record, not only those after the newest checkpoint.
+G3.11	E	Places do not mix: two processes on two places of one journal never see each other's state or reruns.
+G3.12	X	A recovered step's or init's span says it was recovered.
+G3.13	X	On the ledger, one process name is one stream `journal/<name>`, and each entry's id is its record's key and kind. (shape)
+G3.14	K	A save is one entry, appended with the revision just read, and earlier entries never change.
+G3.15	E	A resent append gets the first answer: each id is on the stream once and revisions have no gap.
+G3.16	K	A revision conflict is read again, decided again, and bounded. A conflict the journal's own write won writes nothing more.
+G3.17	K	A Ledger failure ends the life as `ProgramUnavailable` holding that failure, with no more Ledger calls, and a later life recovers.
+G3.18	K	A Ledger refusal (a state too big) is a defect of the program, and nothing of that save is kept.
+G3.19	K	A foreign or forged entry on a journal stream is found at boot and ends the life before its first step.
+G3.20	P	The memory journal and the ledger journal are swapped by one line, with the same behavior and the same type.
+G3.21	K	A message costs the same number of reads however long the log is.
+G3.22	X	The journal's cached view changes nothing a caller sees, across lives, checkpoints and takeovers.
+G3.23	K	A checkpoint that does not fit is skipped and tried again later, with no change to what is shown or kept.
+G3.24	P	The inbox cursor (largest revision taken) is saved with each move and read back by the next life.
+G3.25	K	A reused process name starts with nothing: a new start is a new journal key, a restart keeps the key.
+G3.26	X	Journal settings are checked when the layer is built. (shape)
+G3.27	X	Journal calls make spans on the app's tracer and touch no stream but the journal's.
+G4.1	E	A sent message arrives once, in order per sender, and a repeat of the same id adds nothing.
+G4.2	P	A repeat of an id with another body is a conflict, also after a refusal.
+G4.3	P	A step run again after a stop sends nothing twice.
+G4.4	X	An in-step send is one inbox entry under the sender and the tool key, also for very long sender names. (shape)
+G4.5	P	A message is kept while a restart is owed, and the next life reads it after the step it ran again.
+G4.6	K	A send to any name that is not live or owed fails `NoProcess` and keeps nothing.
+G4.7	E	A repeat of a refused send keeps its first answer.
+G4.8	K	A new process under an ended name reads none of the old one's messages, and a sender's kept answers are forgotten when its name starts again.
+G4.9	P	A restart reads what is unread: the step that died first, then the unread entries in order.
+G4.10	K	The message is not checked at the send. A misfit kills the receiving life before its journal saves it, and the next life reads the next entry.
+G4.11	K	A delivery cannot be forged by sending a delivery value as a message.
+G4.12	K	The live-name admission holds for any writer: a direct append to `inbox/<name>` is kept only for a live or owed name, also past the first page of facts.
+G4.13	P	A dropped wake is caught by the recheck, and the entry is handled once.
+G4.14	E	The reader pulls only when asked: no read ahead while a step holds.
+G4.15	K	Every entry a step writes carries the step's stamp (process, delivery, time). Entries written outside a step carry none.
+G4.16	X	A step's span links to the writer's span when the entry carries a well-formed trace slot.
+G4.17	K	A Ledger fault on a send or on the reader is `ProgramUnavailable`. A transient one is retried, and a bad row ends the process.
+G4.18	X	Inbox settings are duration text checked at build. (shape)
+G4.19	K	An old reader and a resumed reader advance past each other's addressed mail, and a kept name takes only mail addressed to its own start.
+G4.20	K	A process's end is published once: only the first permanent outcome of the exact registration wins, and a late release never hides the next job's end.
+G4.21	K	A flow is told as ended once, at its release, after everything under it, and never while anything under it holds its name.
+G4.22	K	"Finishing" is read from the last answered step alone, from the journal's end backwards.
+G4.23	K	A saved timer's step that names no asker gives an event of nobody.
+G5a.1	X	A process name fits one pattern (1 to 4 lower-case parts joined by `/`). (shape)
+G5a.2	K	The process table follows a plain model for every run of starts, terminates and whereis calls.
+G5a.3	P	A call repeated with the same caller and id gets the first answer and starts nothing.
+G5a.4	K	A step run again after a stop gets the same `started` answer, and the child's init ran once.
+G5a.5	K	Only the parent that started a child can end it. Any other caller gets `NotChild`.
+G5a.6	K	A restart is a new pid under the same name. While a restart is owed, `whereis` is none and a start answers `already_present`.
+G5a.7	K	A child outlives its parent's restart, and the parent's new pid may end it.
+G5a.8	K	A start answers only once the child is ready, and a failed init answers `not_started` with the error's class, never its message.
+G5a.9	K	`terminateChild` stops gently, then hard after the shutdown time, and answers only once the child has ended.
+G5a.10	K	A kill during a restart wait ends the name for good: no new pid, no second life.
+G5a.11	E	Two processes of one program run side by side, each with its own state and pid.
+G5a.12	K	The place comes from the layer, and a step cannot read its own place.
+G5a.13	K	A reused parent name gets no kept answer from the old parent.
+G5a.14	K	A child's init is not its parent's step: process calls in init die as a tool used outside a step.
+G5a.15	X	The facts record has a fixed shape: `started`, `exited`, `owed`, `ended`, with no time, sender or args. (shape)
+G5a.16	K	Who is live is a fold of the facts: the newest `started` with no `exited`.
+G5a.17	K	The registry writes one `started` per ready life and one `exited` per `started`, for every kind of end.
+G5a.18	K	A child's `started` fact names its parent's name and pid at the call.
+G5a.19	K	The memory registry and the ledger registry answer the same.
+G5a.20	X	On the ledger, one stream per name, with ids made from the pid. (shape)
+G5a.21	K	Two places on one ledger give the same answers, and one name has one live start across places, also after a lost reply.
+G5a.22	K	A resent fact gets the first answer.
+G5a.23	K	A failed Ledger on a fact is `ProgramUnavailable`, and a kept start recovers its pid.
+G5a.24	K	A foreign entry under `processes/` is loud: the registry read dies naming it.
+G5a.25	K	A registration made before init fixes the encoded args, the owner and the journal, and the first answer stands.
+G5a.26	K	At an open, only live or unfinished work resumes. The journal resumes the admitted step and only the unread mail.
+G5a.27	K	A flow starts its steps in order and ends only its own children, in reverse order, at every cut.
+G5a.28	K	A project opens while a restored process still waits for its host, and that work goes on once, in order, when the host answers.
+G5a.29	K	A restored process that dies by its host's trouble is saved no end and goes on at the next open. One that dies by its own fault ends once, on record.
+G5a.30	K	A program whose own code dies ends on record with the error's class. A failed init saves "did not start" and frees the name.
+G5a.31	K	A state too large to save ends that program on record, keeps nothing of the step, and leaves every other program running across reopens.
+G5a.32	K	A saved value that does not fit the program stays as saved, and its report names the process but never the value.
+G5a.33	K	A process holds the services its installation gives its own program, whoever started it, and its arg, input and state code never runs with the starter's services.
+G5a.34	K	Outputs read from outside find no part of a running process and save nothing.
+G5a.35	K	A held job goes on under an approved pid, with its id, args, journal and children, and one approval gives exactly one life.
+G5a.36	X	Each process call makes exactly one span, and a child's run span is a root linked to the call that started it.
+G5b.1	K	The landing rule: `kill` always ends the receiver. Other signals are read as an Exit by a process that traps and end one that does not, and a partner's `normal` ends nobody.
+G5b.2	K	Exit propagation over any link graph follows a plain model, one real exit per pid.
+G5b.3	K	Trapping is listing: a process traps exits exactly when its inputs list the exit message. There is no trap flag.
+G5b.4	K	A link to a name that is not live answers `noproc` and ties nothing.
+G5b.5	K	A signal to a dead, old or never-made pid does nothing.
+G5b.6	K	A link is a set, both ways: a second link gives one Exit, and `unlink` from either end stops it.
+G5b.7	K	A restart drops the links, and the links fire before the restart wait.
+G5b.8	K	A step run again sends no exit signal twice and re-links truly.
+G5b.9	K	A name started again keeps no exit answer and no link of the old one.
+G5b.10	K	The first ending signal's reason wins.
+G5b.11	K	The exit reason follows one table: `normal`, `shutdown`, `killed`, or `defect` with the class, and no reason holds the error's message.
+G5b.12	K	A monitor's ref is bound to the pid live at the call, and each ref fires once.
+G5b.13	K	A down message comes after every message that pid sent the watcher.
+G5b.14	K	A supervised pid's defect is told at the death, before the restart wait or the policy's answer.
+G5b.15	K	A monitor on a name with no live process answers a ref and queues one `noproc` down message.
+G5b.16	K	`demonitor` stops the down message, only for the caller's own live ref.
+G5b.17	K	The watched process is not told and behaves the same with every monitor taken out.
+G5b.18	K	The monitor table follows a plain model.
+G5b.19	K	A step that runs again finds the same monitor: one ref, one down message.
+G5b.20	K	A monitor lives by the watcher's name: it survives the watcher's restart, and a new process under that name holds none.
+G5b.21	K	A watcher whose inputs do not list `Process.Down` dies at the `monitor` call, and no monitor is made.
+G5b.22	K	Only a well-formed typed exit from the exact live pid and registration reaches the app's `mayStop`.
+G5b.23	K	On the ledger, sender metadata alone identifies a signal, malformed rows never stop a life, and app ids cannot suppress a Down or an Exit.
+G5b.24	K	Dropped wakes and transient failures retry one pending signal, and a permanent bad row is reported once.
+G5b.25	X	Each link, unlink, exit, monitor and demonitor call makes exactly one span.
+G5c.1	P	A restart recovers: each message's step is confirmed once, none is lost, and states go on from the last confirmed step.
+G5c.2	K	The restart Schedule ends: after m restarts there is one stop, the stream fails with the last life's Cause, and nothing runs again later.
+G5c.3	K	One process's restarts are counted alone.
+G5c.4	K	A typed error, an input error and a hard stop never restart.
+G5c.5	P	The next life starts no sooner than the Schedule's delay.
+G5c.6	K	The restart count resets only when a step is confirmed.
+G5c.7	X	Supervisor records name the program, process, pid, restart number, delay and the defect's class, never its message. (shape)
+G5c.8	X	Each restart makes one span linked to the last body of the life before, holding no message and no state value.
+G5c.9	K	Spent restarts survive repeated opens, and an owed restart resumes once at its original deadline unless stopped.
+G5c.10	K	An uncertain restart decision parks, a lost reply keeps one successor, and inconsistent records prevent recovery.
+G5c.11	K	A taken-over or stopped wait cannot run, and a takeover spends no restart.
+G5c.12	K	Each stop has its own deadline, and neither cleanup nor a pending restart starts another life.
+G5c.13	K	A sleeping root leaves its child available, and a reused name gets new waits.
+G6.1	P	A timer's point is fixed once at the start, and a step run again gets the same ref and point.
+G6.2	E	A timer never fires early, and fires exactly once, carrying its point and its ref.
+G6.3	P	Many timers fire in order of point and then of start, none replaced, none repeated.
+G6.4	K	A cancel of a live ref means it never fires, and a cancel of anything else does nothing.
+G6.5	K	A step that fails typed drops the timers it started and keeps the ones it canceled.
+G6.6	K	A timer set in init fires as a step, and an init run again leaves one timer, not two.
+G6.7	E	A timer that fell due while the process was down fires once, late, as the first step of the next life, with its original point.
+G6.8	K	A new start under a name gets none of the old start's timers, and a restart keeps them.
+G6.9	P	No message is lost to a timer: after a timeout step dies and restarts, every later message still runs once, in order.
+G6.10	K	A bad length is a defect, and a timer set outside a step or init dies.
+G6.11	X	A program can set a timer only if it lists `Process.Timeout` (or has a `timeout` handler). (type-level)
+G6.12	K	Tied timers keep their own ids across a reopen.
+G6.13	X	A timeout's step span links to the span of the step that set the timer, also in a later life.
+G6.14	K	Outsiders cannot forge a timeout: inbox entries with the `timer:` id prefix are refused.
+G7.1	E	A saved answer is given back, not done again: `execute` runs exactly once per key across all lives once its answer is kept.
+G7.2	E	A tool's typed error is saved and given back the same way.
+G7.3	E	A tool whose `execute` died or was interrupted saves nothing, so the next run executes it again with the same key (at least once, with a stable key).
+G7.4	E	The key is the same for the same use in every life, differs for every other use, and is a valid Ledger entry id.
+G7.5	E	A tool that writes outside under its key gets exactly one entry per use (the outside dedupes by key).
+G7.6	P	Parameters that cannot be encoded are a defect before any outside work.
+G7.7	E	A tool used outside a step dies.
+G7.8	P	A rerun that uses another tool at a saved use is a defect, and a saved answer that no longer fits its schema is a defect at its use.
+G7.9	X	A saved answer names its tool and holds its encoded parameters. (shape)
+G7.10	K	Answers are dropped from the Model once a later step answers, and the engine keeps an answer before the step goes on.
+G7.11	E	A test fakes a tool by providing the service its `execute` requires.
+G7.12	X	Each tool use makes one span named for the tool, inside its step's span.
+G7.13	E	A deferred use keeps its key and token across wakes, also for parallel uses.
+G7.14	P	A deferred answer settles only its own hand-off: only the first matching answer runs, and an unissued token never reaches the handler.
+G7.15	K	A deferred answer runs as a separate step linked to the requesting step, across lives.
+G7.16	P	Recovery at any cut keeps one job and stops resends once the answer is admitted.
+G7.17	K	A hand-off sent again in a later life runs with the delivery and sender of the step that made it.
+G7.18	P	A deferred tool must be declared with its receiver, and a bad declaration stops the use before outside work. (partly type-level)
+G7.19	K	Each confirmed output arrives before a local answer dies.
+G8.1	K	A page's state is a fold of the output stream: `data` is the newest `shown`, `waiting` is its unsettled presses, and `refusal` is the newest refusal of one of its own waiting presses. Hearing an entry twice changes nothing.
+G8.2	X	A press's id is a UUID from the platform's random bytes, and its body is the input's JSON form.
+G8.3	K	An inbox append is admitted only when it fits the inputs of the program of the newest `started` for that name.
+G8.4	K	Two different programs with one name refuse at build.
+G8.5	K	A view's key rows are checked at `define`: one key bound to two inputs dies.
+G8.6	X	An output entry decodes to `shown` or `refused`, and anything else is refused. (shape)
+G8.7	K	A view writer reuses only committed facts across pages, restarts and refused deliveries, and forgets discarded writes.
+G8.8	D	The MCP front lists exactly the program's inputs (and an output read), validates the declaration and its JSON Schemas, and hands off the decoded message.
+G8.9	D	The MCP front rechecks live authority before every send and read, and a final admission can still deny.
+G8.10	D	MCP and stdio traces and refusals hold no private values.
+G8.11	D	The stdio front admits a connection only on one complete token, commits one stamped input before success, and closes each reader once.
+G9.1	K	The newest open of a journal owns it: the older copy's next save is refused with `TakenOver`, wherever the newer open lands.
+G9.2	K	A refused save writes nothing and its body's effects on state are not kept.
+G9.3	K	A stale copy waking cannot take the journal back, and runs no body.
+G9.4	K	Opens are counted on the journal, 1 to n, and two opens at once still get different counts, also after a lost answer.
+G9.5	K	A write is fenced on the engine's own head: an append lands only when its head is the one last seen.
+G9.6	K	A copy taken over between the record that owes a step and the step never runs a step the newer owner finished.
+G9.7	K	Two processes, also with names that are prefixes of each other, never take each other over.
+G9.8	K	A timer moves with the journal: it fires once, on the newer open's life, never on the older copy.
+G9.9	K	A taken-over pid ends in its old place with reason `taken_over`: no watcher gets a down message, no link fires, no restart is spent, and the name is not live there.
+G9.10	K	A start taken over before it was ready answers `not_started` with `TakenOver`.
+G9.11	K	A host never ends what another host opened since, or what another registry's process started.
+G9.12	K	A registry with a root takes back only its own starts, and a parent and child split over two places refuse to open.
+G9.13	K	A release after a takeover settles each input once, and a takeover retries only the old registration's release.
+G10.1	K	A guard piped onto any process call (start, send, link, exit, monitor) refuses with its own error before anything is written, and the same call later with no guard is a first call.
+G10.2	K	Only a refusal ends a program, and only one that answers once. Any other typed error leaves it open.
+G10.3	K	The end and its reason are saved together, and the first saved answer stands across a crash.
+G10.4	P	A provider is asked again only while it is unavailable and no longer than the limit (one minute by default).
+G10.5	K	An asker who loses access between two tries is refused as denied.
+G10.6	K	A program that catches the refusal keeps its writes and goes on. (`ask` takes the refusal out of the result type.)
+G10.7	K	A step acts for the sender of its own delivery, as its own process, and its requests are numbered per kind. An init acts for whoever started it, and nobody acts in outputs.
+G10.8	K	A refusal drops that one input, keeps no answer for it, and the process takes the next one, also after a reopen.
+G10.9	K	Every call of the process service and every provider call sits behind the host's border, and the border changes no answer, typed error or interrupt.
+G10.10	K	A program has no way to end a script or refuse a step from the entry point it imports, and its own time limit does not take back an end it asked for.
+G10.11	K	A program's own send goes through its host's check, as itself.
+G11.1	K	A new version of a program that changes only its words, or only what it says it waits for, is selected.
+G11.2	K	A new version that changes what an event is stays refused.
+G11.3	K	A child whose version is no longer installed can still be ended by its starter, with its waiting children, and its name is then free.
+G11.4	K	A saved request whose tool changed fails the open before the cut step runs, and the version that made it goes on.
+G11.5	K	A version change asked for while a restored service still waits for its host is answered once.
+G11.6	K	One saved selection of a version precedes dispatch, and only a matching registration and installed selection can work.
+G12.1	D	For any script of appends, lost wakes, clock moves and resets, each process's states equal the plain fold of its messages and timeouts, and each step body ran once per delivery id.
+G12.2	D	A wake cut inside a step sets a guard alarm first, and the next wake of any cause runs that step once more.
+G12.3	D	After each wake the alarm is the earliest of every timer, the recheck and "now" for a backlog, and with no hosted process there is no alarm.
+G12.4	D	No sleep, fiber or timer handle outlives a wake.
+G12.5	D	An entry whose wake was lost is handled at the next wake of any cause.
+G12.6	D	A Ledger failure at any call of a wake ends the wake without failing, is reported, and is retried, and the other processes are served.
+G12.7	D	A defect or a refused output append ends the pid with one `exited` fact and deletes its row. A takeover writes one `taken_over` fact and no `exited`.
+G12.8	D	A start is never left as a live name with no row here, whatever call the Ledger fails.
+G12.9	D	Args are checked at the door on both sides, and bad args leave no row and no fact.
+G12.10	D	The output stream holds one entry per step in step order, `shown` or `refused`, each answering its press, under every fault and lost answer.
+G12.11	D	The final output is kept before the normal exit, across cuts and lost replies.
+G12.12	D	Child starts keep their first result and order across lost replies, and termination waits for release.
+G12.13	D	Eviction keeps one life per parked reader, and only this id consumes its own inbox, without starvation.
+G12.14	D	Only a fixed, valid restart policy survives eviction, and a due alarm replays the unfinished timer or local answer before queued mail.
+G12.15	D	The runner object checks its programs and settings in its constructor, and loads in plain Node. (shape)
+G12.16	D	In real workerd, storage, alarms, conflicts, takeover, timers and cross-object sends behave as in memory.
+G12.17	D	Each wake is one span with its cause, place and counts.
