@@ -124,6 +124,14 @@ connect(A.event, B.input)           // deliver = `B.execute(payload, { discard: 
 Everything else is Effect's: delivery and dedupe (`Workflow` execution ids), retry, host-call memo (`Activity`), timers
 (`DurableClock`), waiting for the outside (`DurableDeferred`), storage (`effect/sql`), wiring (`Layer`).
 
+## Found after the sketch, before the first run (22:35 UTC)
+
+Upstream already has the one-transaction step. An Activity annotated `ClusterSchema.WithTransaction` runs inside the
+message store's SQL transaction, and its stored result commits with it (`cluster/ClusterWorkflowEngine.ts`, the
+`activity` handler and `ActivityRpc`'s `Dynamic` annotation). So `step(name, effect)` is likely just
+`Activity.make({ name, execute }).annotate(ClusterSchema.WithTransaction, true)`, and the ledger of guess 1 is not
+needed. To be shown with a real kill.
+
 ## Guesses to test first
 
 1. The engine's stored activity result and my state transaction are two separate writes. A crash between them replays the
