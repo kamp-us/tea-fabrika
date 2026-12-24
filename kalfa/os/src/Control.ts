@@ -243,12 +243,10 @@ export const controls = Effect.fnUntraced(function* (
     ask: Omit<Asking<Placed>, "host">,
   ) => settle(ask.tx, host, answerKind({ ...ask, host }));
   const look = (ask: Omit<Looking, "host">) => settle(ask.tx, host, lookKind({ ...ask, host }));
-  const after = (tx: Transaction, prefix?: Prefix) => consequences(tx, host, prefix);
   return {
     answer,
     look,
-    consequences: after,
-    risks: (tx: Transaction, id: Claim["issuer"]) => after(tx).risks(id),
+    consequences: (tx: Transaction, prefix?: Prefix) => consequences(tx, host, prefix),
     bind,
     prepare,
     inspect: inspection(host),
