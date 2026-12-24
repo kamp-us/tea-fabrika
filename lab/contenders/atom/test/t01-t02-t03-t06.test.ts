@@ -4,7 +4,7 @@ import { Atom } from "effect/reactivity";
 import { expect } from "vitest";
 import * as Process from "../kernel.ts";
 import * as Sequence from "../lib/sequence.ts";
-import { active, ids, Notes, notes } from "../programs/notes.ts";
+import { active, ids, Missing, Notes, notes } from "../programs/notes.ts";
 import { eventsOnDisk, life, makeDisk } from "./harness.ts";
 
 class Boom extends Schema.TaggedError<Boom>()("Boom", {}) {}
@@ -100,7 +100,7 @@ it.live("T3 interruption: before, between and after the writes, and during a hos
                 if (point === "between") yield* stop;
                 yield* other.next;
                 if (point === "host") yield* stop; // a host call that never comes back
-                yield* Process.say({ _tag: "missing", id: 0 });
+                yield* Process.say(Missing.make({ id: 0 }));
                 if (point === "after") yield* stop;
               }),
             ),

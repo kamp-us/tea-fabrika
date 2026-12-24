@@ -127,10 +127,7 @@ export const open = Effect.fnUntraced(function* <
   // The live registry: the committed values, for reading, views and subscriptions. Never handed out for writing.
   const live = AtomRegistry.make();
   yield* Effect.addFinalizer(() => Effect.sync(() => live.dispose()));
-  // Upstream removes an atom nobody observes. A durable state must stay, so the kernel mounts each keyed atom.
-  live.onNodeAdded = (node) => {
-    if (Atom.isSerializable(node.atom)) queueMicrotask(() => live.getNodes().has(keyOf(node.atom)) && live.mount(node.atom));
-  };
+  hold(live);
   for (const [key, value] of values) live.setSerializable(key, value);
   const head = Atom.keepAlive(Atom.make(records.length));
   const lock = yield* Semaphore.make(1);
@@ -164,6 +161,7 @@ export const open = Effect.fnUntraced(function* <
         const known = options?.id === undefined ? undefined : seen.get(options.id);
         if (known !== undefined) return result(records[known - 1]!, true);
         const draft = AtomRegistry.make();
+        hold(draft);
         for (const [key, value] of values) draft.setSerializable(key, value);
         return yield* Effect.gen(function* () {
           yield* restore(Effect.provideService(effect, Registry, draft));
@@ -221,8 +219,14 @@ export const open = Effect.fnUntraced(function* <
   };
 });
 
-const keyOf = (atom: Atom.Atom<any>): Atom.Atom<any> | string =>
-  Atom.isSerializable(atom) ? atom[Atom.SerializableTypeId].key : atom;
+// Upstream removes an atom that nobody observes, at the next tick, and its value goes back to the default. In a page
+// that frees memory. On a server it loses a write as soon as a step waits for anything. So the kernel mounts every
+// keyed atom and the outbox for as long as the registry lives.
+const hold = (registry: Registry): void => {
+  registry.onNodeAdded = (node) => {
+    if (Atom.isSerializable(node.atom) || node.atom === outbox) registry.mount(node.atom);
+  };
+};
 
 // ---- connections ---------------------------------------------------------------------------------------------------
 
