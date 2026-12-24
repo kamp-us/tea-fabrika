@@ -892,6 +892,7 @@ for (const [way, name] of [
               );
               for (const file of [jsonl, text]) {
                 expect(file.body).not.toContain("sentinel");
+                expect(file.body).not.toContain("@after");
                 if (!live) expect(file.body).not.toContain(words);
               }
               return [jsonl, text];
@@ -906,15 +907,24 @@ for (const [way, name] of [
                 })
                 .pipe(Effect.provideService(SendDoor, sendDoor));
             // The joined prompt names the same person, from the same saved input. The name in the words of an event is never read.
-            const shown = yield* prompted(localPosts, "whole");
-            expect(shown.rows.map((row) => row.text)).toEqual([
-              "running",
-              "old failure",
-              "internal",
-              ...links.map(() => "Proceed?"),
-              ...links.map(() => f.owner + ": Yes"),
-              "later success",
-            ]);
+            // It also shows what this very person typed to the job, each line above what came of it, once at each opening. The file has neither.
+            const typed = ["@after check --commit ask", "@after check --commit answer"] as const;
+            for (const opening of ["whole", "whole again"]) {
+              const shown = yield* prompted(localPosts, opening);
+              expect(
+                shown.rows.map((row) => row.text),
+                opening,
+              ).toEqual([
+                typed[0],
+                "running",
+                "old failure",
+                "internal",
+                ...links.map(() => "Proceed?"),
+                typed[1],
+                ...links.map(() => f.owner + ": Yes"),
+                "later success",
+              ]);
+            }
             const inbox = "inbox/" + step.result.to.name;
             const [ask, reply] = yield* read(ledger, inbox);
             // A reply submitted before the question can be taken after it. Move the inbox
@@ -992,10 +1002,14 @@ for (const [way, name] of [
                 if (Result.isSuccess(attempt)) accepted.push(fault + " " + format);
                 else expect(attempt.failure.reason).toBe("unavailable");
               }
-              // A job whose answer cannot be checked tells the prompt nothing, as the file is not given.
+              // A job whose answer cannot be checked tells the prompt nothing, as the file is not given. What its person typed is no word of the job.
               if (answers.some((one) => one === fault)) {
                 const { rows } = yield* prompted(broken, fault);
-                if (rows.length) accepted.push(fault + " prompt");
+                // This fault gives the message of the second line another place than its receipt names, so that line is left out.
+                expect(
+                  rows.map((row) => row.text),
+                  fault,
+                ).toEqual(fault === "already queued" ? [typed[0]] : typed);
               }
             }
             expect(accepted, accepted.join(", ")).toEqual([]);
@@ -1108,14 +1122,25 @@ it.effect.prop(
       });
       const gone = without(root + "/tools/worker");
       const lone = yield* rows(f.host, gone);
-      expect(lone.rows).toMatchObject([{ text: lost, job: { name: "after" } }]);
+      // What its own person typed to it is no step of the job, so it still stands there.
+      const typed = ["@after say", "@after help"];
+      expect(lone.rows.map((row) => row.text)).toEqual([lost, ...typed]);
+      expect(lone.rows[0]).toMatchObject({ job: { name: "after" } });
       const back = yield* rows(f.host, options.programs, lone.after);
-      const texts = back.rows.map((row) => row.text);
-      expect(texts).toContain("job: nested-words");
-      expect(texts).toContain("two: helper-words");
+      // The two lines were shown already, so they are not told again.
+      expect(back.rows.map((row) => row.text)).toEqual([
+        "running",
+        "job: running",
+        "job: nested-words",
+        "seen-worker",
+        "two: running",
+        "two: helper-words",
+        "seen-helper",
+      ]);
       // This reader may not open the folder of the missing step.
       const shown = JSON.stringify((yield* rows(f.guest, gone)).rows);
       expect(shown).not.toMatch(/job|two|nested|helper/u);
+      for (const line of typed) expect(shown).not.toContain(line);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
 );
