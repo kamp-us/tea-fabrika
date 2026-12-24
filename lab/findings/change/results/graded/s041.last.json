@@ -1,0 +1,53 @@
+{
+  "model": "workflow",
+  "task": "receipt",
+  "types": true,
+  "typeErrors": "",
+  "passes": true,
+  "changedOutside": [],
+  "checks": [
+    {
+      "check": "today: save, find, archive, missing, restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "old data: kept, usable, survives a restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    { "check": "today: found reaches brief", "ok": true, "kind": "", "message": "", "noise": "" },
+    {
+      "check": "undo: takes back a save, redo puts it back",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "receipt: counts 1, 2, 3 on its own, across a restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "receipt: starts at 1 on old data",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "receipt: never used again after an undo",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    }
+  ]
+}

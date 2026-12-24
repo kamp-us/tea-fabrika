@@ -1,0 +1,47 @@
+{
+  "model": "tx",
+  "task": "connect-2",
+  "types": true,
+  "typeErrors": "",
+  "passes": true,
+  "changedOutside": [],
+  "checks": [
+    {
+      "check": "today: save, find, archive, missing, restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "old data: kept, usable, survives a restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    { "check": "today: found reaches brief", "ok": true, "kind": "", "message": "", "noise": "" },
+    {
+      "check": "undo: takes back a save, redo puts it back",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "connect: closed is said, and the note no longer counts",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "connect: a missing note closes nothing, and found still arrives",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    { "check": "connect: works on old data", "ok": true, "kind": "", "message": "", "noise": "" }
+  ]
+}

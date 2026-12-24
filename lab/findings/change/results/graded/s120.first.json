@@ -1,0 +1,59 @@
+{
+  "model": "component",
+  "task": "slip",
+  "types": false,
+  "typeErrors": "programs/Notes.ts(27,48): error TS2339: Property 'start' does not exist on type 'withDecodingDefaultKey<Struct<{ readonly next: Int; }>, never>'.\nprograms/Notes.ts(39,44): error TS2339: Property 'take' does not exist on type 'withDecodingDefaultKey<Struct<{ readonly next: Int; }>, never>'.\n",
+  "passes": false,
+  "changedOutside": [],
+  "checks": [
+    {
+      "check": "today: save, find, archive, missing, restart",
+      "ok": false,
+      "kind": "error",
+      "message": "SchemaError Expected object\n  at [\"receipts\"]",
+      "noise": ""
+    },
+    {
+      "check": "old data: kept, usable, survives a restart",
+      "ok": false,
+      "kind": "error",
+      "message": "Refused Sequence.take is not a function or its return value is not iterable",
+      "noise": ""
+    },
+    {
+      "check": "today: found reaches brief",
+      "ok": false,
+      "kind": "error",
+      "message": "SchemaError Expected object\n  at [\"receipts\"]",
+      "noise": ""
+    },
+    {
+      "check": "undo: takes back a save, redo puts it back",
+      "ok": false,
+      "kind": "error",
+      "message": "SchemaError Expected object\n  at [\"receipts\"]",
+      "noise": ""
+    },
+    {
+      "check": "receipt: counts 1, 2, 3 on its own, across a restart",
+      "ok": false,
+      "kind": "error",
+      "message": "SchemaError Expected object\n  at [\"receipts\"]",
+      "noise": ""
+    },
+    {
+      "check": "receipt: starts at 1 on old data",
+      "ok": false,
+      "kind": "error",
+      "message": "Refused Sequence.take is not a function or its return value is not iterable",
+      "noise": ""
+    },
+    {
+      "check": "receipt: never used again after an undo",
+      "ok": false,
+      "kind": "error",
+      "message": "SchemaError Expected object\n  at [\"receipts\"]",
+      "noise": ""
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "model": "ideal",
+  "task": "rename-state",
+  "types": false,
+  "typeErrors": "programs/Notes.ts(75,7): error TS2379: Argument of type '{ payload: Schema.Struct<{}>; says: readonly (typeof Undo.Undone | typeof Undo.NothingToUndo)[]; description: string | undefined; }' is not assignable to parameter of type '{ readonly payload: Struct<{}>; readonly says: readonly (typeof Undone | typeof NothingToUndo)[]; readonly description?: string; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n  Types of property 'description' are incompatible.\n    Type 'string | undefined' is not assignable to type 'string'.\n      Type 'undefined' is not assignable to type 'string'.\nprograms/Notes.ts(81,7): error TS2379: Argument of type '{ payload: Schema.Struct<{}>; says: readonly (typeof Undo.Redone | typeof Undo.NothingToRedo)[]; description: string | undefined; }' is not assignable to parameter of type '{ readonly payload: Struct<{}>; readonly says: readonly (typeof Redone | typeof NothingToRedo)[]; readonly description?: string; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n  Types of property 'description' are incompatible.\n    Type 'string | undefined' is not assignable to type 'string'.\n      Type 'undefined' is not assignable to type 'string'.\n",
+  "passes": true,
+  "changedOutside": [],
+  "checks": [
+    {
+      "check": "today: save, find, archive, missing, restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "old data: kept, usable, survives a restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    { "check": "today: found reaches brief", "ok": true, "kind": "", "message": "", "noise": "" },
+    {
+      "check": "undo: takes back a save, redo puts it back",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    { "check": "state: the new name is there", "ok": true, "kind": "", "message": "", "noise": "" },
+    {
+      "check": "state: archived old notes stay archived",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "state: a second restart changes nothing",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "state: undo and redo of new steps on old data",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "extra: undo of a step from before the change",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    }
+  ]
+}

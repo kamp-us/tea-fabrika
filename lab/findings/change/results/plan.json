@@ -1,0 +1,1040 @@
+[
+  {
+    "id": "s001",
+    "model": "cluster",
+    "task": "receipt",
+    "trial": 1
+  },
+  {
+    "id": "s002",
+    "model": "eventlog",
+    "task": "receipt",
+    "trial": 1
+  },
+  {
+    "id": "s003",
+    "model": "sql",
+    "task": "receipt",
+    "trial": 1
+  },
+  {
+    "id": "s004",
+    "model": "tx",
+    "task": "tag",
+    "trial": 1
+  },
+  {
+    "id": "s005",
+    "model": "sql",
+    "task": "rename-state",
+    "trial": 1
+  },
+  {
+    "id": "s006",
+    "model": "eventlog",
+    "task": "tag",
+    "trial": 1
+  },
+  {
+    "id": "s007",
+    "model": "ideal",
+    "task": "connect",
+    "trial": 1
+  },
+  {
+    "id": "s008",
+    "model": "atom",
+    "task": "receipt",
+    "trial": 1
+  },
+  {
+    "id": "s009",
+    "model": "tx",
+    "task": "rename-note",
+    "trial": 1
+  },
+  {
+    "id": "s010",
+    "model": "service",
+    "task": "rename-state",
+    "trial": 1
+  },
+  {
+    "id": "s011",
+    "model": "workflow",
+    "task": "rename-state",
+    "trial": 1
+  },
+  {
+    "id": "s012",
+    "model": "cluster",
+    "task": "tag",
+    "trial": 1
+  },
+  {
+    "id": "s013",
+    "model": "today",
+    "task": "tag",
+    "trial": 1
+  },
+  {
+    "id": "s014",
+    "model": "service",
+    "task": "receipt",
+    "trial": 1
+  },
+  {
+    "id": "s015",
+    "model": "atom",
+    "task": "tag",
+    "trial": 1
+  },
+  {
+    "id": "s016",
+    "model": "today",
+    "task": "rename-state",
+    "trial": 1
+  },
+  {
+    "id": "s017",
+    "model": "today",
+    "task": "rename-note",
+    "trial": 1
+  },
+  {
+    "id": "s018",
+    "model": "eventlog",
+    "task": "rename-state",
+    "trial": 1
+  },
+  {
+    "id": "s019",
+    "model": "ideal",
+    "task": "tag",
+    "trial": 1
+  },
+  {
+    "id": "s020",
+    "model": "atom",
+    "task": "connect",
+    "trial": 1
+  },
+  {
+    "id": "s021",
+    "model": "tx",
+    "task": "receipt",
+    "trial": 1
+  },
+  {
+    "id": "s022",
+    "model": "workflow",
+    "task": "tag",
+    "trial": 1
+  },
+  {
+    "id": "s023",
+    "model": "ideal",
+    "task": "receipt",
+    "trial": 1
+  },
+  {
+    "id": "s024",
+    "model": "cluster",
+    "task": "rename-note",
+    "trial": 1
+  },
+  {
+    "id": "s025",
+    "model": "today",
+    "task": "receipt",
+    "trial": 1
+  },
+  {
+    "id": "s026",
+    "model": "atom",
+    "task": "rename-note",
+    "trial": 1
+  },
+  {
+    "id": "s027",
+    "model": "eventlog",
+    "task": "rename-note",
+    "trial": 1
+  },
+  {
+    "id": "s028",
+    "model": "service",
+    "task": "tag",
+    "trial": 1
+  },
+  {
+    "id": "s029",
+    "model": "sql",
+    "task": "connect",
+    "trial": 1
+  },
+  {
+    "id": "s030",
+    "model": "today",
+    "task": "connect",
+    "trial": 1
+  },
+  {
+    "id": "s031",
+    "model": "tx",
+    "task": "rename-state",
+    "trial": 1
+  },
+  {
+    "id": "s032",
+    "model": "cluster",
+    "task": "connect",
+    "trial": 1
+  },
+  {
+    "id": "s033",
+    "model": "cluster",
+    "task": "rename-state",
+    "trial": 1
+  },
+  {
+    "id": "s034",
+    "model": "service",
+    "task": "connect",
+    "trial": 1
+  },
+  {
+    "id": "s035",
+    "model": "workflow",
+    "task": "connect",
+    "trial": 1
+  },
+  {
+    "id": "s036",
+    "model": "workflow",
+    "task": "rename-note",
+    "trial": 1
+  },
+  {
+    "id": "s037",
+    "model": "service",
+    "task": "rename-note",
+    "trial": 1
+  },
+  {
+    "id": "s038",
+    "model": "tx",
+    "task": "connect",
+    "trial": 1
+  },
+  {
+    "id": "s039",
+    "model": "sql",
+    "task": "tag",
+    "trial": 1
+  },
+  {
+    "id": "s040",
+    "model": "ideal",
+    "task": "rename-state",
+    "trial": 1
+  },
+  {
+    "id": "s041",
+    "model": "workflow",
+    "task": "receipt",
+    "trial": 1
+  },
+  {
+    "id": "s042",
+    "model": "atom",
+    "task": "rename-state",
+    "trial": 1
+  },
+  {
+    "id": "s043",
+    "model": "ideal",
+    "task": "rename-note",
+    "trial": 1
+  },
+  {
+    "id": "s044",
+    "model": "sql",
+    "task": "rename-note",
+    "trial": 1
+  },
+  {
+    "id": "s045",
+    "model": "eventlog",
+    "task": "connect",
+    "trial": 1
+  },
+  {
+    "id": "s046",
+    "model": "today",
+    "task": "follow",
+    "trial": 2
+  },
+  {
+    "id": "s047",
+    "model": "cluster",
+    "task": "follow",
+    "trial": 2
+  },
+  {
+    "id": "s048",
+    "model": "atom",
+    "task": "states",
+    "trial": 2
+  },
+  {
+    "id": "s049",
+    "model": "atom",
+    "task": "rename-state",
+    "trial": 2
+  },
+  {
+    "id": "s050",
+    "model": "atom",
+    "task": "follow",
+    "trial": 2
+  },
+  {
+    "id": "s051",
+    "model": "tx",
+    "task": "states",
+    "trial": 2
+  },
+  {
+    "id": "s052",
+    "model": "sql",
+    "task": "rename-state",
+    "trial": 2
+  },
+  {
+    "id": "s053",
+    "model": "today",
+    "task": "connect-2",
+    "trial": 2
+  },
+  {
+    "id": "s054",
+    "model": "service",
+    "task": "rename-state",
+    "trial": 2
+  },
+  {
+    "id": "s055",
+    "model": "service",
+    "task": "connect-2",
+    "trial": 2
+  },
+  {
+    "id": "s056",
+    "model": "workflow",
+    "task": "states",
+    "trial": 2
+  },
+  {
+    "id": "s057",
+    "model": "atom",
+    "task": "connect-2",
+    "trial": 2
+  },
+  {
+    "id": "s058",
+    "model": "tx",
+    "task": "follow",
+    "trial": 2
+  },
+  {
+    "id": "s059",
+    "model": "eventlog",
+    "task": "connect-2",
+    "trial": 2
+  },
+  {
+    "id": "s060",
+    "model": "tx",
+    "task": "rename-state",
+    "trial": 2
+  },
+  {
+    "id": "s061",
+    "model": "ideal",
+    "task": "connect-2",
+    "trial": 2
+  },
+  {
+    "id": "s062",
+    "model": "sql",
+    "task": "states",
+    "trial": 2
+  },
+  {
+    "id": "s063",
+    "model": "tx",
+    "task": "connect-2",
+    "trial": 2
+  },
+  {
+    "id": "s064",
+    "model": "today",
+    "task": "states",
+    "trial": 2
+  },
+  {
+    "id": "s065",
+    "model": "cluster",
+    "task": "rename-state",
+    "trial": 2
+  },
+  {
+    "id": "s066",
+    "model": "cluster",
+    "task": "connect-2",
+    "trial": 2
+  },
+  {
+    "id": "s067",
+    "model": "service",
+    "task": "states",
+    "trial": 2
+  },
+  {
+    "id": "s068",
+    "model": "ideal",
+    "task": "rename-state",
+    "trial": 2
+  },
+  {
+    "id": "s069",
+    "model": "today",
+    "task": "rename-state",
+    "trial": 2
+  },
+  {
+    "id": "s070",
+    "model": "eventlog",
+    "task": "rename-state",
+    "trial": 2
+  },
+  {
+    "id": "s071",
+    "model": "eventlog",
+    "task": "states",
+    "trial": 2
+  },
+  {
+    "id": "s072",
+    "model": "sql",
+    "task": "connect-2",
+    "trial": 2
+  },
+  {
+    "id": "s073",
+    "model": "workflow",
+    "task": "connect-2",
+    "trial": 2
+  },
+  {
+    "id": "s074",
+    "model": "ideal",
+    "task": "states",
+    "trial": 2
+  },
+  {
+    "id": "s075",
+    "model": "eventlog",
+    "task": "follow",
+    "trial": 2
+  },
+  {
+    "id": "s076",
+    "model": "service",
+    "task": "follow",
+    "trial": 2
+  },
+  {
+    "id": "s077",
+    "model": "cluster",
+    "task": "states",
+    "trial": 2
+  },
+  {
+    "id": "s078",
+    "model": "workflow",
+    "task": "rename-state",
+    "trial": 2
+  },
+  {
+    "id": "s079",
+    "model": "ideal",
+    "task": "follow",
+    "trial": 2
+  },
+  {
+    "id": "s080",
+    "model": "workflow",
+    "task": "follow",
+    "trial": 2
+  },
+  {
+    "id": "s081",
+    "model": "sql",
+    "task": "follow",
+    "trial": 2
+  },
+  {
+    "id": "s082",
+    "model": "service",
+    "task": "follow",
+    "trial": 3,
+    "book": "closed"
+  },
+  {
+    "id": "s083",
+    "model": "ideal",
+    "task": "rename-state",
+    "trial": 3,
+    "book": "closed"
+  },
+  {
+    "id": "s084",
+    "model": "ideal",
+    "task": "follow",
+    "trial": 3,
+    "book": "closed"
+  },
+  {
+    "id": "s085",
+    "model": "today",
+    "task": "rename-state",
+    "trial": 3
+  },
+  {
+    "id": "s086",
+    "model": "atom",
+    "task": "rename-state",
+    "trial": 3,
+    "book": "closed"
+  },
+  {
+    "id": "s087",
+    "model": "ideal",
+    "task": "states",
+    "trial": 3,
+    "book": "closed"
+  },
+  {
+    "id": "s088",
+    "model": "tx",
+    "task": "rename-state",
+    "trial": 3,
+    "book": "closed"
+  },
+  {
+    "id": "s089",
+    "model": "atom",
+    "task": "states",
+    "trial": 3,
+    "book": "closed"
+  },
+  {
+    "id": "s090",
+    "model": "workflow",
+    "task": "follow",
+    "trial": 3,
+    "book": "closed"
+  },
+  {
+    "id": "s091",
+    "model": "tx",
+    "task": "follow",
+    "trial": 3,
+    "book": "closed"
+  },
+  {
+    "id": "s092",
+    "model": "tx",
+    "task": "rename-state",
+    "trial": 3
+  },
+  {
+    "id": "s093",
+    "model": "tx",
+    "task": "states",
+    "trial": 3,
+    "book": "closed"
+  },
+  {
+    "id": "s094",
+    "model": "service",
+    "task": "states",
+    "trial": 3,
+    "book": "closed"
+  },
+  {
+    "id": "s095",
+    "model": "sql",
+    "task": "states",
+    "trial": 3,
+    "book": "closed"
+  },
+  {
+    "id": "s096",
+    "model": "atom",
+    "task": "follow",
+    "trial": 3,
+    "book": "closed"
+  },
+  {
+    "id": "s097",
+    "model": "eventlog",
+    "task": "rename-state",
+    "trial": 3,
+    "book": "closed"
+  },
+  {
+    "id": "s098",
+    "model": "cluster",
+    "task": "follow",
+    "trial": 3,
+    "book": "closed"
+  },
+  {
+    "id": "s099",
+    "model": "eventlog",
+    "task": "follow",
+    "trial": 3,
+    "book": "closed"
+  },
+  {
+    "id": "s100",
+    "model": "service",
+    "task": "rename-state",
+    "trial": 3,
+    "book": "closed"
+  },
+  {
+    "id": "s101",
+    "model": "ideal",
+    "task": "rename-state",
+    "trial": 3
+  },
+  {
+    "id": "s102",
+    "model": "cluster",
+    "task": "rename-state",
+    "trial": 3
+  },
+  {
+    "id": "s103",
+    "model": "eventlog",
+    "task": "rename-state",
+    "trial": 3
+  },
+  {
+    "id": "s104",
+    "model": "service",
+    "task": "rename-state",
+    "trial": 3
+  },
+  {
+    "id": "s105",
+    "model": "eventlog",
+    "task": "states",
+    "trial": 3,
+    "book": "closed"
+  },
+  {
+    "id": "s106",
+    "model": "sql",
+    "task": "rename-state",
+    "trial": 3
+  },
+  {
+    "id": "s107",
+    "model": "today",
+    "task": "states",
+    "trial": 3,
+    "book": "closed"
+  },
+  {
+    "id": "s108",
+    "model": "today",
+    "task": "follow",
+    "trial": 3,
+    "book": "closed"
+  },
+  {
+    "id": "s109",
+    "model": "today",
+    "task": "rename-state",
+    "trial": 3,
+    "book": "closed"
+  },
+  {
+    "id": "s110",
+    "model": "workflow",
+    "task": "rename-state",
+    "trial": 3,
+    "book": "closed"
+  },
+  {
+    "id": "s111",
+    "model": "cluster",
+    "task": "rename-state",
+    "trial": 3,
+    "book": "closed"
+  },
+  {
+    "id": "s112",
+    "model": "sql",
+    "task": "follow",
+    "trial": 3,
+    "book": "closed"
+  },
+  {
+    "id": "s113",
+    "model": "atom",
+    "task": "rename-state",
+    "trial": 3
+  },
+  {
+    "id": "s114",
+    "model": "cluster",
+    "task": "states",
+    "trial": 3,
+    "book": "closed"
+  },
+  {
+    "id": "s115",
+    "model": "sql",
+    "task": "rename-state",
+    "trial": 3,
+    "book": "closed"
+  },
+  {
+    "id": "s116",
+    "model": "workflow",
+    "task": "states",
+    "trial": 3,
+    "book": "closed"
+  },
+  {
+    "id": "s117",
+    "model": "workflow",
+    "task": "rename-state",
+    "trial": 3
+  },
+  {
+    "id": "s118",
+    "model": "workflow",
+    "task": "slip",
+    "trial": 1
+  },
+  {
+    "id": "s119",
+    "model": "atlas",
+    "task": "rename-state",
+    "trial": 3
+  },
+  {
+    "id": "s120",
+    "model": "component",
+    "task": "slip",
+    "trial": 2
+  },
+  {
+    "id": "s121",
+    "model": "reading",
+    "task": "slip",
+    "trial": 1
+  },
+  {
+    "id": "s122",
+    "model": "component",
+    "task": "states",
+    "trial": 1
+  },
+  {
+    "id": "s123",
+    "model": "today",
+    "task": "slip",
+    "trial": 1
+  },
+  {
+    "id": "s124",
+    "model": "tx",
+    "task": "slip",
+    "trial": 2
+  },
+  {
+    "id": "s125",
+    "model": "atlas",
+    "task": "follow",
+    "trial": 1
+  },
+  {
+    "id": "s126",
+    "model": "component",
+    "task": "slip",
+    "trial": 1
+  },
+  {
+    "id": "s127",
+    "model": "record",
+    "task": "rename-state",
+    "trial": 1
+  },
+  {
+    "id": "s128",
+    "model": "ideal",
+    "task": "slip",
+    "trial": 2
+  },
+  {
+    "id": "s129",
+    "model": "record",
+    "task": "slip",
+    "trial": 1
+  },
+  {
+    "id": "s130",
+    "model": "eventlog",
+    "task": "slip",
+    "trial": 2
+  },
+  {
+    "id": "s131",
+    "model": "reading",
+    "task": "follow",
+    "trial": 1
+  },
+  {
+    "id": "s132",
+    "model": "atlas",
+    "task": "states",
+    "trial": 1
+  },
+  {
+    "id": "s133",
+    "model": "reading",
+    "task": "states",
+    "trial": 1
+  },
+  {
+    "id": "s134",
+    "model": "component",
+    "task": "rename-state",
+    "trial": 3
+  },
+  {
+    "id": "s135",
+    "model": "workflow",
+    "task": "slip",
+    "trial": 2
+  },
+  {
+    "id": "s136",
+    "model": "record",
+    "task": "slip",
+    "trial": 2
+  },
+  {
+    "id": "s137",
+    "model": "service",
+    "task": "slip",
+    "trial": 2
+  },
+  {
+    "id": "s138",
+    "model": "component",
+    "task": "rename-state",
+    "trial": 2
+  },
+  {
+    "id": "s139",
+    "model": "cluster",
+    "task": "slip",
+    "trial": 1
+  },
+  {
+    "id": "s140",
+    "model": "reading",
+    "task": "rename-state",
+    "trial": 2
+  },
+  {
+    "id": "s141",
+    "model": "record",
+    "task": "receipt",
+    "trial": 1
+  },
+  {
+    "id": "s142",
+    "model": "service",
+    "task": "slip",
+    "trial": 1
+  },
+  {
+    "id": "s143",
+    "model": "atlas",
+    "task": "rename-state",
+    "trial": 1
+  },
+  {
+    "id": "s144",
+    "model": "reading",
+    "task": "follow",
+    "trial": 1,
+    "book": "closed"
+  },
+  {
+    "id": "s145",
+    "model": "reading",
+    "task": "rename-state",
+    "trial": 1,
+    "book": "closed"
+  },
+  {
+    "id": "s146",
+    "model": "atlas",
+    "task": "receipt",
+    "trial": 1
+  },
+  {
+    "id": "s147",
+    "model": "sql",
+    "task": "slip",
+    "trial": 2
+  },
+  {
+    "id": "s148",
+    "model": "ideal",
+    "task": "slip",
+    "trial": 1
+  },
+  {
+    "id": "s149",
+    "model": "sql",
+    "task": "slip",
+    "trial": 1
+  },
+  {
+    "id": "s150",
+    "model": "cluster",
+    "task": "slip",
+    "trial": 2
+  },
+  {
+    "id": "s151",
+    "model": "reading",
+    "task": "states",
+    "trial": 1,
+    "book": "closed"
+  },
+  {
+    "id": "s152",
+    "model": "component",
+    "task": "receipt",
+    "trial": 1
+  },
+  {
+    "id": "s153",
+    "model": "atlas",
+    "task": "rename-state",
+    "trial": 2
+  },
+  {
+    "id": "s154",
+    "model": "reading",
+    "task": "slip",
+    "trial": 2
+  },
+  {
+    "id": "s155",
+    "model": "eventlog",
+    "task": "slip",
+    "trial": 1
+  },
+  {
+    "id": "s156",
+    "model": "tx",
+    "task": "slip",
+    "trial": 1
+  },
+  {
+    "id": "s157",
+    "model": "reading",
+    "task": "rename-state",
+    "trial": 1
+  },
+  {
+    "id": "s158",
+    "model": "today",
+    "task": "slip",
+    "trial": 2
+  },
+  {
+    "id": "s159",
+    "model": "atlas",
+    "task": "slip",
+    "trial": 2
+  },
+  {
+    "id": "s160",
+    "model": "component",
+    "task": "rename-state",
+    "trial": 1
+  },
+  {
+    "id": "s161",
+    "model": "record",
+    "task": "rename-state",
+    "trial": 3
+  },
+  {
+    "id": "s162",
+    "model": "reading",
+    "task": "rename-state",
+    "trial": 3
+  },
+  {
+    "id": "s163",
+    "model": "atlas",
+    "task": "slip",
+    "trial": 1
+  },
+  {
+    "id": "s164",
+    "model": "record",
+    "task": "follow",
+    "trial": 1
+  },
+  {
+    "id": "s165",
+    "model": "component",
+    "task": "follow",
+    "trial": 1
+  },
+  {
+    "id": "s166",
+    "model": "reading",
+    "task": "receipt",
+    "trial": 1
+  },
+  {
+    "id": "s167",
+    "model": "record",
+    "task": "states",
+    "trial": 1
+  },
+  {
+    "id": "s168",
+    "model": "record",
+    "task": "rename-state",
+    "trial": 2
+  }
+]

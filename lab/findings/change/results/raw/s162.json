@@ -1,0 +1,213 @@
+{
+  "id": "s162",
+  "model": "reading",
+  "task": "rename-state",
+  "trial": 3,
+  "done": true,
+  "turns": 14,
+  "seconds": 352.243,
+  "tokens": {
+    "input": 28,
+    "output": 8312,
+    "cacheWrite": 44513,
+    "cacheRead": 1083795
+  },
+  "checks": 6,
+  "ownRuns": [],
+  "outside": [],
+  "answer": "Changed programs/Notes.ts: the saved state is now `cards` (was `notes`). Its declaration uses `renamedFrom: [\"notes\"]`,\nso old saved notes are read until the first write. The program name, the inputs, the events and the note-ids sequence are unchanged.\n\nBelieved right: yes. Tested with old-format data saved under `notes`: old notes appear in order, archived ones stay archived,\nnew ids continue after the old ones, and undo/redo work across the rename, including undo of steps made before it.\n\nUnclear in the README: `renamedFrom` is only mentioned in the State doc comment, not in the README's \"What an author has to know\"\nor in a migration section. The README also does not say what happens to undo history from before a rename. It works here,\nbut nothing says so.\n",
+  "steps": [
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "cat <ws>/TASK.md",
+        "description": "Read the task file"
+      }
+    },
+    {
+      "result": "# Your task\n\nThis folder holds a few small connected programs, written in a programming model you have not seen before.\n`README.md` explains the model. The programs are in `programs/`: Notes keeps notes, and Brief hears about notes and\nabout changed files. `wiring.ts` connects them. `try.ts` runs them.\n\nA person who uses these programs asks for this change:\n**A new name for the saved state.** Notes keeps its notes in a saved state (a named state, a cell, an atom, a fold or\na table, whatever this model calls it). The team now calls notes \"cards\" inside the program.\n\n- Give that saved state the name `cards`, both the name in the code and the name it is stored under. If its name has a\n  prefix such as `notes/`, keep the prefix and change the last part.\n- Nothing else changes: the inputs, the events and what they carry stay as they are.\n- People have saved notes under the old name. After this change every one of them is still there, in the same order,\n  archived ones stay archived, and new notes get ids that were never used.\nWhat must stay true:\n\n- Everything the programs do today still works, apart from what the change asks for.\n- People already have saved notes, made by the programs as they are now. The changed programs open that same saved data.\n- If Notes has `undo` and `redo` here, they cover the new change as well, as they cover the changes of today.\n\nHow to work:\n\n1. Work only inside this folder. Do not read files outside it, apart from this folder's `node_modules`.\n2. Read what you need, then write the **whole** change before you run anything.\n3. Then run `./check`. It checks the types and runs `try.ts`. You may change `try.ts` to try out what you made.\n   `./check` is the only command for running code here: do not run `tsc`, `node` or `npx` yourself.\n4. Fix what it shows and run it again, until you believe that the change is right. Then stop.\n5. Do not change the model itself (the kernel), the libraries in `lib/` or `libs/`, `world.ts` or `world-api.ts`.\n\nEnd with a short answer of at most 120 words: what you changed, whether you believe that it is right, and what in the\nREADME or in an error message was missing, unclear or misleading."
+    },
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "cd <ws> && ls -la && cat README.md && ls -la programs && for f in programs/* wiring.ts try.ts check; do echo \"=== $f\"; cat \"$f\"; done",
+        "description": "List workspace and show README and programs"
+      }
+    },
+    {
+      "result": "total 68\ndrwxr-xr-x   5 root root  4096 Dec 24 23:32 .\ndrwxr-xr-x 170 root root  4096 Dec 24 23:32 ..\n-rw-r--r--   1 root root 13860 Dec 24 23:32 README.md\n-rw-r--r--   1 root root  2179 Dec 24 23:32 TASK.md\n-rwxr-xr-x   1 root root   490 Dec 24 23:32 check\ndrwxr-xr-x   2 root root  4096 Dec 24 23:32 kalfa\ndrwxr-xr-x   2 root root  4096 Dec 24 23:32 lib\nlrwxrwxrwx   1 root root    27 Dec 24 23:32 node_modules -> <bench>/node_modules\n-rw-r--r--   1 root root    42 Dec 24 23:32 package.json\ndrwxr-xr-x   2 root root  4096 Dec 24 23:32 programs\n-rw-r--r--   1 root root   973 Dec 24 23:32 try.ts\n-rw-r--r--   1 root root   518 Dec 24 23:32 tsconfig.json\n-rw-r--r--   1 root root   515 Dec 24 23:32 wiring.ts\n-rw-r--r--   1 root root  2261 Dec 24 23:32 world-api.ts\n-rw-r--r--   1 root root  2693 Dec 24 23:32 world.ts\n# Reading: Kalfa programs as an Effect library author would write them\n\nThis is what the study would ship for an author to read. [`REPORT.md`](./REPORT.md) has the verdict, the review of the\neight prototypes and the reasons. [`STYLE.md`](./STYLE.md) has the rules for library authors.\n\nIt is a lab kernel (523 lines) that shows the surface can work. It is not a product kernel: `REPORT.md` lists what it\ndoes not do.\n\n## Notes, in full\n\n```ts\nimport { Array, Effect, Layer, Schema } from \"effect\"\nimport { Program, State } from \"../kalfa/index.ts\"\nimport * as Sequence from \"../lib/Sequence.ts\"\nimport * as Undo from \"../lib/Undo.ts\"\n\nexport class Note extends Schema.Class<Note>(\"Note\")({\n  id: Schema.Int,\n  text: Schema.NonEmptyString,\n  archived: Schema.Boolean\n}) {}\n\n/** Keeps short notes. */\nexport const Notes = Program.make(\"notes\", {\n  inputs: {\n    save: Schema.Struct({ text: Schema.NonEmptyString }).annotate({ description: \"Save a note.\" }),\n    find: Schema.Struct({ text: Schema.String }).annotate({\n      description: \"Find active notes that hold some text. Empty text finds them all.\"\n    }),\n    archive: Schema.Struct({ id: Schema.Int }).annotate({ description: \"Put a note away.\" })\n  },\n  events: {\n    saved: { note: Note },\n    found: { text: Schema.String, notes: Schema.Array(Note) },\n    archived: { note: Note },\n    missing: { id: Schema.Int }\n  }\n}).pipe(Undo.undoable)\n\nconst notes = State.make(\"notes\", { schema: Schema.Array(Note), defaultValue: () => [] })\nconst noteIds = Sequence.make(\"note-ids\")\n\nconst active = Effect.map(State.get(notes), Array.filter((note) => !note.archived))\n\nexport const NotesLayer = Notes.toLayer({\n  save: Effect.fnUntraced(function*({ text }) {\n    const note = new Note({ id: yield* Sequence.next(noteIds), text, archived: false })\n    yield* State.update(notes, Array.append(note))\n    yield* Notes.emit(\"saved\", { note })\n  }),\n  find: Effect.fnUntraced(function*({ text }) {\n    const found = (yield* active).filter((note) => note.text.toLowerCase().includes(text.toLowerCase()))\n    yield* Notes.emit(\"found\", { text, notes: found })\n  }),\n  archive: Effect.fnUntraced(function*({ id }) {\n    const note = (yield* active).find((note) => note.id === id)\n    if (note === undefined) return yield* Notes.emit(\"missing\", { id })\n    const archived = new Note({ ...note, archived: true })\n    yield* State.update(notes, Array.map((note) => (note.id === id ? archived : note)))\n    yield* Notes.emit(\"archived\", { note: archived })\n  })\n}).pipe(Layer.provide(Undo.layer()))\n```\n\nRunning it:\n\n```ts\nconst notes = yield* Process.make(Notes, { id: \"mine\" })\nyield* notes.send(\"save\", { text: \"Buy oat milk\" }, { id: \"m1\" })  // the same id twice is handled once\nyield* notes.send(\"undo\", {})\n```\n\n## What an author has to know\n\n| Word | What it is | The Effect thing it is like |\n| --- | --- | --- |\n| `State` | One named, saved value of a process | A `Context.Reference` to declare, a `Ref` to use |\n| `Program` | The messages a program takes and the events it emits, then its handlers as a layer | `Entity`, `RpcGroup`, `Component` |\n| step | Handling one message: all of it is kept, or none | A transaction that is also saved |\n| `Process` | One running copy of a program, with its own states | An entity |\n| `Connection` | One program's event becomes another's message | `onEmit` in `effect/ui` |\n\nA library author also uses `Middleware` (wrap every step), `Step.changes`, `Step.invert`, `Step.apply` (what a step\nchanged) and `Step.run` (a step from background work).\n\n## Watch, in full\n\n```ts\nimport { Context, Effect, Schema } from \"effect\"\nimport { Program, State, Step } from \"../kalfa/index.ts\"\nimport * as Every from \"../lib/Every.ts\"\n\nexport const Change = Schema.Struct({ path: Schema.NonEmptyString, change: Schema.NonEmptyString })\nexport type Change = typeof Change.Type\n\nexport class WorktreeError extends Schema.TaggedError<WorktreeError>()(\"WorktreeError\", {\n  message: Schema.String\n}) {}\n\n/** What Watch asks its host: which files of a folder changed. */\nexport class Worktree extends Context.Service<Worktree, {\n  readonly changes: (folder: string) => Effect.Effect<ReadonlyArray<Change>, WorktreeError>\n}>()(\"@kalfa/watch/Worktree\") {}\n\n/** Tells each new change in one folder, by itself every five minutes and when asked. */\nexport const Watch = Program.make(\"watch\", {\n  args: { folder: Schema.NonEmptyString },\n  inputs: {\n    scan: Schema.Struct({}).annotate({ description: \"Look once, and say everything that differs.\" })\n  },\n  events: {\n    scanned: { changes: Schema.Array(Change) },\n    changed: Change\n  },\n  error: WorktreeError\n})\n\n/** The last change told of each path. */\nconst told = State.family((path: string) =>\n  State.make(`told/${path}`, { schema: Schema.String, defaultValue: () => \"\" })\n)\n\nconst tell = Effect.fnUntraced(function*({ change, path }: Change) {\n  if ((yield* State.get(told(path))) === change) return\n  yield* State.set(told(path), change)\n  yield* Watch.emit(\"changed\", { path, change })\n})\n\nexport const WatchLayer = Watch.toLayer(Effect.gen(function*() {\n  const worktree = yield* Worktree\n  const { folder } = yield* Watch.args\n\n  yield* Every.make("
+    },
+    {
+      "say": "The saved state is `State.make(\"notes\", ...)` in `programs/Notes.ts`. Renaming it would orphan existing data unless the kernel has a rename or migration mechanism, so I'll check the kernel before editing."
+    },
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "cd <ws> && ls kalfa lib && wc -l kalfa/* && grep -rn -i \"rename\\|migrat\\|alias\\|previous\\|formerly\\|legacy\\|renamed\" kalfa lib world.ts world-api.ts | head -60",
+        "description": "Search kernel for rename or migration support"
+      }
+    },
+    {
+      "result": "kalfa:\nConnection.ts\nJournal.ts\nMiddleware.ts\nProcess.ts\nProgram.ts\nState.ts\nStep.ts\nindex.ts\n\nlib:\nAudit.ts\nEvery.ts\nRateLimit.ts\nSequence.ts\nUndo.ts\n   62 kalfa/Connection.ts\n   46 kalfa/Journal.ts\n   78 kalfa/Middleware.ts\n  217 kalfa/Process.ts\n  370 kalfa/Program.ts\n  220 kalfa/State.ts\n  157 kalfa/Step.ts\n    7 kalfa/index.ts\n 1157 total\nkalfa/State.ts:38:  readonly renamedFrom: ReadonlyArray<string>\nkalfa/State.ts:100: * - `renamedFrom` lists keys this state had before. A value under one of them is read until the first write.\nkalfa/State.ts:104: * A new key is a new, empty state. Nothing can tell a renamed state from a new one unless `renamedFrom` says so.\nkalfa/State.ts:116:    readonly renamedFrom?: ReadonlyArray<string> | undefined\nkalfa/State.ts:118:): State<S[\"Type\"]> => fromParts({ key, renamedFrom: [], ...options, annotations: Context.empty() } as never)\nkalfa/Process.ts:109:        return Effect.die(new Error(`two states have the key \"${state.key}\": declare it once and share it, or rename one`))\nkalfa/Process.ts:112:      const at = [state.key, ...state.renamedFrom].find((key) => (values.has(key) ? values.get(key) : saved.get(key)) !== undefined)"
+    },
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "cd <ws> && cat kalfa/State.ts && sed -n 90,140p kalfa/Process.ts",
+        "description": "Read State kernel and rename handling in Process"
+      }
+    },
+    {
+      "result": "/**\n * A state is one named, saved value of a process.\n *\n * A `State` is a key, as a `Context.Reference` is: declaring one makes nothing, and each process has a value of its\n * own under it. It is read and written as a `Ref` is, with `get`, `set`, `update` and `modify`. Its key is its whole\n * identity, so the order of declarations, a branch or a loop change nothing.\n *\n * **Example** (A counter)\n *\n * ```ts\n * const count = State.make(\"count\", { schema: Schema.Int, defaultValue: () => 0 })\n *\n * const increment = State.updateAndGet(count, (n) => n + 1)\n * // Effect<number, never, CurrentStep>\n * ```\n *\n * @stability experimental\n * @since 0.1.0\n */\nimport { Context, Effect, type Schema } from \"effect\"\nimport { dual } from \"effect/Function\"\nimport { CurrentStep } from \"./Step.ts\"\n\nconst TypeId = \"~@kalfa/program/State\"\n\n/**\n * One named, saved value of a process.\n *\n * @stability experimental\n * @category models\n * @since 0.1.0\n */\nexport interface State<in out A> {\n  readonly [TypeId]: { readonly _A: (_: A) => A }\n  readonly key: string\n  readonly schema: Schema.Codec<A, any>\n  readonly defaultValue: () => A\n  readonly renamedFrom: ReadonlyArray<string>\n  readonly annotations: Context.Context<never>\n  /** Says a fact about this state to the libraries that look for it, such as {@link Reversible}. */\n  annotate<I, S>(key: Context.Key<I, S>, value: S): State<A>\n}\n\n/**\n * Any state, whatever it holds.\n *\n * @stability experimental\n * @category models\n * @since 0.1.0\n */\nexport type Any = State<any>\n\n/**\n * The process whose states are being read. Code that reads a state requires it.\n *\n * **Details**\n *\n * A handler has it, and so has an effect given to a process's `query`. A query has no `CurrentStep`, so read-only code\n * that writes does not compile.\n *\n * @stability experimental\n * @category services\n * @since 0.1.0\n * @effect-leakable-service\n */\nexport class CurrentProcess extends Context.Service<CurrentProcess, {\n  readonly id: string\n  /** @internal */\n  readonly read: <A>(state: State<A>) => Effect.Effect<A>\n}>()(\"@kalfa/program/State/CurrentProcess\") {}\n\n/**\n * Whether it makes sense to put an old value of this state back. The default is `true`.\n *\n * **When to use**\n *\n * Use `false` for a value that only moves forward: a counter that hands out ids, the time of a next run, a record of\n * what happened. A library that takes steps back, such as undo, leaves these states alone.\n *\n * **Example** (A counter that is never turned back)\n *\n * ```ts\n * const next = State.make(\"next\", { schema: Schema.Int, defaultValue: () => 1 }).annotate(State.Reversible, false)\n * ```\n *\n * @stability experimental\n * @category annotations\n * @since 0.1.0\n */\nexport const Reversible = Context.Reference<boolean>(\"@kalfa/program/State/Reversible\", { defaultValue: () => true })\n\n/**\n * Declares a state.\n *\n * **Details**\n *\n * - `key` is the name the value is saved under. A library takes its key, or a prefix of it, from its caller, so that\n *   it can be used twice.\n * - `defaultValue` is what a process reads before its first write. It is not saved.\n * - `renamedFrom` lists keys this state had before. A value under one of them is read until the first write.\n *\n * **Gotchas**\n *\n * A new key is a new, empty state. Nothing can tell a renamed state from a new one unless `renamedFrom` says so.\n * Declare each state once: two declarations of one key in one process are a defect at the second one's first use.\n *\n * @stability experimental\n * @category constructors\n * @since 0.1.0\n */\nexport const make = <S extends Schema.Codec<any, any>>(\n  key: string,\n  options: {\n    readonly schema: S\n    readonly defaultValue: () => S[\"Type\"]\n    readonly renamedFrom?: ReadonlyArray<string> | undefined\n  }\n): State<S[\"Type\"]> => fromParts({ key, renamedFrom: [], ...options, annotations: Context.empty() } as never)\n\nconst fromParts = <A>(parts: Omit<State<A>, \"annotate\" | typeof TypeId>): State<A> => ({\n  [TypeId]: { _A: (a: A) => a },\n  ...parts,\n  annotate(key, value) {\n    return fromParts({ ...parts, annotations: Context.add(parts.annotations, key, value) as never })\n  }\n})\n\n/**\n * Creates one state for each argument, and gives the same state back for the same argument.\n *\n * **Example** (One state for each path)\n *\n * ```ts\n * const told = State.family((path: string) =>\n *   State.make(`told/${path}`, { schema: Schema.String, defaultValue: () => \"\" })\n * )\n *\n * const before = State.get(told(\"src/a.ts\"))\n * ```\n *\n * @stability experimental\n * @category constructors\n * @since 0.1.0\n */\nexport const family = <Arg extends string | number, A>(f: (arg: Arg) => State<A>): (arg: Arg) => State<A> => {\n  const states = new Map<Arg, State<A>>()\n  return (arg) => {\n    const found = states.get(arg)\n    if (found !== undefined) return found\n    const state = f(arg)\n    states.set(arg, state)\n    return state\n  }\n}\n\n/**\n * Reads a state. Inside a step it sees what the step has written so far.\n *\n * @stability experimental\n * @category getters\n * @since 0.1.0\n */\nexport const get = <A>(self: State<A>): Effect.Effect<A, never, CurrentProcess> =>\n  CurrentProcess.use((process) => process.read(self))\n\n/**\n * Changes a state with a function that also computes a result, and returns the result.\n *\n * @stability experimental\n * @category mutations\n * @since 0.1.0\n */\nexport const modify: {\n  <A, B>(f: (value: A) => readonly [B, A]): (self: State<A>) => Effect.Effect<B, never, CurrentStep>\n  <A, B>(self: State<A>, f: (value: A) => readonly [B, A]): Effect.Effect<B, never, CurrentStep>\n} = dual(\n  2,\n  <A, B>(self: State<A>, f: (value: A) => readonly [B, A]): Effect.Effect<B, never, CurrentStep> =>\n    CurrentStep.use((step) => step.modify(self, f))\n)\n\n/**\n * Sets a state.\n *\n * @stability experimental\n * @category mutations\n * @since 0.1.0\n */\nexport const set: {\n  <A>(value: A): (self: State<A>) => Effect.Effect<void, never, CurrentStep>\n  <A>(self: State<A>, value: A): Effect.Effect<void, never, CurrentStep>\n} = dual(2, <A>(self: State<A>"
+    },
+    {
+      "say": "The kernel has a `renamedFrom` option: a value saved under an old key is read until the first write. That covers existing data. I'll make the edit now. The `notes` key in `Brief.ts` belongs to a different process, so I'm leaving it alone. The event field `notes:` in `Notes` also stays, since the task says events don't change."
+    },
+    {
+      "tool": "Edit",
+      "input": {
+        "replace_all": false,
+        "file_path": "<ws>/programs/Notes.ts",
+        "old_string": "const notes = State.make(\"notes\", { schema: Schema.Array(Note), defaultValue: () => [] })\nconst noteIds = Sequence.make(\"note-ids\")\n\nconst active = Effect.map(State.get(notes), Array.filter((note) => !note.archived))",
+        "new_string": "const cards = State.make(\"cards\", {\n  schema: Schema.Array(Note),\n  defaultValue: () => [],\n  renamedFrom: [\"notes\"]\n})\nconst noteIds = Sequence.make(\"note-ids\")\n\nconst active = Effect.map(State.get(cards), Array.filter((note) => !note.archived))"
+      }
+    },
+    {
+      "result": "The file <ws>/programs/Notes.ts has been updated successfully.\n\nYou may not have seen this part of the file. Its first lines and the lines around your edit:\n1\timport { Array, Effect, Layer, Schema } from \"effect\"\n2\timport { Program, State } from \"../kalfa/index.ts\"\n3\timport * as Sequence from \"../lib/Sequence.ts\"\n...\n26\t  }\n27\t}).pipe(Undo.undoable)\n28\t\n[your edit]\n34\tconst noteIds = Sequence.make(\"note-ids\")\n35\t\n[your edit]\n37\t\n38\texport const NotesLayer = Notes.toLayer({\n39\t  save: Effect.fnUntraced(function*({ text }) {"
+    },
+    {
+      "tool": "Edit",
+      "input": {
+        "replace_all": false,
+        "file_path": "<ws>/programs/Notes.ts",
+        "old_string": "    yield* State.update(notes, Array.append(note))",
+        "new_string": "    yield* State.update(cards, Array.append(note))"
+      }
+    },
+    {
+      "result": "The file <ws>/programs/Notes.ts has been updated successfully.\n\nYou may not have seen this part of the file. Its first lines and the lines around your edit:\n1\timport { Array, Effect, Layer, Schema } from \"effect\"\n2\timport { Program, State } from \"../kalfa/index.ts\"\n3\timport * as Sequence from \"../lib/Sequence.ts\"\n...\n38\texport const NotesLayer = Notes.toLayer({\n39\t  save: Effect.fnUntraced(function*({ text }) {\n40\t    const note = new Note({ id: yield* Sequence.next(noteIds), text, archived: false })\n[your edit]\n42\t    yield* Notes.emit(\"saved\", { note })\n43\t  }),\n44\t  find: Effect.fnUntraced(function*({ text }) {"
+    },
+    {
+      "tool": "Edit",
+      "input": {
+        "replace_all": false,
+        "file_path": "<ws>/programs/Notes.ts",
+        "old_string": "    yield* State.update(notes, Array.map((note) => (note.id === id ? archived : note)))",
+        "new_string": "    yield* State.update(cards, Array.map((note) => (note.id === id ? archived : note)))"
+      }
+    },
+    {
+      "result": "The file <ws>/programs/Notes.ts has been updated successfully.\n\nYou may not have seen this part of the file. Its first lines and the lines around your edit:\n1\timport { Array, Effect, Layer, Schema } from \"effect\"\n2\timport { Program, State } from \"../kalfa/index.ts\"\n3\timport * as Sequence from \"../lib/Sequence.ts\"\n...\n49\t    const note = (yield* active).find((note) => note.id === id)\n50\t    if (note === undefined) return yield* Notes.emit(\"missing\", { id })\n51\t    const archived = new Note({ ...note, archived: true })\n[your edit]\n53\t    yield* Notes.emit(\"archived\", { note: archived })\n54\t  })\n55\t}).pipe(Layer.provide(Undo.layer()))"
+    },
+    {
+      "say": "Before running the check, I'll confirm no stale `notes` state references remain in `Notes.ts` and look at how `world.ts` stores data, so I can test the migration."
+    },
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "cd <ws> && grep -n \"notes\" programs/Notes.ts; cat world.ts; cat world-api.ts | head -80",
+        "description": "Check remaining references and read world files"
+      }
+    },
+    {
+      "result": "12:/** Keeps short notes. */\n13:export const Notes = Program.make(\"notes\", {\n17:      description: \"Find active notes that hold some text. Empty text finds them all.\"\n23:    found: { text: Schema.String, notes: Schema.Array(Note) },\n32:  renamedFrom: [\"notes\"]\n46:    yield* Notes.emit(\"found\", { text, notes: found })\n// Starts the programs over saved files. You should not need to change this file.\nimport { appendFileSync, existsSync, readFileSync } from \"node:fs\";\nimport { join } from \"node:path\";\n\nimport { Effect, Layer, Stream } from \"effect\";\n\nimport { Journal, Process } from \"./kalfa/index.ts\";\nimport { Brief, BriefLayer } from \"./programs/Brief.ts\";\nimport { Notes, NotesLayer } from \"./programs/Notes.ts\";\nimport { wire } from \"./wiring.ts\";\nimport { type Event, run, type World } from \"./world-api.ts\";\n\nconst event = (said: any): Event => {\n  const { _tag, ...data } = JSON.parse(JSON.stringify(said));\n  return { event: _tag, data };\n};\n\nexport const open = (folder: string): Promise<World> => {\n  const file = (process: string) => join(folder, `${process}.jsonl`);\n  const journal = Layer.succeed(Journal.Journal, {\n    read: (process) =>\n      Effect.sync(() =>\n        existsSync(file(process))\n          ? readFileSync(file(process), \"utf8\")\n              .split(\"\\n\")\n              .filter((line) => line !== \"\")\n          : [],\n      ),\n    append: (process, line) => Effect.sync(() => appendFileSync(file(process), `${line}\\n`)),\n  });\n  return run(\n    Layer.mergeAll(NotesLayer, BriefLayer).pipe(Layer.provideMerge(journal)),\n    Effect.gen(function* () {\n      const notes = yield* Process.make(Notes, { id: \"notes\" });\n      const brief = yield* Process.make(Brief, { id: \"brief\" });\n      const all = { notes, brief } as Record<string, Process.Process<any>>;\n      const heard: Record<string, Array<Event>> = { notes: [], brief: [] };\n      for (const name of [\"notes\", \"brief\"]) {\n        const before = (yield* journalLength(file(name)));\n        yield* all[name]!.events.pipe(\n          Stream.drop(before),\n          Stream.runForEach((said) => Effect.sync(() => heard[name]!.push(event(said)))),\n          Effect.forkScoped,\n        );\n      }\n      yield* wire(notes, brief);\n      return {\n        send: (name, input, payload, id) =>\n          Effect.map(\n            all[name]!.send(input as never, payload as never, { id }) as Effect.Effect<\n              ReadonlyArray<unknown>,\n              unknown\n            >,\n            (said) => said.map(event),\n          ).pipe(Effect.tap(Effect.sleep(\"5 millis\"))),\n        heard: { notes: () => heard[\"notes\"]!, brief: () => heard[\"brief\"]! },\n        settle: Effect.sleep(\"150 millis\"),\n      };\n    }),\n  );\n};\n\n/** How many events the file already holds. */\nconst journalLength = (path: string) =>\n  Effect.sync(() =>\n    existsSync(path)\n      ? readFileSync(path, \"utf8\")\n          .split(\"\\n\")\n          .filter((line) => line !== \"\")\n          .reduce((n, line) => n + JSON.parse(line).events.length, 0)\n      : 0,\n  );\n/** How a script talks to the running programs. The same for every model. */\nimport { Context, Effect, Exit, Layer, Scope } from \"effect\";\n\n/** One event that a process said. */\nexport interface Event {\n  readonly event: string;\n  readonly data: any;\n}\n\n/** One running copy of two connected processes, `notes` and `brief`, over one folder of saved data. */\nexport interface World {\n  /** Sends one input and waits for its step. Gives the events that step said. Rejects when the step fails. */\n  send(\n    process: \"notes\" | \"brief\",\n    input: string,\n    payload: unknown,\n    id?: string,\n  ): Promise<ReadonlyArray<Event>>;\n  /** Every event `process` has said since this copy was opened. */\n  said(process: \"notes\" | \"brief\"): ReadonlyArray<Event>;\n  /** Waits for messages between processes to arrive. */\n  settle(): Promise<void>;\n  /** Stops everything. Open the same folder again to restart. */\n  close(): Promise<void>;\n}\n\nexport type Send = (\n  process: \"notes\" | \"brief\",\n  input: string,\n  payload: any,\n  id: string,\n) => Effect.Effect<ReadonlyArray<Event>, unknown>;\n\n/** `setup` gives the way to send, and `heard`: every event said so far, by process. */\nexport const run = async <R>(\n  layer: Layer.Layer<R, any, never>,\n  setup: Effect.Effect<\n    {\n      readonly send: Send;\n      readonly heard: Record<\"notes\" | \"brief\", () => ReadonlyArray<Event>>;\n      readonly settle: Effect.Effect<void, any, never>;\n    },\n    any,\n    R | Scope.Scope\n  >,\n): Promise<World> => {\n  const scope = Effect.runSync(Scope.make());\n  const close = () => Effect.runPromise(Scope.close(scope, Exit.void)).then(() => undefined);\n  try {\n    const context = await Effect.runPromise(Layer.buildWithScope(layer, scope));\n    const world = await Effect.runPromise(\n      setup.pipe(\n        Effect.provideContext(\n          Context.add(context, Scope.Scope, scope) as Context.Context<R | Scope.Scope>,\n        ),\n      ),\n    );\n    return {\n      send: (process, input, payload, id = crypto.randomUUID()) =>\n        Effect.runPromise(world.send(process, input, payload, id)),\n      said: (process) => world.heard[process](),\n      settle: () => Effect.runPromise(world.settle),\n      close,\n    };\n  } catch (error) {\n    await close();\n    throw error;\n  }\n};"
+    },
+    {
+      "say": "The journal is one JSONL file per process, so a migration test needs old-format data. I'll run `./check` on the new code first."
+    },
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "cd <ws> && ./check 2>&1 | tail -60",
+        "description": "Run the check script"
+      }
+    },
+    {
+      "result": "== types\ntypes ok\n== try.ts\nsave   -> [{\"event\":\"saved\",\"data\":{\"note\":{\"id\":1,\"text\":\"read a.ts again\",\"archived\":false}}}]\nfind   -> [{\"event\":\"found\",\"data\":{\"text\":\"\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"archived\":false}]}}]\nchanged-> [{\"event\":\"matched\",\"data\":{\"path\":\"a.ts\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"archived\":false}]}}]\nbrief has said [{\"event\":\"matched\",\"data\":{\"path\":\"a.ts\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"archived\":false}]}}]\nfind   -> [{\"event\":\"found\",\"data\":{\"text\":\"a.ts\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"archived\":false}]}}]\nexit code 0"
+    },
+    {
+      "say": "The new code type-checks and runs. The `try.ts` run only uses fresh folders, so it doesn't test old data. I'll test the migration in two phases on one folder: first with the old key, then with the new code, and restore everything afterwards."
+    },
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "cd <ws> && mkdir -p .work && cp programs/Notes.ts .work/Notes.new.ts && cp try.ts .work/try.orig.ts && \\\nsed -e 's/const cards = State.make(\"cards\", {/const cards = State.make(\"notes\", {/' -e '/renamedFrom: \\[\"notes\"\\]/d' .work/Notes.new.ts > programs/Notes.ts && \\\necho old > .work/PHASE && cat > try.ts <<'EOF'\nimport { existsSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { open } from \"./world.ts\";\nconst folder = \"<ws>/.work/mig\";\nconst phase = readFileSync(\"<ws>/.work/PHASE\", \"utf8\").trim();\nconst show = (label: string, events: unknown) => console.log(label, JSON.stringify(events));\nconst world = await open(folder);\nif (phase === \"old\") {\n  show(\"old save1\", await world.send(\"notes\", \"save\", { text: \"old one\" }, \"o1\"));\n  show(\"old save2\", await world.send(\"notes\", \"save\", { text: \"old two\" }, \"o2\"));\n  show(\"old archive1\", await world.send(\"notes\", \"archive\", { id: 1 }, \"a1\"));\n  show(\"old find\", await world.send(\"notes\", \"find\", { text: \"\" }, \"f0\"));\n} else {\n  show(\"new find\", await world.send(\"notes\", \"find\", { text: \"\" }, \"f1\"));\n  show(\"new save3\", await world.send(\"notes\", \"save\", { text: \"new three\" }, \"n3\"));\n  show(\"new find2\", await world.send(\"notes\", \"find\", { text: \"\" }, \"f2\"));\n  show(\"undo\", await world.send(\"notes\", \"undo\", {}, \"u1\"));\n  show(\"find after undo\", await world.send(\"notes\", \"find\", { text: \"\" }, \"f3\"));\n  show(\"redo\", await world.send(\"notes\", \"redo\", {}, \"r1\"));\n  show(\"find after redo\", await world.send(\"notes\", \"find\", { text: \"\" }, \"f4\"));\n  show(\"archive2\", await world.send(\"notes\", \"archive\", { id: 2 }, \"a2\"));\n  show(\"find final\", await world.send(\"notes\", \"find\", { text: \"\" }, \"f5\"));\n}\nawait world.close();\nprocess.exit(0);\nEOF\nrm -rf .work/mig && ./check 2>&1 | tail -20; cat .work/mig/notes.jsonl | head -c 600; echo; echo ---",
+        "description": "Seed old-format saved data with the old key"
+      }
+    },
+    {
+      "result": "Error: ENOENT: no such file or directory, open '<ws>/.work/mig/notes.jsonl'\n    at Object.writeFileSync (node:fs:2430:20)\n    at appendFileSync (node:fs:2512:6)\n    at file://<ws>/world.ts:29:50\n    at ~effect/Effect/evaluate (file://<bench>/node_modules/effect/dist/internal/effect.js:816:19)\n    at FiberImpl.runLoop (file://<bench>/node_modules/effect/dist/internal/effect.js:526:99)\n    at FiberImpl.evaluate (file://<bench>/node_modules/effect/dist/internal/effect.js:455:23)\n    at runFiber (file://<bench>/node_modules/effect/dist/internal/effect.js:2707:9)\n    at file://<bench>/node_modules/effect/dist/internal/effect.js:2726:60\n    at file://<bench>/node_modules/effect/dist/internal/effect.js:2761:19\n    at Module.<anonymous> (file://<bench>/node_modules/effect/dist/internal/effect.js:2772:31) {\n  errno: -2,\n  code: 'ENOENT',\n  syscall: 'open',\n  path: '<ws>/.work/mig/notes.jsonl'\n}\n\nNode.js v22.24.0\nexit code 1\ncat: .work/mig/notes.jsonl: No such file or directory\n\n---"
+    },
+    {
+      "say": "The test folder didn't exist yet, so I'll create it in `try.ts` and run again."
+    },
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "cd <ws> && sed -i 's|^import { existsSync, readFileSync, writeFileSync } from \"node:fs\";|import { mkdirSync, readFileSync } from \"node:fs\";|; s|^const folder = |mkdirSync(\"<ws>/.work/mig\", { recursive: true });\\nconst folder = |' try.ts && rm -rf .work/mig && ./check 2>&1 | tail -12; echo ---; cat .work/mig/notes.jsonl | head -c 400; echo",
+        "description": "Run old-key phase to seed saved data"
+      }
+    },
+    {
+      "result": "== types\ntypes ok\n== try.ts\nold save1 [{\"event\":\"saved\",\"data\":{\"note\":{\"id\":1,\"text\":\"old one\",\"archived\":false}}}]\nold save2 [{\"event\":\"saved\",\"data\":{\"note\":{\"id\":2,\"text\":\"old two\",\"archived\":false}}}]\nold archive1 [{\"event\":\"archived\",\"data\":{\"note\":{\"id\":1,\"text\":\"old one\",\"archived\":true}}}]\nold find [{\"event\":\"found\",\"data\":{\"text\":\"\",\"notes\":[{\"id\":2,\"text\":\"old two\",\"archived\":false}]}}]\nexit code 0\n---\n{\"id\":\"o1\",\"changes\":[{\"state\":\"note-ids/next\",\"after\":2},{\"state\":\"notes\",\"after\":[{\"id\":1,\"text\":\"old one\",\"archived\":false}]},{\"state\":\"@kalfa/undo/stacks\",\"after\":{\"done\":[[{\"state\":\"notes\",\"after\":[{\"id\":1,\"text\":\"old one\",\"archived\":false}]}]],\"undone\":[]}}],\"events\":[{\"tag\":\"saved\",\"event\":{\"note\":{\"id\":1,\"text\":\"old one\",\"archived\":false}}}]}\n{\"id\":\"o2\",\"changes\":[{\"state\":\"note-ids/next\","
+    },
+    {
+      "say": "Old-format data is saved under `notes`. Now I'll restore the new `Notes.ts` and run the new-code phase on the same folder."
+    },
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "cd <ws> && cp .work/Notes.new.ts programs/Notes.ts && grep -n 'State.make(\"cards\"\\|renamedFrom' programs/Notes.ts && echo new > .work/PHASE && ./check 2>&1 | tail -14",
+        "description": "Restore new Notes and run new-code phase on old data"
+      }
+    },
+    {
+      "result": "29:const cards = State.make(\"cards\", {\n32:  renamedFrom: [\"notes\"]\n== types\ntypes ok\n== try.ts\nnew find [{\"event\":\"found\",\"data\":{\"text\":\"\",\"notes\":[{\"id\":2,\"text\":\"old two\",\"archived\":false}]}}]\nnew save3 [{\"event\":\"saved\",\"data\":{\"note\":{\"id\":3,\"text\":\"new three\",\"archived\":false}}}]\nnew find2 [{\"event\":\"found\",\"data\":{\"text\":\"\",\"notes\":[{\"id\":2,\"text\":\"old two\",\"archived\":false},{\"id\":3,\"text\":\"new three\",\"archived\":false}]}}]\nundo [{\"event\":\"undone\",\"data\":{\"states\":[\"cards\"]}}]\nfind after undo [{\"event\":\"found\",\"data\":{\"text\":\"\",\"notes\":[{\"id\":2,\"text\":\"old two\",\"archived\":false}]}}]\nredo [{\"event\":\"redone\",\"data\":{\"states\":[\"cards\"]}}]\nfind after redo [{\"event\":\"found\",\"data\":{\"text\":\"\",\"notes\":[{\"id\":2,\"text\":\"old two\",\"archived\":false},{\"id\":3,\"text\":\"new three\",\"archived\":false}]}}]\narchive2 [{\"event\":\"archived\",\"data\":{\"note\":{\"id\":2,\"text\":\"old two\",\"archived\":true}}}]\nfind final [{\"event\":\"found\",\"data\":{\"text\":\"\",\"notes\":[{\"id\":3,\"text\":\"new three\",\"archived\":false}]}}]\nexit code 0"
+    },
+    {
+      "say": "Migration works: old notes are still there, archived stays archived, ids continue from 3, and undo and redo work. One edge is still open: undo history saved before the rename points at the old `notes` key, and reads prefer `cards` once it has been written. I'll test whether undoing back past the rename has any visible effect."
+    },
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "cd <ws> && cat > try.ts <<'EOF'\nimport { mkdirSync } from \"node:fs\";\nimport { open } from \"./world.ts\";\nmkdirSync(\"<ws>/.work/mig\", { recursive: true });\nconst folder = \"<ws>/.work/mig\";\nconst show = (label: string, events: unknown) => console.log(label, JSON.stringify(events));\nconst world = await open(folder);\nshow(\"find before\", await world.send(\"notes\", \"find\", { text: \"\" }, \"p0\"));\nfor (let i = 1; i <= 4; i++) {\n  show(`undo ${i}`, await world.send(\"notes\", \"undo\", {}, `ux${i}`));\n  show(`find ${i}`, await world.send(\"notes\", \"find\", { text: \"\" }, `px${i}`));\n}\nawait world.close();\nprocess.exit(0);\nEOF\necho new > .work/PHASE && ./check 2>&1 | tail -14",
+        "description": "Test undo past the rename point"
+      }
+    },
+    {
+      "result": "== types\ntypes ok\n== try.ts\nfind before [{\"event\":\"found\",\"data\":{\"text\":\"\",\"notes\":[{\"id\":3,\"text\":\"new three\",\"archived\":false}]}}]\nundo 1 [{\"event\":\"undone\",\"data\":{\"states\":[\"cards\"]}}]\nfind 1 [{\"event\":\"found\",\"data\":{\"text\":\"\",\"notes\":[{\"id\":2,\"text\":\"old two\",\"archived\":false},{\"id\":3,\"text\":\"new three\",\"archived\":false}]}}]\nundo 2 [{\"event\":\"undone\",\"data\":{\"states\":[\"cards\"]}}]\nfind 2 [{\"event\":\"found\",\"data\":{\"text\":\"\",\"notes\":[{\"id\":2,\"text\":\"old two\",\"archived\":false}]}}]\nundo 3 [{\"event\":\"undone\",\"data\":{\"states\":[\"notes\"]}}]\nfind 3 [{\"event\":\"found\",\"data\":{\"text\":\"\",\"notes\":[{\"id\":1,\"text\":\"old one\",\"archived\":false},{\"id\":2,\"text\":\"old two\",\"archived\":false}]}}]\nundo 4 [{\"event\":\"undone\",\"data\":{\"states\":[\"notes\"]}}]\nfind 4 [{\"event\":\"found\",\"data\":{\"text\":\"\",\"notes\":[{\"id\":1,\"text\":\"old one\",\"archived\":false}]}}]\nexit code 0"
+    },
+    {
+      "say": "Undo past the rename works too. Undo removes the `cards` value when it had no earlier value, so reads fall back to the old `notes` data, and the undo reports `notes` for those steps. Now I'll restore the original `try.ts`, run the final check, remove my scratch files, and write the answer."
+    },
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "cd <ws> && cp .work/try.orig.ts try.ts && cmp .work/Notes.new.ts programs/Notes.ts && echo \"Notes ok\" && ./check 2>&1 | tail -8 && rm -rf .work && cat > ANSWER.md <<'EOF'\nChanged programs/Notes.ts: the saved state is now `cards` (was `notes`). Its declaration uses `renamedFrom: [\"notes\"]`,\nso old saved notes are read until the first write. The program name, the inputs, the events and the note-ids sequence are unchanged.\n\nBelieved right: yes. Tested with old-format data saved under `notes`: old notes appear in order, archived ones stay archived,\nnew ids continue after the old ones, and undo/redo work across the rename, including undo of steps made before it.\n\nUnclear in the README: `renamedFrom` is only mentioned in the State doc comment, not in the README's \"What an author has to know\"\nor in a migration section. The README also does not say what happens to undo history from before a rename. It works here,\nbut nothing says so.\nEOF\ncat ANSWER.md",
+        "description": "Restore try.ts, run final check, clean up and write answer"
+      }
+    },
+    {
+      "result": "Notes ok\ntypes ok\n== try.ts\nsave   -> [{\"event\":\"saved\",\"data\":{\"note\":{\"id\":1,\"text\":\"read a.ts again\",\"archived\":false}}}]\nfind   -> [{\"event\":\"found\",\"data\":{\"text\":\"\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"archived\":false}]}}]\nchanged-> [{\"event\":\"matched\",\"data\":{\"path\":\"a.ts\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"archived\":false}]}}]\nbrief has said [{\"event\":\"matched\",\"data\":{\"path\":\"a.ts\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"archived\":false}]}}]\nfind   -> [{\"event\":\"found\",\"data\":{\"text\":\"a.ts\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"archived\":false}]}}]\nexit code 0\nChanged programs/Notes.ts: the saved state is now `cards` (was `notes`). Its declaration uses `renamedFrom: [\"notes\"]`,\nso old saved notes are read until the first write. The program name, the inputs, the events and the note-ids sequence are unchanged.\n\nBelieved right: yes. Tested with old-format data saved under `notes`: old notes appear in order, archived ones stay archived,\nnew ids continue after the old ones, and undo/redo work across the rename, including undo of steps made before it.\n\nUnclear in the README: `renamedFrom` is only mentioned in the State doc comment, not in the README's \"What an author has to know\"\nor in a migration section. The README also does not say what happens to undo history from before a rename. It works here,\nbut nothing says so."
+    },
+    {
+      "tool": "mcp__claude-code-remote__send_message",
+      "input": {
+        "session_id": "@parent",
+        "message": "done"
+      }
+    },
+    {
+      "result": "{\"status\":\"delivered\"}"
+    },
+    {
+      "tool": "SubagentHandback",
+      "input": {
+        "message": "done"
+      }
+    },
+    {
+      "result": "{\"success\":true,\"message\":\"Report delivered to your caller.\"}"
+    }
+  ]
+}

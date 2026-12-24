@@ -1,0 +1,61 @@
+{
+  "model": "service",
+  "task": "rename-state",
+  "types": true,
+  "typeErrors": "",
+  "passes": false,
+  "changedOutside": [],
+  "checks": [
+    {
+      "check": "today: save, find, archive, missing, restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "old data: kept, usable, survives a restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    { "check": "today: found reaches brief", "ok": true, "kind": "", "message": "", "noise": "" },
+    {
+      "check": "undo: takes back a save, redo puts it back",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    { "check": "state: the new name is there", "ok": true, "kind": "", "message": "", "noise": "" },
+    {
+      "check": "state: archived old notes stay archived",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "state: a second restart changes nothing",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "state: undo and redo of new steps on old data",
+      "ok": false,
+      "kind": "wrong",
+      "message": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ []\n- [\n-   'old one about a.ts',\n-   'old three about a.ts',\n-   'old four',\n-   'n1'\n- ]",
+      "noise": ""
+    },
+    {
+      "check": "extra: undo of a step from before the change",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    }
+  ]
+}

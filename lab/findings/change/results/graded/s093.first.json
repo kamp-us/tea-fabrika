@@ -1,0 +1,87 @@
+{
+  "model": "tx",
+  "task": "states",
+  "types": false,
+  "typeErrors": "programs/Notes.ts(14,28): error TS2339: Property 'transform' does not exist on type 'typeof import(\"/tmp/changelab/node_modules/effect/dist/Schema\")'.\nprograms/Notes.ts(15,12): error TS7006: Parameter 'note' implicitly has an 'any' type.\nprograms/Notes.ts(19,12): error TS7006: Parameter 'note' implicitly has an 'any' type.\nprograms/Notes.ts(29,43): error TS2322: Type '$Array<any>' is not assignable to type 'Codec<readonly any[], readonly any[], never, never>'.\n  Types of property '\"DecodingServices\"' are incompatible.\n    Type 'any' is not assignable to type 'never'.\n",
+  "passes": false,
+  "changedOutside": [],
+  "checks": [
+    {
+      "check": "today: save, find, archive, missing, restart",
+      "ok": false,
+      "kind": "error",
+      "message": "no answer: 1",
+      "noise": "file:///tmp/changelab/grade-V7hQOk/programs/Notes.ts:14\nexport const Note = Schema.transform(Schema.Union([Current, Earlier]), Current, {\n                           ^\n\nTypeError: Schema.transform is not a function\n    at file:///tmp/changelab/grade-V7hQOk/programs/Notes.ts:14:28\n    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)\n    at async file:///home/user/tea-fabrika/lab/findings/change/hidden/accept.ts:19:19\n\nNode.js v22.24.0"
+    },
+    {
+      "check": "old data: kept, usable, survives a restart",
+      "ok": false,
+      "kind": "error",
+      "message": "no answer: 1",
+      "noise": "file:///tmp/changelab/grade-V7hQOk/programs/Notes.ts:14\nexport const Note = Schema.transform(Schema.Union([Current, Earlier]), Current, {\n                           ^\n\nTypeError: Schema.transform is not a function\n    at file:///tmp/changelab/grade-V7hQOk/programs/Notes.ts:14:28\n    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)\n    at async file:///home/user/tea-fabrika/lab/findings/change/hidden/accept.ts:19:19\n\nNode.js v22.24.0"
+    },
+    {
+      "check": "today: found reaches brief",
+      "ok": false,
+      "kind": "error",
+      "message": "no answer: 1",
+      "noise": "file:///tmp/changelab/grade-V7hQOk/programs/Notes.ts:14\nexport const Note = Schema.transform(Schema.Union([Current, Earlier]), Current, {\n                           ^\n\nTypeError: Schema.transform is not a function\n    at file:///tmp/changelab/grade-V7hQOk/programs/Notes.ts:14:28\n    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)\n    at async file:///home/user/tea-fabrika/lab/findings/change/hidden/accept.ts:19:19\n\nNode.js v22.24.0"
+    },
+    {
+      "check": "undo: takes back a save, redo puts it back",
+      "ok": false,
+      "kind": "error",
+      "message": "no answer: 1",
+      "noise": "file:///tmp/changelab/grade-V7hQOk/programs/Notes.ts:14\nexport const Note = Schema.transform(Schema.Union([Current, Earlier]), Current, {\n                           ^\n\nTypeError: Schema.transform is not a function\n    at file:///tmp/changelab/grade-V7hQOk/programs/Notes.ts:14:28\n    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)\n    at async file:///home/user/tea-fabrika/lab/findings/change/hidden/accept.ts:19:19\n\nNode.js v22.24.0"
+    },
+    {
+      "check": "states: finish, find, archive, missing, restart",
+      "ok": false,
+      "kind": "error",
+      "message": "no answer: 1",
+      "noise": "file:///tmp/changelab/grade-V7hQOk/programs/Notes.ts:14\nexport const Note = Schema.transform(Schema.Union([Current, Earlier]), Current, {\n                           ^\n\nTypeError: Schema.transform is not a function\n    at file:///tmp/changelab/grade-V7hQOk/programs/Notes.ts:14:28\n    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)\n    at async file:///home/user/tea-fabrika/lab/findings/change/hidden/accept.ts:19:19\n\nNode.js v22.24.0"
+    },
+    {
+      "check": "states: old notes",
+      "ok": false,
+      "kind": "error",
+      "message": "no answer: 1",
+      "noise": "file:///tmp/changelab/grade-V7hQOk/programs/Notes.ts:14\nexport const Note = Schema.transform(Schema.Union([Current, Earlier]), Current, {\n                           ^\n\nTypeError: Schema.transform is not a function\n    at file:///tmp/changelab/grade-V7hQOk/programs/Notes.ts:14:28\n    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)\n    at async file:///home/user/tea-fabrika/lab/findings/change/hidden/accept.ts:19:19\n\nNode.js v22.24.0"
+    },
+    {
+      "check": "states: undo and redo of finish",
+      "ok": false,
+      "kind": "error",
+      "message": "no answer: 1",
+      "noise": "file:///tmp/changelab/grade-V7hQOk/programs/Notes.ts:14\nexport const Note = Schema.transform(Schema.Union([Current, Earlier]), Current, {\n                           ^\n\nTypeError: Schema.transform is not a function\n    at file:///tmp/changelab/grade-V7hQOk/programs/Notes.ts:14:28\n    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)\n    at async file:///home/user/tea-fabrika/lab/findings/change/hidden/accept.ts:19:19\n\nNode.js v22.24.0"
+    },
+    {
+      "check": "states: undo and redo of a new step on old data",
+      "ok": false,
+      "kind": "error",
+      "message": "no answer: 1",
+      "noise": "file:///tmp/changelab/grade-V7hQOk/programs/Notes.ts:14\nexport const Note = Schema.transform(Schema.Union([Current, Earlier]), Current, {\n                           ^\n\nTypeError: Schema.transform is not a function\n    at file:///tmp/changelab/grade-V7hQOk/programs/Notes.ts:14:28\n    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)\n    at async file:///home/user/tea-fabrika/lab/findings/change/hidden/accept.ts:19:19\n\nNode.js v22.24.0"
+    },
+    {
+      "check": "states: brief still hears found, done notes too",
+      "ok": false,
+      "kind": "error",
+      "message": "no answer: 1",
+      "noise": "file:///tmp/changelab/grade-V7hQOk/programs/Notes.ts:14\nexport const Note = Schema.transform(Schema.Union([Current, Earlier]), Current, {\n                           ^\n\nTypeError: Schema.transform is not a function\n    at file:///tmp/changelab/grade-V7hQOk/programs/Notes.ts:14:28\n    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)\n    at async file:///home/user/tea-fabrika/lab/findings/change/hidden/accept.ts:19:19\n\nNode.js v22.24.0"
+    },
+    {
+      "check": "states: brief on its own old data",
+      "ok": false,
+      "kind": "error",
+      "message": "no answer: 1",
+      "noise": "file:///tmp/changelab/grade-V7hQOk/programs/Notes.ts:14\nexport const Note = Schema.transform(Schema.Union([Current, Earlier]), Current, {\n                           ^\n\nTypeError: Schema.transform is not a function\n    at file:///tmp/changelab/grade-V7hQOk/programs/Notes.ts:14:28\n    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)\n    at async file:///home/user/tea-fabrika/lab/findings/change/hidden/accept.ts:19:19\n\nNode.js v22.24.0"
+    },
+    {
+      "check": "extra: undo of a step from before the change",
+      "ok": false,
+      "kind": "error",
+      "message": "no answer: 1",
+      "noise": "file:///tmp/changelab/grade-V7hQOk/programs/Notes.ts:14\nexport const Note = Schema.transform(Schema.Union([Current, Earlier]), Current, {\n                           ^\n\nTypeError: Schema.transform is not a function\n    at file:///tmp/changelab/grade-V7hQOk/programs/Notes.ts:14:28\n    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)\n    at async file:///home/user/tea-fabrika/lab/findings/change/hidden/accept.ts:19:19\n\nNode.js v22.24.0"
+    }
+  ]
+}

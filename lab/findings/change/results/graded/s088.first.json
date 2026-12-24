@@ -1,0 +1,67 @@
+{
+  "model": "tx",
+  "task": "rename-state",
+  "types": true,
+  "typeErrors": "",
+  "passes": false,
+  "changedOutside": [],
+  "checks": [
+    {
+      "check": "today: save, find, archive, missing, restart",
+      "ok": false,
+      "kind": "error",
+      "message": "Two cells with different schemas are both named \"notes/undo/past\"",
+      "noise": ""
+    },
+    {
+      "check": "old data: kept, usable, survives a restart",
+      "ok": false,
+      "kind": "error",
+      "message": "Two cells with different schemas are both named \"notes/undo/past\"",
+      "noise": ""
+    },
+    {
+      "check": "today: found reaches brief",
+      "ok": false,
+      "kind": "error",
+      "message": "Two cells with different schemas are both named \"notes/undo/past\"",
+      "noise": ""
+    },
+    {
+      "check": "undo: takes back a save, redo puts it back",
+      "ok": false,
+      "kind": "error",
+      "message": "Two cells with different schemas are both named \"notes/undo/past\"",
+      "noise": ""
+    },
+    { "check": "state: the new name is there", "ok": true, "kind": "", "message": "", "noise": "" },
+    {
+      "check": "state: archived old notes stay archived",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "state: a second restart changes nothing",
+      "ok": false,
+      "kind": "error",
+      "message": "Two cells with different schemas are both named \"notes/undo/past\"",
+      "noise": ""
+    },
+    {
+      "check": "state: undo and redo of new steps on old data",
+      "ok": false,
+      "kind": "error",
+      "message": "Two cells with different schemas are both named \"notes/undo/past\"",
+      "noise": ""
+    },
+    {
+      "check": "extra: undo of a step from before the change",
+      "ok": false,
+      "kind": "error",
+      "message": "Two cells with different schemas are both named \"notes/undo/past\"",
+      "noise": ""
+    }
+  ]
+}

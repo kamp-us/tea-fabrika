@@ -1,0 +1,61 @@
+{
+  "model": "cluster",
+  "task": "rename-state",
+  "types": false,
+  "typeErrors": "programs/notes.ts(49,29): error TS2322: Type '{ readonly name: string; }[][]' is not assignable to type 'readonly (readonly { readonly name: string; readonly before: string | undefined; readonly after: string | undefined; }[])[]'.\n  Type '{ readonly name: string; }[]' is not assignable to type 'readonly { readonly name: string; readonly before: string | undefined; readonly after: string | undefined; }[]'.\n    Type '{ readonly name: string; }' is missing the following properties from type '{ readonly name: string; readonly before: string | undefined; readonly after: string | undefined; }': before, after\nprograms/notes.ts(49,61): error TS2322: Type '{ readonly name: string; }[][]' is not assignable to type 'readonly (readonly { readonly name: string; readonly before: string | undefined; readonly after: string | undefined; }[])[]'.\n  Type '{ readonly name: string; }[]' is not assignable to type 'readonly { readonly name: string; readonly before: string | undefined; readonly after: string | undefined; }[]'.\n    Type '{ readonly name: string; }' is missing the following properties from type '{ readonly name: string; readonly before: string | undefined; readonly after: string | undefined; }': before, after\n",
+  "passes": true,
+  "changedOutside": [],
+  "checks": [
+    {
+      "check": "today: save, find, archive, missing, restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "old data: kept, usable, survives a restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    { "check": "today: found reaches brief", "ok": true, "kind": "", "message": "", "noise": "" },
+    {
+      "check": "undo: takes back a save, redo puts it back",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    { "check": "state: the new name is there", "ok": true, "kind": "", "message": "", "noise": "" },
+    {
+      "check": "state: archived old notes stay archived",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "state: a second restart changes nothing",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "state: undo and redo of new steps on old data",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "extra: undo of a step from before the change",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    }
+  ]
+}
