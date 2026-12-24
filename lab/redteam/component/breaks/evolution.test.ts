@@ -29,13 +29,13 @@ it.effect("BREAKS E1: the save landed and its answer was lost. The program gains
   }))
 }))
 
-it.effect("BREAKS E2: an event got another name. A repeated message gives back the old event as if it were typed", () => Effect.gen(function*() {
+it.effect("BREAKS E2: an event got another name. A repeated message is told Refused although its step is saved, and `events()` ends at the first old record", () => Effect.gen(function*() {
   const store: Journal.MemoryStore = new Map()
   yield* lie(store)
   const V2 = make(Old, UiSchema.TaggedEnum({ kept: text }), (m) => ({ _tag: "kept", text: m.text }))
   yield* life(store, Effect.gen(function*() {
     const p = yield* Process.make(V2, { id: "n" })
-    expect(yield* p.send({ _tag: "save", text: "one" }, { id: "m1" })).toEqual([{ _tag: "saved", text: "one" }])
+    expect(yield* Effect.flip(p.send({ _tag: "save", text: "one" }, { id: "m1" }))).toMatchObject({ _tag: "Refused", message: expect.stringContaining("is saved, and what it said does not fit") })
     // And `events()`, which a screen would read, ends at the first old record.
     expect((yield* Effect.flip(Stream.runHead(p.events()) as Effect.Effect<any, any>))._tag).toBe("Unreadable")
   }))

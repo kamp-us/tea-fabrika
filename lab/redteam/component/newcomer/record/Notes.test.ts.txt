@@ -1,0 +1,182 @@
+import { Effect, Schema, type Scope, Stream } from "effect";
+import { describe, expect, it } from "vitest";
+import * as Sequence from "../lib/Sequence.ts";
+import * as Undo from "../lib/Undo.ts";
+import { Process, Program } from "../program/index.ts";
+import { State, Store } from "../state/index.ts";
+import { Notes, notes, NotesImpl } from "./Notes.ts";
+
+/** The program as it was before tags and archive numbers. Never change it: it writes the files people have. */
+const old = (() => {
+  class Note extends Schema.Class<Note>("Note")({
+    id: Schema.Int,
+    text: Schema.NonEmptyString,
+    archived: Schema.Boolean,
+  }) {}
+
+  class Saved extends Schema.TaggedClass<Saved>()("saved", { note: Note }) {}
+  class Found extends Schema.TaggedClass<Found>()("found", { text: Schema.String, notes: Schema.Array(Note) }) {}
+  class Archived extends Schema.TaggedClass<Archived>()("archived", { note: Note }) {}
+  class Missing extends Schema.TaggedClass<Missing>()("missing", { id: Schema.Int }) {}
+
+  const Notes = Program.make("notes", {
+    inputs: {
+      save: { text: Schema.NonEmptyString },
+      find: { text: Schema.String },
+      archive: { id: Schema.Int },
+    },
+    events: [Saved, Found, Archived, Missing],
+  }).pipe(Program.include(Undo.Protocol));
+
+  const notes = State.family("notes", { key: Schema.Int, schema: Note });
+  const ids = Sequence.make("note-ids");
+  const undo = Undo.make("notes");
+
+  const active = Effect.map(State.entries(notes), (all) => all.map(([, note]) => note).filter((note) => !note.archived));
+
+  const NotesImpl = Program.implement(Notes, {
+    uses: [notes, ids, undo],
+    handlers: {
+      save: Effect.fnUntraced(function* ({ text }) {
+        const note = new Note({ id: yield* Sequence.next(ids), text, archived: false });
+        yield* State.set(notes(note.id), note);
+        return new Saved({ note });
+      }),
+      find: Effect.fnUntraced(function* ({ text }) {
+        const held = (yield* active).filter((note) => note.text.toLowerCase().includes(text.toLowerCase()));
+        return new Found({ text, notes: held });
+      }),
+      archive: Effect.fnUntraced(function* ({ id }) {
+        const note = yield* State.get(notes(id));
+        if (note === undefined || note.archived) return new Missing({ id });
+        const archived = new Note({ ...note, archived: true });
+        yield* State.set(notes(id), archived);
+        return new Archived({ note: archived });
+      }),
+      ...undo.handlers,
+    },
+  });
+  return { NotesImpl };
+})();
+
+/** Each call is one life of the process. The disk is what stays between them. */
+const run = <A, E>(disk: Store.Disk, body: Effect.Effect<A, E, Store.Store | Scope.Scope>) =>
+  Effect.runPromise(Effect.scoped(body).pipe(Effect.provideService(Store.Store, Store.makeMemory(disk))));
+const open = (snapshotEvery = 1000) => Process.make(NotesImpl, { id: "n", snapshotEvery });
+const openOld = (snapshotEvery = 1000) => Process.make(old.NotesImpl, { id: "n", snapshotEvery });
+/** What a sender or a page sees: plain JSON. */
+const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
+
+describe("tags", () => {
+  it("keeps a tag, and finds by it", () =>
+    run(new Store.Disk(), Effect.gen(function* () {
+      const p = yield* open();
+      expect(plain(yield* p.send("save", { text: "Buy tea", tag: "shop" }))).toEqual([
+        { _tag: "saved", note: { id: 1, text: "Buy tea", archived: false, tag: "shop" } },
+      ]);
+      yield* p.send("save", { text: "Buy time", tag: "work" });
+      yield* p.send("save", { text: "Buy nothing" });
+      yield* p.send("save", { text: "Sell tea", tag: "shop" });
+      const ids = (input: { text: string; tag?: string }) =>
+        Effect.map(p.send("find", input), ([said]) => (said?._tag === "found" ? said.notes.map((note) => note.id) : said));
+      expect(yield* ids({ text: "buy", tag: "shop" })).toEqual([1]);
+      expect(yield* ids({ text: "", tag: "shop" })).toEqual([1, 4]);
+      expect(yield* ids({ text: "", tag: "none" })).toEqual([]);
+      expect(yield* ids({ text: "buy" })).toEqual([1, 2, 3]);
+    })));
+
+  it("says to an older sender exactly what it said before", async () => {
+    const talk = (p: { readonly send: Process.Process<typeof Notes>["send"] }) =>
+      Effect.gen(function* () {
+        return plain([yield* p.send("save", { text: "Tea" }), yield* p.send("find", { text: "t" }), yield* p.send("archive", { id: 9 })]);
+      });
+    const now = await run(new Store.Disk(), Effect.flatMap(open(), talk));
+    const before = await run(new Store.Disk(), Effect.flatMap(openOld(), (p) => talk(p as never)));
+    expect(now).toEqual(before);
+  });
+});
+
+describe("archive numbers", () => {
+  const numberOf = (said: ReadonlyArray<any>) => said[0].note?.archiveNumber;
+
+  it("counts 1, 2, 3, keeps the tag, and uses none up for a missing note", () =>
+    run(new Store.Disk(), Effect.gen(function* () {
+      const p = yield* open();
+      for (const text of ["a", "b", "c"]) yield* p.send("save", { text, tag: "t" });
+      expect(plain(yield* p.send("archive", { id: 2 }))).toEqual([
+        { _tag: "archived", note: { id: 2, text: "b", archived: true, tag: "t", archiveNumber: 1 } },
+      ]);
+      expect(yield* p.send("archive", { id: 2 })).toMatchObject([{ _tag: "missing" }]);
+      expect(yield* p.send("archive", { id: 9 })).toMatchObject([{ _tag: "missing" }]);
+      expect(numberOf(yield* p.send("archive", { id: 1 }))).toBe(2);
+      expect(numberOf(yield* p.send("archive", { id: 3 }))).toBe(3);
+    })));
+
+  it("never gives a number twice, after an undo or a restart, and a redo brings the note's own back", async () => {
+    const disk = new Store.Disk();
+    await run(disk, Effect.gen(function* () {
+      const p = yield* open();
+      yield* p.send("save", { text: "a" });
+      yield* p.send("save", { text: "b" });
+      expect(numberOf(yield* p.send("archive", { id: 1 }))).toBe(1);
+      yield* p.send("undo", {});
+      expect(plain(yield* p.query(State.get(notes(1))))).toEqual({ id: 1, text: "a", archived: false });
+      yield* p.send("redo", {});
+      expect(yield* p.query(State.get(notes(1)))).toMatchObject({ archived: true, archiveNumber: 1 });
+      yield* p.send("undo", {});
+    }));
+    await run(disk, Effect.gen(function* () {
+      const p = yield* open();
+      expect(numberOf(yield* p.send("archive", { id: 2 }))).toBe(2);
+      expect(numberOf(yield* p.send("archive", { id: 1 }))).toBe(3);
+    }));
+  });
+});
+
+// With a snapshot after each step the values come from the snapshot, and with none from the records.
+describe.each([1000, 1])("a file of the old version, snapshot every %i", (every) => {
+  const oldDisk = async () => {
+    const disk = new Store.Disk();
+    await run(disk, Effect.gen(function* () {
+      const p = yield* openOld(every);
+      yield* p.send("save", { text: "Old one" }, { id: "m1" });
+      yield* p.send("save", { text: "Old two" });
+      yield* p.send("save", { text: "Old three" });
+      yield* p.send("archive", { id: 2 });
+    }));
+    expect(disk.snapshots.size).toBe(every === 1 ? 1 : 0);
+    return disk;
+  };
+
+  it("opens with its notes and goes on, over a restart too", async () => {
+    const disk = await oldDisk();
+    await run(disk, Effect.gen(function* () {
+      const p = yield* open(every);
+      expect(plain(yield* p.query(State.entries(notes)))).toEqual([
+        [1, { id: 1, text: "Old one", archived: false }],
+        [2, { id: 2, text: "Old two", archived: true }],
+        [3, { id: 3, text: "Old three", archived: false }],
+      ]);
+      expect(plain(yield* p.send("find", { text: "old" }))).toMatchObject([{ notes: [{ id: 1 }, { id: 3 }] }]);
+      expect(yield* p.send("find", { text: "old", tag: "x" })).toMatchObject([{ notes: [] }]);
+      expect(yield* p.send("save", { text: "New", tag: "x" })).toMatchObject([{ note: { id: 4, tag: "x" } }]);
+      expect(yield* p.send("archive", { id: 1 })).toMatchObject([{ _tag: "archived", note: { id: 1, archiveNumber: 1 } }]);
+    }));
+    await run(disk, Effect.gen(function* () {
+      const p = yield* open(every);
+      expect(yield* p.send("archive", { id: 3 })).toMatchObject([{ note: { archiveNumber: 2 } }]);
+      expect(yield* p.send("find", { text: "", tag: "x" })).toMatchObject([{ notes: [{ id: 4 }] }]);
+    }));
+  });
+
+  it("can still read old events, answer a repeated old message, and undo an old archive", async () => {
+    await run(await oldDisk(), Effect.gen(function* () {
+      const p = yield* open(every);
+      const events = yield* Stream.runCollect(p.events());
+      expect(events.map(({ event }) => event._tag)).toEqual(["saved", "saved", "saved", "archived"]);
+      expect(yield* p.send("save", { text: "Old one" }, { id: "m1" })).toMatchObject([{ _tag: "saved", note: { id: 1 } }]);
+      expect(yield* p.send("undo", {})).toMatchObject([{ _tag: "undone", input: "archive" }]);
+      expect(yield* p.send("archive", { id: 2 })).toMatchObject([{ note: { id: 2, archiveNumber: 1 } }]);
+    }));
+  });
+});
