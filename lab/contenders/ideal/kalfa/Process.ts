@@ -138,6 +138,20 @@ export const make = Effect.fnUntraced(function* <const Ins extends Program.Input
       Effect.tap(() => Effect.sync(() => apply(into, line))),
     );
 
+  /** One name, one declaration. A second, different declaration of a name is a mistake and stops the step. */
+  const declare = (state: AnyState): Effect.Effect<never> | undefined => {
+    const first = declared.get(state.name);
+    if (first === undefined) return void declared.set(state.name, state);
+    if (first === state) return undefined;
+    return Effect.die(
+      new StateError({
+        state: state.name,
+        reason: "declared-twice",
+        message: `two states are named "${state.name}". Declare a state once and share it, give each instance its own name, or use State.family for one state per key.`,
+      }),
+    );
+  };
+
   const readsOf = (mem: Memory, draft: Map<string, Draft>): Reads["Service"] => {
     const decode = (state: AnyState, encoded: Schema.Json) =>
       Schema.decodeUnknownEffect(json(state.schema))(encoded).pipe(
@@ -155,16 +169,8 @@ export const make = Effect.fnUntraced(function* <const Ins extends Program.Input
       history: Effect.sync(() => mem.history),
       get: (state) =>
         Effect.suspend(() => {
-          const first = declared.get(state.name);
-          if (first === undefined) declared.set(state.name, state);
-          else if (first !== state)
-            return Effect.die(
-              new StateError({
-                state: state.name,
-                reason: "declared-twice",
-                message: `two states are named "${state.name}". Declare a state once and share it, give each instance its own name, or use State.family for one state per key.`,
-              }),
-            );
+          const twice = declare(state);
+          if (twice !== undefined) return twice;
           const drafted = draft.get(state.name);
           if (drafted !== undefined && "state" in drafted) return Effect.succeed(drafted.value);
           if (drafted !== undefined)
@@ -178,7 +184,7 @@ export const make = Effect.fnUntraced(function* <const Ins extends Program.Input
   };
 
   const writesOf = (mem: Memory, draft: Map<string, Draft>, message: string | undefined): Writes["Service"] => ({
-    set: (state, value) => Effect.sync(() => void draft.set(state.name, { state, value })),
+    set: (state, value) => Effect.suspend(() => declare(state) ?? Effect.sync(() => void draft.set(state.name, { state, value }))),
     restore: (state, encoded) => Effect.sync(() => void draft.set(state, { json: encoded })),
     once: (key, schema, effect) =>
       Effect.suspend(() => {
@@ -270,8 +276,9 @@ export const make = Effect.fnUntraced(function* <const Ins extends Program.Input
       );
       const base = { seq: mem.lines + 1, version: program.version, input: name, payload: encoded as Schema.Json, ...meta };
       if (exit._tag === "Failure") {
-        // A message from a connection that fails is recorded as handled, so the connection moves on.
-        if (meta.from !== undefined && memory !== undefined && !Cause.hasInterruptsOnly(exit.cause))
+        // A message from a connection that the handler refuses is recorded as handled, so the connection moves on.
+        // A defect or an interrupt is not: the message stays with the sender and is delivered again.
+        if (meta.from !== undefined && memory !== undefined && Cause.hasFails(exit.cause) && !Cause.hasDies(exit.cause))
           yield* append(mem, new Commit({ ...base, writes: [], events: [], failed: String(Cause.squash(exit.cause)) }));
         return yield* Effect.failCause(exit.cause);
       }
