@@ -475,3 +475,71 @@ it("S4 the law above met every class of branch", () => {
   for (const state of ["open", "queued", "merged"]) all.push(`leftover, ${state}, answers`);
   expect(all.filter((each) => !told.has(each))).toEqual([]);
 });
+
+/** What a person did to main after a job began on their newest commit there. */
+const mains = ["nothing", "one more commit", "moved it back", "put another commit in its place"];
+const besides = ["none", "open"];
+const seenMains = new Set<string>();
+// The proof of a branch ends where the job began. When main no longer has that commit, the left branch may be the only one that holds it.
+// Plant once it is green: end the proof at the start of a push, whatever main holds.
+it.effect.prop(
+  "S7 property: a left branch is ours only while main still has the commit that the job began on, also beside an open change",
+  {
+    main: Arbitrary.schema(Schema.Literals(mains)),
+    beside: Arbitrary.schema(Schema.Literals(besides)),
+    /** How many commits of the person are on main before the job begins. */
+    count: from(1, 2),
+  },
+  ({ main, beside, count }) =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      const { ticket, before, now } = yield* stopped(w);
+      let start = w.root;
+      for (let n = 1; n <= count; n++)
+        start = (yield* w.write({ parents: [start], message: "theirs " + n })).id;
+      yield* w.point("main", start);
+
+      // The job is stopped after its first write.
+      const branch = "work/left";
+      const { id, ...made } = yield* w.write({ parents: [start], message: "work" });
+      const request = w.ask(yield* w.writer(branch), before.deep.id, before.owner.id, [made]);
+      yield* request.accepted;
+      yield* request.askedOn("new", start);
+      yield* request.refused;
+      yield* w.point(branch, id);
+
+      let change = 0;
+      if (beside === "open") {
+        const opening = w.ask(yield* w.writer("work/change"), before.deep.id, before.owner.id);
+        yield* opening.accepted;
+        yield* opening.asked;
+        const commit = yield* w.commit("work/change");
+        yield* opening.settled(commit);
+        change = (yield* w.open("work/change")).number;
+        yield* opening.opened(change);
+        yield* opening.pushed(change, commit);
+      }
+
+      if (main === "one more commit")
+        yield* w.point("main", (yield* w.write({ parents: [start], message: "more" })).id);
+      if (main === "moved it back") yield* w.point("main", w.root);
+      if (main === "put another commit in its place")
+        yield* w.point("main", (yield* w.write({ parents: [w.root], message: "other" })).id);
+
+      const isThere = main === "nothing" || main === "one more commit";
+      const found = yield* w.looks(ticket, now.deep.id);
+      const has = beside === "open" ? { beside: true } : {};
+      if (isThere && beside === "open") expect(found).toMatchObject({ _tag: "open", change });
+      else
+        expect(found).toEqual({
+          _tag: "waiting",
+          why: [{ _tag: isThere ? "leftover" : "branch", branch, ...has }],
+        });
+      seenMains.add(main + ", " + beside);
+    }).pipe(local),
+  depth(40, 200),
+);
+it("S7 the law above met everything that a person did to main", () => {
+  const all = mains.flatMap((main) => besides.map((beside) => main + ", " + beside));
+  expect(all.filter((each) => !seenMains.has(each))).toEqual([]);
+});
