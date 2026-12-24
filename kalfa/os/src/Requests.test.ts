@@ -18,10 +18,10 @@ import {
   sentinel,
   waiting,
 } from "./Requests.test-support.ts";
-import { decisions, direct, setup } from "./RoomFlow.test-support.ts";
+import { decisions, direct, jobIds, setup } from "./RoomFlow.test-support.ts";
 import { network } from "./Routing.test-support.ts";
 import { setup as script, send } from "./ScriptOrder.test-support.ts";
-import { id, read, wrap } from "./Send.test-support.ts";
+import { accessReads, counted, id, read, wrap } from "./Send.test-support.ts";
 import { commands } from "./Send.ts";
 import { quiet, settled, until } from "./StartActs.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
@@ -282,6 +282,61 @@ for (const after of [false, true])
       }).pipe(Effect.scoped),
     depth,
   );
+
+// Plants: ask who may read again for each job; ask before there is a job; leave out every job after the first.
+it.effect.prop(
+  "A list of a room's jobs reads the tree and the grants as often for many jobs as for a few, and names every job",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      const host = yield* f.memory();
+      const { ledger, cost } = counted(host.runner);
+      const { inspect } = commands(
+        ledger,
+        f.installed.computer,
+        f.chain,
+        host.rooms.programs,
+        f.root,
+        undefined,
+        host.rooms,
+      );
+      const browser = yield* f.browser(f.chain);
+      const measure = Effect.fnUntraced(function* (path: string) {
+        const { read: pin } = yield* browser.open(path);
+        cost.steps.length = 0;
+        const { jobs } = yield* host.run(inspect({ read: pin }));
+        return { jobs: jobs.map((job) => job.id), reads: accessReads(cost) };
+      });
+      const prompt = yield* host.prompt();
+      let count = 0;
+      const start = Effect.gen(function* () {
+        const line = f.line(draw.id + ++count, "job" + count);
+        expect((yield* prompt.line(line))._tag).toBe("accepted");
+      });
+      const none = yield* measure("/public");
+      yield* start;
+      const one = yield* jobIds(f.ledger, 1);
+      const few = yield* measure(f.path);
+      expect(few.jobs).toEqual(one);
+      const more = 2 + (draw.id % 3);
+      for (let n = 0; n < more; n++) yield* start;
+      const ids = yield* jobIds(f.ledger, 1 + more);
+      const many = yield* measure(f.path);
+
+      expect(many.reads).toEqual(few.reads);
+      expect(ids).toHaveLength(1 + more);
+      expect(many.jobs).toEqual(ids);
+      // A room with no job pays for the door and for the read of the room. All jobs together add one.
+      expect(none.jobs).toEqual([]);
+      expect(none.reads).toHaveLength(2);
+      expect(none.reads.flat().every((count) => count > 0)).toBe(true);
+      expect(few.reads.map((step) => step.map((count) => count * 2))).toEqual(
+        none.reads.map((step) => step.map((count) => count * 3)),
+      );
+    }).pipe(Effect.scoped),
+  depth,
+);
 
 it.effect.prop(
   "Job detail explains a pause, nested activity and exhausted routes",
