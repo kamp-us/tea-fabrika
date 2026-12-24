@@ -22,6 +22,8 @@ const failed = (detail: string) => new Refused({ reason: "failed", detail });
 type Answer =
   | { readonly code: number; readonly out?: string; readonly err?: string }
   | "hang"
+  /** It hangs, and it ignores the first signal too: only a kill ends it. */
+  | "holds"
   | "cannot start";
 export const computer = () => {
   const volumes = new Map<string, Map<string, string>>();
@@ -85,7 +87,14 @@ export const computer = () => {
       const reply = cli.fault?.(args) ?? answer(args);
       if (reply === "cannot start")
         return yield* PlatformError.badArgument({ module: "Tool", method: "spawn" });
-      const hangs = reply === "hang";
+      const hangs = reply === "hang" || reply === "holds";
+      // As the platform's spawner ends a command: it asks, and kills after `forceKillAfter`. Without one it waits for good.
+      if (reply === "holds") {
+        const { forceKillAfter } = command.options;
+        yield* Effect.addFinalizer(() =>
+          forceKillAfter === undefined ? Effect.never : Effect.sleep(forceKillAfter),
+        );
+      }
       const code = ChildProcessSpawner.ExitCode(hangs ? 0 : reply.code);
       const late = cli.slow === undefined ? Effect.void : Effect.sleep(cli.slow);
       const text = (of: string | undefined) =>

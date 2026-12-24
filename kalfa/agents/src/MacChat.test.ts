@@ -6,7 +6,7 @@ import { inspect } from "node:util";
 
 import { expect, it } from "@effect/vitest";
 import { type Guest, Refused, type Spec } from "@kalfa/container";
-import { Deferred, Effect, Fiber, Redacted, Schema } from "effect";
+import { type Cause, Deferred, Effect, Fiber, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import {
@@ -27,8 +27,10 @@ import { check } from "./internal/chat.ts";
 import { fixture, type Install, said } from "./Mac.test-support.ts";
 import * as Mac from "./mac.ts";
 import { minute } from "./MacApart.test-support.ts";
+import { mentions, speak } from "./MacMention.test-support.ts";
 import { options } from "./Peer.test-support.ts";
 import { inputs, services } from "./Program.test-support.ts";
+import { reach } from "./ProgramTurn.test-support.ts";
 import { rest } from "./ProgramTurnStart.test-support.ts";
 
 const REVIEWED = REVIEW.split("@")[1]!;
@@ -40,6 +42,17 @@ const UNTESTED =
 const at = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 }));
 const runs = { arbitrary: { runs: 8 } };
 
+/** Each no by an image that the private log was told, whether it came as a failure or as a defect. */
+const noes = (errors: readonly Cause.Cause<unknown>[]) =>
+  errors.flatMap((cause) =>
+    cause.reasons.flatMap((reason) => {
+      const said = Object(
+        reason._tag === "Fail" ? reason.error : reason._tag === "Die" ? reason.defect : {},
+      ) as { readonly _tag?: string; readonly first?: object };
+      return said._tag === "NotForChat" || said._tag === "NotStopped" ? [said] : [];
+    }),
+  );
+const told = (errors: readonly Cause.Cause<unknown>[]) => noes(errors).map(({ _tag }) => _tag);
 /** The settings name another image from the next life of the process on, and that image is there. */
 const select = (f: World, image: string) => {
   f.settings.image = image;
@@ -375,6 +388,7 @@ for (const [way, make] of Ways)
           const again = yield* Effect.exit(now.host.reopen(f.origin, reference));
           expect(again._tag).toBe("Failure");
           expect(f.refusals).toEqual([ASKER]);
+          expect(told(f.errors)).toEqual(["NotForChat"]);
           const calls = f.box.calls.slice(before).map(({ what, name }) => ({ what, name }));
           expect(calls).toEqual(
             (what === "another image"
@@ -425,6 +439,17 @@ const TROUBLE = {
   "the stop hangs": (cli) => {
     cli.fault = ([first]) => (first === "stop" ? "hang" : undefined);
   },
+  "the stop holds against the first signal": (cli) => {
+    cli.fault = ([first]) => (first === "stop" ? "holds" : undefined);
+  },
+  "the second list fails": (cli) => {
+    let asked = false;
+    cli.fault = ([first]) => {
+      if (first !== "stop") return asked ? { code: 1, out: "[]" } : undefined;
+      asked = true;
+      return { code: 0 };
+    };
+  },
   /** No command takes long enough to be a hang, and all of them together do. */
   "every command is slow": (cli) => {
     cli.slow = "12 seconds";
@@ -471,13 +496,16 @@ it.effect.prop(
       const again = Effect.exit(now.host.reopen(f.origin, reference));
       const first = yield* Effect.forkChild(again);
       yield* rest;
-      yield* TestClock.adjust("31 seconds");
+      // Thirty for the three commands, and two more where one has to be killed.
+      const within = what.includes("signal") ? "33 seconds" : "31 seconds";
+      yield* TestClock.adjust(within);
       yield* rest;
-      expect(first.pollUnsafe(), "within 31 seconds").toBeDefined();
+      expect(first.pollUnsafe(), "within " + within).toBeDefined();
       expect((yield* Fiber.join(first))._tag).toBe("Failure");
       expect(f.refusals).toEqual([ASKER]);
       const errors = () => inspect(f.errors, { depth: null });
-      expect(errors()).toContain("NotStopped");
+      expect(told(f.errors)).toEqual(["NotStopped"]);
+      expect(errors(), "nothing that the tool printed").not.toContain("kalfa.session");
       expect(f.box.running(name)).toBe(true);
       const { list, stop } = OWN(name);
       // What is not ours is not touched, and nothing follows a list that said nothing.
@@ -537,6 +565,157 @@ it.effect.prop(
       expect(f.refusals).toEqual([ASKER]);
       expect(f.box.cli.commands).toEqual([OWN(f.job.home.name).list]);
       expect(f.started).toHaveLength(1);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+// Plants: leave the line to a try that is quiet; say the milder no for a question that waited.
+it.effect.prop(
+  "P3 a mention that waited says its no by the image too: which image, or that nobody saw the older program stop",
+  { ...inputs, late: Schema.Boolean, down: Schema.Boolean, absent: Schema.Boolean },
+  ({ late, down, absent, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* mentions(draw);
+      // As the installed agents process does: it lends no server, and a chat that is lent one does not start.
+      const bare = { transport: () => Effect.succeed([]) };
+      const one = yield* f.life(undefined, bare);
+      f.harness.prompt = (wire) => speak(wire, "I heard you");
+      yield* f.mention("one");
+      yield* minute;
+      one.end();
+      const { name } = f.job.home;
+      expect(f.box.running(name)).toBe(true);
+      // The next process runs a chat: over an image that nobody reviewed, or over the reviewed one that is not there.
+      f.parts.chat = true;
+      if (absent) f.parts.image = REVIEW;
+      f.box.cli.up = !down;
+      f.door.up = !late;
+      f.errors.length = 0;
+      const two = yield* f.life(undefined, bare);
+      yield* two.host.takeUp;
+      yield* rest;
+      const post = yield* f.mention("two");
+      yield* minute;
+      if (late) {
+        expect(told(f.errors), "nobody has looked yet").toEqual([]);
+        f.door.up = true;
+        yield* minute;
+      }
+      yield* minute;
+      // An image that is not there, with its program seen to stop, is said as before, and by another line.
+      expect([...new Set(told(f.errors))]).toEqual(
+        down ? ["NotStopped"] : absent ? [] : ["NotForChat"],
+      );
+      expect(f.box.running(name)).toBe(down);
+      expect(f.answers(post)).toEqual([]);
+    }).pipe(Effect.provide(services)),
+  { arbitrary: { runs: 24 } },
+);
+
+// Plants: stop for the pin alone; stop for `image` and not for `lost`; the unseen stop takes the place of the first reason.
+it.effect.prop(
+  "P3 a chat that the container package refuses before its own stop, for its image or its files, stops the older program too",
+  {
+    ...inputs,
+    how: Schema.Literals(["absent", "another", "lost", "there"]),
+    down: Schema.Boolean,
+  },
+  ({ how, down, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* chat(draw);
+      const reference = yield* f.send();
+      yield* answered(f, reference);
+      const other = f.jobs[1]!;
+      yield* answered(f, yield* f.send(other.work));
+      const { name } = f.job.home;
+      if (how === "absent") f.box.rebuild(newer);
+      if (how === "lost") f.box.lose(name);
+      if (how === "another")
+        f.parts.at = (moment) =>
+          moment === "before open"
+            ? Effect.fail(new Refused({ reason: "image", detail: "it got another image" }))
+            : Effect.void;
+      f.box.cli.up = !down;
+      const now = yield* f.life();
+      yield* now.moved;
+      f.errors.length = 0;
+      const again = Effect.exit(now.host.reopen(f.origin, reference));
+      if (how === "there") {
+        expect((yield* again)._tag).toBe("Success");
+        expect([f.refusals, f.box.cli.commands]).toEqual([[], []]);
+        expect(f.started).toHaveLength(3);
+        return;
+      }
+      const why = how === "lost" ? "lost" : "image";
+      expect((yield* again)._tag).toBe("Failure");
+      expect(f.refusals).toEqual([Mac.words[why]]);
+      expect(told(f.errors)).toEqual(down ? ["NotStopped"] : []);
+      if (down)
+        expect(noes(f.errors)[0]!.first).toMatchObject({ _tag: "ContainerRefused", reason: why });
+      const { list, stop } = OWN(name);
+      expect(f.box.cli.commands).toEqual(down ? [list] : [list, stop, list]);
+      expect(f.box.cli.up).toBe(!down);
+      expect([name, other.home.name].map(f.box.running)).toEqual([down, true]);
+      expect(f.started).toHaveLength(2);
+      // With the service back, the next try stops it.
+      f.box.cli.up = true;
+      yield* minute;
+      expect((yield* again)._tag).toBe("Failure");
+      expect([name, other.home.name].map(f.box.running)).toEqual([false, true]);
+    }).pipe(Effect.provide(services)),
+  { arbitrary: { runs: 32 } },
+);
+
+// Plant: make the stop a part of the open whose refusal is kept.
+it.effect.prop(
+  "P3 an end of the job that was refused first does not keep the stop from the start that follows",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* chat(draw);
+      const reference = yield* f.send();
+      yield* answered(f, reference);
+      const { name } = f.job.home;
+      f.box.rebuild(newer);
+      const now = yield* f.life();
+      yield* now.moved;
+      expect(yield* now.host.finish(f.origin)).toEqual({ _tag: "kept", why: "image" });
+      expect([f.box.running(name), f.box.cli.commands]).toEqual([true, []]);
+      const again = Effect.exit(now.host.reopen(f.origin, reference));
+      expect((yield* again)._tag).toBe("Failure");
+      const { list, stop } = OWN(name);
+      expect(f.box.cli.commands).toEqual([list, stop, list]);
+      expect(f.box.running(name)).toBe(false);
+      expect(f.refusals).toEqual([Mac.words.image]);
+      // Within the minute the tool is left alone.
+      expect((yield* again)._tag).toBe("Failure");
+      expect(f.box.cli.commands).toHaveLength(3);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+// Plants: stop before a scripted harness starts; stop at its no by the image too.
+it.effect.prop(
+  "P4 a scripted harness asks the container command nothing, at a reopening and where its image is not there",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* fixture(draw, undefined, 2);
+      const reference = yield* f.send();
+      yield* reach("the answer of the turn", () =>
+        f.replies.some((reply) => reply.reference === reference),
+      );
+      const now = yield* f.life();
+      yield* now.moved;
+      yield* now.host.reopen(f.origin, reference);
+      expect(f.box.cli.commands).toEqual([]);
+      f.box.rebuild(newer);
+      const next = yield* f.life();
+      yield* next.moved;
+      expect((yield* Effect.exit(next.host.reopen(f.origin, reference)))._tag).toBe("Failure");
+      expect(f.box.cli.commands).toEqual([]);
+      // As before this check: what ran goes on.
+      expect(f.box.running(f.job.home.name)).toBe(true);
     }).pipe(Effect.provide(services)),
   runs,
 );

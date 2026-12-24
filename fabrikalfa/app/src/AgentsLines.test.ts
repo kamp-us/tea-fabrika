@@ -107,6 +107,11 @@ it.effect(
     }),
 );
 
+const STILL =
+  "Nobody saw the older program of that agent stop, so it may still run. A question that waits tries the stop again by itself about once a minute, and the stop works only while the container service runs.";
+const UNSTOPPED =
+  "Claude does not start, since the image in agents.image is not the one that this kalfa was reviewed with. " +
+  STILL;
 /** As the start check of a chat fails. Its class is that package's own, so only its shape gets here. */
 const notForChat = (part: "image" | "files") => ({ _tag: "NotForChat", part, seen: SECRET });
 // Plants: say that something failed; say which part it was.
@@ -130,10 +135,29 @@ it.effect("a chat in another image says so when nobody saw its older program sto
     yield* says.failure(Cause.fail({ _tag: "NotStopped", seen: SECRET }));
     yield* says.failure(Cause.fail(notForChat("image")));
     expect(said).toHaveLength(2);
-    expect(said[0]).toBe(
-      "Claude does not start, since the image in agents.image is not the one that this kalfa was reviewed with. Nobody saw the older program of that agent stop, so it may still run. The stop is tried again when that agent is asked again, and works only while the container service runs.",
-    );
+    expect(said[0]).toBe(UNSTOPPED);
   }),
+);
+
+// Plants: look for it among the failures alone; say the reason of the pin for a home whose image is not there; leave out one of the two.
+it.effect(
+  "an unseen stop is said once however it arrives, beside what the home was refused for",
+  () =>
+    Effect.gen(function* () {
+      for (const [first, expected] of [
+        [notForChat("image"), [UNSTOPPED]],
+        [refused("image"), [SAID.image, STILL]],
+        [refused("lost"), [SAID.lost, STILL]],
+      ] as const) {
+        const { said, says } = heard();
+        const unseen = { _tag: "NotStopped", seen: SECRET, first };
+        for (let turn = 0; turn < 2; turn++) {
+          yield* says.failure(Cause.die(unseen));
+          yield* says.failure(Cause.fail(unseen));
+        }
+        expect(said).toEqual(expected);
+      }
+    }),
 );
 
 const Step = Schema.Struct({

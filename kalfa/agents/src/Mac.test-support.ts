@@ -240,6 +240,8 @@ export const fixture = Effect.fnUntraced(function* (
     at: Parameters<typeof box.process>[0];
     /** The approved image in the settings of the next process. */
     image: string;
+    /** The next process runs its one harness as a chat. */
+    chat?: true;
   } = {
     fill: () => Effect.void,
     signIn: () => Effect.void,
@@ -342,24 +344,26 @@ export const fixture = Effect.fnUntraced(function* (
       ),
       spec: { image: parts.image, size: "1G" },
       harnesses: {
-        first: {
-          harness: {
-            start: Effect.fnUntraced(function* (folder) {
-              const name = box.nameOf(yield* ChildProcessSpawner.ChildProcessSpawner);
-              yield* here("at the harness");
-              entered.push({ folder, name });
-              yield* Effect.suspend(() => parts.harness);
-              const found = jobs.find((j) => j.home.folder === folder) ?? job;
-              return yield* found.p.row.start(folder);
-            }),
-          },
-          signIn: Effect.fnUntraced(function* (home, who) {
-            signIns.push(who);
-            yield* here("in the sign-in");
-            yield* parts.signIn(home, who);
-            yield* here("after the sign-in");
-          }),
-        },
+        first: parts.chat
+          ? { chat: true }
+          : {
+              harness: {
+                start: Effect.fnUntraced(function* (folder) {
+                  const name = box.nameOf(yield* ChildProcessSpawner.ChildProcessSpawner);
+                  yield* here("at the harness");
+                  entered.push({ folder, name });
+                  yield* Effect.suspend(() => parts.harness);
+                  const found = jobs.find((j) => j.home.folder === folder) ?? job;
+                  return yield* found.p.row.start(folder);
+                }),
+              },
+              signIn: Effect.fnUntraced(function* (home, who) {
+                signIns.push(who);
+                yield* here("in the sign-in");
+                yield* parts.signIn(home, who);
+                yield* here("after the sign-in");
+              }),
+            },
       },
       fill: Effect.fnUntraced(function* (o, home) {
         const { name, folder } = homeOf(o);
