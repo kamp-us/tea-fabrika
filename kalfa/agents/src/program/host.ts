@@ -359,6 +359,8 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
       }
       yield* wake;
     },
+    // Whoever asks may go away meanwhile. By then nobody else knows these sessions, so the rest would run for good.
+    Effect.uninterruptible,
     gate.withPermit,
     hidden,
   );

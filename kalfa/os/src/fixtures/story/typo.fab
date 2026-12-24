@@ -1,0 +1,8 @@
+from . use say
+
+args    --words
+outputs done { words }
+
+say --words $words as first
+
+@first: sayed -> done!

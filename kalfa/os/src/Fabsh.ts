@@ -2,11 +2,13 @@ import {
   type checkPaths,
   type Fault,
   isName,
+  type Line,
   LineHost,
   openPrompt,
   type Range,
   read as parse,
   type Reply,
+  rolesNeeded,
   Step,
   type Traced,
   usesOf,
@@ -27,6 +29,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import { SecureRandom } from "effect/crypto";
 
 import { isProjects } from "./Access.ts";
+import { noDevice, noJob } from "./AgentWords.ts";
 import { say } from "./Answer.ts";
 import { cannotFill } from "./Bindings.ts";
 import { loopBeside, type Reading } from "./BorrowedLines.ts";
@@ -102,6 +105,8 @@ export interface Fabsh {
       readonly answer: (offer: EntryId) => Effect.Effect<Reply>;
     };
     readonly requests?: Requests;
+    /** `summon agent ...`: the person's own agent, which starts in its own room and never in the one of this prompt. */
+    readonly summon?: (node: Extract<Line, { readonly _tag: "summon" }>) => Effect.Effect<Reply>;
     prepare: (
       prompt: typeof Process.Id.Type,
       path: string,
@@ -161,7 +166,6 @@ const Routed = Schema.Struct({
   call: Schema.Struct({ send: ProcessLedger.Addressed.fields.send, checked: Request }),
 });
 const isProcessName = Schema.is(Process.Name);
-const noJob = "No such job in this room. Check the name and try again.";
 const none = Effect.succeed(undefined);
 const faultOf = (
   code: string,
@@ -216,11 +220,13 @@ export const Lacking = Schema.Union([
   // Not a process: the program with this name needs a service that the project does not have, and `role` is what it calls it.
   Schema.Struct({ name: Schema.String, why: Schema.Literal("no-host"), role: Schema.String }),
 ]);
+const startLine = (name: string) =>
+  `Add a summon line for @${name} in /etc/start.fab or supply it with a binding.`;
 export const sentence = (lacking: typeof Lacking.Type) => {
   const { name } = lacking;
   switch (lacking.why) {
     case "no-line":
-      return `Add a summon line for @${name} in /etc/start.fab or supply it with a binding.`;
+      return startLine(name);
     case "name-taken":
       return `A different process holds @${name}.`;
     case "not-running":
@@ -253,7 +259,8 @@ export const lacks = (lacking: typeof Lacking.Type, range: Range) => ({
 export const lackingOf = ({ code, expected, actor, explanation }: Fault) =>
   Schema.decodeUnknownOption(Lacking)({
     name: expected,
-    why: code,
+    // The one missing binding that says a start line can help.
+    why: code === "binding" && explanation === startLine(expected ?? "") ? "no-line" : code,
     says: explanation,
     ...(actor === undefined ? {} : { role: actor, fromScript: true }),
   });
@@ -479,12 +486,12 @@ export function fabsh(
   const filling = Effect.fnUntraced(function* (
     read: Read,
     script: string,
-    { uses, actors }: StartedScript["contract"],
+    contract: StartedScript["contract"],
     lent: readonly string[],
     range: Range,
   ) {
     const filled = new Map<string, Binding>();
-    const open = uses.filter(
+    const open = contract.uses.filter(
       ({ role, choice }) => choice._tag === "outstanding" && !lent.includes(role),
     );
     for (const role of new Set(open.map((use) => use.role))) {
@@ -517,8 +524,7 @@ export function fabsh(
         const helps = found.lacking.why !== "no-line" || (yield* servable(needs));
         return { filled, refusal: helps ? lacks(found.lacking, range) : nobody };
       }
-      const { to, ...program } = found.process;
-      const says = cannotFill({ actors, uses }, role, role, { ...program, room: to.room });
+      const says = cannotFill(contract, role, role, found.process);
       if (says) return { filled, refusal: lacks({ name: role, why: "unfit", says }, range) };
       filled.set(role, found.process);
     }
@@ -798,6 +804,11 @@ export function fabsh(
         // A host that answers controls itself keeps doing so.
         if (node?._tag === "cancel" && requests && !options.control)
           return yield* requests.cancel(node.request.text, node.range);
+        // This word starts the person's own agent, whatever the prompt imported. The room's rights play no part in it.
+        if (options.remote && node?._tag === "summon" && node.start.program.text === "agent")
+          return yield* (
+            options.remote.summon?.(node) ?? Effect.succeed(refuse("agent", node.range, noDevice))
+          );
         if (
           personal &&
           node &&
@@ -1017,9 +1028,15 @@ export function fabsh(
               );
               for (const [role, { to }] of project.filled) lent.push({ ...to, role });
               const { refusal } = project;
-              // The script's own check knows only that the role is empty. It speaks first where the start file has no line for it either.
-              if (refusal?._tag === "refused" && refusal.fault.code !== "no-line") return refusal;
-              yield* Effect.fromResult(script.check(args, lent));
+              if (refusal?._tag === "refused") {
+                const { code, expected } = refusal.fault;
+                if (code !== "no-line") return refusal;
+                // A line needs its process whatever else the script says. The words are the same: they say what to add.
+                if (rolesNeeded(contract.paths).has(expected ?? ""))
+                  return { ...refusal, fault: { ...refusal.fault, code: "binding" } };
+              }
+              // Where the start file has no line for a role that only a step needs, the script's own check speaks first.
+              yield* Effect.fromResult(script.check(args, lent, !refusal));
               if (refusal) return refusal;
               filled = project.filled;
               const line = node._tag === "summon" ? node.start : node;

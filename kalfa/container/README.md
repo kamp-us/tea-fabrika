@@ -79,7 +79,7 @@ not with `lost`, and a kept job is not told as `Gone`. See which folder it is wi
 1. Stop the processes that use this package. One that waits would start the service again, over the default folder or the
    one in `data`, and your own start would then change nothing.
 2. Run `container system stop`.
-3. Run `container system start --app-root "<the right folder>"`.
+3. Run `container system start --app-root '<the right folder>'`, with `'\''` for each `'` in the folder.
 4. Start the processes again.
 
 - **A `remove` passes there, removes nothing and answers `unsure`.** The container and its files stay in the old folder. So

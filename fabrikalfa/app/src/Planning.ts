@@ -789,7 +789,7 @@ const Stamped = Schema.Struct({
   identity: Schema.Struct({ senders: Schema.NonEmptyArray(Sender) }),
 });
 /** The runner's own rows behind a use, as the host above reads them. */
-const deskOf = (
+export const deskOf = (
   host: PayingHost,
   { name, version }: { readonly name: string; readonly version: string },
   { project, computer }: Pick<Checked, "project" | "computer">,

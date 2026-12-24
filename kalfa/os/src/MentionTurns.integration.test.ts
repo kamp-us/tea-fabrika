@@ -39,9 +39,6 @@ it.live.prop(
       yield* f.submit(Change.Joined.make({ project: f.project, agent: named }));
       const agent = Sender.cases.agent.make({ ...named, actsFor: f.owner });
       const own = yield* agentRooms(f.ledger, { project: f.project, sender: f.host })(agent.id);
-      // The project gives an agent these three when it makes its room. That code comes with pull request 4592, so this setup does it.
-      for (const relation of ["agentReader", "agentWriter", "agentUser"])
-        yield* f.grant(own, relation, "agent:agent", "Write", f.host);
       const file = yield* fileOf;
       const { program } = receiver();
       const name = Process.Name.make(agent.actsFor + "/" + agent.name);

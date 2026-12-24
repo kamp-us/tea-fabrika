@@ -2,10 +2,12 @@
 import { expect, it } from "@effect/vitest";
 import { Ledger } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
-import { Effect } from "effect";
+import { Duration, Effect, Exit } from "effect";
 import * as Digest from "effect/crypto/Digest";
 
 import { really, TWO, world } from "./EditsReal.test-support.ts";
+import { nowhere } from "./SessionFiles.test-support.ts";
+import { refilling } from "./SessionFill.ts";
 
 const LONG = 300_000;
 
@@ -112,6 +114,99 @@ it.live(
         for (const at of fills)
           for (const when of ["before", "after"] as const)
             expect((yield* seen(at, when)).filled, `${when} ${at}`).toBe(whole.filled);
+      }),
+    ),
+  LONG,
+);
+
+const GIT = "git -c user.name=agent -c user.email=agent@example.invalid";
+/** A program of the agent's own that leaves a mark wherever it runs. */
+const OWN = `printf '#!/bin/sh\\necho ran >> "%s/ran"\\ncat\\n' "$HOME" > "$HOME/own"; chmod +x "$HOME/own"`;
+/** What an agent can leave where its next turn starts. Each is a folder that has to be good again. */
+const LEFT = {
+  nothing: ":",
+  "changed, new, ignored and missing files": `echo x > a.txt; echo new > new.txt; mkdir ignored; echo i > ignored/i; rm b.txt; rm -r d; mkdir b.txt`,
+  "commits, branches, a tag, a stash and packed refs": `echo x > a.txt; ${GIT} commit -qam mine; git tag t; git branch b; git pack-refs --all; echo y > a.txt; ${GIT} stash -q; git checkout -q --detach`,
+  "hooks, settings and filters of its own": `${OWN}
+    mkdir -p .git/info .git/hooks
+    for hook in pre-commit post-checkout post-index-change reference-transaction post-commit; do cp "$HOME/own" .git/hooks/$hook; done
+    echo '* filter=own diff=own text eol=crlf' > .git/info/attributes
+    for key in core.fsmonitor filter.own.clean filter.own.smudge diff.own.textconv; do git config $key "$HOME/own"; done
+    git config core.autocrlf true; git config core.worktree /nonexistent; git config remote.origin.url /nonexistent`,
+  "locks of a stopped git": `touch .git/index.lock .git/HEAD.lock .git/config.lock .git/refs/heads/work.lock .git/shallow.lock`,
+  "a merge left open, and objects of others": `${GIT} commit -q --allow-empty -m one; echo /nonexistent > .git/objects/info/alternates; cp .git/HEAD .git/MERGE_HEAD; echo x > .git/objects/x`,
+  "no repository": "rm -rf .git",
+  "a repository with no objects": "rm -rf .git/objects",
+  "files that only it may write": `chmod 400 a.txt; chmod 700 d; chmod 777 .git`,
+  "settings of its own in its home": `git config --global core.hooksPath /nonexistent; git config --global user.name someone`,
+  "its home's settings as a link": `echo kept > "$HOME/kept"; rm "$HOME/.gitconfig"; ln -s "$HOME/kept" "$HOME/.gitconfig"`,
+  "its home's settings as a folder": `rm "$HOME/.gitconfig"; mkdir "$HOME/.gitconfig"; echo x > "$HOME/.gitconfig/x"`,
+} as const;
+/** What has another folder in the place of ours. It is never filled, and never called filled. */
+const REFUSED = {
+  "a link in place of the folder": `mkdir "$HOME/other"; mv "$PWD" "$HOME/tree.old"; ln -s "$HOME/other" "$HOME/tree"`,
+  "a link in place of .git": `mv .git "$HOME/moved"; ln -s "$HOME/moved" .git`,
+  "a link in place of the objects": `mv .git/objects "$HOME/objects"; ln -s "$HOME/objects" .git/objects`,
+  "a file in place of .git": `rm -rf .git; echo x > .git`,
+} as const;
+const LIMIT = { bytes: 1_000_000, time: Duration.minutes(1) };
+
+// Plants: skip the fill; fill a second folder beside it; leave the ignored files; follow a link in the home; open a folder with no repository.
+it.live(
+  "F4 between two turns the folder gets the commit of the next one, as if nobody had worked there, and what is no folder of ours is refused",
+  () =>
+    really(
+      Effect.gen(function* () {
+        const on = yield* world;
+        const ours = {
+          store: on.root + "/ours",
+          read: (yield* on.real.home(on.originOf("any"))).read,
+        };
+        const refill = refilling(ours, LIMIT);
+        /** A session that ran at the first commit and left something. */
+        const ran = Effect.fnUntraced(function* (job: string, left: string) {
+          const origin = on.originOf(job);
+          yield* on.saveSession(origin, on.base);
+          yield* on.fill(origin);
+          yield* on.inside(origin, left);
+          return { origin, home: yield* on.real.home(origin) };
+        });
+        const commits = [on.base, on.elsewhere] as const;
+        const fresh = yield* Effect.forEach(commits, (commit, n) =>
+          Effect.gen(function* () {
+            const origin = on.originOf("fresh-" + n);
+            yield* on.saveSession(origin, commit);
+            yield* on.fill(origin);
+            return yield* on.inside(origin, FILLED);
+          }),
+        );
+        expect(fresh[0]).not.toBe(fresh[1]);
+        for (const [what, left] of Object.entries(LEFT)) {
+          const { origin, home } = yield* ran("left " + what, left);
+          // An older one, a newer one, and the same one again.
+          for (const n of [1, 1, 0]) {
+            // Whoever stands in the folder still does: it is the same folder.
+            const before = yield* on.inside(origin, 'rm -f "$HOME/ran"; ls -di "$PWD"');
+            yield* refill(commits[n]!, home);
+            const shown = JSON.stringify([what, n]);
+            expect(yield* on.inside(origin, 'ls -di "$PWD"; [ ! -e "$HOME/ran" ]'), shown).toBe(
+              before,
+            );
+            expect(yield* on.inside(origin, FILLED), shown).toBe(fresh[n]);
+          }
+          if (what === "its home's settings as a link")
+            expect(yield* on.inside(origin, 'cat "$HOME/kept"')).toBe("kept\n");
+        }
+        for (const [what, left] of Object.entries(REFUSED)) {
+          const { home } = yield* ran("refused " + what, left);
+          const exit = yield* Effect.exit(refill(on.elsewhere, home));
+          expect(Exit.hasFails(exit), what).toBe(true);
+        }
+        // A commit that we do not have is a fault of ours. The folder stays as it was.
+        const { origin, home } = yield* ran("no such commit", "echo mine > a.txt");
+        const exit = yield* Effect.exit(refill(nowhere, home));
+        expect([Exit.hasDies(exit), Exit.hasFails(exit)]).toEqual([true, false]);
+        expect(yield* on.inside(origin, "cat a.txt")).toBe("mine\n");
       }),
     ),
   LONG,

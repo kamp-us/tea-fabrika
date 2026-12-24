@@ -36,9 +36,7 @@ export const talk = Effect.fnUntraced(function* (draw: Parameters<typeof setup>[
   const agent = yield* f.summon;
   const subject = "agent:" + encodeURIComponent(agent.id);
   const own = yield* agentRooms(f.ledger, { project: f.project, sender: f.host })(agent.id);
-  // The project gives an agent these three when it makes its room. That code comes with pull request 4592, so this setup does it.
   const agentRights = ["agentReader", "agentWriter", "agentUser"] as const;
-  for (const relation of agentRights) yield* f.grant(own, relation, subject, "Write", f.guest);
   // Noor may ask Ada's agent.
   yield* f.grant(own, "user", f.me, "Write", f.guest);
   const share = Effect.fnUntraced(function* (room: string) {

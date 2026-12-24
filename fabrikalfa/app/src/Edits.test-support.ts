@@ -74,7 +74,27 @@ export const good: Left = {
   ],
 };
 /** How one read in the session's home goes, when it does not print what the worktree holds. */
-export type Hitch = "container" | "gone" | "worktree" | "size" | "late" | "ours" | "bundle";
+export type Hitch =
+  | "container"
+  | "gone"
+  | "worktree"
+  | "size"
+  | "late"
+  | "ours"
+  | "bundle"
+  | keyof typeof UNCARRIED;
+/** What our own Git says of a commit whose files no edit can carry. The files in memory are all plain text. */
+const UNCARRIED = {
+  mode: new Repository.NotAFile({
+    path: Schema.decodeUnknownSync(Tree.Path)("src/tea.ts"),
+    holds: "submodule",
+  }),
+  path: new Repository.NotAFile({
+    path: Schema.decodeUnknownSync(Tree.Path)("src"),
+    holds: "folder",
+  }),
+  text: new Repository.NotUtf8({ path: Schema.decodeUnknownSync(Tree.Path)("src/tea.ts") }),
+};
 
 /** A word that stands for all that is private. */
 export const MARK = "private-7f3a";
@@ -500,6 +520,11 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
       case "late":
       case "ours":
         fetching = hitch;
+        break;
+      case "mode":
+      case "path":
+      case "text":
+        uncarried = UNCARRIED[hitch];
     }
     // As git does: it cannot count from a commit that is not there, and what does not stand on it needs another one.
     if (!knows.has(parent)) return encoder.encode("kalfa: worktree\n");
@@ -513,6 +538,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
   /** The parent the bundle says it stands on. A law names another to see it refused. */
   let parentShown: string | undefined;
   let fetching: "late" | "ours" | undefined;
+  let uncarried: (typeof UNCARRIED)[keyof typeof UNCARRIED] | undefined;
   /** The calls of our own Git that fail once, in a span as real ones do. A diff fails only when its commits were read before. */
   const broken = new Set<"diff" | "moveRef">();
   const compared = new Set<string>();
@@ -534,6 +560,9 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
       }),
     diff: (from, to) =>
       Effect.suspend((): ReturnType<typeof git.diff> => {
+        const no = uncarried;
+        uncarried = undefined;
+        if (no) return Effect.fail(no);
         const again = compared.has(from + to);
         compared.add(from + to);
         return again && broken.delete("diff")

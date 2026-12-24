@@ -298,11 +298,13 @@ _Avoid_: receipt, exit reason
 
 **Recovery deadline**:
 The one time, saved at a job's first blocked use or **provider call**, by which a serving replacement must be back. A
-later block anywhere in the job, a restart, a pause or another replacement never moves it. At the deadline the job ends with `BindingExpired`, even
-when its sender lost access or storage failed during the wait. A job paused past its deadline ends the same way when it is
-resumed, before it asks any provider. It is 15 minutes from the first block. No host reads the `scripts.binding-wait`
-setting yet ([4009](https://github.com/kamp-us/tea-fabrika/issues/4009)). A wait for a service that never left and is
-still opening after a restart has a limit of its own, as long, which is not saved as the job's. It ends the job with
+later block anywhere in the job, a restart, a pause or another replacement never moves it. A missing program is no
+such block: a job that needs a process whose program this kalfa does not have is held until the program is back, and
+that starts no deadline and moves none. At the deadline the job ends with `BindingExpired`, even when its sender lost
+access or storage failed during the wait. A job paused past its deadline ends the same way when it is resumed, before
+it asks any provider. It is 15 minutes from the first block. No host reads the `scripts.binding-wait` setting yet
+([4009](https://github.com/kamp-us/tea-fabrika/issues/4009)). A wait for a service that never left and is still
+opening after a restart has a limit of its own, as long, which is not saved as the job's. It ends the job with
 `BindingExpired` too.
 _Avoid_: timeout, lease, retry limit, freshness
 

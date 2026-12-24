@@ -9,6 +9,7 @@ export default mergeConfig(base, {
   test: {
     forceRerunTriggers: [
       join(import.meta.dirname, ".fabrikalfa/**"),
+      join(import.meta.dirname, "../../.kalfa/kalfa.toml"),
       join(import.meta.dirname, "../../.kalfa/packs/**"),
     ],
   },

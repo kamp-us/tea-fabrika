@@ -44,7 +44,20 @@ const queuer = (repository: Path) =>
     ),
   });
 export const queueOf = (repository: Path) => `queue:${repository}` as const;
-const relationship = (repository: Path) => Schema.Union([pusher(repository), queuer(repository)]);
+/** The program may publish its own check on this repository's commits. */
+const checker = (repository: Path) =>
+  Schema.Struct({
+    subject,
+    relation: Schema.Literal("checker"),
+    object: Schema.TemplateLiteral(["checks:", Schema.String]).check(
+      Schema.makeFilter((text) => text === checksOf(repository), {
+        title: "the checks of this repository",
+      }),
+    ),
+  });
+export const checksOf = (repository: Path) => `checks:${repository}` as const;
+const relationship = (repository: Path) =>
+  Schema.Union([pusher(repository), queuer(repository), checker(repository)]);
 export type Row = ReturnType<typeof relationship>["Type"];
 
 /** The paths that always count as CI. No setting and no caller takes one away. */

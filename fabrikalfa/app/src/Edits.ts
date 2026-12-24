@@ -278,6 +278,26 @@ const saved = (tx: View, project: Checked["project"]) =>
     }
     return { asked, taken, ended, verified };
   });
+/**
+ * Every agent that was asked to build in a project, for which ticket, and the tree of each commit its turn made once that was accepted. The
+ * commits before those are in the edits of the turns that made them.
+ */
+export const buildersOf = (tx: View, project: Checked["project"]) =>
+  Result.gen(function* () {
+    const { asked, ended } = yield* saved(tx, project);
+    const requests = new Set<string>(asked.map(({ request }) => request));
+    // A stuck one without its request was refused before anyone was asked, so it has no builder.
+    if ([...ended.values()].some((end) => Row.guards.accepted(end) && !requests.has(end.request)))
+      return yield* Result.fail(unavailable("an edit without its request"));
+    return asked.map(({ request, agent, ticket, parent }) => {
+      const end = ended.get(request);
+      return {
+        agent: agent.id,
+        ticket,
+        trees: end?._tag === "accepted" ? after(end.edit, parent).map(({ tree }) => tree) : [],
+      };
+    });
+  });
 /** What the rows say of one job. It has one builder at work, so its turns come one after the other. */
 const jobIn = (
   { asked, taken, ended }: Result.Result.Success<ReturnType<typeof saved>>,

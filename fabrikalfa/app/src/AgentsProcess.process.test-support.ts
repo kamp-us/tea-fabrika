@@ -7,11 +7,12 @@ import { setTimeout } from "node:timers/promises";
 
 import { NodeServices } from "@effect/platform-node";
 import { HarnessFailed } from "@kalfa/agents";
-import type * as Mac from "@kalfa/agents/mac";
 import * as Agent from "@kalfa/agents/program";
 import { image } from "@kalfa/agents/test/peer";
-import { type Containers, type Guest, Refused } from "@kalfa/container";
+import * as Builds from "@kalfa/ci/local";
+import { type Containers, type Guest, HOME, Refused } from "@kalfa/container";
 import * as ci from "@kalfa/fabrika/ci";
+import * as Git from "@kalfa/git/process";
 import { Repository } from "@kalfa/git/Repository";
 import { AgentId, AgentName, Change, HumanId, Membership, Sender, Signed } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
@@ -29,6 +30,7 @@ import {
   Cause,
   Context,
   Deferred,
+  Duration,
   Effect,
   Layer,
   Option,
@@ -44,13 +46,18 @@ import { SocketServer } from "effect/socket";
 
 import { sockets } from "./AgentsCalls.ts";
 import { agentsHost } from "./AgentsHost.ts";
-import { agentsProcess } from "./AgentsProcess.ts";
+import { saying } from "./AgentsLines.ts";
+import { type AgentsLocal, agentsProcess } from "./AgentsProcess.ts";
 import { serveAgents } from "./AgentsSocket.ts";
+import { gitSettings } from "./Changes.test-support.ts";
 import { computer, database, key, mounted, place, project, put, read } from "./CI.test-support.ts";
 import { handsOn } from "./Runner.test-support.ts";
-import { sources } from "./SessionFiles.test-support.ts";
+import { sources, sourcesIn } from "./SessionFiles.test-support.ts";
+import { filling } from "./SessionFill.ts";
 import { TicketAdmission, tracker } from "./Tracker.ts";
 
+/** Our own repository, where a law fills homes from it. */
+export const storeOf = (folder: string) => join(folder, "store.git");
 /** What a law tells one start of a process. */
 export const Order = Schema.fromJsonString(
   Schema.Struct({
@@ -72,6 +79,15 @@ export const Order = Schema.fromJsonString(
      * agent takes it: before the agents process is asked, or right after it said yes.
      */
     dies: Schema.NullOr(Schema.Union([Schema.Int, Schema.Literals(["taking", "taken"])])),
+    /**
+     * Null where no law looks at an agent's files. Else its home is filled as the installed command does it, from the repository
+     * `store.git`. `row` asks the project over the socket for the row it saved. The other two are answers made in the agents process,
+     * that there is no row, or that nobody could read it. They do not cross the socket here: W2 and W1 in `AgentsSocket.test.ts` hold
+     * that an empty answer to `files` arrives as it was given, and that a fault arrives as "ask again".
+     */
+    fill: Schema.NullOr(Schema.Literals(["row", "none", "fault"])),
+    /** The second turn is for a job of its own. */
+    other: Schema.Boolean,
     /** The waits before each new start of the agent program, in milliseconds. */
     restarts: Schema.Array(Schema.Int),
     /**
@@ -155,13 +171,19 @@ export const ours = (pid: number, folder: string) => {
 const containers = (
   folder: string,
   spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
+  fills: boolean,
 ) => {
+  const run = Builds.reader(spawner);
   const at = (name: string) => join(folder, "boxes", name);
   const stop = (name: string) =>
     Effect.promise(async () => {
       const file = join(at(name), "pid");
       if (!existsSync(file)) return;
       const pid = Number(readFileSync(file, "utf8"));
+      if (existsSync(join(folder, "slow"))) {
+        writeFileSync(join(folder, "stopping"), "");
+        await setTimeout(1000);
+      }
       if (ours(pid, folder)) process.kill(pid, "SIGKILL");
       while (ours(pid, folder)) await setTimeout(10);
     });
@@ -185,7 +207,19 @@ const containers = (
             Effect.sync(() => writeFileSync(join(at(name), "pid"), String(pid))),
           ),
         ),
-        read: () => Effect.succeed(new Uint8Array()),
+        read: ([program, ...args], limit, stdin) =>
+          fills
+            ? run(
+                [
+                  "/usr/bin/env",
+                  "HOME=" + at(name),
+                  program,
+                  ...args.map((arg) => arg.replaceAll(HOME, at(name))),
+                ],
+                limit,
+                stdin,
+              ).pipe(Effect.mapError(({ detail }) => new Refused({ reason: "failed", detail })))
+            : Effect.succeed(new Uint8Array()),
       };
       return guest as Guest;
     }),
@@ -203,7 +237,7 @@ const kinds = (cause: Cause.Cause<unknown>) =>
 
 const agentsSide = Effect.fnUntraced(function* (
   folder: string,
-  { hold, lacks, broken }: typeof Order.Type,
+  { hold, lacks, broken, fill }: typeof Order.Type,
   failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>,
 ) {
   if (hold)
@@ -219,10 +253,20 @@ const agentsSide = Effect.fnUntraced(function* (
       failure,
     ).pipe(Effect.provideServiceEffect(SocketServer.SocketServer, listen(folder, sockets.agents)));
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const local: Mac.Local = {
-    containers: containers(folder, spawner),
+  const local: AgentsLocal = {
+    containers: containers(folder, spawner, fill !== null),
     spec: { image },
-    fill: () => Effect.void,
+    fill: (files) => (origin, home) => {
+      if (fill === null) return Effect.void;
+      const ours = { store: storeOf(folder), read: Builds.reader(spawner) };
+      const answers = {
+        row: files,
+        none: { of: () => Effect.succeedNone },
+        fault: { of: () => Effect.fail("nobody could read it") },
+      }[fill];
+      const limit = { bytes: 1_000_000, time: Duration.seconds(30) };
+      return Effect.flatMap(filling(answers, ours, limit), (fill) => fill(origin, home));
+    },
     unpublished: () => Effect.succeed("unread"),
     harnesses: {
       [lacks ? "another" : "first"]: {
@@ -249,6 +293,8 @@ const agentsSide = Effect.fnUntraced(function* (
   yield* agentsProcess(folder, local, {
     failure,
     other: Effect.die("another build"),
+    away: Effect.void,
+    stuck: Effect.void,
     // Short, so that no law waits for a real minute.
     waits: { over: "1 second", cancel: "1 second", cost: "1 second" },
   });
@@ -258,7 +304,7 @@ const agentsSide = Effect.fnUntraced(function* (
 type Top = NonNullable<NonNullable<Parameters<typeof Node.openWith>[0]["shell"]>["top"]>;
 const projectSide = Effect.fnUntraced(function* (
   folder: string,
-  { hold, gate, restarts, dies, until, mention }: typeof Order.Type,
+  { hold, gate, restarts, dies, until, mention, fill, other }: typeof Order.Type,
   failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>,
 ) {
   const file = join(folder, "project.db");
@@ -313,7 +359,17 @@ const projectSide = Effect.fnUntraced(function* (
     return dies === "taken" ? Effect.andThen(run, die) : run;
   };
   const tickets = tracker();
-  const code = yield* sources;
+  const code =
+    fill === null
+      ? yield* sources
+      : yield* sourcesIn(
+          Context.get(
+            yield* Layer.build(Git.layer({ path: storeOf(folder), settings: gitSettings })),
+            Repository,
+          ),
+        );
+  // The branch is on another commit than the one that the session is asked for with.
+  if (fill !== null && first) yield* code.move(code.commits[1]);
   const before = performance.now();
   /** The name of somebody else's agent, as the installer gives it. The project finds only a person's own by itself. */
   let installed: ReturnType<Top>;
@@ -579,11 +635,11 @@ const projectSide = Effect.fnUntraced(function* (
     );
   };
   if (mention) {
-    // The project gives an agent these three when it makes its room. That code comes with pull request 4592, so this setup does it.
-    for (const relation of ["agentReader", "agentWriter", "agentUser"])
-      for (const where of until === null ? [room] : [room, shared])
-        yield* right("Write", relation, "agent:" + agent.id, where);
-    if (until !== null) yield* right("Write");
+    if (until !== null) {
+      for (const relation of ["agentReader", "agentWriter", "agentUser"])
+        yield* right("Write", relation, "agent:" + agent.id, shared);
+      yield* right("Write");
+    }
     yield* mentions("first");
     // The agent's owner takes the right away, and gives it back.
     yield* waitFor("deny").pipe(
@@ -606,11 +662,12 @@ const projectSide = Effect.fnUntraced(function* (
     device,
   });
   if (until !== null) yield* right("Write");
-  const { to } = yield* hands.start("ci as after");
+  const job = yield* hands.start("ci as after");
   /** One turn: a step asks for it, and the project gives its prompt to the agent. */
   const turn = Effect.fnUntraced(function* (n: 1 | 2) {
     if (n === until) put(at("hold"), "");
     const data = { commit: String(n).repeat(40) };
+    const { to } = n === 2 && other ? yield* hands.start("ci as other") : job;
     yield* hands.submit(to, "order-" + n, { _tag: "check", data });
     const reference = yield* Queue.take(asked);
     yield* hands.submit(
@@ -631,11 +688,18 @@ if (import.meta.main) {
   const [folder = "", text = ""] = process.argv.slice(2);
   const order = Schema.decodeSync(Order)(text);
   process.umask(0o077);
+  /** What the installed command would say of it to a person. */
+  const says = saying((_state, { say }) =>
+    Effect.sync(() => appendFileSync(join(folder, "said-" + order.side), say + "\n")),
+  );
   const failure = (cause: Cause.Cause<unknown>) =>
-    Effect.sync(() => {
-      for (const kind of kinds(cause))
-        appendFileSync(join(folder, "failures"), order.side + " " + kind + "\n");
-    });
+    Effect.andThen(
+      Effect.sync(() => {
+        for (const kind of kinds(cause))
+          appendFileSync(join(folder, "failures"), order.side + " " + kind + "\n");
+      }),
+      says.failure(cause),
+    );
   await Effect.runPromise(
     Effect.gen(function* () {
       yield* order.side === "agents"

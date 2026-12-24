@@ -1,7 +1,7 @@
 // A paid turn with its two sides in two real processes, over their two real sockets, each with its own file (ticket 4422). Either side
 // is killed with SIGKILL and started again. The agent and its container are stand-ins, so nothing here costs money. Every count is of
 // rows that a side saved, read after both processes are gone, or of prompts that the stand-in agent wrote down.
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,10 +11,22 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "@effect/vitest";
 import { Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
+import { dial } from "@kalfa/os/socket";
+import { Process } from "@kalfa/program";
 import { Effect, Schema } from "effect";
+import { Socket } from "effect/socket";
 
+import { sockets } from "./AgentsCalls.ts";
 import { DOLLARS, SAYS } from "./AgentsProcess.agent.test-support.ts";
-import { fillBook, MENTIONS, Order, ours, savedOn } from "./AgentsProcess.process.test-support.ts";
+import {
+  fillBook,
+  MENTIONS,
+  Order,
+  ours,
+  savedOn,
+  storeOf,
+} from "./AgentsProcess.process.test-support.ts";
+import { askAgents } from "./AgentsSocket.ts";
 import { database, put } from "./CI.test-support.ts";
 
 type Saved = Effect.Success<ReturnType<typeof savedOn>>;
@@ -27,6 +39,8 @@ const usual = {
   mention: false,
   lacks: false,
   broken: false,
+  fill: null,
+  other: false,
 } satisfies Omit<typeof Order.Type, "side">;
 
 /** One project's folder, and the processes that a law starts in it. */
@@ -122,10 +136,38 @@ const world = Effect.gen(function* () {
     /** What each prompt said, and what the person who asked last saw of the agent's room. */
     texts: () => text("texts").split("\n").filter(Boolean),
     room: () => JSON.parse(text("room") || "[]"),
+    /** Makes our own repository, for a law that fills homes from it. */
+    store: Effect.sync(() => {
+      const git = (...args: string[]) => execFileSync("git", args, { input: "", encoding: "utf8" });
+      git("init", "--quiet", "--bare", storeOf(folder));
+      git("-C", storeOf(folder), "hash-object", "-t", "tree", "-w", "--stdin");
+    }),
+    /** What our own Git says there of this name. */
+    commitOf: (name: string) =>
+      execFileSync("git", ["-C", storeOf(folder), "rev-parse", name], { encoding: "utf8" }).trim(),
+    /** The commit of each home that was filled. A home whose folder has none is an empty text. */
+    heads: () =>
+      (existsSync(at("boxes")) ? readdirSync(at("boxes")) : []).flatMap((box) =>
+        readdirSync(join(at("boxes"), box))
+          .filter((name) => /^[0-9a-f]{64}$/u.test(name))
+          .map((name) => {
+            const home = join(at("boxes"), box, name);
+            return existsSync(join(home, ".git", "HEAD"))
+              ? execFileSync("git", ["-C", home, "rev-parse", "HEAD"], { encoding: "utf8" }).trim()
+              : "";
+          }),
+      ),
+    /** The commits that the project saved for its sessions. Nobody may have it open. */
+    sessions: () =>
+      rows("project.db", "session-files/%", '"_tag":"session"').map(
+        ({ body }) => JSON.parse(String(body)).commit,
+      ),
     /** The agent has a prompt and works on it. */
     prompted: until("a prompt", () => prompts() > 0),
     /** From now on the agent answers. */
     answer: Effect.sync(() => put(at("go"), "")),
+    /** From now on it does not. */
+    wait: Effect.sync(() => rmSync(at("go"))),
     /** The agent does not say what its turn costs until `tell`, which waits until it did. */
     quiet: Effect.sync(() => put(at("quiet"), "")),
     tell: Effect.andThen(
@@ -134,6 +176,14 @@ const world = Effect.gen(function* () {
     ),
     /** Whether the agents process saved that cost, in one of its streams or in any. */
     costSaved: (stream = "%") => rows("agents.db", stream, '"amount":' + DOLLARS).length > 0,
+    /** The agent's start, as the agents process knows it. */
+    agent: () => {
+      const [row] = rows("agents.db", "agents/queue/%", "");
+      return JSON.parse(String(row?.body)).binding.start as string;
+    },
+    /** From now on each container takes a second to stop. */
+    slow: Effect.sync(() => put(at("slow"), "")),
+    stopping: until("a container that stops", () => existsSync(at("stopping"))),
     /** How many prompts the agents process has taken over, and how many turns it saved the end of. */
     admitted: () => rows("agents.db", "agents/queue/%", '"_tag":"prompt"').length,
     ended: () => rows("agents.db", "%", '"reason":"end_turn"').length,
@@ -173,6 +223,8 @@ const world = Effect.gen(function* () {
       }),
     /** What is in the project's file. Nobody may have it open. */
     saved: on("project.db", savedOn),
+    /** What the agents process said of its failures, in all its lives. */
+    said: () => text("said-agents"),
     /** How long the last open took, in milliseconds. */
     took: () => Number(text("opened")),
     /** How long the agents process took until its socket was open, the last time. */
@@ -244,6 +296,8 @@ for (const [when, known] of [
         yield* agents.kill;
         expect(w.prompts()).toBe(1);
         expect(yield* w.saved).toEqual({ told, answers: ["stuck"] });
+        // All of that is the way it goes on by itself, so its person hears of no failure.
+        expect(w.said()).toBe("");
       }).pipe(Effect.scoped),
     90_000,
   );
@@ -803,3 +857,88 @@ it.live(
     }).pipe(Effect.scoped),
   90_000,
 );
+
+it.live(
+  "T15 whoever kills an agent goes away while its first container stops: its other harness, in the middle of a paid turn, ends too",
+  () =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      const agents = yield* w.open("agents");
+      const project = yield* w.open("project", { other: true });
+      yield* w.answer;
+      yield* w.saves("the first turn", over);
+      yield* w.wait;
+      yield* w.again;
+      yield* w.until("the second prompt", () => w.prompts() === 2);
+      expect(w.agents()).toHaveLength(2);
+      yield* w.slow;
+      const start = Process.Id.make(w.agent());
+      // This caller has a connection of its own, which it drops.
+      yield* Effect.gen(function* () {
+        const ask = yield* askAgents(Effect.void).pipe(
+          Effect.provideServiceEffect(Socket.Socket, dial(w.folder, sockets.agents)),
+        );
+        yield* Effect.forkScoped(ask.retire({ start, how: "kill" }));
+        yield* w.stopping;
+      }).pipe(Effect.scoped);
+      expect(w.agents().length).toBeGreaterThan(0);
+      yield* w.until("the end of both", () => w.agents().length === 0);
+      yield* project.kill;
+      yield* agents.kill;
+      expect(w.prompts()).toBe(2);
+    }).pipe(Effect.scoped),
+  90_000,
+);
+
+// Only the first asks the project. The other two answers are made in the agents process, as `fill` in the test support says.
+// Plants: with no row, take the branch's newest commit; take what nobody could read for no row.
+for (const [fill, what, prompts, answers] of [
+  [
+    "row",
+    "starts on the commit its own session was asked for with, wherever the branch is",
+    1,
+    ["ended"],
+  ],
+  [
+    "none",
+    "does not start on an answer that its session has no row, and its step hears a no",
+    0,
+    ["refused"],
+  ],
+  [
+    "fault",
+    "does not start on an answer that nobody could read that row, and its prompt waits",
+    0,
+    [],
+  ],
+] as const)
+  it.live(
+    "C2 an agent " + what,
+    () =>
+      Effect.gen(function* () {
+        const w = yield* world;
+        yield* w.store;
+        const agents = yield* w.open("agents", { fill });
+        const project = yield* w.open("project", { fill });
+        if (fill === "row") {
+          yield* w.prompted;
+          yield* w.answer;
+          yield* w.saves("the end", over);
+        } else {
+          yield* w.until("the home", () => w.heads().length > 0);
+          if (fill === "none") yield* w.saves("the refusal", (saved) => saved.answers.length > 0);
+          yield* looks;
+        }
+        yield* project.kill;
+        yield* agents.kill;
+        const [commit, ...more] = w.sessions();
+        expect(more).toEqual([]);
+        expect(commit).not.toBe(w.commitOf("main"));
+        expect({ prompts: w.prompts(), heads: w.heads() }).toEqual({
+          prompts,
+          heads: [fill === "row" ? commit : ""],
+        });
+        expect((yield* w.saved).answers).toEqual(answers);
+      }).pipe(Effect.scoped),
+    90_000,
+  );

@@ -558,3 +558,31 @@ it.effect.prop(
     }).pipe(Effect.provide(services)),
   { arbitrary: { runs: 24 } },
 );
+
+it.effect.prop(
+  "A22 a change that the harness did hear of counts, also when its access goes right after: the job never gets a second new session",
+  { ...inputs, restart: Schema.Boolean },
+  (draw) =>
+    Effect.gen(function* () {
+      const h = harness(draw.n);
+      const f = h.in(yield* apart(draw, h.script));
+      const old = yield* f.life();
+      const { reference, deliver } = yield* change(f, h.model);
+      f.door.people = (_, usual) => (sets(f) > 0 ? { ...usual, payer: f.other } : usual);
+      yield* deliver;
+      yield* minute;
+      expect(sets(f)).toBe(1);
+      expect(new Set(f.answers(reference))).toEqual(new Set(["refused"]));
+      f.door.people = (_, usual) => usual;
+      if (draw.restart) {
+        old.end();
+        yield* (yield* f.life()).host.takeUp;
+      }
+      const next = yield* f.send();
+      yield* minute;
+      expect(f.answers(next)).toHaveLength(1);
+      expect(opened(f).filter((method) => method === "session/new")).toHaveLength(1);
+      if (!draw.restart) expect(f.answers(next)).toEqual(["ended"]);
+    }).pipe(Effect.provide(services)),
+  { arbitrary: { runs: 12 } },
+);

@@ -3,21 +3,25 @@
  * this one part, so nothing here, or reached from here, exists only in Node. It takes a Ledger and a recovery, and opens
  * neither.
  */
-import { EntryId, type LedgerAdmission } from "@kalfa/ledger";
+import { EntryId, type Ledger, type LedgerAdmission } from "@kalfa/ledger";
+import type { Program } from "@kalfa/program";
 import type { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Layer, Result, Schema, type Scope } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 
+import type { AgentDesk } from "./AgentDesk.ts";
 import { assemble } from "./build-pack.ts";
 import type { Answers } from "./Defaults.ts";
-import type { PayingHost } from "./node.ts";
+import type { AgentHost, PayingHost } from "./node.ts";
 import type { OpenFailed } from "./OpenFailed.ts";
-import { mismatch, type PackRefused } from "./Pack.ts";
+import { installed as installedIn, mismatch, type PackRefused } from "./Pack.ts";
 import type { TurnHosts } from "./PaidTurns.ts";
 import { lines } from "./ProjectLines.ts";
+import { type ScriptHost, installedTree, scriptsOf } from "./ProjectScripts.ts";
 import { openStartup } from "./ProjectStart.ts";
 import { StartupHost } from "./Start.ts";
-import { prepareStartup } from "./StartFile.ts";
+import { faultyIn, prepareStartup } from "./StartFile.ts";
+import { Tree } from "./Tree.ts";
 import { TreeChange } from "./TreeLedger.ts";
 import type { ProgramVersion } from "./version.ts";
 
@@ -64,10 +68,27 @@ export interface ProjectHosts<in Place> {
     host: ListedHost,
   ) => Effect.Effect<Context.Context<never>, OpenFailed | ProjectRefused, Scope.Scope>;
 }
+/** The agents that people may summon on a project. No start file or room starts their program, only `desk` does. */
+export interface ProjectAgents<in Place> {
+  /** Raise it when the program changes what it takes or saves. An agent opens again only under the version it started with. */
+  readonly version: ProgramVersion;
+  /** Gives the program its host of turns. It opens with the project's other hosts, before any agent runs. */
+  readonly turns: ProjectHosts<Place>;
+  /** The program every summoned agent runs, with the desk that starts that very program. */
+  readonly make: (restart: Limits["restart"]) => {
+    readonly program: Program.Any;
+    /** Opened once the project is, since only then the project can start an agent. */
+    readonly desk: (
+      place: Place,
+      host: AgentHost & { readonly ledger: Ledger["Service"] },
+    ) => Effect.Effect<AgentDesk, ProjectRefused>;
+  };
+}
 /** The packs a project has and the hosts they need, as one value: nothing can name a program and forget its host. */
 export interface ProjectPrograms<in Place> {
   readonly packs: readonly Pack[];
   readonly hosts: readonly ProjectHosts<Place>[];
+  readonly agents?: ProjectAgents<Place>;
   /** The program that answers for the project's settings, and how to read those answers. A project may have none. */
   readonly config?: {
     readonly file: Config;
@@ -115,17 +136,23 @@ const installAll = <Place>({ hosts, turns }: ProjectPrograms<Place>) =>
 export interface Limits {
   /** The waits before a program that died starts again. */
   readonly restart: ProcessLedger.Restart;
+  /** What the packs' scripts load with. */
+  readonly scripts: ScriptHost;
 }
 
 const registration = "/etc/config";
 
 /** Check and load every program of the packs once. The rooms and the start file use the same values. */
 export const prepare = Effect.fn("os.project.prepare")(
-  function* <Place>(programs: ProjectPrograms<Place>, limits: Limits) {
-    const admissions = programs.hosts.flatMap((host) => host.admissions);
+  function* <Place>(programs: ProjectPrograms<Place>, { restart, scripts }: Limits) {
+    const { agents } = programs;
+    const hosts = [...programs.hosts, ...(agents ? [agents.turns] : [])];
+    const admissions = hosts.flatMap((host) => host.admissions);
     if (isRepeated(admissions.map(({ tag }) => tag.key)))
       return yield* new ProjectRefused({ reason: lines.notLoaded });
-    const packs = yield* Effect.forEach(programs.packs, ({ name, files }) => assemble(name, files));
+    const packs = yield* Effect.forEach(programs.packs, ({ name, files }) =>
+      assemble(name, files, "leave out"),
+    );
     const { config } = programs;
     const own = config
       ? [
@@ -136,19 +163,48 @@ export const prepare = Effect.fn("os.project.prepare")(
         ]
       : [];
     const direct = config ? [{ ...config.file, room: "etc", path: registration }] : [];
-    const installation = yield* prepareStartup({ packs, changes: own, direct, ...limits });
+    const started = yield* prepareStartup({
+      packs,
+      changes: own,
+      direct,
+      restart,
+      script: scriptsOf(packs, scripts),
+    });
+    const installation = { ...started, onlyAtPrompt: true } as const;
     const installed = installation.entries.get(registration);
     if (config && !installed) return yield* mismatch();
     // The project tree lists what the project and its packs bring, so that a member can start it by name.
-    const changes = [...own, ...packs.flatMap((pack) => pack.changes)];
+    // A saved name keeps its first version (4237), so a script that has a fault gets its name only once it is corrected.
+    const faulty = faultyIn(installation.unloaded);
+    const changes = [
+      ...own,
+      ...packs.flatMap((pack) => {
+        const rooms = installedIn(pack);
+        return pack.changes.filter(({ parent, entry }) => {
+          const path = rooms?.get(parent)?.get(entry.name)?.path;
+          return path === undefined || !faulty.includes(path);
+        });
+      }),
+    ];
     /** The answers to accept with a start file, or none for a project without a config. */
     const answers = (place: Place): Effect.Effect<Answers | undefined, ProjectRefused> =>
       config && installed ? config.answers(place, installed.version) : Effect.succeed(undefined);
+    // A script's runner reads the rooms it was loaded with. `Given.ts` hands this tree to those runners alone.
+    const scripted = [...installation.entries.values()].some(({ plan }) => plan);
+    const rooms = scripted
+      ? Context.make(Tree, installedTree(installation.tree, scripts))
+      : Context.empty();
     return {
       installation,
       changes,
+      /** The scripts that a person has to correct. The approved file may still name them. */
+      faulty,
       admissions,
-      install: installAll(programs),
+      install: (place: Place, host: PayingHost) =>
+        Effect.map(installAll({ ...programs, hosts })(place, host), (services) =>
+          Context.merge(services, rooms),
+        ),
+      agents: agents && { version: agents.version, ...agents.make(restart) },
       answers,
     };
   },

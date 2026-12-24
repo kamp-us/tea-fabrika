@@ -3,13 +3,13 @@
 import { NodeServices } from "@effect/platform-node";
 import { Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { type Answers, Script, SendDoor, Tree } from "@kalfa/os";
+import { type Answers, type ControlAuthority, Script, SendDoor, Tree } from "@kalfa/os";
 import * as Node from "@kalfa/os/node";
 import type { prepareStartup } from "@kalfa/os/startup";
 import type { ProgramVersion } from "@kalfa/os/version";
 import { Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Clock, Context, Duration, Effect, Layer, Schema, type Scope } from "effect";
+import { Clock, Context, Duration, Effect, Layer, Result, Schema, type Scope } from "effect";
 import { Digest } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
@@ -24,7 +24,7 @@ import {
   Target,
 } from "./CI.test-support.ts";
 import type { buildPacks } from "./Packs.ts";
-import { nameScribe, type Scribe } from "./Published.test-support.ts";
+import { nameScribe, questionOn, type Scribe } from "./Published.test-support.ts";
 import { versionsFrom } from "./Tickets.test-support.ts";
 
 type Pack = Effect.Success<ReturnType<typeof buildPacks>>;
@@ -47,10 +47,16 @@ export const run = <A, E>(
     wholeMillis,
   );
 
+/** Waits in real time until the clock may go on. A law whose hosts run programs keeps it still for those, or their time limits would be over at once. */
+export const Rest = Context.Reference<Effect.Effect<void>>("@kampus/fabrikalfa/test/Rest", {
+  defaultValue: () => Effect.void,
+});
 /** Moves the test clock on, a second at a time, with a moment for real work after each. A script looks for its steps' news every ten seconds. */
 export const passes = (seconds: number) =>
   Effect.gen(function* () {
+    const rest = yield* Rest;
     for (let n = 0; n < seconds; n++) {
+      yield* rest;
       yield* TestClock.adjust("1 second");
       yield* TestClock.withLive(Effect.sleep("2 millis"));
     }
@@ -118,6 +124,8 @@ export const standIn = (
 export interface Installed {
   readonly programs: ReadonlyMap<Program.Any, string>;
   readonly admissions?: Parameters<typeof Node.openWith>[0]["admissions"];
+  /** Who pays for a turn, and how much. Without it, nobody can answer a question that leads to a paid turn. */
+  readonly cost?: ControlAuthority["cost"];
   readonly services: (
     host: Node.PayingHost,
     versionOf: (name: string) => ProgramVersion,
@@ -129,8 +137,6 @@ export interface StartFile {
   readonly installation: Effect.Success<ReturnType<typeof prepareStartup>>;
   readonly source: string;
   readonly answers: Answers;
-  /** The project's own programs that a script may borrow, by role. */
-  readonly actors: NonNullable<Parameters<typeof Script.prepare>[3]>;
 }
 
 /** One project file with these scripts of the pack ready to start. A person types the first one. */
@@ -165,10 +171,7 @@ export const stage = Effect.fnUntraced(function* <E, R>(
     const prepared = new Map<string, Effect.Success<ReturnType<typeof Script.prepare>>>();
     for (const path of scripts) {
       const at = path.lastIndexOf("/");
-      prepared.set(
-        path,
-        yield* Script.prepare(pack, path.slice(0, at), path.slice(at + 1), startFile?.actors),
-      );
+      prepared.set(path, yield* Script.prepare(pack, path.slice(0, at), path.slice(at + 1)));
     }
     return { installed: yield* install(by), prepared };
   }).pipe(Effect.provideService(Tree, tree), Effect.scoped);
@@ -192,6 +195,15 @@ export const stage = Effect.fnUntraced(function* <E, R>(
         versions: new Map(known.values()),
         senders,
         ...(installed.admissions ? { admissions: installed.admissions } : {}),
+        ...(installed.cost
+          ? {
+              authority: {
+                verify: () => Result.fail("denied"),
+                policy: () => ({}),
+                cost: installed.cost,
+              },
+            }
+          : {}),
         ...(startFile
           ? { startup: { installation: startFile.installation, grants: () => true } }
           : {}),
@@ -220,7 +232,19 @@ export const stage = Effect.fnUntraced(function* <E, R>(
         })
         .prompt("/public"),
     );
-    const type = (line: string, id: string) => live(prompt.line(line, Program.DeliveryId.make(id)));
+    /** Types one line, as the answer to a waiting question when it is given. */
+    const type = (line: string, id: string, question?: string) =>
+      live(
+        prompt.submit({ source: line, ...(question && { question }) }, Program.DeliveryId.make(id)),
+      );
+    /** What a person reads of the question that waits for this line, before they answer it. */
+    const asks = questionOn((line) => live(prompt.submit({ source: line, look: true })));
+    /** Every private line this person can read now, about what they sent before. */
+    const notices = live(
+      Effect.flatMap(prompt.display, ({ notices }) =>
+        Effect.map(notices, (all) => all.map(({ text }) => text)),
+      ),
+    );
     // Before anything else starts, since the helper waits for the first process there is.
     if (!isNamed) yield* nameScribe(type, ledger, scribe);
     isNamed = true;
@@ -272,6 +296,8 @@ export const stage = Effect.fnUntraced(function* <E, R>(
       host,
       ledger,
       type,
+      asks,
+      notices,
       start,
       send,
       stepOf,

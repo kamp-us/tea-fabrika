@@ -110,13 +110,15 @@ it.live.prop(
         {
           containers: computer().process(),
           spec: { image },
-          fill: () => Effect.void,
+          fill: () => () => Effect.void,
           unpublished: () => Effect.succeed("unread"),
           harnesses: { first: { harness: agent.row } },
         },
         {
           failure: () => Effect.void,
           other: Effect.die("another build"),
+          away: Effect.void,
+          stuck: Effect.void,
           // Short, so that no law waits for a real minute.
           waits: { cancel: "1 second", cost: "1 second" },
         },

@@ -69,7 +69,7 @@ it.effect.prop(
       const second = yield* t.wire("noor", a, b);
       yield* t.say("ada", a);
       // A look saves its message first and what it chose second. Stop it right after the row of its first send. A read would not do as the
-      // place: the host's own watch reads too, and would be held instead.
+      // place: the host's look for job endings reads too, and would be held instead.
       let saves = 0;
       const sending = yield* f.pause((stream, type) => {
         if (saves === 2 && stream === "os/sends" && type === "decision") return ++saves === 3;

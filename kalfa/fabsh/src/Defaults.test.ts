@@ -118,7 +118,14 @@ it.prop(
 it("D2 scenario: a default is refused where it stands when nobody can answer it, and each fault names its own reason", () => {
   const inspected = success(inspectScript(file(task)));
   expect(inspected.defaults).toEqual([
-    { arg: "age", role: "config", operation: "maxAge", version: "A", answer: Schema.Duration },
+    { arg: "age", role: "config", operation: "maxAge", answer: Schema.Duration },
+  ]);
+  // Each job brings the role's program, so the file loads without one, and says the same as with one.
+  const alone = success(inspectScript(file(task, new Map())));
+  expect(alone.defaults).toEqual(inspected.defaults);
+  expect(Object.keys(alone.declaration.args)).toEqual(Object.keys(inspected.declaration.args));
+  expect(alone.uses).toEqual([
+    expect.objectContaining({ role: "config", choice: { _tag: "outstanding" } }),
   ]);
   const actors = (...provides: Offer[]) => new Map([["config", config(...provides)]]);
   const event = Schema.Struct({});
@@ -129,9 +136,9 @@ it("D2 scenario: a default is refused where it stands when nobody can answer it,
       'Add "use @config" to this script, so --age can ask it.',
     ],
     [
-      "no program for the role",
-      file(task, new Map()),
-      "The project names no program for @config, so --age has nobody to ask.",
+      "no use line and no program",
+      file(task.replace("use @config\n", ""), new Map()),
+      'Add "use @config" to this script, so --age can ask it.',
     ],
     [
       "unknown operation",
