@@ -32,7 +32,7 @@ import { ProgramVersion } from "@kalfa/os/version";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
-import { Arbitrary, Context, Effect, Layer, Redacted, Schema, Stream } from "effect";
+import { Arbitrary, Context, Effect, Layer, Option, Redacted, Schema, Stream } from "effect";
 
 import {
   computer,
@@ -420,11 +420,17 @@ export const stage = Effect.fnUntraced(function* (file: string, pack: Pack) {
       return at;
     });
     /** The job a sent line started. */
-    const jobOf = Effect.fnUntraced(function* (entry: string) {
-      const sent = (yield* live(runner.find())).find(
-        ({ decision }) => decision._tag === "accepted" && decision.entry === entry,
-      )!;
-      const step = yield* Effect.repeat(live(runner.step(sent.send)), {
+    const jobOf = Effect.fnUntraced(function* (stream: string, entry: string) {
+      const { mail } = yield* ledger.transaction((tx) => ({
+        mail: tx.get(stream, EntryId.make(entry)),
+      }));
+      // No row means no request, and that fails here.
+      const { send } = Schema.decodeUnknownSync(ProcessLedger.Addressed)(
+        Option.getOrThrow(mail).body,
+      );
+      const saved = yield* live(runner.lookup(send));
+      if (saved._tag !== "accepted" || saved.entry !== entry) return yield* Effect.die(saved);
+      const step = yield* Effect.repeat(live(runner.step(send)), {
         until: (value) => !!value,
       });
       if (step?.result._tag !== "started") return yield* Effect.die("not started");
@@ -444,7 +450,7 @@ export const stage = Effect.fnUntraced(function* (file: string, pack: Pack) {
       if (imported._tag !== "local") return yield* Effect.die(imported);
       const reply = yield* live(at.line(line, Program.DeliveryId.make(id)));
       if (reply._tag !== "accepted") return yield* Effect.die(reply);
-      return { reply, job: yield* jobOf(reply.entry) };
+      return { reply, job: yield* jobOf(reply.stream, reply.entry) };
     });
     /** Everything a job published, once it said how it ended. */
     const ended = Effect.fnUntraced(function* (program: Name, job: Job) {
