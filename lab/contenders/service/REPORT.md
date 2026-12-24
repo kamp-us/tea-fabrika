@@ -73,7 +73,7 @@ stops at each step and restarts from the disk's JSON text. Law 2 holds only for 
 - **T11.** While a step waits a minute at the host, later inputs are accepted (they are in the log) and not run.
   Should it? For one process, yes: a step that could interleave is no longer all or nothing against its own reads.
   The way out is to do the slow work outside a step, in a background fiber, and save the result with `Self.run`.
-  That pattern is used by `lib/Every.ts`. It is not tested for a minute-long call.
+  **Guess:** that pattern is not built or tested here. `lib/Every.ts` calls the host inside its step.
 - **T12.** `lib/Every.ts` keeps "last fired" in a state and writes it in the same step as the tick. A restart 10
   seconds into a 30 second wait fires 20 seconds later. Ten minutes down is one tick, not twenty.
 
