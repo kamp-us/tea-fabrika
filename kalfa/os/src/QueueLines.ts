@@ -45,11 +45,10 @@ function sentences(fact: Fact, action: Action, isEnded: boolean): readonly strin
 
 /**
  * Which entry speaks for a change: a merge first, then one that may still merge, so that no line says it is over too early. Of two alike the
- * one that was seen last, since a change has one entry at a time.
+ * one that was seen last, since a change has one entry at a time. So a request that never came does not hide the entry that stays.
  */
 const weight = ({ state }: Fact) =>
-  states.indexOf(state) +
-  (mayMerge(state) ? states.length : state === "merged" ? 2 * states.length : 0);
+  state === "merged" ? states.length + 1 : mayMerge(state) ? states.length : states.indexOf(state);
 const speaksFirst = (a: Fact, b: Fact) =>
   weight(b) - weight(a) || Number(b.revision) - Number(a.revision) || 0;
 

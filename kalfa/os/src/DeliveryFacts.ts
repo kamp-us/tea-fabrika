@@ -50,8 +50,8 @@ interface Queue {
   readonly byJob: Map<Id, History[]>;
   /** Who made each entry, by the entry's request. One that no saved delivery made is a person's. */
   readonly makers: Map<string, History>;
-  /** What the saved stops take out, each with the row that says so. */
-  readonly owed: Map<string, Revision>;
+  /** What the saved stops take out. */
+  readonly owed: Set<string>;
   /** Where in the Ledger a person ended each job. */
   readonly ended: Map<Id, number>;
   /** The rows that do not even say whose they are. */
@@ -108,7 +108,7 @@ const queues = kept<Queue>(() => ({
   open: new Set(),
   byJob: new Map(),
   makers: new Map(),
-  owed: new Map(),
+  owed: new Set(),
   ended: new Map(),
   lost: { count: 0 },
 }));
@@ -137,9 +137,9 @@ const queueOf = (tx: Reads, prefix?: Prefix) =>
       if (one.landed || one.left) open.delete(one);
       if (one.own) makers.set(one.own, one);
     }
-    for (const { body, revision, position } of next("os/endings")) {
+    for (const { body, position } of next("os/endings")) {
       const { withdraw, choice } = endingOf(body);
-      for (const entry of withdraw) if (!owed.has(entry)) owed.set(entry, revision);
+      for (const entry of withdraw) owed.add(entry);
       for (const { id } of [choice.target, ...choice.owned])
         if (!ended.has(id)) ended.set(id, position);
     }
@@ -170,11 +170,12 @@ function standing(one: History, entry: string, { owed, ended }: Queue): Standing
   }
   // Every request it sent was refused.
   if (isOwn && !queued && !unknown) return;
-  const out = owed.get(entry) ?? (leaving?.out.includes(entry) ? leaving.revision : undefined);
-  if (out !== undefined) return { state: "withdrawing", at: out };
+  // The row that showed the entry, also once it is on its way out: it tells which of two was seen last.
   const waits = isOwn ? queued : saw.get(entry);
-  if (waits !== undefined) return { state: "queued", at: waits };
-  return unknown === undefined ? undefined : { state: "unknown", at: unknown };
+  const at = waits ?? unknown;
+  if (at === undefined) return;
+  if (owed.has(entry) || leaving?.out.includes(entry)) return { state: "withdrawing", at };
+  return { state: waits === undefined ? "unknown" : "queued", at };
 }
 
 /** The entries of a delivery that may still merge: its own unless the host refused it, and the one that it follows. */
