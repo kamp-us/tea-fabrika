@@ -48,25 +48,30 @@ export class Unreadable extends Schema.TaggedError<Unreadable>()("Unreadable", {
 
 // ---- What is saved ----------------------------------------------------------------------------------------------
 
-export const Origin = Schema.Struct({ process: Schema.String, seq: Schema.Int, index: Schema.Int })
-export type Origin = typeof Origin.Type
+/** Where a message came from: event `index` of step `seq` of a process, over one wire. `born` tells a new life from an old one. */
+export interface Origin { readonly process: string; readonly born: number; readonly wire: string; readonly seq: number; readonly index: number }
 /** One saved step. `cause` is the step that began it: its own number, or an earlier one's for an answer. */
 export interface Entry {
   readonly at: number
   readonly cause: number
   readonly from?: Origin
+  /** A hash of a message that came with an id, so that one id cannot stand for two messages. */
+  readonly print?: number
   readonly message?: Json
   readonly patch?: JsonPatch.JsonPatch
   readonly events?: ReadonlyArray<Json>
   /** The Commands this step asked for, and the keys of those that are over with it. */
   readonly asks?: ReadonlyArray<{ readonly key: string; readonly name: string; readonly group?: string }>
   readonly ends?: ReadonlyArray<string>
-  /** Why a message was put aside instead of handled. */
+  /** The program's name, on the first entry. */
+  readonly program?: string
+  /** Why a message was put aside instead of handled. The message stays with it, for `retry`. */
   readonly refused?: string
 }
 /** A Command whose answer is not saved. `before` and `message` are what `update` had, so it can be made again. */
 interface Waiting { readonly name: string; readonly group?: string | undefined; readonly seq: number; readonly cause: number; readonly at: number; readonly id: string; readonly before: Json; readonly message: Json }
 interface Saved {
+  readonly program: string
   readonly seq: number
   readonly at: number
   readonly json: Json
@@ -74,9 +79,10 @@ interface Saved {
   readonly waiting: ReadonlyMap<string, Waiting>
   readonly cursors: ReadonlyMap<string, Origin>
 }
-const nothing: Saved = { seq: 0, at: 0, json: null, model: undefined, waiting: new Map(), cursors: new Map() }
+const nothing: Saved = { program: "", seq: 0, at: 0, json: null, model: undefined, waiting: new Map(), cursors: new Map() }
 const entryOf = (row: { readonly body: string }): Entry => JSON.parse(row.body)
-const isAfter = (a: Origin, b: Origin | undefined) => b === undefined || a.seq > b.seq || (a.seq === b.seq && a.index > b.index)
+const wireOf = ({ process, wire }: Pick<Origin, "process" | "wire">) => JSON.stringify([process, wire])
+const isAfter = (a: Origin, b: Origin | undefined) => b === undefined || a.born !== b.born || a.seq > b.seq || (a.seq === b.seq && a.index > b.index)
 const stepId = (seq: number, id: string | null | undefined) => id ?? `step-${seq}`
 
 const fold = (saved: Saved, seq: number, id: string | null, entry: Entry): Saved => {
@@ -88,14 +94,14 @@ const fold = (saved: Saved, seq: number, id: string | null, entry: Entry): Saved
       next.set(key, { name, group, seq, cause: entry.cause, at: entry.at, id: stepId(seq, id), before: saved.json, message: entry.message ?? null })
     waiting = next
   }
-  if (entry.from !== undefined) cursors = new Map(cursors).set(entry.from.process, entry.from)
-  return { ...saved, seq, at: entry.at, waiting, cursors, json: entry.patch === undefined ? saved.json : JsonPatch.apply(entry.patch, saved.json) }
+  if (entry.from !== undefined) cursors = new Map(cursors).set(wireOf(entry.from), entry.from)
+  return { ...saved, program: entry.program ?? saved.program, seq, at: entry.at, waiting, cursors, json: entry.patch === undefined ? saved.json : JsonPatch.apply(entry.patch, saved.json) }
 }
-const snapshotOf = ({ at, cursors, json, seq, waiting }: Saved): Snapshot =>
-  ({ seq, body: JSON.stringify({ at, json, waiting: [...waiting], cursors: [...cursors] }) })
+const snapshotOf = ({ at, cursors, json, program, seq, waiting }: Saved): Snapshot =>
+  ({ seq, body: JSON.stringify({ program, at, json, waiting: [...waiting], cursors: [...cursors] }) })
 const fromSnapshot = ({ body, seq }: Snapshot): Saved => {
-  const { at, cursors, json, waiting } = JSON.parse(body)
-  return { ...nothing, seq, at, json, waiting: new Map(waiting), cursors: new Map(cursors) }
+  const { at, cursors, json, program, waiting } = JSON.parse(body)
+  return { ...nothing, program, seq, at, json, waiting: new Map(waiting), cursors: new Map(cursors) }
 }
 
 // ---- One step, pure ---------------------------------------------------------------------------------------------
@@ -151,7 +157,7 @@ interface Job {
   readonly encoded?: boolean | undefined
   readonly reply: Deferred.Deferred<Receipt, Refused>
 }
-interface Receipt { readonly seq: number; readonly events: ReadonlyArray<unknown> }
+interface Receipt { readonly seq: number; readonly events: ReadonlyArray<unknown>; readonly print?: number | undefined }
 
 export interface Process<C extends Program> {
   readonly id: string
@@ -169,6 +175,8 @@ export interface Process<C extends Program> {
   readonly events: (after?: number) => Stream.Stream<{ readonly seq: number; readonly event: EventsOf<C> }, JournalError | Unreadable>
   /** Steps that put a message aside, with the reason. */
   readonly refusals: Effect.Effect<ReadonlyArray<{ readonly seq: number; readonly refused: string }>, JournalError>
+  /** Takes a message that was put aside once more, after the program was fixed. */
+  readonly retry: (seq: number) => Effect.Effect<ReadonlyArray<EventsOf<C>>, Refused | Closed | JournalError>
   /** The Commands that have no saved answer. */
   readonly waiting: Effect.Effect<ReadonlyArray<string>>
   readonly idle: Effect.Effect<void, Closed>
@@ -210,6 +218,8 @@ export const make = <C extends Program>(program: C, options: Options<C> & NeedsP
   let saved = opened.rows.reduce((at, row) => fold(at, row.seq, row.id, entryOf(row)), opened.snapshot === undefined ? nothing : fromSnapshot(opened.snapshot))
   let patchBytes = opened.rows.reduce((sum, row) => sum + row.body.length, 0)
   let snapshotBytes = opened.snapshot?.body.length ?? 0
+  if (saved.seq > 0 && saved.program !== definition.name)
+    return yield* new Unreadable({ process: id, message: `"${id}" was saved by the program "${saved.program}", and this is "${definition.name}"` })
   if (saved.seq > 0) saved = { ...saved, model: yield* decode(program.model, saved.json).pipe(unreadable("the saved Model")) }
   const again: Array<Outside.Ask> = []
   const abandoned: Array<string> = []
@@ -248,7 +258,10 @@ export const make = <C extends Program>(program: C, options: Options<C> & NeedsP
     const named = batch.flatMap((job) => job.id === undefined ? [] : [job.id])
     const seen = new Map<string, Receipt>()
     if (named.length > 0)
-      for (const row of yield* journal.find(id, named)) seen.set(row.id!, { seq: row.seq, events: (entryOf(row).events ?? []).map((event) => decodeEvent(event)) })
+      for (const row of yield* journal.find(id, named)) {
+        const { events = [], print } = entryOf(row)
+        seen.set(row.id!, { seq: row.seq, print, events: events.map(decodeEvent) })
+      }
     const rows: Array<Row> = []
     const after: Array<Effect.Effect<unknown>> = []
     let draft = saved
@@ -263,7 +276,12 @@ export const make = <C extends Program>(program: C, options: Options<C> & NeedsP
     }
     for (const job of batch) {
       const repeated = job.id === undefined ? undefined : seen.get(job.id)
-      if (repeated !== undefined || (job.from !== undefined && !isAfter(job.from, draft.cursors.get(job.from.process)))
+      const print = job.id === undefined ? undefined : printOf(job.message)
+      if (repeated !== undefined && repeated.print !== print) {
+        after.push(Deferred.fail(job.reply, new Refused({ process: id, message: `the id "${job.id}" was already used for another message` })))
+        continue
+      }
+      if (repeated !== undefined || (job.from !== undefined && !isAfter(job.from, draft.cursors.get(wireOf(job.from))))
         || (job.answers !== undefined && !draft.waiting.has(job.answers))) {
         after.push(Deferred.succeed(job.reply, repeated ?? { seq: 0, events: [] }))
         continue
@@ -273,10 +291,11 @@ export const make = <C extends Program>(program: C, options: Options<C> & NeedsP
       const base = {
         at, cause: job.answers === undefined ? seq : draft.waiting.get(job.answers)!.cause,
         ...(job.from === undefined ? undefined : { from: job.from }),
+        ...(print === undefined ? undefined : { print }),
         ...(job.answers === undefined ? undefined : { ends: [job.answers] })
       }
       const aside = (refused?: string) => {
-        add(refused === undefined ? base : { ...base, refused })
+        add(refused === undefined ? base : { ...base, refused, ...(job.message == null ? undefined : { message: job.encoded === true ? job.message as Json : safe(job.message) }) })
         if (refused !== undefined) after.push(Effect.logError(`"${id}" put a message aside: ${refused}`))
         after.push(Deferred.succeed(job.reply, { seq, events: [] }))
       }
@@ -291,6 +310,12 @@ export const make = <C extends Program>(program: C, options: Options<C> & NeedsP
         const patch = JsonPatch.get(draft.json, json)
         const events = next.events.map(encodeEvent)
         const ends = [...(base.ends ?? []), ...cut(draft.waiting, next)]
+        // Nothing changed, nothing was said, and nobody will ask about it: an idle process does not grow.
+        if (patch.length === 0 && events.length === 0 && next.asks.length === 0 && ends.length === 0 && job.id === undefined && job.from === undefined) {
+          after.push(Deferred.succeed(job.reply, { seq: draft.seq, events: [] }))
+          interrupts.push(...next.interrupts)
+          continue
+        }
         // The message is kept only while a Command may have to be made again from it.
         add({
           ...base,
@@ -302,7 +327,7 @@ export const make = <C extends Program>(program: C, options: Options<C> & NeedsP
         draft = { ...draft, json, model: next.model }
         asks.push(...next.asks)
         interrupts.push(...next.interrupts)
-        const receipt = { seq, events: next.events }
+        const receipt = { seq, print, events: next.events }
         if (job.id !== undefined) seen.set(job.id, receipt)
         after.push(Deferred.succeed(job.reply, receipt))
       } catch (error) {
@@ -325,6 +350,8 @@ export const make = <C extends Program>(program: C, options: Options<C> & NeedsP
     }
     for (const effect of after) yield* effect
   })
+  const safe = (message: unknown): Json => { try { return encodeMessage(message) } catch { return String(message) } }
+  const printOf = (message: unknown) => Hash.string(JSON.stringify(encodeMessage(message)))
   const decodeEvent = (json: Json): unknown => {
     const exit = Effect.runSyncExit(decode(definition.events, json))
     return exit._tag === "Success" ? exit.value : json
@@ -336,7 +363,7 @@ export const make = <C extends Program>(program: C, options: Options<C> & NeedsP
     const first = take(program, undefined, undefined, props, 1, { id: stepId(1, null), at })
     const json = encodeModel(first.model)
     const entry: Entry = {
-      at, cause: 1, patch: [{ op: "replace", path: "", value: json }],
+      at, cause: 1, program: definition.name, patch: [{ op: "replace", path: "", value: json }],
       ...(first.events.length === 0 ? undefined : { events: first.events.map(encodeEvent) }),
       ...(first.asks.length === 0 ? undefined : { asks: first.asks.map(asked) })
     }
@@ -399,6 +426,14 @@ export const make = <C extends Program>(program: C, options: Options<C> & NeedsP
       const { refused } = entryOf(row)
       return refused === undefined ? [] : [{ seq: row.seq, refused }]
     }))),
+    retry: (seq) => Effect.gen(function*() {
+      const [row] = yield* journal.read(id, seq - 1)
+      const entry = row === undefined ? undefined : entryOf(row)
+      if (row?.seq !== seq || entry?.refused === undefined || entry.message === undefined)
+        return yield* new Refused({ process: id, message: `step ${seq} of "${id}" put no message aside` })
+      const message = yield* Effect.try({ try: () => decodeMessage(entry.message), catch: (error) => new Refused({ process: id, message: String((error as Error).message) }) })
+      return (yield* offer({ message, id: `retry-${seq}` })).events as ReadonlyArray<EventsOf<C>>
+    }),
     waiting: Effect.map(SubscriptionRef.get(current), (saved) => [...saved.waiting.keys()]),
     idle: Effect.asVoid(until((saved) => saved.waiting.size === 0)),
     closed: Deferred.await(stopped),
@@ -449,13 +484,24 @@ export const connect = <From extends Program, To extends Program>(
   const journal = yield* Journal
   const known = tagsOf(from.program.definition.events)
   const named = routes as Record<string, string | undefined>
-  const cursor = (yield* SubscriptionRef.get(to.saved)).cursors.get(from.id)
-  let last = (cursor?.seq ?? 1) - 1
-  const carry = Stream.suspend(() => rowsAfter(journal, from.id, last)).pipe(Stream.runForEach((row) => Effect.gen(function*() {
+  const saved = yield* SubscriptionRef.get(to.saved)
+  const wires = Object.entries(named).map(([event, message]) => `${event}->${message}`)
+  let born: number | undefined
+  // Each route keeps its own place, so a new one hears the past and the others do not hear it again.
+  let last = Math.min(...wires.map((wire) => (saved.cursors.get(wireOf({ process: from.id, wire }))?.seq ?? 1) - 1))
+  const carry = Stream.unwrap(Effect.gen(function*() {
+    if (born === undefined) {
+      const [first] = yield* journal.read(from.id, 0)
+      if (first === undefined) return Stream.empty
+      born = entryOf(first).at
+      if ([...saved.cursors.values()].some((cursor) => cursor.process === from.id && cursor.born !== born)) last = 0
+    }
+    return rowsAfter(journal, from.id, last)
+  })).pipe(Stream.runForEach((row) => Effect.gen(function*() {
     for (const [index, event] of (entryOf(row).events ?? []).entries()) {
       const tag = (event as Tagged)._tag
-      const origin = { process: from.id, seq: row.seq, index }
       const message = Object.hasOwn(named, tag) ? named[tag] : undefined
+      const origin = { process: from.id, born: born!, wire: `${tag}->${message ?? ""}`, seq: row.seq, index }
       if (message !== undefined) yield* to.deliver({ ...(event as object), _tag: message }, origin)
       // An event under a name the sender no longer has would be lost without a word. It is put aside, and seen.
       else if (!known.has(tag)) yield* to.deliver(null, origin, `"${from.id}" said "${tag}" in step ${row.seq}, and "${from.program.definition.name}" has no such event any more. Add a route for "${tag}"`)

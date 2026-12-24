@@ -82,8 +82,8 @@ export const make = (name: string, choices: Choices = {}): Driver => ({
       for (;;) {
         for (const each of Object.values(world)) await run(each.idle)
         let behind = false
-        for (const [from, tag] of [["notes-a", "found"], ["watch", "changed"]] as const) {
-          const cursor = world["brief"]!.saved.value.cursors.get(from)
+        for (const [from, tag, wire] of [["notes-a", "found", "found->heard"], ["watch", "changed", "changed->changed"]] as const) {
+          const cursor = world["brief"]!.saved.value.cursors.get(JSON.stringify([from, wire]))
           const last = (await history(from)).flatMap((entry) => (entry.events ?? []).map((event: any, index: number) => ({ seq: entry.seq, index, tag: event._tag }))).filter((event) => event.tag === tag).at(-1)
           if (last !== undefined && (cursor === undefined || cursor.seq < last.seq || (cursor.seq === last.seq && cursor.index < last.index))) behind = true
         }

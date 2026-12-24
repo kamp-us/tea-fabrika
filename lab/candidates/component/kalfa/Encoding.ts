@@ -12,7 +12,11 @@ const cached = (encode: Encode): Encode => {
   return (value) => {
     if (typeof value !== "object" || value === null) return encode(value)
     let json = seen.get(value)
-    if (json === undefined) seen.set(value, json = encode(value))
+    if (json === undefined) {
+      seen.set(value, json = encode(value))
+      // Its JSON is now taken as its own for good. Code that changes it in place fails, and does not part from the disk.
+      Object.freeze(value)
+    }
     return json
   }
 }
