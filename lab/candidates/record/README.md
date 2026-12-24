@@ -13,6 +13,9 @@ npx vitest run candidates/record                                          # ever
 npx tsc --noEmit -p candidates/record                                     # the types, and the mistakes that must not compile
 ```
 
+Import from [`state/index.ts`](./state/index.ts) (`State`, `Step`, `Journal`, `Store`), [`program/index.ts`](./program/index.ts) (`Program`, `Process`,
+`Command`, `Connection`) and each library's own file in [`lib/`](./lib/), as `import * as Undo from "../lib/Undo.ts"`.
+
 ## A whole program
 
 This is [`programs/Notes.ts`](./programs/Notes.ts), without its imports.
@@ -73,7 +76,9 @@ export const NotesImpl = Program.implement(Notes, {
 - **`Program.implement` gives the handlers.** `uses` lists every state, command and library instance they touch, in any
   order. One that is not listed does not compile. Two with one name throw when the file loads.
 - **A handler is an Effect that returns what it says**: one event, a list, or `[]`. Forgetting the `return` does not compile.
-- **A handler that fails keeps nothing.** Declare its typed errors with `error:` on the program, and the sender gets them.
+- **A handler that fails keeps nothing.** Declare its typed errors with `error:` on the program, and the sender gets them. An
+  error that you catch inside the handler is over, and what was written before it stays: wrap that part in `Step.attempt` to
+  take its writes back.
 
 Run it:
 
@@ -81,8 +86,13 @@ Run it:
 const notes = yield* Process.make(NotesImpl, { id: "notes" });      // needs a Store and a Scope
 yield* notes.send("save", { text: "tea" }, { id: "message-1" });    // [Saved]. The same id again is not a second step
 yield* notes.query(State.get(...));                                 // reads. Code that writes does not compile here
-yield* Stream.runCollect(notes.events());                           // all it ever said. `follow()` goes on
+yield* Stream.runCollect(notes.events());                           // [{ seq, index, at, name, event }]. `follow()` goes on
 ```
+
+The host may have the last word: `Process.make(NotesImpl, { id: "notes", permit: ({ name, requests, events }) => ... })`. Return a
+reason, and the whole step is refused as `Denied`. The program cannot catch it.
+
+A handler's typed failure is as if the message was never sent: the same id may be tried again. A refusal that must stand is an event.
 
 A process has an `id`, and that id is where its data is. Another id is another process of the same program.
 
@@ -125,9 +135,12 @@ handlers: { scan: () => Effect.as(Command.request(look, { tell: "all" }), []) }
   answer is kept, the work runs again.** `request.id` is the same both times: give it to the bank, the mail service or
   whoever must not act twice.
 - Requests of one command run one at a time, in order. `mode: "concurrent"` runs them side by side.
+- One request that hangs holds up the later ones of that command. Give `run` a timeout.
+- Need one thing at one time? Request a command that sleeps until then, or keep the time in a state and look with `Every`.
 - `send` returns after the first step. `ask` also waits for the answers, and returns every event said on the way.
 
-`Every.make("poll", "10 seconds", step)` in `uses` takes a step every so often, over restarts too.
+`Every.make("poll", "10 seconds", step)` in `uses` takes a step every so often, over restarts too. The step's
+errors must be handled in it. A step that changes and says nothing leaves no record, so looking often is cheap.
 
 ## Connecting programs
 
@@ -135,7 +148,8 @@ handlers: { scan: () => Effect.as(Command.request(look, { tell: "all" }), []) }
 yield* Connection.make(watch, brief, { changed: "changed" });   // Watch's event `changed` becomes Brief's input `changed`
 ```
 
-The event must fit the input, or it does not compile. Each event is handled once, in order. A receiver that is down
+The event itself is the payload, so the input needs the event's fields (`noted: { note: Note }` for `saved`). An event that
+does not fit does not compile. Each event is handled once, in order. A receiver that is down
 hears the rest when it is back, and a new wire hears everything from the start. A message that the receiver refuses with
 a typed error is kept in the receiver's journal with the reason, and the next one goes on.
 
@@ -146,13 +160,32 @@ says which and what to write, and changes nothing.**
 
 | You want to | Do this |
 | --- | --- |
-| Add a field to a saved value or an event | `pinned: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false)))` |
+| Add a field to a saved value, an event or an input | `pinned: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false)))` |
+| Add an input field that senders may leave out | `size: Schema.optionalKey(Schema.Int)`. A default alone helps old messages, and the type still asks senders for it |
 | Rename a state, a command, or a library's instance | `renamed: { "notes": "cards", "Sequence/ids": "Sequence/note-ids" }` on `implement`. Undo and redo go on over it: do nothing else |
 | Change the shape of a value | Decode the old shape in the schema (`Schema.decodeTo`), or use a union of both |
 | Drop a field on purpose, or change what a value means | Also raise `version: 1` on the state. Older code then stops |
 | Remove a state or a command | List its name in `retired: ["old"]` on `implement`. The data stays |
-| Rename an event | `renamedEvents: { saved: "kept" }` on `Program.make` |
+| Rename an event (**not checked at the start**: unsaid, old ones read as `UnreadableEvent`) | `renamedEvents: { saved: "kept" }` on `Program.make` |
 | Move data by hand, once | `start:` on `implement` is a step that runs at each start |
+
+Opening saved data changes nothing. Older code is stopped once the new code has kept its first step, also if it is running.
+
+## Undo
+
+`Undo.Protocol` adds the inputs `undo` and `redo`, and the events `undone`, `redone`, `nothing-to-undo`, `nothing-to-redo` and
+`cannot-undo`. One undo takes back the last input, whoever sent it, with every step its answers made. A message from a connection is an
+input too. A timer's step is not. What the other end of a connection did with an event stays.
+
+It never writes over a later change. If something changed the same state since, it answers `cannot-undo` with the input, the state and
+the reason (`overtaken`, `unreadable` or `unknown`), changes nothing, and the next undo goes on to the input before. It does not call back outside work
+that is still waiting.
+
+## Tests
+
+`Store.layerMemory` is a store in memory. To model a restart, keep a `new Store.Disk()` and give each life `Store.makeMemory(disk)` in a scope of its own,
+as [`test/kit.ts`](./test/kit.ts) does. Time is Effect's, so `TestClock` drives `Every` and the retries. To wait for outside work, use `ask`, or
+repeat until `process.waiting` is empty.
 
 ## The libraries
 
@@ -196,14 +229,15 @@ export const next = (self) => State.modify(self.states[0], (n) => [n, n + 1]);
 1. Let the caller name the instance, and put your own word before it.
 2. Mark a state `ForwardOnly` if it must never be turned back: an id counter, a used allowance, a due time. Undo then
    leaves it alone, and the program's author does not have to know.
-3. `Step.info` gives the time, the input and the message id. `Step.history` gives what earlier steps changed, as data.
+3. Fail with a typed error of your own. It reaches the sender if the program lists it: `error: RateLimit.RateLimited`.
+4. `Step.info` gives `{ seq, at, id, name, root }`: the step, its time in milliseconds, the message id, the input, and the step that set it off. `Step.history` gives what earlier steps changed, as data.
    `Step.revert` and `Step.reapply` move one change back and forth, or fail with `CannotMove`. `Step.attempt` runs a part
    that may fail alone.
 
 ## Storage
 
 Kalfa needs five calls ([`state/Store.ts`](./state/Store.ts)): `append` one record **at a place it names, and answer `false`
-if the place or the id is taken**, `read`, `find` by id, and `loadSnapshot` and `saveSnapshot`. Everything rests on that
+if the place or the id is taken**, `read`, `find` by id, and `loadSnapshot` and `saveSnapshot`. The records alone decide what happened. A snapshot is a copy, checked against them. Everything rests on that
 `false`: it makes a repeated message one step, and two live copies of a process safe. [`state/laws.ts`](./state/laws.ts) checks a new store.
 There is one in memory and one on SQL. Upstream's `KeyValueStore` cannot be one, because it has no "write only if absent".
 
@@ -213,6 +247,7 @@ There is one in memory and one on SQL. Upstream's `KeyValueStore` cannot be one,
 | --- | --- |
 | your program's `error` | The handler refused. Nothing was kept |
 | `InvalidInput` | The payload does not fit the schema |
+| `Denied` | The host's `permit` refused the step. Nothing was kept |
 | `IdReused` | This message id was used for another message |
 | `StoreError` | The store is away. **You do not know if the step was kept**: send again with the same id |
 | `Refused` | This code does not fit the saved data. The message says what to write |

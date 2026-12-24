@@ -1,0 +1,37 @@
+green  a copy with nothing changed
+
+red  2. old code may open a newer version
+       - a field is dropped on purpose, or a value gets a new meaning: the author raises the state's version once
+
+red  1. two states may share a name
+       - T8, I-a, I-c: two states with one name are refused when the program is made, with no process and no message
+       - T8, I-b, P8: two sequences given one name by copy and paste are refused
+
+red  2. old code may drop what it does not know
+       - T7e old code meets the new field: it is refused before its first step, and nothing is dropped
+       - T7e old code that is still running is refused at its next step, and at its next look
+       - a field is dropped on purpose, or a value gets a new meaning: the author raises the state's version once
+
+red  3. undo takes back what only moves forward
+       - Notes: save, find, archive, undo, redo, and a restart between each
+       - T9: undo takes back every state of a step, over libraries, but no id; redo; twice; over a restart
+       - U-a, U-b, U-c, tx: a limit and a second sequence that nobody told Undo of are left alone
+       - sql, workflow: an input that asked the host is two steps, and one undo takes back both
+       and 4 more
+
+red  4. a step may wait for outside work
+       - a step never waits: a promise, a sleep, a held lock and a stuck fiber are refused by name, at once
+
+red  5. a saved name that nobody lists is passed over
+       - T7b a state that is renamed and says so keeps its value; one that forgets is refused, not empty
+       - a live old copy is refused when the new code kept a rename in a step that never touched that state
+       - T7d a state is removed on purpose: say so. Its data stays, and the old code can come back
+       - I-f, E6: another program started by mistake on Notes' journal is refused, and Notes goes on
+
+red  5. a rename is not kept as a fact
+       - T7b a state that is renamed and says so keeps its value; one that forgets is refused, not empty
+       - a rename is a fact of the journal: once a step was kept under the new name, `renamed` can go, with a snapshot or without
+       - a live old copy is refused when the new code kept a rename in a step that never touched that state
+       - ideal change 4: a library instance gets a better name, with its state and its command: no id twice, no second clock
+       and 1 more
+

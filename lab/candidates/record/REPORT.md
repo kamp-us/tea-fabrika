@@ -43,6 +43,24 @@ It is not free. The kernel is 1,245 code lines, about 60% more than its closest 
 - Close the window between the world acting and Kalfa hearing of it. I give the work a stable id, and no more is possible.
 - Test a power cut, more than one machine, or a real person or agent writing many programs. One fresh agent tried it (see **A stranger**).
 
+## After a restart, what decides that an input was kept?
+
+**The record, and nothing else.** One row of `kalfa_record` holds the input's id, the changes, the events and the requests. The snapshot is a copy: it is
+used only if the record it was made from stands in its place, and the journal's birth mark fits. Until commit `951687485` this was not so. The study on
+`claude/lab-x-authority` put the records back to an earlier copy and left the snapshot, and the program came up as neither. The test is
+`step`: "the records alone decide". What is left: a snapshot whose own values were changed by hand is believed.
+
+## What today's product has, and this
+
+`lab/contenders/today/REPORT.md`, section 7, names three things that no prototype had.
+
+| Today's product | Here |
+| --- | --- |
+| An accepted input is safe without its sender | **Yes, in another way.** Nothing is accepted before it is done: `send` answers when the step is kept, and a step does not wait. What it set off is kept with it and goes on without the sender (`real/kill`) |
+| The host can refuse a whole step, and the program cannot catch it | **Yes.** `Process.make(impl, { permit })` is asked after the program's code is over and before the append. An input is `Denied`. An answer is held until it is allowed (`commands`, "the host refuses a whole step") |
+| The newest open owns the journal, at every write | **Half.** A stale copy cannot write and does not answer from old state. It is not ended: it reads on, and both copies do outside work |
+| A process's life is on record: parents, restarts, monitors | **No.** I did not build it. `claude/lab-k-tree` tries it as libraries |
+
 ## Who owns what
 
 | Effect owns | Used for |
@@ -78,7 +96,7 @@ It is not free. The kernel is 1,245 code lines, about 60% more than its closest 
 | States: listed in `uses`, or found when touched | Listed, and in the types | It is what finds a clash, a rename and dropped data before the first step. An unlisted one does not compile | No evidence I can think of |
 | Undo and counters: program, or the state's owner | The owner says `ForwardOnly` | Three workers reached this apart | A default that is wrong more often than right: see the critic |
 | An input: stored before its step, or with it | With it | A step does not wait, so storing first gains a moment and costs a second write. The sender still holds it | A step that may be refused by a full or slow store for long |
-| A refusal: an answer that is kept, or a try | From a person: not kept, the same id may be tried again. On a wire: kept with the reason, and the wire goes on | A person sees it. On a wire nobody does, and one bad message must not hold up the rest | A receiver whose refusals are often wrong for a while |
+| Is a typed failure final for its message id? (four prototypes yes, four no) | From a sender: no. It is as if never sent. **A refusal that must stand is an event**, and that is final. On a wire: kept with the reason, and the wire goes on | The author picks by returning or failing, with no new word (`commands`, "is a typed failure final"). On a wire one bad message must not hold up the rest | A network that delivers twice. Then a sender may be told no, and the late second copy says yes. I know of no cure but to make it an event |
 | A second live copy: ended, or allowed | Allowed. The one behind reads on and takes its step again | Safe by the store's answer, with no lease and no clock | Outside work that is dear: both copies do it |
 | Where renames live | One list on the program, `renamed: { old: "new" }` | It covers library states and commands too, and reads as one history | A state shared by many programs, each needing the same line |
 
@@ -88,7 +106,7 @@ Tests are in [`test/`](./test/). `suite` is the lab's shared suite through [`con
 
 | | Verdict | Test |
 | --- | --- | --- |
-| T1 all or nothing | holds | `step`: "T1: a step that writes two states ...", "a part that fails and is caught ...". suite C1 |
+| T1 all or nothing | holds. C7, two lists that look the same undo differently, passes too | `step`: "T1: a step that writes two states ...", "a part that fails and is caught ...". suite C1 |
 | T2 crash at every point | holds | suite C4, killed before and after each storage call. `real/kill`: real `SIGKILL`s |
 | T3 interruption | holds | `step`: "T3: a send that is interrupted before, during or after its append". Inside a step there is no place for one |
 | T4 concurrency | holds, for several live copies too | `step`: "a hundred saves at once", "three live copies on one store". suite C5. `real/kill`: two operating system processes |
@@ -181,7 +199,7 @@ Codes are those of the red teams' own reports under `lab/redteam/`. "By shape" m
 | --- | --- | --- | --- |
 | 1 | all | A side effect that is over at once, `Effect.sync(() => writeFileSync(...))`, compiles in a handler and is not seen. It runs again if another copy was first, and stays done when the step fails | Nothing in Effect tells such an effect from a pure one. A lint rule could catch the usual calls. An Elm `update` has the same hole, smaller |
 | 2 | service, sql, workflow, cluster | A kill after the world acted and before the answer is kept: the work is asked for again | True of any system. The request id is stable, and the outside must use it |
-| 3 | service, workflow | Two live copies both do the outside work | A lease needs a clock and a wait. The first answer stands |
+| 3 | service, workflow, today | Two live copies both do the outside work | A lease needs a clock and a wait. The first answer stands |
 | 4 | all | The same shape with a new meaning (euros to cents) is not seen | Only the author knows. `version` is there for it |
 | 5 | here | Undo does not call back a request that still waits. Its answer lands later, as a change of its own | The world may have acted already, and hiding that is worse (`undo`, "OPEN") |
 | 6 | eventlog U7 | A step that nobody can undo, such as a timer's, may have decided on what an undo then takes back | Undo knows writes, not reasons |

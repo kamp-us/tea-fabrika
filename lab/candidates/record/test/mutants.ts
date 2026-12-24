@@ -22,7 +22,7 @@ const mutants: ReadonlyArray<readonly [hole: string, ...changes: ReadonlyArray<C
   ["5. a saved name that nobody lists is passed over", ["state/Journal.ts", "if (state?.name !== name)\n", "if (state?.name !== name) return;\n    if (state?.name !== name)\n"]],
   ["5. a rename is not kept as a fact", ["state/Journal.ts", "...(unsaid.size === 0 ? {} : { renamed: [...unsaid] }),", ""]],
   ["undo puts a patch on a value it was not made from", ["state/Journal.ts", 'if ((now?.place ?? 0) !== from) return "overtaken";', ""]],
-  ["undo may stop half way and keep the half", ["lib/Undo.ts", "Step.attempt(effect)", "effect"]],
+  ["undo may stop half way and keep the half", ["lib/Undo.ts", "Step.attempt(way ===", "(way ==="]],
   ["an answer's step does not know its input", ["program/Process.ts", "      { name: command.name, root: asked.root },\n    );\n    // The world", "      { name: command.name },\n    );\n    // The world"]],
   ["memory trusts an append that failed", ["state/Journal.ts", "        stale = true;\n        const kept", "        const kept"]],
   ["the store overwrites a place", ["state/Store.ts", "held.texts.length !== seq - 1 || ", ""]],
@@ -40,6 +40,7 @@ const mutants: ReadonlyArray<readonly [hole: string, ...changes: ReadonlyArray<C
   ["the receiver does not look at its place", ["program/Process.ts", 'if (last !== undefined && (last.seq > from.seq || (last.seq === from.seq && last.index >= from.index))) return { value: "old" as const };', ""]],
   ["an id may name two messages", ["program/Process.ts", "if (record.name !== input || JsonPatch.get(noteOf(record).payload ?? null, encoded).length > 0) return", "if (record.seq < 0) return"]],
   ["a clock that was replaced still ticks", ["lib/Every.ts", "if ((yield* State.get(due)) !== at) return [] as const;", ""]],
+  ["a snapshot is believed whatever the records say", ["state/Journal.ts", "if (last !== saved.last || first === undefined || readRecord(first).born !== saved.born) return;", ""]],
   ["a snapshot stands above the records after it", ["state/Journal.ts", "readTo = Math.max(0, seq - settings.remember);", "readTo = seq;"]],
 ];
 

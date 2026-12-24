@@ -1,0 +1,334 @@
+/**
+ * A process is one running copy of a program, with its own states. It takes one input at a time. Several live copies
+ * of one process are safe: the store refuses the one that is behind, which reads on and takes its step again.
+ */
+import { Cause, Duration, Effect, Exit, Fiber, JsonPatch, Schedule, Schema, Scope, Semaphore, Stream } from "effect";
+import { Journal, State, Step, type Store } from "../state/index.ts";
+import * as Command from "./Command.ts";
+import * as Program from "./Program.ts";
+
+export class InvalidInput extends Schema.TaggedError<InvalidInput>()("InvalidInput", { input: Schema.String, message: Schema.String }) {}
+/** This id was used before, for another message. */
+export class IdReused extends Schema.TaggedError<IdReused>()("IdReused", { id: Schema.String }) {}
+/** An event was kept in a shape that today's program cannot read. */
+export class UnreadableEvent extends Schema.TaggedError<UnreadableEvent>()("UnreadableEvent", { event: Schema.Json, message: Schema.String }) {}
+
+/** The host did not allow the step. Nothing of it was kept, and the program had no say in it. */
+export class Denied extends Schema.TaggedError<Denied>()("Denied", { reason: Schema.String }) {}
+
+export type SendError = InvalidInput | IdReused | UnreadableEvent | Denied | Journal.StepError;
+
+/** What a step is about to keep, for the host to look at. */
+export interface Asked {
+  /** The input, or the command whose answer is taken. */
+  readonly name: string;
+  readonly id: string | undefined;
+  readonly events: ReadonlyArray<Schema.Json>;
+  /** The outside work it asks for. */
+  readonly requests: ReadonlyArray<{ readonly command: string; readonly payload: Schema.Json }>;
+}
+
+/** What a process keeps with a step, beside its writes. */
+export const Note = Schema.Struct({
+  payload: Schema.optionalKey(Schema.Json),
+  answer: Schema.optionalKey(Schema.Json),
+  events: Schema.optionalKey(Schema.Array(Schema.Json)),
+  /** Why a message of a connection was not taken. It is handled all the same, so the connection goes on. */
+  refused: Schema.optionalKey(Schema.Json),
+});
+type Note = typeof Note.Type;
+
+/** One event as it was kept: its place, the input it answers, and the event, or why it cannot be read today. */
+export interface Kept<Event> {
+  readonly seq: number;
+  readonly index: number;
+  readonly at: number;
+  readonly name: string | undefined;
+  readonly event: Event | UnreadableEvent;
+}
+
+/** Where a message of a connection comes from. */
+export interface Origin {
+  readonly process: string;
+  readonly born: string;
+  readonly wire: string;
+  readonly seq: number;
+  readonly index: number;
+}
+
+export interface Process<P extends Program.Any, in Names extends string = never> {
+  readonly id: string;
+  readonly program: P;
+  readonly journal: Journal.Journal<Names>;
+  /**
+   * Sends one input and waits for its step. It gives back the events of that step. An `id` names the message: a second
+   * one with that id is not handled again, and gets the first one's events.
+   */
+  readonly send: <const K extends keyof P["inputs"] & string>(
+    input: K,
+    payload: P["inputs"][K]["Type"],
+    options?: { readonly id?: string | undefined },
+  ) => Effect.Effect<ReadonlyArray<Program.EventOf<P>>, P["error"]["Type"] | SendError>;
+  /** Sends one input, waits also for all the outside work it set off, and gives back every event said on the way. */
+  readonly ask: Process<P, Names>["send"];
+  /** Runs read-only code on what is saved now. Code that writes does not compile here. */
+  readonly query: Journal.Journal<Names>["query"];
+  /** Every event after a place, up to now. */
+  readonly events: (after?: number) => Stream.Stream<Kept<Program.EventOf<P>>, Store.StoreError>;
+  /** Every event after a place, and then each new one. */
+  readonly follow: (after?: number) => Stream.Stream<Kept<Program.EventOf<P>>, Store.StoreError>;
+  /** The names of the commands that wait for an answer. */
+  readonly waiting: Effect.Effect<ReadonlyArray<string>, Journal.StepError>;
+  /** For a connection: hands over one kept event, once. */
+  readonly deliver: (input: string, event: Schema.Json, from: Origin) => Effect.Effect<"taken" | "refused" | "old", Journal.StepError>;
+  /** For a connection: the place of the last event it handed over on this wire. */
+  readonly heard: (from: Omit<Origin, "seq" | "index">) => Effect.Effect<{ readonly seq: number; readonly index: number } | undefined, Journal.StepError>;
+}
+export type Any = Process<any>;
+
+export interface Options extends Partial<Journal.Settings> {
+  readonly id: string;
+  /** How to try again when outside work dies, or when a step cannot take its answer. */
+  readonly retry?: Schedule.Schedule<unknown>;
+  /**
+   * The host's say over each step: a reason refuses it whole. It is asked when the program's code is over, so the
+   * program cannot catch it. An input is `Denied`. An answer is held and tried again, until it is allowed.
+   */
+  readonly permit?: (step: Asked) => string | undefined;
+}
+/** One second, then twice as long each time, and never more than five minutes. */
+export const patience = Schedule.exponential("1 second").pipe(
+  Schedule.modifyDelay(({ duration }) => Effect.succeed(Duration.min(duration, Duration.minutes(5)))),
+);
+
+const heard = State.family("Kalfa/heard", {
+  key: Schema.Tuple([Schema.String, Schema.String, Schema.String]),
+  schema: Schema.Struct({ seq: Schema.Int, index: Schema.Int }),
+}).annotate(State.ForwardOnly, true);
+const wireOf = (from: Omit<Origin, "seq" | "index">) => heard([from.process, from.born, from.wire]);
+
+const decode = (schema: Schema.Codec<any, any>, json: unknown) => Schema.decodeUnknownEffect(Schema.toCodecJson(schema))(json) as Effect.Effect<any, Schema.SchemaError>;
+const encode = (schema: Schema.Codec<any, any>, value: unknown) => Schema.encodeUnknownEffect(Schema.toCodecJson(schema))(value) as Effect.Effect<Schema.Json, Schema.SchemaError>;
+const noteOf = (record: Step.Record): Note => (record.note ?? {}) as Note;
+
+export const make = Effect.fnUntraced(function* <P extends Program.Any, Names extends string, Needs>(
+  implementation: Program.Implementation<P, Names, Needs>,
+  options: Options,
+): Effect.fn.Return<Process<P, Names>, Journal.StepError, Store.Store | Scope.Scope | Needs> {
+  const { commands, handlers, program, starts } = implementation;
+  const { id, permit, retry = patience, ...settings } = options;
+  const context = yield* Effect.context<Needs>();
+  const scope = yield* Scope.Scope;
+  const tags = new Map(program.events.map((event) => [tagOf(event), event] as const));
+  const today = new Map(Object.entries(program.renamedEvents));
+  const journal: Journal.Journal<any> = yield* Journal.open(id, {
+    states: [...implementation.states, Command.pending, heard],
+    retired: implementation.retired,
+    renamed: Program.renamedStates(implementation.states, commands, implementation.renamed),
+    settings,
+  });
+
+  /** Runs a handler, and turns the events it returns into what is kept. */
+  const say = Effect.fnUntraced(function* (handler: Effect.Effect<Program.Said<any>, any, any>) {
+    const said = yield* handler;
+    const events: ReadonlyArray<{ readonly _tag: string }> = Array.isArray(said) ? said : [said];
+    const kept = yield* Effect.forEach(events, (event) => {
+      const schema = tags.get(event?._tag);
+      return schema === undefined
+        ? Effect.die(new Error(`"${program.name}" said "${event?._tag}", which is not in its events`))
+        : Effect.orDie(encode(schema, event));
+    });
+    return { events, kept };
+  });
+  const allowed = Effect.fnUntraced(function* (events: ReadonlyArray<Schema.Json>) {
+    if (permit === undefined) return;
+    const info = yield* Step.info;
+    const requests = (yield* State.entries(Command.pending)).filter(([key]) => key.startsWith(`${info.seq}.`)).map(([, { command, payload }]) => ({ command, payload }));
+    const reason = permit({ name: info.name ?? "", id: info.id, events, requests });
+    if (reason !== undefined) return yield* new Denied({ reason });
+  });
+  const handle = Effect.fnUntraced(function* (input: string, payload: Schema.Json) {
+    const value = yield* Effect.mapError(decode(program.inputs[input], payload), (error) => new InvalidInput({ input, message: error.message }));
+    const said = yield* say(handlers[input]!(value));
+    yield* allowed(said.kept);
+    return said;
+  });
+
+  const read = (stored: Schema.Json): Effect.Effect<any, UnreadableEvent> => {
+    const event = { ...(stored as { readonly _tag: string }) };
+    event._tag = today.get(event._tag) ?? event._tag;
+    const schema = tags.get(event._tag);
+    return schema === undefined
+      ? Effect.fail(new UnreadableEvent({ event: stored, message: `"${program.name}" has no event "${event._tag}" today` }))
+      : Effect.mapError(decode(schema, event), (error) => new UnreadableEvent({ event: stored, message: error.message }));
+  };
+
+  const take = Effect.fnUntraced(function* (input: string, payload: unknown, options?: { readonly id?: string | undefined }) {
+    if (!Object.hasOwn(program.inputs, input)) return yield* new InvalidInput({ input, message: `"${program.name}" has no input "${input}"` });
+    const encoded = yield* Effect.mapError(encode(program.inputs[input], payload), (error) => new InvalidInput({ input, message: error.message }));
+    const outcome = yield* journal.commit(
+      Effect.map(handle(input, encoded), ({ events, kept }) => ({ value: events, note: { payload: encoded, events: kept }, quiet: kept.length === 0 })),
+      { id: options?.id, name: input, root: "self" },
+    );
+    if (outcome._tag === "kept") return { events: outcome.value, record: outcome.record };
+    const { record } = outcome;
+    // The first one may be from before a field was added. Today's schema fills it in for both.
+    const kept = noteOf(record).payload ?? null;
+    const first = yield* Effect.orElseSucceed(Effect.flatMap(decode(program.inputs[input], kept), (value) => encode(program.inputs[input], value)), () => kept);
+    if (record.name !== input || JsonPatch.get(first, encoded).length > 0) return yield* new IdReused({ id: options!.id! });
+    return { events: yield* Effect.forEach(noteOf(record).events ?? [], read), record };
+  });
+
+  // Outside work: every request that waits is run here, and its answer becomes a step.
+  const commandOf = (name: string) => commands.get(name) ?? commands.get(implementation.renamed[name] ?? "");
+  const queues = new Map<string, Semaphore.Semaphore>();
+  const insist = <A>(what: string, effect: Effect.Effect<A, unknown>) =>
+    effect.pipe(
+      Effect.catchCause((cause) => Effect.fail(cause)),
+      Effect.tapError((cause) => Effect.logError(`process "${id}": ${what}. It is tried again`, cause)),
+      Effect.retry({ schedule: retry, while: (cause) => !(Cause.squash(cause) instanceof Journal.Refused) }),
+      Effect.catchCause((cause) => Effect.logError(`process "${id}": ${what}, and the process has stopped`, cause)),
+    );
+  const perform = Effect.fnUntraced(function* (request: string, asked: NonNullable<ReturnType<typeof Command.pending>["~value"]> extends (_: infer A) => any ? Exclude<A, undefined> : never) {
+    const command = commandOf(asked.command)!;
+    const cell = Command.pending(request);
+    const payload = yield* Effect.orDie(decode(command.payload, asked.payload));
+    let answer = asked.answer;
+    yield* insist(
+      `the command "${command.name}" died`,
+      Effect.gen(function* () {
+        if (answer !== undefined) return;
+        const exit = yield* Effect.exit(command.run(payload, { id: `${id}/${journal.born()}/${request}` }).pipe(Effect.provideContext(context as any)) as Effect.Effect<any, any>);
+        if (Exit.isSuccess(exit)) answer = { success: yield* encode(command.success, exit.value) };
+        else {
+          const failure = exit.cause.reasons.find(Cause.isFailReason);
+          if (failure === undefined) return yield* Effect.failCause(exit.cause);
+          answer = { failure: yield* encode(command.error, failure.error) };
+        }
+      }),
+    );
+    if (answer === undefined) return;
+    const got = answer;
+    const settle = journal.commit(
+      Effect.gen(function* () {
+        // Another copy may have been first. Its answer stands.
+        if ((yield* State.get(cell)) === undefined) return { value: undefined };
+        yield* State.remove(cell);
+        const { kept } = yield* say(
+          "success" in got
+            ? Effect.flatMap(Effect.orDie(decode(command.success, got.success)), (value) => command.onSuccess(value, payload))
+            : Effect.flatMap(Effect.orDie(decode(command.error, got.failure)), (error) => command.onFailure(error, payload)),
+        );
+        yield* Effect.orDie(allowed(kept));
+        return { value: undefined, note: { answer: got, events: kept } };
+      }),
+      { name: command.name },
+    );
+    // The world has answered. If this code cannot take the answer, keep it for the code that can.
+    const keep = journal.commit(
+      Effect.map(State.modify(cell, (now) => [undefined, now === undefined ? now : { ...now, answer: got }]), () => ({ value: undefined })),
+      { name: command.name, root: asked.root },
+    );
+    yield* insist(
+      `the answer of "${command.name}" could not be taken`,
+      Effect.tapCause(settle, (cause) => (cause.reasons.some(Cause.isDieReason) ? keep : Effect.void)),
+    );
+  });
+
+  const running = new Map<string, Fiber.Fiber<unknown, unknown>>();
+  const waitingNow = journal.query(State.entries(Command.pending));
+  const look = Effect.gen(function* () {
+    const head = journal.head();
+    const waiting = new Map(yield* waitingNow);
+    for (const [request, fiber] of running) if (!waiting.has(request)) yield* Effect.forkIn(Fiber.interrupt(fiber), scope);
+    for (const [request, asked] of waiting) {
+      if (running.has(request)) continue;
+      const command = commandOf(asked.command);
+      if (command === undefined) continue;
+      let queue = queues.get(command.name);
+      if (queue === undefined) queues.set(command.name, (queue = Semaphore.makeUnsafe(1)));
+      const work = Effect.onExit(perform(request, asked), () => Effect.sync(() => void running.delete(request)));
+      running.set(request, yield* Effect.forkIn(command.mode === "queue" ? queue.withPermit(work) : work, scope));
+    }
+    return head;
+  });
+
+  // Is there work of an older version that this code cannot do? Then stop before the first step.
+  for (const [request, asked] of yield* waitingNow) {
+    const refuse = (reason: "unknown" | "unreadable", message: string) => new Journal.Refused({ journal: id, name: asked.command, reason, message });
+    if (implementation.retired.includes(asked.command)) yield* journal.step(State.remove(Command.pending(request)));
+    else if (commandOf(asked.command) === undefined)
+      return yield* refuse("unknown", `process "${id}" waits for the command "${asked.command}", and this code does not have it. Was it renamed? Say \`renamed: { "${asked.command}": "<its new name>" }\`. Is it gone on purpose? List it as \`retired\`.`);
+    else
+      yield* Effect.mapError(decode(commandOf(asked.command)!.payload, asked.payload), (error) =>
+        refuse("unreadable", `process "${id}" asked for "${asked.command}" with a payload this code cannot read: ${error.message}`));
+  }
+  for (const start of starts)
+    yield* journal.commit(Effect.map(say(start), ({ kept }) => ({ value: undefined, note: { events: kept }, quiet: kept.length === 0 })), { name: "start" });
+  if (commands.size > 0)
+    yield* look.pipe(
+      Effect.catchTag("StoreError", (error) => Effect.as(Effect.logWarning(`process "${id}" could not read its store`, error), journal.head())),
+      Effect.flatMap((head) => Effect.race(journal.moved(head), Effect.sleep(settings.poll ?? Journal.defaults.poll))),
+      Effect.forever,
+      Effect.catchCause((cause) => (Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.logError(`process "${id}" has stopped`, cause))),
+      Effect.forkIn(scope),
+    );
+
+  const saidIn = Stream.flatMap((record: Step.Record) =>
+    Stream.fromIterableEffect(
+      Effect.forEach(noteOf(record).events ?? [], (event, index) =>
+        Effect.map(Effect.catch(read(event), Effect.succeed), (event) => ({ seq: record.seq, index, at: record.at, name: record.name, event })),
+      ),
+    ),
+  );
+
+  const process: Process<any, any> = {
+    id,
+    program,
+    journal,
+    query: journal.query,
+    send: (input, payload, options) => Effect.map(take(input, payload, options), ({ events }) => events) as any,
+    ask: (input, payload, options) =>
+      Effect.gen(function* () {
+        const { events, record } = yield* take(input, payload, options);
+        if (record === undefined) return events;
+        for (;;) {
+          const head = journal.head();
+          if (!(yield* waitingNow).some(([, asked]) => asked.root === record.seq)) break;
+          yield* journal.moved(head);
+        }
+        const line = yield* Stream.runCollect(journal.records(record.seq - 1));
+        return yield* Effect.forEach(line.filter((each) => each.root === record.seq).flatMap((each) => noteOf(each).events ?? []), read);
+      }) as any,
+    events: (after) => saidIn(journal.records(after)),
+    follow: (after) => saidIn(journal.follow(after)),
+    waiting: Effect.map(waitingNow, (all) => all.map(([, asked]) => asked.command)),
+    heard: (from) => journal.query(State.get(wireOf(from))),
+    deliver: (input, event, from) =>
+      Effect.map(
+        journal.commit(
+          Effect.gen(function* () {
+            const last = yield* State.get(wireOf(from));
+            if (last !== undefined && (last.seq > from.seq || (last.seq === from.seq && last.index >= from.index))) return { value: "old" as const };
+            yield* State.set(wireOf(from), { seq: from.seq, index: from.index });
+            const result = yield* Effect.result(Step.attempt(handle(input, event)));
+            if (result._tag === "Success") return { value: "taken" as const, note: { payload: event, events: result.success.kept } };
+            const error = result.failure as { readonly _tag?: string; readonly message?: string };
+            const refused = error instanceof InvalidInput ? { _tag: error._tag, message: error.message } : error instanceof Denied ? { _tag: error._tag, reason: error.reason } : yield* Effect.orDie(encode(program.error, error));
+            return { value: "refused" as const, note: { payload: event, refused } };
+          }),
+          { name: input, root: "self" },
+        ),
+        (outcome) => (outcome as { readonly value: "taken" | "refused" | "old" }).value,
+      ),
+  };
+  return process;
+});
+
+/** The `_tag` that an event schema's values carry. */
+export const tagOf = (schema: Schema.Codec<any, any>): string => {
+  const ast: any = Schema.toEncoded(schema).ast;
+  const tag = ast.propertySignatures?.find((each: any) => each.name === "_tag")?.type?.literal;
+  if (typeof tag !== "string") throw new Error("an event needs a `_tag` with one literal value, as `Schema.TaggedClass` gives it");
+  return tag;
+};
