@@ -151,7 +151,7 @@ it.effect.prop(
         yield* answered(f, yield* f.send());
         expect(f.started).toHaveLength(1);
       }).pipe(Effect.scoped, Effect.provide(services));
-      // A digest as one argument more, and one in the settings and the row, change nothing.
+      // A digest as one argument more, one in the settings and the row, and a program beside the mark change nothing.
       const more: Install = (book, host, sessions) =>
         Reflect.apply(Mac.make, undefined, [
           book,
@@ -159,7 +159,9 @@ it.effect.prop(
           {
             ...sessions,
             spec: { ...sessions.spec, reviewed: digestOf(image), pinned: digestOf(image) },
-            harnesses: { first: { chat: true, image: digestOf(image) } },
+            harnesses: {
+              first: { chat: true, image: digestOf(image), harness: { start: () => Effect.never } },
+            },
           },
           digestOf(image),
         ]);
