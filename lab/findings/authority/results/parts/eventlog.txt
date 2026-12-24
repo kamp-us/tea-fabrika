@@ -1,0 +1,7 @@
+
+== eventlog
+   late:  shows [n2 two, n3 three]; sent again: [n2 two, n3 three]; undo: [n1 one, n2 two, n3 three]; redo: [n2 two, n3 three]; a new save: [n2 two, n3 three, n4 new]; on record: one two three archived
+   early: shows [n1 one, n2 two]; sent again: [n2 two, n3 three]; undo: [n1 one]; redo: [n1 one, n2 two]; a new save: [n1 one, n2 two, n3 new]; on record: one two
+ - journal
+     put back: DECIDES  
+     emptied:  DECIDES  

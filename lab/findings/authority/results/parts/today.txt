@@ -1,0 +1,13 @@
+
+== today
+   late:  shows [2 two, 3 three]; sent again: [2 two, 3 three]; undo: [1 one, 2 two, 3 three]; redo: [2 two, 3 three]; a new save: [2 two, 3 three, 4 new]; on record: one two three archived
+   early: shows [1 one, 2 two]; sent again: [2 two, 3 three]; undo: [1 one]; redo: [1 one, 2 two]; a new save: [1 one, 2 two, 3 new]; on record: one two
+ - ledger_entries[inbox/]
+     put back: PARTED  shows no answer; sent again: no answer; undo: no answer; redo: no answer; a new save: no answer; on record: one two three archived
+     emptied:  PARTED  shows no answer; sent again: no answer; undo: no answer; redo: no answer; a new save: no answer; on record: one two three archived
+ - ledger_entries[journal/]
+     put back: SAME  
+     emptied:  PARTED  shows does not open: Error: missing journal; sent again: does not open: Error: missing journal; undo: does not open: Error: missing journal; redo: does not open: Error: missing journal; a new save: does not open: Error: missing journal; on record: does not open: Error: missing journal
+ - ledger_entries[processes/]
+     put back: SAME  
+     emptied:  PARTED  shows []; sent again: no answer; undo: []; redo: []; a new save: [1 new]; on record: nothing
