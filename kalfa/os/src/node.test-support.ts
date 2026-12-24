@@ -20,7 +20,7 @@ export const fileOf = Effect.gen(function* () {
 });
 /**
  * A new file in memory, for a law that asks nothing of the disk: it saves the disk's time. Where a machine has no such folder, may not write
- * there or has little room there, the file goes to the usual folder. One project needs less than half a megabyte.
+ * there or has little room there, the file goes to the usual folder. One project needs less than two megabytes.
  */
 export const inMemory = Effect.gen(function* () {
   const directory = "/dev/shm";
