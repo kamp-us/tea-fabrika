@@ -93,8 +93,9 @@ export const open = async (
     const context = (await Effect.runPromise(Layer.buildWithScope(layer, scope))) as Context.Context<Services>;
     const ledger = Context.get(context, Ledger);
     const base = Context.add(Context.merge(context, options.services ?? Context.empty()), Scope.Scope, scope);
+    let around = base as Context.Context<any>;
     const run = <A, E>(effect: Effect.Effect<A, E, any>): Promise<A> =>
-      Effect.runPromise(Effect.provideContext(effect, base as Context.Context<any>) as Effect.Effect<A, E>);
+      Effect.runPromise(Effect.provideContext(effect, around) as Effect.Effect<A, E>);
     const service = await run(
       ProcessLedger.recover({
         place: Process.Place.make(options.place ?? "lab"),
@@ -103,6 +104,8 @@ export const open = async (
         ...options.extra,
       } as never) as Effect.Effect<any>,
     );
+    // A started process takes the services of the call that starts it, and its steps may start processes too.
+    around = Context.add(around, Process, service as never);
     const programOf = new Map(options.start.map(({ name, program }) => [name, program]));
     const idOf = new Map<string, any>();
     for (const { name, program, args } of options.start) {
@@ -245,7 +248,6 @@ export const open = async (
       run,
       ledger,
       service,
-      context: base,
       idOf,
       events: (name: string) => orKilled(events(name)),
       publications: (name: string) => orKilled(publications(name)),
