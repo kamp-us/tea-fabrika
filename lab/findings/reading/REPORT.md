@@ -7,8 +7,8 @@ in [`STYLE.md`](./STYLE.md).
 
 ## Verdict
 
-**No prototype would be merged as it reads. The right surface is in pieces across several of them, and Effect already ships
-the closest relative of a Kalfa program, which our idioms study did not read.**
+**No prototype would be merged as it reads. The right surface is in pieces across several of them, and Effect already
+ships the closest relative of a Kalfa program, which our idioms study did not read.**
 
 1. **`effect/ui` is that relative.** `Component.define({ name, props, model, message, events })`, then
    `.logic({ init, update })` with no view, is a named thing with typed messages in, typed events out, arguments, one
@@ -36,24 +36,27 @@ the closest relative of a Kalfa program, which our idioms study did not read.**
    ```
 
 3. **The most useful single finding for the design is about undo.** Whether a state may be turned back is a fact its
-   owner knows and the program author does not. Of the seven prototypes that offer Notes with undo, six ask the program's
-   author, and one (eventlog) lets the library say it. In the three I broke on purpose, forgetting it hands out a note
-   id twice. One annotation
-   on the state, `State.Reversible`, removes the question. It is not tied to my API: any prototype with named states can
-   take it.
+   owner knows and the program author does not. Of the seven prototypes that offer Notes with undo, six ask the
+   program's author, and one (eventlog) lets the library say it. In the three I broke on purpose, forgetting it hands
+   out a note id twice. One annotation on the state, `State.Reversible`, removes the question. Any prototype with named
+   states can take it, and the atlas's own candidate kernel now has the same thing as an option, `forwardOnly: true`
+   (`claude/lab-x-atlas`, `lab/findings/atlas/synthesis/lib/Sequence.ts`). **Against me:** fresh agents did not make
+   this mistake. In all eight models whose Notes has undo, today's included, they added a second sequence and kept it
+   out of undo, right the first time (section 4).
 4. **This does not decide which engine to use.** It decides what an author types. The kernel behind it here is small
    (523 lines) because it leaves things out, listed at the end.
 
 How sure I am: high that the surface works for these three programs and five libraries, since it passes the lab's
 conformance suite. High on each naming precedent, since each is a line of source. Medium that it is the best reading:
-I wrote it after seeing all eight, and no person or fresh agent has tried it. The agent experiment had 4 of its 135
-planned trials when I closed this, all in other models, so **no naming choice here rests on it**.
+I wrote it after seeing all eight, and no person or fresh agent has tried it. Round 1 of the agent experiment came in
+as I closed this. It has one trial for each model and task, so it can show that a mistake happens and not how often. It
+changed two things here: how strongly I put the undo finding, and a new test for renamed states. It changed no name.
 
 ### What was run
 
 | Check | Result |
 | --- | --- |
-| `npx vitest run findings/reading` | 32 of 32 pass |
+| `npx vitest run findings/reading` | 33 of 33 pass |
 | `npx tsc --noEmit -p findings/reading` | clean |
 | The lab's conformance suite C1 to C6, 25 seeds (`test/conformance.test.ts`) | 6 of 6 pass |
 | Is that suite awake? Broken copies of my code | No dedupe: C2, C3, C4 fail. Append split in two: C4 fails. No `Reversible` on Sequence: C1, C2, C3, C4, C6 fail. An unchanged copy passes. The copies were deleted, so this row cannot be rerun from the folder |
@@ -94,12 +97,14 @@ Each is what I would write on the pull request. "Good" is what I would ask the o
 - **Send back: `...Undo.inputs({ keep: [Sequence.state(noteIds)] })`** (:48). A spread keeps the last of two inputs with
   one name and says nothing. `RpcGroup.merge` is the way (`rpc/RpcGroup.ts:55`). And `keep` asks the program for a fact
   that belongs to Sequence: `Sequence.state` is public only so that this line can be written.
-- **Change:** a bare `function*` as the handler (:21) should be `Effect.fnUntraced`. `initial: []` (:14) should be `defaultValue: () => []`, as `Atom.kvs` and `Context.Reference`.
+- **Change:** a bare `function*` as the handler (:21) should be `Effect.fnUntraced`. `initial: []` (:14) should be
+  `defaultValue: () => []`, as `Atom.kvs` and `Context.Reference`.
 - **Change:** each event is typed twice, as a class name and a tag (:9-12), then again in `says`.
 - **Question:** Undo reads `Step.history`, every step ever taken (`ideal/lib/Undo.ts:31`, `:49`). It is a lovely small
   library that makes the kernel keep the whole history in memory and never compact it.
-- **Also:** `Watch.make({ folder, every })` (`ideal/programs/Watch.ts:27`) makes the program a function of its arguments,
-  so there is no one `Watch` to import or connect to. Args belong in the declaration, as `props` and `Workflow` payload.
+- **Also:** `Watch.make({ folder, every })` (`ideal/programs/Watch.ts:27`) makes the program a function of its
+  arguments, so there is no one `Watch` to import or connect to. Args belong in the declaration, as `props` and
+  `Workflow` payload.
 
 ### service: right split, wrong state
 
@@ -111,8 +116,8 @@ Each is what I would write on the pull request. "Good" is what I would ask the o
   `migration/yieldable.md:164-174`). Methods on it (`notes.update`, :43) are the second half of the same choice.
 - **Send back: Undo is wired by hand in eight places** (:16, :23, :24, :31, :39, :59, :61, and the `except` list). A
   library that adds two inputs should bring their schemas, events and handlers.
-- **Send back: one `around`** (:39). The program nests two wrappers itself, the wrapper is not told which input it wraps,
-  and it cannot add an error type, so a rate limit cannot live there (`composition/service.ts`, held by a
+- **Send back: one `around`** (:39). The program nests two wrappers itself, the wrapper is not told which input it
+  wraps, and it cannot add an error type, so a rate limit cannot live there (`composition/service.ts`, held by a
   `@ts-expect-error`). `RpcMiddleware.Service` has all three (`rpc/RpcMiddleware.ts:287`).
 - **Change:** `NotesLive` (:38) is the version 3 name. `Program.implement` returns its own kind of value where upstream
   returns a `Layer`.
@@ -130,15 +135,15 @@ Each is what I would write on the pull request. "Good" is what I would ask the o
   of what it emits, and a connection cannot check one.
 - **Send back: I/O in the transaction.** `scan` asks the host inside its step (`tx/programs/Watch.ts:36`), and a
   transaction body may run again on conflict. The file knows this for the timer (:41) and not for the message.
-- **Change:** `Cell` where the house word is State. `undo.undo` and `undo.redo` (:43-44) read as a stutter. `Cell.at(told,
-  path)` (`Watch.ts:23`) is a family, and `Atom.family` is the known form (`reactivity/Atom.ts:1604`). `Effect.gen` inside
-  an arrow should be `Effect.fnUntraced`.
+- **Change:** `Cell` where the house word is State. `undo.undo` and `undo.redo` (:43-44) read as a stutter.
+  `Cell.at(told, path)` (`Watch.ts:23`) is a family, and `Atom.family` is the known form (`reactivity/Atom.ts:1604`).
+  `Effect.gen` inside an arrow should be `Effect.fnUntraced`.
 - **Also:** `initial: []` as in ideal. Brief declares its own `Note` with other fields (`tx/programs/Brief.ts:4`).
 
 ### atom: the most Effect, and the wrong home
 
-- **Good.** The state is a real upstream value with a `key` and a schema (`atom/programs/notes.ts:13`), and the view is a
-  real derived atom that cannot be written (:18). Nothing to learn for someone who knows Atom. `told` as `Atom.family`
+- **Good.** The state is a real upstream value with a `key` and a schema (`atom/programs/notes.ts:13`), and the view is
+  a real derived atom that cannot be written (:18). Nothing to learn for someone who knows Atom. `told` as `Atom.family`
   (`watch.ts:17`) is the best "one state for each path" of the eight.
 - **Send back: the requirement is `AtomRegistry`.** A handler needs what any screen component needs, so nothing in the
   types says "you are inside a step", and a write to a registry that is not a step compiles.
@@ -146,8 +151,8 @@ Each is what I would write on the pull request. "Good" is what I would ask the o
   drift until they no longer fit.
 - **Send back: no undo in Notes.** `lib/undo.ts` takes `emit` as an argument (:70, :91) so that it need not import
   Kalfa. That shows the kernel has no public way for a library to say an event.
-- **Send back: an undeclared event compiles.** `Program.say` (`atom/kernel.ts:40`) takes anything with a `_tag` and is not
-  checked against `events: Schema.Union([...])` (:42). I compiled one to be sure.
+- **Send back: an undeclared event compiles.** `Program.say` (`atom/kernel.ts:40`) takes anything with a `_tag` and is
+  not checked against `events: Schema.Union([...])` (:42). I compiled one to be sure.
 - **Beware:** `Atom.map` over a writable atom gives a writable atom. The author had to find and write that down (:17).
 - **Leans on** 85 uses of names marked unstable, the most of the eight (`evidence/effect-checker.txt`).
 
@@ -164,15 +169,17 @@ Each is what I would write on the pull request. "Good" is what I would ask the o
 - **Send back: `skip: [noteIds.name]`** (:15), a list of strings. A typo compiles.
 - **Change:** lowercase `state` and `event` next to `Entity.make` and `Rpc.make`. `undo.tracked` per handler, as in tx.
   `NotesLive`. `.pipe(inProcess)` (:70) hides a cast that belongs in the kernel.
-- **Note:** upstream's `WithTransaction` (`cluster/ClusterSchema.ts:92`) is a very good reading of "this step is atomic".
+- **Note:** upstream's `WithTransaction` (`cluster/ClusterSchema.ts:92`) is a very good reading of "this step is
+  atomic".
 
 ### workflow: the best Undo, under the wrong metaphor
 
 - **Good.** `Notes.toLayer(handlers)` (`workflow/programs/notes.ts:48`), the upstream name. **Undo is a `Layer`** that
-  wraps the store (`workflow/lib/undo.ts:22`), which is how Effect composes: the program's handlers do not change at all.
-- **Send back: `step("save", ...)` inside the handler `save`** (:27, :41). The name is typed twice, must be unique in the
-  handler, and is the identity of the saved answer: `Activity`'s rules, now in every handler. If a message is one step
-  the author should not write the word. `view("find", ...)` (:34) is a second kind of step to choose between.
+  wraps the store (`workflow/lib/undo.ts:22`), which is how Effect composes: the program's handlers do not change at
+  all.
+- **Send back: `step("save", ...)` inside the handler `save`** (:27, :41). The name is typed twice, must be unique in
+  the handler, and is the identity of the saved answer: `Activity`'s rules, now in every handler. If a message is one
+  step the author should not write the word. `view("find", ...)` (:34) is a second kind of step to choose between.
 - **Send back: undo needs a second program** (`notes-undo.ts:7`), with inputs, events and handlers spread together. The
   layer carries the behavior and nothing carries the protocol. That gap is why my API has `Program.merge`.
 - **Send back: `leakingRequirements`** is reported on it by Effect's own checker, the only one of the eight.
@@ -193,8 +200,8 @@ Each is what I would write on the pull request. "Good" is what I would ask the o
   `active`), and the change is described far from the handler that makes it.
 - **Send back: `except: [Found, Missing]`** (:30). The program must tell Undo which events are only answers. Forget one
   and `undo` takes back a search.
-- **Change:** the first argument `"notes"` and the prefix in `"notes/saved"` (:10) repeat each other. `Schema.Number` for
-  a count. Lowercase `event`, `fold`, `program`. `...undo.steps` spread (:57).
+- **Change:** the first argument `"notes"` and the prefix in `"notes/saved"` (:10) repeat each other. `Schema.Number`
+  for a count. Lowercase `event`, `fold`, `program`. `...undo.steps` spread (:57).
 
 ### sql: honest about storage, and not a programming model
 
@@ -212,74 +219,75 @@ Each is what I would write on the pull request. "Good" is what I would ask the o
 
 ### Today's Kalfa, for scale
 
-`lab/reference/first-pack/notes.fab.ts`. Seven keys are required, four of them empty or default here (:25-45). `Program.gen`
-is `Effect.gen` under another name (:49). `Program.emit(declaration, "saved", note)` (:53) has the right verb and an
-argument too many. `yield* notes` (:50) is what version 4 removed. Its split of declaration and implementation is right.
-Room words live in the event declaration (:11), which is a product feature no prototype has: **whichever API wins needs
-a place for them**. An annotation on the event is the place I would try first. I did not build it.
+`lab/reference/first-pack/notes.fab.ts`. Seven keys are required, four of them empty or default here (:25-45).
+`Program.gen` is `Effect.gen` under another name (:49). `Program.emit(declaration, "saved", note)` (:53) has the right
+verb and an argument too many. `yield* notes` (:50) is what version 4 removed. Its split of declaration and
+implementation is right. Room words live in the event declaration (:11), which is a product feature no prototype has:
+**whichever API wins needs a place for them**. An annotation on the event is the place I would try first. I did not
+build it.
 
 ### What no single review shows
 
-- **Four of eight write `Note` out again in Brief** (atom `brief.ts:5`, service :6, sql :5, tx :4), and tx's copy
-  has already drifted: it has no `archived`. The other four import from the Notes file, and so load its handlers. Nobody had a cheap way to do the right thing.
+- **Four of eight write `Note` out again in Brief** (atom `brief.ts:5`, service :6, sql :5, tx :4), and tx's copy has
+  already drifted: it has no `archived`. The other four import from the Notes file, and so load its handlers. Nobody had
+  a cheap way to do the right thing.
 - **Six of eight Briefs take the result of any search as the full list** (all but ideal :24 and service :29). `found`
   carries `text`, and the six ignore it. After `find "x"`, Brief forgets every other note. The conformance README asks
   for this rule (:37); the original spec says only "the full list". I read this, I did not run it. It is a hint that
   one event with two meanings is a poor protocol, and Notes might better emit `listed` and `found`.
 - **Three words for one verb.** `say` in six, `emit` in eventlog, `return` in ideal. No upstream module exports `say`.
-- **Two answers to "is a typed failure final?"** The atlas shows it: sent again under the same id, atom, eventlog,
-  ideal and tx run the handler again; cluster, service, sql and workflow give back the first failure. This is a question for the owner, below.
+- **Two answers to "is a typed failure final?"** The atlas shows it: sent again under the same id, atom, eventlog, ideal
+  and tx run the handler again; cluster, service, sql and workflow give back the first failure. This is a question for
+  the owner, below.
 
 ## 3. The naming questions
 
-**Is a durable state closer to a `Ref`, a service key, an `Atom` or a table?**
-A key when declared, a `Ref` when used. Declaring it makes nothing, each process has its own value, and it has a default:
-that is `Context.Reference` (`Context.ts:2312`). Two processes share the declaration and not the value, which is why it is
-not a `Ref`. Reading and writing follow `Ref`: `get`, `set`, `update`, `modify`, free functions, not yieldable. It is not an
-`Atom`, because an `Atom` is also a graph of derived values with a life on a screen. It is not a table, because the
-types then stop at the name. What follows: the string key is the whole identity, a read needs `CurrentProcess`, a write
-needs `CurrentStep`, so read-only code that writes does not compile.
+**Is a durable state closer to a `Ref`, a service key, an `Atom` or a table?** A key when declared, a `Ref` when used.
+Declaring it makes nothing, each process has its own value, and it has a default: that is `Context.Reference`
+(`Context.ts:2312`). Two processes share the declaration and not the value, which is why it is not a `Ref`. Reading and
+writing follow `Ref`: `get`, `set`, `update`, `modify`, free functions, not yieldable. It is not an `Atom`, because an
+`Atom` is also a graph of derived values with a life on a screen. It is not a table, because the types then stop at the
+name. What follows: the string key is the whole identity, a read needs `CurrentProcess`, a write needs `CurrentStep`, so
+read-only code that writes does not compile.
 
-**Is a program an `RpcGroup`, an `Entity`, a `Layer`, a record of handlers, or its own thing?**
-Its own thing, a declared protocol, whose implementation is a `Layer`. Not an `RpcGroup`: a message has no reply type,
-and events go to whoever listens. Not an `Entity`: `Entity` has no events, no arguments and no saved state. Not a bare
-`Layer`: then a page could not import it. Not a record of handlers: that is what `ideal` does, and what makes Brief load Notes'
-code. `Component` proves upstream also made it a thing of its own.
+**Is a program an `RpcGroup`, an `Entity`, a `Layer`, a record of handlers, or its own thing?** Its own thing, a
+declared protocol, whose implementation is a `Layer`. Not an `RpcGroup`: a message has no reply type, and events go to
+whoever listens. Not an `Entity`: `Entity` has no events, no arguments and no saved state. Not a bare `Layer`: then a
+page could not import it. Not a record of handlers: that is what `ideal` does, and what makes Brief load Notes' code.
+`Component` proves upstream also made it a thing of its own.
 
-**Should a handler return its events or say them?**
-Emit them. (a) A handler emits none, one or many, in a loop, and returning means building an array by hand
-(`ideal/programs/Watch.ts:43`). (b) A library must emit as well, and it is not the one returning. (c) `emit` is
-upstream's word, and `say` already means something else in Kalfa: words in the room (`kalfa/program/GLOSSARY.md:94`).
-**What it costs:** a handler that forgets to emit compiles. Returning catches that. In the pure component reading both hold, because
-the step value carries the events: `$.set(next).emit(...)`. How sure: 75%. The agent experiment could move this, if
-forgotten events turn out to be common.
+**Should a handler return its events or say them?** Emit them. (a) A handler emits none, one or many, in a loop, and
+returning means building an array by hand (`ideal/programs/Watch.ts:43`). (b) A library must emit as well, and it is not
+the one returning. (c) `emit` is upstream's word, and `say` already means something else in Kalfa: words in the room
+(`kalfa/program/GLOSSARY.md:94`). **What it costs:** a handler that forgets to emit compiles. Returning catches that.
+The pure component reading does not help: there the step value carries the events, `$.set(next).emit(...)`, and leaving
+out `.emit` compiles too. How sure: 75%. In the experiment's first round no failed check in the tasks that add an event
+was a forgotten one, apart from `connect`, whose wording its authors found at fault.
 
-**Should a declaration be importable without its implementation?**
-Yes. Brief takes its two messages straight from the senders: `heard: Notes.events.found`, `changed: Watch.events.changed`.
-The cost is one more name for each program (`Notes` and `NotesLayer`). Forgetting the layer does not compile. In my folder
-both sit in one file for reading. To gain the import, the declaration must sit in a file of its own, and Brief should
-import that one. My Brief does not do this yet, so today it loads Notes' handlers, as
-I fault ideal for.
+**Should a declaration be importable without its implementation?** Yes. Brief takes its two messages straight from the
+senders: `heard: Notes.events.found`, `changed: Watch.events.changed`. The cost is one more name for each program
+(`Notes` and `NotesLayer`). Forgetting the layer does not compile. In my folder both sit in one file for reading. To
+gain the import, the declaration must sit in a file of its own, and Brief should import that one. My Brief does not do
+this yet, so today it loads Notes' handlers, as I fault ideal for.
 
-**How does a library carry private durable state and still be usable twice?**
-Its caller names the instance, and the state hides behind an opaque type with functions over it:
-`const noteIds = Sequence.make("note-ids")`, `Sequence.next(noteIds)`. `Atom.kvs({ key })`, `PersistedQueue` and
-`Activity` all take a name from the caller. Tested: `two sequences count apart, because the program names each`. A library that covers a
-whole program, such as Undo, is used once for each program and keeps its state under its package name. **Limit:** two
-libraries that pick the same key are found only when both states are touched in one life of one process, and then as a
-defect, not a compile error.
+**How does a library carry private durable state and still be usable twice?** Its caller names the instance, and the
+state hides behind an opaque type with functions over it: `const noteIds = Sequence.make("note-ids")`,
+`Sequence.next(noteIds)`. `Atom.kvs({ key })`, `PersistedQueue` and `Activity` all take a name from the caller. Tested:
+`two sequences count apart, because the program names each`. A library that covers a whole program, such as Undo, is
+used once for each program and keeps its state under its package name. **Limit:** two libraries that pick the same key
+are found only when both states are touched in one life of one process, and then as a defect, not a compile error.
 
-**What is the thing Undo reads, and where does it live?**
-`Step.changes`: a list of `{ state, before?, after? }`, in the kernel's `Step` module, beside `Step.invert` and
-`Step.apply`. "Changes" is the plain word, and `SubscriptionRef.changes` is near it. Not `journal` (the whole
-saved record), not `history` (every step), not `diff` (it holds whole values). Undo itself stays an ordinary library. Audit
-uses the same three facts, which is the reason it belongs to the kernel and not to Undo.
+**What is the thing Undo reads, and where does it live?** `Step.changes`: a list of `{ state, before?, after? }`, in the
+kernel's `Step` module, beside `Step.invert` and `Step.apply`. "Changes" is the plain word, and
+`SubscriptionRef.changes` is near it. Not `journal` (the whole saved record), not `history` (every step), not `diff` (it
+holds whole values). Undo itself stays an ordinary library. Audit uses the same three facts, which is the reason it
+belongs to the kernel and not to Undo.
 
-**The word for one message handled all or nothing: step, turn, transaction or activation?**
-**Step.** Kalfa's glossary has it with this meaning, and `effect/ui` calls the result of `update` a Step. "Turn"
-belongs to agents (`kalfa/agents/GLOSSARY.md:28`), and both the program and the ledger glossary say to avoid it here.
-"Transaction" promises `Effect.tx`: memory only, may run twice, no I/O. "Activation" is a cluster entity being loaded.
-"Activity" is outside work whose answer is saved. The one clash: `kalfa/os/GLOSSARY.md:86`, "Step runner", means something else.
+**The word for one message handled all or nothing: step, turn, transaction or activation?** **Step.** Kalfa's glossary
+has it with this meaning, and `effect/ui` calls the result of `update` a Step. "Turn" belongs to agents
+(`kalfa/agents/GLOSSARY.md:28`), and both the program and the ledger glossary say to avoid it here. "Transaction"
+promises `Effect.tx`: memory only, may run twice, no I/O. "Activation" is a cluster entity being loaded. "Activity" is
+outside work whose answer is saved. The one clash: `kalfa/os/GLOSSARY.md:86`, "Step runner", means something else.
 
 ## 4. The composition test
 
@@ -313,7 +321,8 @@ is a read of `Step.history`. That is a real strength, paid for in storage.
 
 ### What happens when the author forgets
 
-The story is save, save, undo, save, with a limit of three. Told what to keep, all four are right. With the list left out:
+The story is save, save, undo, save, with a limit of three. Told what to keep, all four are right. With the list left
+out:
 
 | | Ids handed out | The limit |
 | --- | --- | --- |
@@ -321,7 +330,7 @@ The story is save, save, undo, save, with a limit of three. Told what to keep, a
 | tx | 1, 2, **2** | holds, since its wrapper sits outside undo's |
 | this API | 1, 2, 3 | holds. There is no list to leave out |
 
-This is the likeliest silent mistake in the study, and three other places show it. In cluster, undo took back the
+Three other places show the same trouble. In cluster, undo took back the
 kernel's own event counter and the receiver then dropped a real event (`cluster/REPORT.md`, finding 6). In sql, undoing
 a timer's tick stops the timer (`sql/REPORT.md`, T9 and line 112). In my own code, all five
 libraries, since each keeps books (Sequence, Undo, Every, Audit, RateLimit) needed the annotation.
@@ -329,12 +338,41 @@ libraries, since each keeps books (Sequence, Undo, Every, Audit, RateLimit) need
 sql report says as much: "the kernel owns a state registry after all". It also moves the risk: a library author can
 now forget the annotation, once, where a library test can catch it.
 
+**What the agent experiment says, and it cuts against me.** The task `receipt` asks for a second sequence that undo must
+leave alone. Fresh agents, one for each model, were all right at the first attempt, eight of eight where Notes has undo
+(atom's has none; `claude/lab-x-change` at `276041f`, `results/outcomes.json`). In tx and service they copied the
+`except: [ids]` line already there (s021, s014). Two things soften this. The task said in words that a number must never
+come back after an undo, and the first sequence was already on the list as an example. So: **with an example in the file
+and the rule in the request, agents extend the list correctly**, eight times out of eight. Whether they do so when
+nobody mentions undo was not tested. I still prefer the annotation, because it takes the fact out of every program. I no
+longer claim that authors are likely to get the list wrong.
+
+### Another candidate, and what I would take from it
+
+The atlas has since pushed a kernel of its own (`lab/findings/atlas/synthesis/`, at `ef49ac5`), and it bears on
+composition. Its Notes says `states: [notes, noteIds], with: [Undo.library]`. I read it and its probe results. I did not
+run it.
+
+| | atlas candidate | this API |
+| --- | --- | --- |
+| Add Undo | one place, `with: [Undo.library]` | two: `pipe` and `Layer` |
+| Add Sequence | three: make it, list it, use it | two: make it, use it |
+| Two states with one name | refused before the process starts | a defect when the second is first used |
+| Old code meets a field it does not know | refused, the field is kept | the field is dropped in silence |
+| Handlers | inside the declaration, so Brief still imports Notes' code | apart |
+
+**I would take its list of states.** It turns two failures I can only pin into refusals at the start. It belongs with
+the handlers, not the declaration, since a caller of Notes has no business knowing its states: `Notes.toLayer(handlers,
+{ states: [notes, noteIds] })`. The candidate also refuses a state that is used and not listed, so forgetting one is
+loud. I did not build this. `with: [...]` is one place shorter than mine. Mine lets a test or a host choose the
+library's layer and settings. For Undo alone, `with` reads better. For a rate limit with settings the two are even.
+
 ### Layer, spread or wrapper: which would an Effect author expect?
 
-Both a combinator and a layer, each for its half. What a library **adds to the protocol** (two inputs, four events, an error) is
-part of the type, so it goes on the declaration in a `pipe`. How it **works**, with its settings, is a `Layer`. That is `RpcGroup`
-to the letter: `.merge`, `.middleware`, then the middleware's layer (`rpc/RpcGroup.ts:55`, `:69`). Spread is for plain
-data. A wrapper for each handler is right only when one handler differs from the rest.
+Both a combinator and a layer, each for its half. What a library **adds to the protocol** (two inputs, four events, an
+error) is part of the type, so it goes on the declaration in a `pipe`. How it **works**, with its settings, is a
+`Layer`. That is `RpcGroup` to the letter: `.merge`, `.middleware`, then the middleware's layer (`rpc/RpcGroup.ts:55`,
+`:69`). Spread is for plain data. A wrapper for each handler is right only when one handler differs from the rest.
 
 ## 5. The rival reading, and what I would ask the owner
 
@@ -359,8 +397,8 @@ save: ($, { text }) => {
 | Owned code | a kernel | a runner and a store, on an experimental module |
 | Words to learn | State, Program, step | model, message, command, `$` |
 
-Evidence: the same three programs, Sequence and Undo in both. In the Elm form the public `update(model, message, props)` is
-enough to save and restart it (`probes/component.test.ts`, 4 tests).
+Evidence: the same three programs, Sequence and Undo in both. In the Elm form the public `update(model, message, props)`
+is enough to save and restart it (`probes/component.test.ts`, 4 tests).
 
 **Q1. Named states, or one model?** I recommend named states: 80% sure. The lab's composition test is what decides it.
 Libraries that keep private state are the point of Kalfa, and in Elm that state is the program's business. It also fits
@@ -368,16 +406,16 @@ decision 0005, which dropped tea from the program's API because authors had to l
 change my mind: if most programs use no stateful library, or if slow host calls inside a step turn out to be the main
 source of trouble. Cost of being wrong: every program is rewritten.
 
-**Q2. Is a typed failure final for its message id?** Four prototypes say yes, four say no. Mine says no: a failed step
-keeps nothing, and the sender may send the same id again. "Yes" is better for a payment and for a sender that cannot tell a
-refusal from a lost answer. "No" is better for "the host was down". I would ship "no" and let a program that wants
-the other emit an event, which is saved. 60% sure. Reading cannot settle it.
+**Q2. Is a typed failure final for its message id?** Four prototypes and the atlas's candidate say yes, four say no.
+Mine says no: a failed step keeps nothing, and the sender may send the same id again. "Yes" is better for a payment and
+for a sender that cannot tell a refusal from a lost answer. "No" is better for "the host was down". I would ship "no"
+and let a program that wants the other emit an event, which is saved. 60% sure. Reading cannot settle it.
 
 Not questions, since the known way answers them: `step`, `emit`, free functions, `toLayer`.
 
-What I read first: decision 0005, `designing.md`, the glossaries of program, agents, ledger and os, and a text search of `.kalfa` for
-undo. `pnpm kalfa records search` could not run here (packages not installed, older Node), so a record under
-another wording may exist. A record search should precede any proposal.
+What I read first: decision 0005, `designing.md`, the glossaries of program, agents, ledger and os, and a text search of
+`.kalfa` for undo. `pnpm kalfa records search` could not run here (packages not installed, older Node), so a record
+under another wording may exist. A record search should precede any proposal.
 
 ## 6. The errors as an author meets them
 
@@ -393,17 +431,17 @@ Each mistake is in `errors/mistakes.ts` under a `@ts-expect-error`; `errors/prin
 | 5. Use a state as if it were its value | `Type 'State<number>' must have a '[Symbol.iterator]()' method that returns an iterator.` | same |
 
 Also held: an undeclared failure (`Type 'TooBig' is not assignable to type 'never'`), another program's event
-(`Running<"notes">`), a connection that does not fit (`'"changed"' is not assignable to type '"heard"'`), and a wrong field
-(`Did you mean to write 'text'?`). When a library brings an input the program has, the type becomes a sentence:
+(`Running<"notes">`), a connection that does not fit (`'"changed"' is not assignable to type '"heard"'`), and a wrong
+field (`Did you mean to write 'text'?`). When a library brings an input the program has, the type becomes a sentence:
 `Property 'toLayer' does not exist on type '"editor" and "undo" both declare the input "undo"'`.
 
 **What reads badly.** 3 and 4 also carry "Consider adding 'undefined'...", a wrong hint from
-`exactOptionalPropertyTypes`, and 4 prints the program's whole type first. 5 is the worst message, about iterators, for what
-may be the most common slip of someone who knows today's Kalfa. I found no cheap way to improve it.
+`exactOptionalPropertyTypes`, and 4 prints the program's whole type first. 5 is the worst message, about iterators, for
+what may be the most common slip of someone who knows today's Kalfa. I found no cheap way to improve it.
 
-**What no compiler line holds.** `tsc` lets a forgotten `yield*` pass (`State.set(count, 1)` alone on a line does nothing).
-Effect's checker catches it, so **that checker is part of the API**: a model judged by `tsc` alone looks worse than it
-is in the house. A handler that never emits is caught by neither, nor is a missing `Reversible`.
+**What no compiler line holds.** `tsc` lets a forgotten `yield*` pass (`State.set(count, 1)` alone on a line does
+nothing). Effect's checker catches it, so **that checker is part of the API**: a model judged by `tsc` alone looks worse
+than it is in the house. A handler that never emits is caught by neither, nor is a missing `Reversible`.
 
 **A warning about our own tags.** I marked the API `@stability experimental`, as upstream asks. The checker then reports
 every use of it (286 in my folder). The same will happen with `effect/ui`, and with the unstable modules under the
@@ -413,29 +451,37 @@ prototypes: atom 85, sql 48, cluster 47, workflow 13, tx 6, ideal 2, service 0, 
 
 - That Effect ships the Elm architecture with named events out, and that our first survey skipped the folder.
 - That the hard part of Undo is not reading the changes. It is knowing which must stay.
-- That a real bug came from the most idiomatic line. A layer's context carries the layer's own `Scope`, so background work
-  forked in a handler's setup outlived its process, and the host was asked three times, not two. The process's `Scope`
-  must be provided last (`kalfa/Process.ts`, the comment on `Scope.Scope`). Any prototype that builds
-  handlers in a layer should check this.
+- That a real bug came from the most idiomatic line. A layer's context carries the layer's own `Scope`, so background
+  work forked in a handler's setup outlived its process, and the host was asked three times, not two. The process's
+  `Scope` must be provided last (`kalfa/Process.ts`, the comment on `Scope.Scope`). Any prototype that builds handlers
+  in a layer should check this.
+- That eight of eight agents got right what I had called the easiest thing to forget.
 - That the refusal of two states with one key caught a mistake of mine, in a test I wrote for this report.
 
 ## 8. What this cannot tell us
 
-- **Whether people or agents read it better.** Nobody has. My API is not in the agent experiment: it should be added, with
-  the same five tasks. `receipt`, a second sequence that undo must leave alone, tests `Reversible` directly.
-  At the last look (`4beb415`) that experiment had four graded trials: cluster, eventlog and sql on `receipt`, tx on
-  `tag`. All four were right the first time. Four trials say nothing about rates.
+- **Whether people or agents read it better.** Nobody has. My API is not in the agent experiment, and should be, with
+  the same tasks as the others. What its first round shows (45 trials, one for each model and task): `tag`,
+  `rename-note` and `receipt` were right at the end in all 27, so easy changes do not tell the readings apart.
+  `rename-state` was wrong at the end in 3 of 9 (service, ideal, sql). In service and ideal the agent saw that undo's
+  saved entries hold the old name, wrote code to translate them, and by my reading of that code (s010, s040) that is
+  what broke undo for new steps: the first step after the change of name is undone to an empty list, with no error. In
+  sql it renamed the sequence and not the notes: that model has no thing called a state. One trial each, so this is a
+  hint and not a rate.
 - **Whether the surface survives a real engine.** My kernel has no inbox: a message whose sender dies is lost unless it
   is sent again. The atlas shows cluster, service, sql and workflow keep it, and atom, eventlog, ideal and tx do not.
-  Mine has no guard against two live copies, never compacts, replays a connection from the first event at each start and leans on
-  dedupe, and keeps every message id for ever.
+  Mine has no guard against two live copies, never compacts, replays a connection from the first event at each start and
+  leans on dedupe, and keeps every message id for ever.
 - **Real crashes.** Kills are simulated between storage calls. No process was killed and no disk sync was tested.
 - **Changing saved data.** A renamed state with no `renamedFrom` is silently empty, and old code that writes after new
-  code silently drops the field it does not know. Both are pinned by tests named `BREAKS in silence`. The atlas shows the second
-  in all eight as well. I have no answer to either.
+  code silently drops the field it does not know. Both are pinned by tests named `BREAKS in silence`. The atlas shows
+  the second in all eight as well, and its candidate refuses it. **What does hold:** with `renamedFrom`, undo and redo
+  walk back and forth across the change of name with no code from the author, the very place two agents tripped (`undo
+  and redo walk back and forth across the change of name`). An untouched new name falls back to the old one, so undoing
+  in order lands right.
 - **Args are not saved.** Starting a process again with other args is not noticed.
-- **Host answers are not saved.** A handler that asks the host and dies asks again. `Every` can run its work again after a
-  crash. service's `Step.once` and workflow's `Activity` handle this, and my API has no word for it yet.
+- **Host answers are not saved.** A handler that asks the host and dies asks again. `Every` can run its work again after
+  a crash. service's `Step.once` and workflow's `Activity` handle this, and my API has no word for it yet.
 - **The rest of the product.** Tools, permissions, rooms, supervision and views are not here. Room words need a home.
 - **My own bias.** I designed after reading all eight, for the three programs they were judged on, and chose the two
   extra libraries myself. A library I did not think of may not fit `Middleware` and `Step.changes`.

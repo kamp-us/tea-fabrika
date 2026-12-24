@@ -153,6 +153,38 @@ describe("a state that changed", () => {
       assert.deepStrictEqual(yield* story(State.make("cards", { ...options, renamedFrom: ["numbers"] })), [1, 2])
     }))
 
+  it.effect("undo and redo walk back and forth across the change of name", () =>
+    Effect.gen(function*() {
+      const Kept = Program.make("kept", { inputs: { add: { n: Schema.Int } } }).pipe(Undo.undoable)
+      const after = State.make("cards", {
+        schema: Schema.Array(Schema.Int),
+        defaultValue: () => [],
+        renamedFrom: ["numbers"]
+      })
+      const kept = (state: State.State<ReadonlyArray<number>>) =>
+        Kept.toLayer({ add: ({ n }) => State.update(state, Array.append(n)) }).pipe(Layer.provide(Undo.layer()))
+      yield* Effect.scoped(Effect.gen(function*() {
+        const old = yield* Process.make(Kept, { id: "k" })
+        yield* old.send("add", { n: 1 })
+        yield* old.send("add", { n: 2 })
+      })).pipe(Effect.provide(kept(before)))
+      yield* Effect.scoped(Effect.gen(function*() {
+        const now = yield* Process.make(Kept, { id: "k" })
+        const then = (input: "undo" | "redo") => Effect.andThen(now.send(input, {}), now.query(State.get(after)))
+        yield* now.send("add", { n: 3 })
+        assert.deepStrictEqual(yield* now.query(State.get(after)), [1, 2, 3])
+        assert.deepStrictEqual(yield* then("undo"), [1, 2]) // the step after the change of name
+        assert.deepStrictEqual(yield* then("undo"), [1]) // a step from before it
+        assert.deepStrictEqual(yield* then("redo"), [1, 2])
+        assert.deepStrictEqual(yield* then("redo"), [1, 2, 3])
+        yield* then("undo")
+        yield* then("undo")
+        yield* now.send("add", { n: 4 })
+        assert.deepStrictEqual(yield* now.query(State.get(after)), [1, 4])
+        assert.deepStrictEqual(yield* then("undo"), [1])
+      })).pipe(Effect.provide(kept(after)))
+    }).pipe(Effect.provide(Journal.layerMemory)))
+
   it.effect("BREAKS in silence when nobody says so: the renamed state is empty", () =>
     Effect.gen(function*() {
       const options = { schema: Schema.Array(Schema.Int), defaultValue: () => [] }

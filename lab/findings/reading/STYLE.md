@@ -1,6 +1,6 @@
 # A short style guide for Kalfa libraries
 
-Fourteen rules. Each has its reason, an example, and what holds it: the compiler, a test, or only a reviewer. The
+Fifteen rules. Each has its reason, an example, and what holds it: the compiler, a test, or only a reviewer. The
 examples are from the code in this folder. Upstream paths are under `lab/node_modules/effect/src` (Effect 4.2.2).
 
 **1. A state is a named key with a schema and a default.** Declaring it makes nothing.
@@ -107,3 +107,12 @@ says what the types cannot catch. Reason: agents read these on hover, and upstre
 `.agents/skills/jsdocs/declarations.md`). Mark what is new `@stability experimental`: Effect's checker then reports
 every use of it, so do this only when each consumer has decided to allow it (`evidence/effect-checker.txt`).
 Held by: Effect's checker for the tag, a reviewer for the rest.
+
+**15. When a state gets a new key, keep the old one in `renamedFrom`, and write nothing else.** Reason: a new key alone
+is an empty state, and nothing says so. Do not translate undo's saved entries by hand: undo crosses the change of name
+by itself, and in the agent experiment two of nine agents broke undo by adding such code. Held by: tests here (`undo and
+redo walk back and forth across the change of name`), and only a reviewer in a program.
+
+```ts
+const cards = State.make("cards", { schema: Schema.Array(Note), defaultValue: () => [], renamedFrom: ["notes"] })
+```
