@@ -81,7 +81,7 @@ it.effect.prop(
   depth,
 );
 
-// A program file imports only `@kalfa/program`, so each writes the shapes it shares by itself. Plant (P1): leave a field out of one of them.
+// A program file imports only `@kalfa/program` and the pack's checks of a commit, so each writes the other shapes it shares by itself. Plant (P1): leave a field out of one of them.
 it.effect(
   "P1 a ready plan goes into edit, and an accepted edit into verify, with nothing left out",
   () =>

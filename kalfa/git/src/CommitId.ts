@@ -3,8 +3,7 @@
  *
  * **Details**
  *
- * The length lives in `FORMATS` in `internal/object.ts`. A sha-256 repository adds its length there, and `Program.CommitId` in `@kalfa/program`,
- * which writes the same check for scripts, changes with it.
+ * The length lives in `FORMATS` in `internal/object.ts`. A sha-256 repository adds its length there.
  */
 import { Result, Schema } from "effect";
 
