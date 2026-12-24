@@ -146,6 +146,51 @@ const checking = {
   ),
 };
 
+/**
+ * Runs a read of the ledger again only once a stream that it looked at has a new row. Until then it can only say the same, so it says that. The
+ * streams are the ones the read itself asked for, so none is left out.
+ */
+const unlessSame = <A, E>(
+  ledger: Ledger["Service"],
+  read: (ledger: Ledger["Service"]) => Effect.Effect<A, E>,
+) => {
+  let last: { readonly heads: ReadonlyMap<string, number>; readonly answer: A } | undefined;
+  return Effect.gen(function* () {
+    const before = last;
+    if (
+      before &&
+      (yield* Effect.orDie(
+        ledger.transaction((tx) =>
+          [...before.heads].every(([stream, head]) => tx.head(stream).revision === head),
+        ),
+      ))
+    )
+      return before.answer;
+    const heads = new Map<string, number>();
+    const answer = yield* read({
+      ...ledger,
+      transaction: (step) =>
+        ledger.transaction((tx, prefix) => {
+          const seen = <R>(stream: string, found: R) => {
+            if (!heads.has(stream)) heads.set(stream, tx.head(stream).revision);
+            return found;
+          };
+          return step(
+            {
+              ...tx,
+              get: (stream, id) => seen(stream, tx.get(stream, id)),
+              read: (stream, from) => seen(stream, tx.read(stream, from)),
+              head: (stream) => seen(stream, tx.head(stream)),
+            },
+            prefix,
+          );
+        }),
+    });
+    last = { heads, answer };
+    return answer;
+  });
+};
+
 /** The container's own no, which no law may tell from another fault there. */
 export class Closed extends Schema.TaggedError<Closed>()("Closed", {}) {}
 
@@ -663,19 +708,24 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
         Effect.suspend(() => {
           let made: string[] = [];
           return db.ledger
-            .transaction((tx) => {
+            .transaction((tx, prefix) => {
               made = [];
-              return step({
-                ...tx,
-                append: (stream, id, entry) => {
-                  if (entry.type !== "verified" && entry.type !== "failed")
+              return step(
+                {
+                  ...tx,
+                  append: (stream, id, entry) => {
+                    if (entry.type !== "verified" && entry.type !== "failed")
+                      return tx.append(stream, id, entry);
+                    if (broken.delete("check"))
+                      return Result.fail(
+                        new StorageFailed({ cause: Redacted.make(MARK) }) as never,
+                      );
+                    made.push((entry.body as { readonly request: string }).request);
                     return tx.append(stream, id, entry);
-                  if (broken.delete("check"))
-                    return Result.fail(new StorageFailed({ cause: Redacted.make(MARK) }) as never);
-                  made.push((entry.body as { readonly request: string }).request);
-                  return tx.append(stream, id, entry);
+                  },
                 },
-              });
+                prefix,
+              );
             })
             .pipe(Effect.tap(() => Effect.sync(() => verdicts.push(...made))));
         }),
@@ -792,7 +842,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
       Effect.provideService(BranchHosts, hosted),
       Effect.provideContext(digest),
     );
-    const kept = checksOn(db.ledger, checking);
+    const kept = unlessSame(db.ledger, (ledger) => checksOn(ledger, checking));
     return yield* install({
       ledger,
       turns: {
