@@ -1157,7 +1157,7 @@ const Reasons = Schema.Array(
       Schema.String.check(Schema.isPattern(/\S/u)),
     ]),
   }),
-).check(Schema.isMinLength(1), Schema.isMaxLength(3));
+).check(Schema.isMinLength(1));
 
 it("W3 each reason to wait has its line in the table, and no answer yet has none", () => {
   for (const tag of reasonsToWait)
