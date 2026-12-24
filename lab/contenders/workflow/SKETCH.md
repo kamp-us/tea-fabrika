@@ -2,6 +2,10 @@
 
 Written in the first 15 minutes, before anything ran. It may not compile. `REPORT.md` says what survived.
 
+What changed since: `State.make` became `state`, events are the step's stored result (no outbox row), the step needs a
+savepoint as well as `WithTransaction`, Undo is `Undo.layer({ skip })` plus an `Undo` service, and the ledger of guess 1
+was never needed. Guesses 2, 3 and 4 held. The code that runs is in `README.md`.
+
 ## What I already know from the source (Effect 4.2.2)
 
 - An Activity is found again on replay **by its name** (plus the attempt number), inside one workflow execution
