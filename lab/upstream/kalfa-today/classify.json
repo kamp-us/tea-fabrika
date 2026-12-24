@@ -1,0 +1,164 @@
+{
+  "rows": [
+    {
+      "concern": "1 declaration and typing",
+      "code": 1491,
+      "a": 522,
+      "b": 596,
+      "c": 373,
+      "d": 0,
+      "why": "Schema does the checking. Named inputs with complete, typed handlers is what RpcGroup, Entity and Workflow.make give. Kalfa's own: needs and offers, actions, args, words, inspect."
+    },
+    {
+      "concern": "2 step and state buffer",
+      "code": 515,
+      "a": 386,
+      "b": 26,
+      "c": 103,
+      "d": 0,
+      "why": "Named states with a schema and a first value, read through a step buffer, written all at once with the step. Upstream has no durable form of this. The rest is spans and erased types."
+    },
+    {
+      "concern": "3a journal: service, store wrapper, machine",
+      "code": 923,
+      "a": 277,
+      "b": 277,
+      "c": 369,
+      "d": 0,
+      "why": "Write the message first and the answer after: cluster's saved messages and workflow's activities give that. One fold that holds states, answers, timers and the inbox cursor together is Kalfa's. Wrapping the engine's store and reader is glue."
+    },
+    {
+      "concern": "3b one life: boot, recover, run loop",
+      "code": 761,
+      "a": 228,
+      "b": 228,
+      "c": 304,
+      "d": 0,
+      "why": "An entity runner gives a mailbox loop that resumes. Which outcome ends a process and which goes on is Kalfa's. Driving the engine's run from a stream is glue."
+    },
+    {
+      "concern": "4a inbox, send, admission",
+      "code": 445,
+      "a": 178,
+      "b": 200,
+      "c": 67,
+      "d": 0,
+      "why": "Saved, deduped, ordered messages are cluster MessageStorage. Admission inside the append and the cursor kept in the step's own record are Kalfa's."
+    },
+    {
+      "concern": "4b events out: publications, follow",
+      "code": 689,
+      "a": 413,
+      "b": 103,
+      "c": 172,
+      "d": 0,
+      "why": "Events that commit with the step and are told once, in order, to followers. Upstream has reply streams, not a committed outbox."
+    },
+    {
+      "concern": "5a processes: registry, names, pids, facts",
+      "code": 3702,
+      "a": 1481,
+      "b": 370,
+      "c": 1851,
+      "d": 0,
+      "why": "Names, ids, pids, parents and facts of each life are Kalfa's (the OTP shape). Entity addresses give naming only. The same rules are written for memory, for the Ledger and again for Cloudflare: that repeat is machinery."
+    },
+    {
+      "concern": "5b links, monitors, exit signals",
+      "code": 802,
+      "a": 481,
+      "b": 0,
+      "c": 321,
+      "d": 0,
+      "why": "Durable links, monitors and exit signals: nothing upstream. Split across memory and Ledger copies."
+    },
+    {
+      "concern": "5c supervisors and restart",
+      "code": 607,
+      "a": 304,
+      "b": 61,
+      "c": 243,
+      "d": 0,
+      "why": "A restart limit that survives a restart of the host, on record. Schedule gives the arithmetic only."
+    },
+    {
+      "concern": "6 timers",
+      "code": 111,
+      "a": 56,
+      "b": 56,
+      "c": 0,
+      "d": 0,
+      "why": "DurableClock and DeliverAt give a durable wake. A timer that leaves the state in the same fold that starts its step, and can be canceled by ref, is Kalfa's."
+    },
+    {
+      "concern": "7 tools, quick and deferred",
+      "code": 526,
+      "a": 158,
+      "b": 316,
+      "c": 53,
+      "d": 0,
+      "why": "A recorded answer per use is Activity. An answer that comes later by token is DurableDeferred. Kalfa's: the use number as key, the two-part hand-off record, who may answer."
+    },
+    {
+      "concern": "8a views and pages",
+      "code": 372,
+      "a": 186,
+      "b": 74,
+      "c": 112,
+      "d": 0,
+      "why": "A view as a pure function of saved states, followed live by a page. Upstream gives streams and reactivity keys, not this."
+    },
+    {
+      "concern": "8b MCP and stdio fronts",
+      "code": 683,
+      "a": 0,
+      "b": 0,
+      "c": 0,
+      "d": 683,
+      "why": "Fronts."
+    },
+    {
+      "concern": "9 takeover and ownership",
+      "code": 202,
+      "a": 162,
+      "b": 0,
+      "c": 40,
+      "d": 0,
+      "why": "The newest open owns the journal, checked on every write, with no clock. Cluster's shard locks are leases with a time limit and do not fence each write."
+    },
+    {
+      "concern": "10 permission refusals and blame",
+      "code": 232,
+      "a": 162,
+      "b": 0,
+      "c": 70,
+      "d": 0,
+      "why": "A host that refuses a step from inside a request the step made, so nothing of the step is kept. Nothing upstream."
+    },
+    {
+      "concern": "11 versions and service change",
+      "code": 193,
+      "a": 193,
+      "b": 0,
+      "c": 0,
+      "d": 0,
+      "why": "Switch a live process to new code only when its saved states, timers and unread inputs still read. Nothing upstream."
+    },
+    {
+      "concern": "12 cloudflare runner",
+      "code": 2434,
+      "a": 0,
+      "b": 0,
+      "c": 0,
+      "d": 2434,
+      "why": "Host adapter: a Durable Object that hosts processes and sleeps between wakes. Upstream has no such runner."
+    }
+  ],
+  "sums": {
+    "a": 5187,
+    "b": 2307,
+    "c": 4078,
+    "d": 3117
+  },
+  "total": 14688
+}
