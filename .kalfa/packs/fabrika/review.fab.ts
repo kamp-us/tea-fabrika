@@ -2,8 +2,9 @@
 // A host that has no answer yet sends nothing. After a restart the same request goes to it again, under the same id and token.
 import { Program, Tool } from "@kalfa/program";
 
+import { CommitId as Commit } from "./checks.ts";
+
 const { Schema } = Program;
-const Commit = Program.CommitId;
 const Words = Program.NonBlankString;
 const CommitBody = Schema.Struct({ commit: Commit });
 const args = { by: Program.ActorName, reviewMaxAge: Schema.Duration };
