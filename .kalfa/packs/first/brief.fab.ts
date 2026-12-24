@@ -7,10 +7,14 @@ const Note = Schema.Struct({
   text: Schema.NonEmptyString,
   archived: Schema.Boolean,
 });
-const Told = Schema.Struct({ path: Path, notes: Schema.Array(Schema.Int) });
+const Told = Schema.Struct({
+  path: Path,
+  change: Schema.NonEmptyString,
+  notes: Schema.Array(Schema.Int),
+});
 /** Every active note, as of the last full list. */
 const notes = State.make("notes", { schema: Schema.Array(Note), defaultValue: () => [] });
-/** Which notes were told of each path last. */
+/** The last change told of each path, and its notes then. */
 const told = State.make("told", { schema: Schema.Array(Told), defaultValue: () => [] });
 
 const say = (text: string) => ({ _tag: "notice" as const, text });
@@ -38,9 +42,9 @@ export const declaration = Program.make("brief", {
       actions: ["heard"],
       description: "Take the full list of active notes. A search for some text is left out.",
     }),
-    changed: Schema.Struct({ path: Path }).annotate({
+    changed: Schema.Struct({ path: Path, change: Schema.NonEmptyString }).annotate({
       actions: ["changed"],
-      description: "Say that a path changed.",
+      description: "Say that a path changed, and in which change, such as a commit.",
     }),
   },
   needs: [],
@@ -48,14 +52,17 @@ export const declaration = Program.make("brief", {
 export const implementation = Program.implement(declaration, {
   inputs: {
     heard: (found) => (found.text === "" ? notes.set(found.notes) : Program.gen(function* () {})),
-    changed: ({ path }) =>
+    changed: ({ path, change }) =>
       Program.gen(function* () {
         const about = (yield* notes).filter((note) => note.text.includes(path));
         const ids = about.map((note) => note.id);
         const before = yield* told;
         const last = before.find((each) => each.path === path);
-        yield* told.set([...before.filter((each) => each.path !== path), { path, notes: ids }]);
-        if (last?.notes.join() === ids.join())
+        yield* told.set([
+          ...before.filter((each) => each.path !== path),
+          { path, change, notes: ids },
+        ]);
+        if (last?.change === change && last.notes.join() === ids.join())
           return yield* Program.emit(declaration, "repeated", { path });
         if (about.length === 0) return yield* Program.emit(declaration, "unmatched", { path });
         yield* Program.emit(declaration, "matched", { path, notes: about });

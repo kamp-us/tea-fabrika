@@ -42,9 +42,10 @@ from /packs/first use brief
 brief as today
 @mine: found -> @today.heard { text: text, notes: notes }
 @mine find --text ""
-@today changed --path README.md
+@today changed --path README.md --change one
 ```
 
-A person types the path for now.
+A person types the path and a name for the change for now. The same change told twice is a repeat. Another change to the
+same path is told again.
 
 `watch` does not start yet. It asks its project for the changed files of one folder, and no project supplies that.
