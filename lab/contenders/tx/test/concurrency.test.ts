@@ -129,3 +129,28 @@ describe("T11 a slow step", () => {
     }),
   );
 });
+
+describe("T3 interruption during the call to the host", () => {
+  it.effect("the step is dropped whole, the host call is interrupted, and the process takes the next input", () =>
+    Effect.gen(function* () {
+      const disk = new Disk();
+      const gate = yield* Latch.make();
+      let interrupted = 0;
+      const slow = Layer.succeed(Folder)({ changes: Effect.as(gate.await, []).pipe(Effect.onInterrupt(() => Effect.sync(() => interrupted++))) });
+      const seen = yield* disk.life(
+        Effect.gen(function* () {
+          const watch = yield* Process.open(Watch, "w");
+          const fiber = yield* Effect.forkChild(watch.send("scan", {}, { id: "s1" }));
+          yield* Effect.yieldNow;
+          yield* Fiber.interrupt(fiber);
+          const bytes = [...disk.data.keys()].filter((key) => !key.includes("log/0")); // log/0 is the background scan
+          yield* gate.open;
+          yield* watch.send("scan", {}, { id: "s1" }); // the same id again: it was never handled, so it runs
+          return { bytes, said: (yield* watch.events).filter((event: any) => event._tag === "scanned").length };
+        }).pipe(Effect.provide(slow)),
+      );
+      expect(seen).toMatchObject({ value: { bytes: [], said: 1 } });
+      expect(interrupted).toBeGreaterThanOrEqual(1);
+    }),
+  );
+});
