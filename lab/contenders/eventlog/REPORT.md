@@ -18,26 +18,26 @@ Everything below is a finding with a test, unless it says **guess** or **by read
 
 All tests are in [`test/`](./test). Run from `lab/`: `npx vitest run contenders/eventlog`.
 
-| | Verdict | Test (file: name starts with) | What it shows |
-| --- | --- | --- | --- |
-| T1 | holds | `steps.test.ts`: "T1 all or nothing" | Two emits and a said event, then a failure: no commit, both folds unchanged. Inside the step its own writes are visible. |
-| T2 | holds | `steps.test.ts`: "T2 crash at every storage call" | A step has **one** storage call. Crash before it: absent. Crash after the bytes land: applied. The id counter and the note list always agree. The input is not kept by the receiver: the sender sends it again under the same id. The event is in the log once. |
-| T3 | holds | `steps.test.ts`: "T3 interruption" (two tests), `wiring.test.ts`: "T5" | Interrupted between the writes or during the host call: nothing. Interrupted during the append: the interrupt waits, log and memory change together. "Before" (waiting for its turn) is **by reading the code**: the semaphore gives the turn back. |
-| T4 | holds | `steps.test.ts`: "T4 concurrency", "T4 a library's own background fiber" | 100 saves, 100 ids. Two processes, two logs. A library's fiber uses `transact` and waits its turn. One writer per process: there is no parallel work inside a process. |
-| T5 | holds, for a read | `wiring.test.ts`: "T5 restart during a host call" | Nothing was recorded, so the host is asked again. Safe because a scan is a read. For a host call that changes the world the model has no answer but "two steps and an id the host can dedupe on". That is a **guess**, not built. |
-| T6 | holds | `steps.test.ts`: "T6 the same message twice" | One commit, the same answer, also after a restart and for two sends at once. The set of seen ids is a fold of the log and grows forever. |
-| T7 a | holds | `evolution.test.ts`: "T7 a,b,c,f" | `Schema.withDecodingDefaultKey` on the new field is the whole upcast. |
-| T7 b | holds | same | A state's name is not stored: renaming it is free. An event's name is stored: `event("notes/kept", ..., { was: ["notes/saved"] })`. |
-| T7 c | holds | same | List to map is a new fold over the same events. No data moves. |
-| T7 d | holds | `evolution.test.ts`: "T7 d" | A removed state is a fold nobody runs. Its events stay in the log, unread. |
-| T7 e | **breaks** | `evolution.test.ts`: "T7 e" | Old code skips an event name it does not know, in silence: it lists two notes where there are three. A changed shape under an old name fails loudly with `FoldFailed`. |
-| T7 f | holds | `evolution.test.ts`: "T7 a,b,c,f" | Version 2 opens version 1's log as it is. The old lines are byte for byte untouched. |
-| T7, worst case | **breaks** | `evolution.test.ts`: "T7 worst case" | Cents become dollars under one event name: the fold adds 250 and 3. Nothing in the log tells them apart. The author must make a new event name and keep a fold case for each, forever. |
-| T8 | holds, and **breaks** in one case | `steps.test.ts`: "T8 identity", "T8 two libraries that picked the same name" | A library twice, a state in a branch, a state per key in a loop, declarations in any order: all hold, because nothing is positional and a fold has no stored identity. Two libraries with the same **state** name: harmless. Two with the same **event** name: each folds the other's events. Loud only if the shapes differ. Only a naming habit (`library/instance/event`) prevents it. |
-| T9 | holds | `undo.test.ts` (two tests), `undo-inverse.test.ts` | See "Undo" below. |
-| T10 | holds | `types.test.ts`, checked by `tsc` | See "Compile errors" below. |
-| T11 | holds with `gather` | `wiring.test.ts`: "T11 a slow step" | `step(input, { gather, decide })` asks the host outside the turn, so other inputs go through. `decide` then reads the state as it is now. A plain `step` that calls the host holds the turn for the whole call (**by reading the code**). Should it take other inputs? Yes for a read like scan. The author chooses per step. |
-| T12 | holds | `wiring.test.ts`: "T12 time" | The time of the last scan is a fold of the log. After a restart the timer sleeps until it is due, scans at once when overdue, and scans once, not once per missed tick. |
+|                | Verdict                           | Test (file: name starts with)                                                | What it shows                                                                                                                                                                                                                                                                                                                                                                             |
+| -------------- | --------------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T1             | holds                             | `steps.test.ts`: "T1 all or nothing"                                         | Two emits and a said event, then a failure: no commit, both folds unchanged. Inside the step its own writes are visible.                                                                                                                                                                                                                                                                  |
+| T2             | holds                             | `steps.test.ts`: "T2 crash at every storage call"                            | A step has **one** storage call. Crash before it: absent. Crash after the bytes land: applied. The id counter and the note list always agree. The input is not kept by the receiver: the sender sends it again under the same id. The event is in the log once.                                                                                                                           |
+| T3             | holds                             | `steps.test.ts`: "T3 interruption" (two tests), `wiring.test.ts`: "T5"       | Interrupted between the writes or during the host call: nothing. Interrupted during the append: the interrupt waits, log and memory change together. "Before" (waiting for its turn) is **by reading the code**: the semaphore gives the turn back.                                                                                                                                       |
+| T4             | holds                             | `steps.test.ts`: "T4 concurrency", "T4 a library's own background fiber"     | 100 saves, 100 ids. Two processes, two logs. A library's fiber uses `transact` and waits its turn. One writer per process: there is no parallel work inside a process.                                                                                                                                                                                                                    |
+| T5             | holds, for a read                 | `wiring.test.ts`: "T5 restart during a host call"                            | Nothing was recorded, so the host is asked again. Safe because a scan is a read. For a host call that changes the world the model has no answer but "two steps and an id the host can dedupe on". That is a **guess**, not built.                                                                                                                                                         |
+| T6             | holds                             | `steps.test.ts`: "T6 the same message twice"                                 | One commit, the same answer, also after a restart and for two sends at once. The set of seen ids is a fold of the log and grows forever.                                                                                                                                                                                                                                                  |
+| T7 a           | holds                             | `evolution.test.ts`: "T7 a,b,c,f"                                            | `Schema.withDecodingDefaultKey` on the new field is the whole upcast.                                                                                                                                                                                                                                                                                                                     |
+| T7 b           | holds                             | same                                                                         | A state's name is not stored: renaming it is free. An event's name is stored: `event("notes/kept", ..., { was: ["notes/saved"] })`.                                                                                                                                                                                                                                                       |
+| T7 c           | holds                             | same                                                                         | List to map is a new fold over the same events. No data moves.                                                                                                                                                                                                                                                                                                                            |
+| T7 d           | holds                             | `evolution.test.ts`: "T7 d"                                                  | A removed state is a fold nobody runs. Its events stay in the log, unread.                                                                                                                                                                                                                                                                                                                |
+| T7 e           | **breaks**                        | `evolution.test.ts`: "T7 e"                                                  | Old code skips an event name it does not know, in silence: it lists two notes where there are three. A changed shape under an old name fails loudly with `FoldFailed`.                                                                                                                                                                                                                    |
+| T7 f           | holds                             | `evolution.test.ts`: "T7 a,b,c,f"                                            | Version 2 opens version 1's log as it is. The old lines are byte for byte untouched.                                                                                                                                                                                                                                                                                                      |
+| T7, worst case | **breaks**                        | `evolution.test.ts`: "T7 worst case"                                         | Cents become dollars under one event name: the fold adds 250 and 3. Nothing in the log tells them apart. The author must make a new event name and keep a fold case for each, forever.                                                                                                                                                                                                    |
+| T8             | holds, and **breaks** in one case | `steps.test.ts`: "T8 identity", "T8 two libraries that picked the same name" | A library twice, a state in a branch, a state per key in a loop, declarations in any order: all hold, because nothing is positional and a fold has no stored identity. Two libraries with the same **state** name: harmless. Two with the same **event** name: each folds the other's events. Loud only if the shapes differ. Only a naming habit (`library/instance/event`) prevents it. |
+| T9             | holds                             | `undo.test.ts` (two tests), `undo-inverse.test.ts`                           | See "Undo" below.                                                                                                                                                                                                                                                                                                                                                                         |
+| T10            | holds                             | `types.test.ts`, checked by `tsc`                                            | See "Compile errors" below.                                                                                                                                                                                                                                                                                                                                                               |
+| T11            | holds with `gather`               | `wiring.test.ts`: "T11 a slow step"                                          | `step(input, { gather, decide })` asks the host outside the turn, so other inputs go through. `decide` then reads the state as it is now. A plain `step` that calls the host holds the turn for the whole call (**by reading the code**). Should it take other inputs? Yes for a read like scan. The author chooses per step.                                                             |
+| T12            | holds                             | `wiring.test.ts`: "T12 time"                                                 | The time of the last scan is a fold of the log. After a restart the timer sleeps until it is due, scans at once when overdue, and scans once, not once per missed tick.                                                                                                                                                                                                                   |
 
 The two laws of `.kalfa/guidelines/practice/saved-state.md`:
 
@@ -52,7 +52,7 @@ The two laws of `.kalfa/guidelines/practice/saved-state.md`:
 [`probe/upstream.test.ts`](./probe/upstream.test.ts), on `SqlEventJournal` with a SQLite file.
 
 1. **State is not a fold. It is whatever an Effect handler writes.** `EventLog.group(group, h => h.handle(tag,
-   ({payload, entry, conflicts}) => effect))`. There is no pure function from events to state.
+({payload, entry, conflicts}) => effect))`. There is no pure function from events to state.
 2. **The entry and the handler's SQL are one transaction.** A failing handler takes its own rows and the entry with it.
    This part is good and is what a server would want.
 3. **A restart does not fold.** With `replay: false` in-memory state is empty. With `replay: true` every handler runs
@@ -76,15 +76,15 @@ by the writer, `expectedRevision`, read after a revision, wait for growth. The `
 
 **Can a library that knows nothing of Notes undo Notes' events? Yes, two ways. Both were built.**
 
-| | Retract ([`lib/undo.ts`](./lib/undo.ts), 48 lines) | Compensate ([`lib/undo-inverse.ts`](./lib/undo-inverse.ts), 46 lines) |
-| --- | --- | --- |
-| What undo appends | `kalfa/retracted { seq }`: folds skip that commit | an inverse event for each event of the commit |
-| What the kernel must know | two events, about 15 lines | nothing |
-| What the program author writes | `...undo.steps`, and a list of events that are only answers | an inverse event, a fold case for it and a table entry, **for every event**. `archived` must also carry the whole note (a before-image). Five extra things for Notes. |
-| A stranger's library state | covered without its knowledge (`undo.test.ts`: "a second library's fold") | covered only if that library ships inverses |
-| The sequence | opts out with `{ whole: true }`, on purpose: an id is never reused | left out by having no inverse |
-| Exactness | exact: the note comes back where it was | lossy: an unarchived note comes back at the end of the list |
-| What listeners learn | only `undo/undid { seq }` | real events (`unsaved`, `unarchived`) they can act on |
+|                                | Retract ([`lib/undo.ts`](./lib/undo.ts), 48 lines)                        | Compensate ([`lib/undo-inverse.ts`](./lib/undo-inverse.ts), 46 lines)                                                                                                 |
+| ------------------------------ | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| What undo appends              | `kalfa/retracted { seq }`: folds skip that commit                         | an inverse event for each event of the commit                                                                                                                         |
+| What the kernel must know      | two events, about 15 lines                                                | nothing                                                                                                                                                               |
+| What the program author writes | `...undo.steps`, and a list of events that are only answers               | an inverse event, a fold case for it and a table entry, **for every event**. `archived` must also carry the whole note (a before-image). Five extra things for Notes. |
+| A stranger's library state     | covered without its knowledge (`undo.test.ts`: "a second library's fold") | covered only if that library ships inverses                                                                                                                           |
+| The sequence                   | opts out with `{ whole: true }`, on purpose: an id is never reused        | left out by having no inverse                                                                                                                                         |
+| Exactness                      | exact: the note comes back where it was                                   | lossy: an unarchived note comes back at the end of the list                                                                                                           |
+| What listeners learn           | only `undo/undid { seq }`                                                 | real events (`unsaved`, `unarchived`) they can act on                                                                                                                 |
 
 Both survive a restart, both are one atomic step, undo twice walks back two steps, a third says `undo/nothing`.
 
@@ -116,13 +116,13 @@ cost buy anything?
 
 Counted without comments and blank lines.
 
-| File | Lines |
-| --- | --- |
-| `kernel.ts` | 269 |
-| `journals.ts` (SQLite layer about 20, the test disk about 30) | 52 |
-| `lib/sequence.ts` | 12 |
-| `lib/undo.ts` | 48 |
-| `programs/notes.ts`, `watch.ts`, `brief.ts` | 36, 33, 24 |
+| File                                                          | Lines      |
+| ------------------------------------------------------------- | ---------- |
+| `kernel.ts`                                                   | 269        |
+| `journals.ts` (SQLite layer about 20, the test disk about 30) | 52         |
+| `lib/sequence.ts`                                             | 12         |
+| `lib/undo.ts`                                                 | 48         |
+| `programs/notes.ts`, `watch.ts`, `brief.ts`                   | 36, 33, 24 |
 
 Owned concepts, 17 names:
 
@@ -139,16 +139,16 @@ Speed on this box ([`probe/size.test.ts`](./probe/size.test.ts), one run each, n
 
 ## Upstream modules it leans on
 
-| Module | Used for | Stability marker in 4.2.2 |
-| --- | --- | --- |
-| `Schema` (`toCodecJson`, `encodeSync`, `decodeUnknownSync`, `withDecodingDefaultKey`) | events, inputs, upcasting | stable on the ones used |
-| `Context.Service` | `Journal`, `Reader`, `Tx`, the host | stable |
-| `Effect` (`gen`, `try`, `uninterruptible`, `provideService`, `forkChild`, `sleep`) | steps | core |
-| `Semaphore` | the one-writer turn | stable |
-| `Clock`, `TestClock` | commit time, Watch's timer | stable |
-| `Data.TaggedError` | errors | stable |
-| `effect/sql` `SqlClient`, `@effect/sql-sqlite-node` | the durable journal only | unstable |
-| `effect/eventlog` | **nothing** (probe only) | unstable |
+| Module                                                                                | Used for                            | Stability marker in 4.2.2 |
+| ------------------------------------------------------------------------------------- | ----------------------------------- | ------------------------- |
+| `Schema` (`toCodecJson`, `encodeSync`, `decodeUnknownSync`, `withDecodingDefaultKey`) | events, inputs, upcasting           | stable on the ones used   |
+| `Context.Service`                                                                     | `Journal`, `Reader`, `Tx`, the host | stable                    |
+| `Effect` (`gen`, `try`, `uninterruptible`, `provideService`, `forkChild`, `sleep`)    | steps                               | core                      |
+| `Semaphore`                                                                           | the one-writer turn                 | stable                    |
+| `Clock`, `TestClock`                                                                  | commit time, Watch's timer          | stable                    |
+| `Data.TaggedError`                                                                    | errors                              | stable                    |
+| `effect/sql` `SqlClient`, `@effect/sql-sqlite-node`                                   | the durable journal only            | unstable                  |
+| `effect/eventlog`                                                                     | **nothing** (probe only)            | unstable                  |
 
 The kernel reaches into no private field of Effect.
 
@@ -157,12 +157,12 @@ The kernel reaches into no private field of Effect.
 From `tsc` on `test/types.test.ts` with the `@ts-expect-error` lines taken out:
 
 - Host not provided: `Argument of type 'Effect<readonly Entry[], BadInput | FoldFailed | Stale, Host>' is not assignable
-  to parameter of type 'Effect<..., never>' ... Type 'Host' is not assignable to type 'never'.` Clear.
+to parameter of type 'Effect<..., never>' ... Type 'Host' is not assignable to type 'never'.` Clear.
 - Read-only code that emits: `Type 'Tx' is not assignable to type 'never'.` Clear once you know `Tx` means "inside a
   step". It is a compile error only: at run time it dies on the missing service.
 - Wrong input type: `Type 'number' is not assignable to type 'string'.`
 - Wrong step name: `Argument of type '"savee"' is not assignable to parameter of type '"archive" | "find" | "redo" |
-  "save" | "undo"'.` Good.
+"save" | "undo"'.` Good.
 - A connection whose event does not fit the receiving input: `Type 'string' is not assignable to type 'never'.`
   **Poor**: it does not say which field is wrong.
 

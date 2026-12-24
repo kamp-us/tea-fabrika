@@ -40,29 +40,44 @@ const Notes = program("n2", {
   ...undo.steps,
 });
 
-it.effect("T9 by compensating events: it works with no kernel help, the author writes five extra things, and list order is lost", () =>
-  Effect.gen(function* () {
-    const d = disk();
-    yield* Effect.gen(function* () {
-      const notes = yield* spawn(Notes, "n");
-      yield* notes.send("save", { text: "one" });
-      yield* notes.send("save", { text: "two" });
-      yield* notes.send("archive", { id: "n1" });
-      yield* notes.send("undo", {});
-      // n1 is back, but behind n2: the inverse could not know where it stood. The retract road keeps the order.
-      expect((yield* notes.query(read(active))).map((n) => n.id)).toEqual(["n2", "n1"]);
-    }).pipe(Effect.provide(layerDisk(d)));
-    yield* Effect.gen(function* () {
-      const notes = yield* spawn(Notes, "n"); // after a restart
-      yield* notes.send("redo", {});
-      expect((yield* notes.query(read(active))).map((n) => n.id)).toEqual(["n2"]);
-      yield* notes.send("undo", {});
-      yield* notes.send("undo", {});
-      expect((yield* notes.query(read(active))).map((n) => n.id)).toEqual(["n1"]);
-      expect(yield* notes.query(read(ids.last))).toBe(2);
-    }).pipe(Effect.provide(layerDisk(d)));
-    // What the undone step said is answered by new events a listener can hear: "n2/unsaved", "n2/unarchived".
-    const said = d.lines.get("n")!.flatMap((line) => JSON.parse(line).events.map((e: { name: string }) => e.name));
-    expect(said.filter((name: string) => name === "n2/unarchived").length).toBe(2);
-  }),
+it.effect(
+  "T9 by compensating events: it works with no kernel help, the author writes five extra things, and list order is lost",
+  () =>
+    Effect.gen(function* () {
+      const d = disk();
+      yield* Effect.gen(function* () {
+        const notes = yield* spawn(Notes, "n");
+        yield* notes.send("save", { text: "one" });
+        yield* notes.send("save", { text: "two" });
+        yield* notes.send("archive", { id: "n1" });
+        yield* notes.send("undo", {});
+        // n1 is back, but behind n2: the inverse could not know where it stood. The retract road keeps the order.
+        expect((yield* notes.query(read(active))).map((n) => n.id)).toEqual([
+          "n2",
+          "n1",
+        ]);
+      }).pipe(Effect.provide(layerDisk(d)));
+      yield* Effect.gen(function* () {
+        const notes = yield* spawn(Notes, "n"); // after a restart
+        yield* notes.send("redo", {});
+        expect((yield* notes.query(read(active))).map((n) => n.id)).toEqual([
+          "n2",
+        ]);
+        yield* notes.send("undo", {});
+        yield* notes.send("undo", {});
+        expect((yield* notes.query(read(active))).map((n) => n.id)).toEqual([
+          "n1",
+        ]);
+        expect(yield* notes.query(read(ids.last))).toBe(2);
+      }).pipe(Effect.provide(layerDisk(d)));
+      // What the undone step said is answered by new events a listener can hear: "n2/unsaved", "n2/unarchived".
+      const said = d.lines
+        .get("n")!
+        .flatMap((line) =>
+          JSON.parse(line).events.map((e: { name: string }) => e.name),
+        );
+      expect(
+        said.filter((name: string) => name === "n2/unarchived").length,
+      ).toBe(2);
+    }),
 );

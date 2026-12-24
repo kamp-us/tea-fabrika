@@ -15,50 +15,64 @@ it by running it, and use it as a store if it fits. The fold itself has to be ou
 ## Notes, in full
 
 ```ts
-import { Effect, Schema } from "effect"
-import { event, fold, on, program, step, read, emit } from "../kernel.ts"
-import * as Sequence from "../lib/sequence.ts"
-import * as Undo from "../lib/undo.ts"
+import { Effect, Schema } from "effect";
+import { event, fold, on, program, step, read, emit } from "../kernel.ts";
+import * as Sequence from "../lib/sequence.ts";
+import * as Undo from "../lib/undo.ts";
 
-const Note = Schema.Struct({ id: Schema.String, text: Schema.String })
+const Note = Schema.Struct({ id: Schema.String, text: Schema.String });
 
 // Events: the only thing that is ever stored.
-export const Saved = event("notes/saved", Note)
-export const Archived = event("notes/archived", Schema.Struct({ id: Schema.String }))
-export const Missing = event("notes/missing", Schema.Struct({ id: Schema.String }))
-export const Found = event("notes/found", Schema.Struct({ text: Schema.String, notes: Schema.Array(Note) }))
+export const Saved = event("notes/saved", Note);
+export const Archived = event(
+  "notes/archived",
+  Schema.Struct({ id: Schema.String }),
+);
+export const Missing = event(
+  "notes/missing",
+  Schema.Struct({ id: Schema.String }),
+);
+export const Found = event(
+  "notes/found",
+  Schema.Struct({ text: Schema.String, notes: Schema.Array(Note) }),
+);
 
 // State: a fold. Its shape is never stored, so it can change freely.
 const active = fold("notes/active", [] as ReadonlyArray<typeof Note.Type>, [
   on(Saved, (notes, note) => [...notes, note]),
   on(Archived, (notes, { id }) => notes.filter((n) => n.id !== id)),
-])
+]);
 
-const noteIds = Sequence.make("noteIds")       // a library's own fold and events
-const undo = Undo.make({ except: [Found, Missing] })
+const noteIds = Sequence.make("noteIds"); // a library's own fold and events
+const undo = Undo.make({ except: [Found, Missing] });
 
 export const Notes = program("notes", {
   save: step(Schema.Struct({ text: Schema.String }), ({ text }) =>
-    Effect.gen(function*() {
-      const n = yield* noteIds.next                       // emits sequence/noteIds/took
-      yield* emit(Saved({ id: `n${n}`, text }))
-    })),
+    Effect.gen(function* () {
+      const n = yield* noteIds.next; // emits sequence/noteIds/took
+      yield* emit(Saved({ id: `n${n}`, text }));
+    }),
+  ),
   find: step(Schema.Struct({ text: Schema.String }), ({ text }) =>
-    Effect.gen(function*() {
-      const notes = (yield* read(active)).filter((n) => n.text.includes(text))
-      yield* emit(Found({ text, notes }))
-    })),
+    Effect.gen(function* () {
+      const notes = (yield* read(active)).filter((n) => n.text.includes(text));
+      yield* emit(Found({ text, notes }));
+    }),
+  ),
   archive: step(Schema.Struct({ id: Schema.String }), ({ id }) =>
-    Effect.gen(function*() {
-      const notes = yield* read(active)
-      yield* emit(notes.some((n) => n.id === id) ? Archived({ id }) : Missing({ id }))
-    })),
-  ...undo.steps,                                          // undo, redo
-})
+    Effect.gen(function* () {
+      const notes = yield* read(active);
+      yield* emit(
+        notes.some((n) => n.id === id) ? Archived({ id }) : Missing({ id }),
+      );
+    }),
+  ),
+  ...undo.steps, // undo, redo
+});
 
 // Running it
-const notes = yield* spawn(Notes, "notes-1")              // needs a Journal; folds the log lazily
-const said = yield* notes.send("save", { text: "tea" }, "msg-1")   // -> [took, saved]; same id twice = same answer
+const notes = yield * spawn(Notes, "notes-1"); // needs a Journal; folds the log lazily
+const said = yield * notes.send("save", { text: "tea" }, "msg-1"); // -> [took, saved]; same id twice = same answer
 ```
 
 A step's events go to the log as **one commit in one storage call**. Inside a step `read` sees the step's own events.
@@ -67,9 +81,9 @@ A step's events go to the log as **one commit in one storage call**. Inside a st
 
 ```ts
 export const make: (options?: { except?: ReadonlyArray<EventDef> }) => {
-  readonly steps: { undo: Step; redo: Step }          // spread into a program
-  readonly stack: Fold<{ done: number[]; undone: number[] }>   // commit numbers, a fold like any other
-}
+  readonly steps: { undo: Step; redo: Step }; // spread into a program
+  readonly stack: Fold<{ done: number[]; undone: number[] }>; // commit numbers, a fold like any other
+};
 ```
 
 Undo knows nothing of Notes. `undo` appends one commit that **retracts** the last commit that is not its own.

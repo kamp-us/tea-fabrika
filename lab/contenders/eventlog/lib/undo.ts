@@ -2,11 +2,22 @@
 // It knows nothing of Notes. It moves a cursor: `undo` retracts a commit, `redo` restores it.
 import { Effect, Schema } from "effect";
 import type { EventDef } from "../kernel.ts";
-import { emit, event, foldCommits, read, Restored, Retracted, step } from "../kernel.ts";
+import {
+  emit,
+  event,
+  foldCommits,
+  read,
+  Restored,
+  Retracted,
+  step,
+} from "../kernel.ts";
 
 export const Undid = event("undo/undid", Schema.Struct({ seq: Schema.Number }));
 export const Redid = event("undo/redid", Schema.Struct({ seq: Schema.Number }));
-export const Nothing = event("undo/nothing", Schema.Struct({ asked: Schema.Literals(["undo", "redo"]) }));
+export const Nothing = event(
+  "undo/nothing",
+  Schema.Struct({ asked: Schema.Literals(["undo", "redo"]) }),
+);
 
 export interface Stack {
   readonly done: ReadonlyArray<number>;
@@ -14,7 +25,10 @@ export interface Stack {
 }
 
 /** `except`: events that change nothing (answers to questions). A step that said only those is not an undo target. */
-export const make = (options?: { readonly except?: ReadonlyArray<EventDef<any>>; readonly depth?: number }) => {
+export const make = (options?: {
+  readonly except?: ReadonlyArray<EventDef<any>>;
+  readonly depth?: number;
+}) => {
   // How many steps back undo can go. Without a limit the stack is copied on every commit and a long log folds slowly.
   const depth = options?.depth ?? 100;
   const own = [Undid, Redid, Nothing];
@@ -26,8 +40,15 @@ export const make = (options?: { readonly except?: ReadonlyArray<EventDef<any>>;
     (state, commit) => {
       for (const entry of commit.events) {
         if (Undid.is(entry))
-          return { done: state.done.slice(0, -1), undone: [...state.undone, Undid.decode(entry).seq] };
-        if (Redid.is(entry)) return { done: [...state.done, Redid.decode(entry).seq], undone: state.undone.slice(0, -1) };
+          return {
+            done: state.done.slice(0, -1),
+            undone: [...state.undone, Undid.decode(entry).seq],
+          };
+        if (Redid.is(entry))
+          return {
+            done: [...state.done, Redid.decode(entry).seq],
+            undone: state.undone.slice(0, -1),
+          };
         if (Nothing.is(entry)) return state;
       }
       // An ordinary step: it becomes the undo target and clears what could be redone.

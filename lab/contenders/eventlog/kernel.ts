@@ -8,18 +8,40 @@ import { Clock, Context, Data, Effect, Schema, Semaphore } from "effect";
 export class Journal extends Context.Service<
   Journal,
   {
-    readonly read: (process: string, from: number) => Effect.Effect<ReadonlyArray<string>>;
+    readonly read: (
+      process: string,
+      from: number,
+    ) => Effect.Effect<ReadonlyArray<string>>;
     /** Appends at an exact position. A taken position is a `Stale` writer. */
-    readonly append: (process: string, at: number, line: string) => Effect.Effect<void, Stale>;
+    readonly append: (
+      process: string,
+      at: number,
+      line: string,
+    ) => Effect.Effect<void, Stale>;
   }
 >()("lab/eventlog/Journal") {}
 
 /** Another writer got there first: this copy of the process is out of date. */
-export class Stale extends Data.TaggedError("Stale")<{ readonly process: string; readonly at: number }> {}
+export class Stale extends Data.TaggedError("Stale")<{
+  readonly process: string;
+  readonly at: number;
+}> {}
 /** A fold could not read the log, for example old code met an event shape it cannot decode. */
-export class FoldFailed extends Data.TaggedError("FoldFailed")<{ readonly fold: string; readonly cause: unknown }> {}
+export class FoldFailed extends Data.TaggedError("FoldFailed")<{
+  readonly fold: string;
+  readonly cause: unknown;
+}> {}
 /** An input did not match the step's schema, or no such step. */
-export class BadInput extends Data.TaggedError("BadInput")<{ readonly step: string; readonly cause: unknown }> {}
+/** The log holds commits written by a newer version of the program than this code. */
+export class TooNew extends Data.TaggedError("TooNew")<{
+  readonly process: string;
+  readonly found: number;
+  readonly understands: number;
+}> {}
+export class BadInput extends Data.TaggedError("BadInput")<{
+  readonly step: string;
+  readonly cause: unknown;
+}> {}
 
 /** One stored event: a name and a JSON payload. */
 export interface Entry {
@@ -32,6 +54,8 @@ export interface Commit {
   readonly seq: number;
   readonly at: number;
   readonly input?: string;
+  /** The version of the program that wrote it, when it is not 1. */
+  readonly v?: number;
   readonly events: ReadonlyArray<Entry>;
 }
 
@@ -69,8 +93,14 @@ export const event = <A>(
 };
 
 /** The two events the kernel itself reads: take a commit out of the folds, and put it back. */
-export const Retracted = event("kalfa/retracted", Schema.Struct({ seq: Schema.Number }));
-export const Restored = event("kalfa/restored", Schema.Struct({ seq: Schema.Number }));
+export const Retracted = event(
+  "kalfa/retracted",
+  Schema.Struct({ seq: Schema.Number }),
+);
+export const Restored = event(
+  "kalfa/restored",
+  Schema.Struct({ seq: Schema.Number }),
+);
 
 // ---------------------------------------------------------------- folds
 
@@ -81,7 +111,10 @@ export interface Fold<S> {
   readonly whole: boolean;
   readonly apply: (state: S, commit: Commit) => S;
   /** Adds a case: what one kind of event does to the state. */
-  readonly on: <A>(def: EventDef<A>, f: (state: S, payload: A, commit: Commit) => S) => Fold<S>;
+  readonly on: <A>(
+    def: EventDef<A>,
+    f: (state: S, payload: A, commit: Commit) => S,
+  ) => Fold<S>;
 }
 
 /** A fold over whole commits. `fold(...).on(...)` is the everyday form. */
@@ -101,15 +134,19 @@ export const foldCommits = <S>(
       initial,
       (state, commit) => {
         let next = apply(state, commit);
-        for (const entry of commit.events) if (def.is(entry)) next = f(next, def.decode(entry), commit);
+        for (const entry of commit.events)
+          if (def.is(entry)) next = f(next, def.decode(entry), commit);
         return next;
       },
       options,
     ),
 });
 
-export const fold = <S>(name: string, initial: S, options?: { readonly whole?: boolean }): Fold<S> =>
-  foldCommits(name, initial, (state) => state, options);
+export const fold = <S>(
+  name: string,
+  initial: S,
+  options?: { readonly whole?: boolean },
+): Fold<S> => foldCommits(name, initial, (state) => state, options);
 
 // ---------------------------------------------------------------- steps
 
@@ -126,9 +163,10 @@ export class Reader extends Context.Service<
 >()("lab/eventlog/Reader") {}
 
 /** Write access: only inside a step. */
-export class Tx extends Context.Service<Tx, { readonly emit: (entry: Entry) => Effect.Effect<void> }>()(
-  "lab/eventlog/Tx",
-) {}
+export class Tx extends Context.Service<
+  Tx,
+  { readonly emit: (entry: Entry) => Effect.Effect<void> }
+>()("lab/eventlog/Tx") {}
 
 export const read = <S>(fold: Fold<S>): Effect.Effect<S, FoldFailed, Reader> =>
   Reader.use((reader) => reader.get(fold));
@@ -142,7 +180,10 @@ export interface Step<I, E, R> {
   readonly decide: (input: I, gathered: any) => Effect.Effect<void, E, R>;
 }
 
-export function step<I, E, R>(input: Codec<I>, decide: (input: I) => Effect.Effect<void, E, R>): Step<I, E, R>;
+export function step<I, E, R>(
+  input: Codec<I>,
+  decide: (input: I) => Effect.Effect<void, E, R>,
+): Step<I, E, R>;
 export function step<I, G, E1, R1, E2, R2>(
   input: Codec<I>,
   parts: {
@@ -159,15 +200,19 @@ export function step(input: Codec<any>, parts: any): Step<any, any, any> {
 export interface Program<Steps extends Record<string, Step<any, any, any>>> {
   readonly name: string;
   readonly steps: Steps;
+  /** Raise it when this code writes events that older code must not skip. Older code then refuses the log. */
+  readonly version: number;
 }
 export const program = <Steps extends Record<string, Step<any, any, any>>>(
   name: string,
   steps: Steps,
-): Program<Steps> => ({ name, steps });
+  options?: { readonly version?: number },
+): Program<Steps> => ({ name, steps, version: options?.version ?? 1 });
 
 type InputOf<S> = S extends Step<infer I, any, any> ? I : never;
 type ErrorOf<S> = S extends Step<any, infer E, any> ? E : never;
-type NeedsOf<S> = S extends Step<any, any, infer R> ? Exclude<R, Tx | Reader> : never;
+type NeedsOf<S> =
+  S extends Step<any, any, infer R> ? Exclude<R, Tx | Reader> : never;
 
 // ---------------------------------------------------------------- processes
 
@@ -179,22 +224,34 @@ export interface Process<Steps extends Record<string, Step<any, any, any>>> {
     step: K,
     input: InputOf<Steps[K]>,
     inputId?: string,
-  ) => Effect.Effect<ReadonlyArray<Entry>, ErrorOf<Steps[K]> | BadInput | Stale | FoldFailed, NeedsOf<Steps[K]>>;
+  ) => Effect.Effect<
+    ReadonlyArray<Entry>,
+    ErrorOf<Steps[K]> | BadInput | Stale | FoldFailed,
+    NeedsOf<Steps[K]>
+  >;
   /** Runs an unnamed step: for a library's own background fiber. */
   readonly transact: <E, R>(
     decide: Effect.Effect<void, E, R>,
     inputId?: string,
   ) => Effect.Effect<ReadonlyArray<Entry>, E | Stale, Exclude<R, Tx | Reader>>;
   /** Runs read-only code: it can read folds and cannot emit. */
-  readonly query: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, Exclude<R, Reader>>;
+  readonly query: <A, E, R>(
+    effect: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E, Exclude<R, Reader>>;
   /** The state as it was before commit `seq`. */
-  readonly stateAt: <S>(fold: Fold<S>, seq: number) => Effect.Effect<S, FoldFailed>;
+  readonly stateAt: <S>(
+    fold: Fold<S>,
+    seq: number,
+  ) => Effect.Effect<S, FoldFailed>;
 }
 
 const kernelEvent = (entry: Entry) => Retracted.is(entry) || Restored.is(entry);
 
 /** The commits that are retracted after the first `end` commits. Retractions are never retracted themselves. */
-const retractedAt = (commits: ReadonlyArray<Commit>, end: number): Set<number> => {
+const retractedAt = (
+  commits: ReadonlyArray<Commit>,
+  end: number,
+): Set<number> => {
   const gone = new Set<number>();
   for (let i = 0; i < end; i++)
     for (const entry of commits[i]!.events) {
@@ -204,39 +261,62 @@ const retractedAt = (commits: ReadonlyArray<Commit>, end: number): Set<number> =
   return gone;
 };
 
-const foldOver = <S>(f: Fold<S>, commits: ReadonlyArray<Commit>, end: number): S => {
+const foldOver = <S>(
+  f: Fold<S>,
+  commits: ReadonlyArray<Commit>,
+  end: number,
+): S => {
   const gone = f.whole ? undefined : retractedAt(commits, end);
   let state = f.initial;
-  for (let i = 0; i < end; i++) if (!gone?.has(commits[i]!.seq)) state = f.apply(state, commits[i]!);
+  for (let i = 0; i < end; i++)
+    if (!gone?.has(commits[i]!.seq)) state = f.apply(state, commits[i]!);
   return state;
 };
 
 /** Starts a process from its log. Dropping the returned value and calling `spawn` again is a restart. */
-export const spawn = Effect.fnUntraced(function* <Steps extends Record<string, Step<any, any, any>>>(
+export const spawn = Effect.fnUntraced(function* <
+  Steps extends Record<string, Step<any, any, any>>,
+>(
   prog: Program<Steps>,
   id: string,
-): Effect.fn.Return<Process<Steps>, never, Journal> {
+): Effect.fn.Return<Process<Steps>, TooNew, Journal> {
   const journal = yield* Journal;
-  const commits: Array<Commit> = (yield* journal.read(id, 0)).map((line) => JSON.parse(line));
+  const commits: Array<Commit> = (yield* journal.read(id, 0)).map((line) =>
+    JSON.parse(line),
+  );
+  const found = commits.reduce(
+    (max, commit) => Math.max(max, commit.v ?? 1),
+    1,
+  );
+  if (found > prog.version)
+    return yield* new TooNew({ process: id, found, understands: prog.version });
   const seen = new Map<string, number>();
-  for (const commit of commits) if (commit.input !== undefined) seen.set(commit.input, commit.seq);
+  for (const commit of commits)
+    if (commit.input !== undefined) seen.set(commit.input, commit.seq);
   const turn = yield* Semaphore.make(1);
   // Fold results so far, by fold. A fold has no stored identity: its name is only for messages.
   let cache = new WeakMap<Fold<any>, { state: unknown; next: number }>();
 
-  const stateOf = <S>(f: Fold<S>, pending?: ReadonlyArray<Entry>): Effect.Effect<S, FoldFailed> =>
+  const stateOf = <S>(
+    f: Fold<S>,
+    pending?: ReadonlyArray<Entry>,
+  ): Effect.Effect<S, FoldFailed> =>
     Effect.try({
       try: () => {
         const tip: Commit | undefined =
-          pending === undefined || pending.length === 0 ? undefined : { seq: commits.length, at: 0, events: pending };
+          pending === undefined || pending.length === 0
+            ? undefined
+            : { seq: commits.length, at: 0, events: pending };
         // A retraction inside this very step changes what earlier commits mean: fold from the start, keep nothing.
-        if (tip !== undefined && !f.whole && pending!.some(kernelEvent)) return foldOver(f, [...commits, tip], commits.length + 1);
+        if (tip !== undefined && !f.whole && pending!.some(kernelEvent))
+          return foldOver(f, [...commits, tip], commits.length + 1);
         const hit = cache.get(f);
         let state: S;
         if (hit === undefined) state = foldOver(f, commits, commits.length);
         else {
           state = hit.state as S;
-          for (let i = hit.next; i < commits.length; i++) state = f.apply(state, commits[i]!);
+          for (let i = hit.next; i < commits.length; i++)
+            state = f.apply(state, commits[i]!);
         }
         cache.set(f, { state, next: commits.length });
         return tip === undefined ? state : f.apply(state, tip);
@@ -251,14 +331,22 @@ export const spawn = Effect.fnUntraced(function* <Steps extends Record<string, S
       retracted: Effect.sync(() => retractedAt(commits, commits.length)),
     });
 
-  const transact = <E, R>(decide: Effect.Effect<void, E, R>, inputId?: string) =>
+  const transact = <E, R>(
+    decide: Effect.Effect<void, E, R>,
+    inputId?: string,
+  ) =>
     turn.withPermit(
       Effect.gen(function* () {
         const before = inputId === undefined ? undefined : seen.get(inputId);
         if (before !== undefined) return commits[before]!.events;
         const pending: Array<Entry> = [];
         yield* decide.pipe(
-          Effect.provideService(Tx, Tx.of({ emit: (entry) => Effect.sync(() => void pending.push(entry)) })),
+          Effect.provideService(
+            Tx,
+            Tx.of({
+              emit: (entry) => Effect.sync(() => void pending.push(entry)),
+            }),
+          ),
           Effect.provideService(Reader, readerOf(pending)),
         );
         if (pending.length === 0 && inputId === undefined) return pending;
@@ -266,22 +354,29 @@ export const spawn = Effect.fnUntraced(function* <Steps extends Record<string, S
           seq: commits.length,
           at: yield* Clock.currentTimeMillis,
           ...(inputId === undefined ? {} : { input: inputId }),
+          ...(prog.version === 1 ? {} : { v: prog.version }),
           events: pending,
         };
         // The one storage call of a step. Memory changes only after it returns, and the two are not torn apart.
         yield* Effect.uninterruptible(
-          Effect.tap(journal.append(id, commit.seq, JSON.stringify(commit)), () =>
-            Effect.sync(() => {
-              commits.push(commit);
-              if (inputId !== undefined) seen.set(inputId, commit.seq);
-              // A retraction changes what earlier commits mean: fold again from the start.
-              if (pending.some(kernelEvent)) cache = new WeakMap();
-            }),
+          Effect.tap(
+            journal.append(id, commit.seq, JSON.stringify(commit)),
+            () =>
+              Effect.sync(() => {
+                commits.push(commit);
+                if (inputId !== undefined) seen.set(inputId, commit.seq);
+                // A retraction changes what earlier commits mean: fold again from the start.
+                if (pending.some(kernelEvent)) cache = new WeakMap();
+              }),
           ),
         );
         return commit.events;
       }),
-    ) as Effect.Effect<ReadonlyArray<Entry>, E | Stale, Exclude<R, Tx | Reader>>;
+    ) as Effect.Effect<
+      ReadonlyArray<Entry>,
+      E | Stale,
+      Exclude<R, Tx | Reader>
+    >;
 
   return {
     id,
@@ -289,7 +384,8 @@ export const spawn = Effect.fnUntraced(function* <Steps extends Record<string, S
     send: (name, input, inputId) =>
       Effect.gen(function* () {
         const def = prog.steps[name];
-        if (def === undefined) return yield* new BadInput({ step: name, cause: "no such step" });
+        if (def === undefined)
+          return yield* new BadInput({ step: name, cause: "no such step" });
         const value = yield* Effect.try({
           try: () => Schema.decodeUnknownSync(def.input)(input),
           catch: (cause) => new BadInput({ step: name, cause }),
@@ -299,7 +395,11 @@ export const spawn = Effect.fnUntraced(function* <Steps extends Record<string, S
         const gathered =
           def.gather === undefined
             ? undefined
-            : yield* Effect.provideService(def.gather(value), Reader, readerOf());
+            : yield* Effect.provideService(
+                def.gather(value),
+                Reader,
+                readerOf(),
+              );
         return yield* transact(def.decide(value, gathered), inputId);
       }) as any,
     query: (effect) => Effect.provideService(effect, Reader, readerOf()) as any,
@@ -317,7 +417,11 @@ export const spawn = Effect.fnUntraced(function* <Steps extends Record<string, S
  * A connection is a reader of one process's log that sends to another process. The message id is the log position,
  * so sending again is harmless and the reader needs no memory of its own. `pump` delivers what is new and says how many.
  */
-export const connect = <A, Steps extends Record<string, Step<any, any, any>>, K extends keyof Steps & string>(options: {
+export const connect = <
+  A,
+  Steps extends Record<string, Step<any, any, any>>,
+  K extends keyof Steps & string,
+>(options: {
   readonly from: string;
   readonly event: EventDef<A>;
   readonly to: Process<Steps>;
@@ -334,7 +438,11 @@ export const connect = <A, Steps extends Record<string, Step<any, any, any>>, K 
         for (const [i, entry] of commit.events.entries()) {
           if (!options.event.is(entry)) continue;
           const payload = options.event.decode(entry) as InputOf<Steps[K]>;
-          yield* options.to.send(options.input, payload, `${options.from}#${commit.seq}.${i}`);
+          yield* options.to.send(
+            options.input,
+            payload,
+            `${options.from}#${commit.seq}.${i}`,
+          );
           sent++;
         }
         next = commit.seq + 1;
