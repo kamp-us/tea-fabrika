@@ -23,7 +23,7 @@ import {
 import { SecureRandom } from "effect/crypto";
 
 import { type Applied, applyAccess, approvedIn, isApplied } from "./AccessSetup.ts";
-import { agentRooms } from "./AgentRoom.ts";
+import { agentRooms, free } from "./AgentRoom.ts";
 import { acquire, Computer, owner } from "./Computer.ts";
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
@@ -217,6 +217,7 @@ export interface AgentHost {
     readonly root: typeof Process.Id.Type;
     readonly caller: NonNullable<Parameters<Process["Service"]["startChild"]>[1]["caller"]>;
     readonly room: (agent: AgentId) => ReturnType<ReturnType<typeof agentRooms>>;
+    readonly free: typeof free;
   };
   readonly services: Context.Context<Process | Journal | Supervisor>;
 }
@@ -704,6 +705,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         root,
         caller,
         room: agentRooms(ledger, { project: computer.project, sender: senders[0] }),
+        free,
       },
       services: Context.add(
         provided,

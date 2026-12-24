@@ -962,9 +962,19 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
               receipts.set(id, { row, end: "end:" + entry, ...(actor ? { actor } : {}) });
             show(row);
           };
+          const { binding, answer: given } = event.entry;
+          const fields = { room, project, id, at };
           const why = Match.valueTags(reply, {
-            local: () => {
-              if (kind === "imports") remember();
+            local: ({ said }) => {
+              if (said || kind === "imports") remember();
+              if (said) {
+                explain(event.entry, undefined, binding ? keyOf(binding) : given?.question.id);
+                for (const text of said)
+                  output.append(
+                    { id, text, local: true },
+                    render({ ...fields, _tag: "notice", senders, text }),
+                  );
+              }
               return undefined;
             },
             accepted: () => {
@@ -1031,7 +1041,6 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           });
           const asks = "question" in reply ? reply.question : undefined;
           const choices = "questions" in reply ? reply.questions : undefined;
-          const { binding, answer: given } = event.entry;
           if (kind === "input" && (asks || choices)) {
             version++;
             for (const question of asks ? [asks] : choices!) {
