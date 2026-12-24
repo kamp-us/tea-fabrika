@@ -39,7 +39,7 @@ const linesIn = (value: unknown): readonly string[] =>
     : [...(isWaits(value) ? value.waits : []), ...Object.values(value).flatMap(linesIn)];
 const linesOf = (life: Life, job: string) =>
   Effect.map(life.waits(job), (found) => [...new Set(linesIn(found))]);
-/** Looks every 5 seconds of the test's clock, since a look at the job list takes long. The jobs that get there need less than 150. */
+/** Looks every 5 seconds of the test's clock, since a look at the job list takes long, and gives up after 200. */
 const wait = Effect.fnUntraced(function* <E, R>(isThere: Effect.Effect<boolean, E, R>) {
   for (let n = 0; n < 40 && !(yield* isThere); n++) yield* passes(5);
 });
@@ -112,7 +112,7 @@ const rows: readonly Row[] = [
       yield* f.start(life, "again");
       yield* says(life, "again", LEFT);
       yield* f.deletes(branch);
-      expect(yield* lands).not.toBe(0);
+      expect(yield* lands).toBe(128);
       yield* reviewed(f, life, "again", 1);
       yield* builtAgain(f, 1);
     }),
@@ -134,7 +134,7 @@ const rows: readonly Row[] = [
     2,
     Effect.fnUntraced(function* (f, { branch, lands }, life) {
       const theirs = yield* f.pushesByHand(branch);
-      expect(yield* lands).not.toBe(0);
+      expect(yield* lands).toBe(128);
       yield* f.start(life, "again");
       yield* says(life, "again", UNPROVEN);
       yield* kept(f, theirs);
@@ -181,7 +181,7 @@ const rows: readonly Row[] = [
     1,
     Effect.fnUntraced(function* (f, { branch, lands }, life) {
       const theirs = yield* f.pushesByHand(branch, f.base);
-      expect(yield* lands).not.toBe(0);
+      expect(yield* lands).toBe(128);
       yield* f.start(life, "again");
       yield* says(life, "again", UNPROVEN);
       yield* kept(f, theirs);

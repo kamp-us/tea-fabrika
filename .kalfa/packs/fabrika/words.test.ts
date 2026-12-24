@@ -1200,7 +1200,7 @@ it.prop(
         seenBranches.add([tag, each, beside].join(", "));
     if (tags.includes("leftover") && tags.includes("branch")) seenBranches.add("both");
   },
-  { arbitrary: { runs: runsFor({ fast: 200, full: 1000 }) } },
+  { arbitrary: { runs: runsFor({ fast: 400, full: 2000 }) } },
 );
 it("S1 the law above met each branch with each other reason, beside a change and not", () => {
   const all = branchTags.flatMap((tag) =>

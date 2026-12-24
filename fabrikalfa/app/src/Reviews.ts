@@ -250,7 +250,7 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
 
     /** The ticket's one open change, when this commit is the newest on it. */
     const changeOf = Effect.fnUntraced(function* (ticket: number, step: Id, commit: CommitId) {
-      const found = yield* look(ledger, context, {
+      const { found } = yield* look(ledger, context, {
         project,
         repository,
         writer,

@@ -371,13 +371,14 @@ it.effect.prop(
       const found = yield* w.looks(at.ticket, at.asker, undefined, undefined, lease);
       if (told.length) expect(whyOf(found)).toEqual(inOrder(told));
       else expect(found).toEqual(answer);
-      if (left !== "nothing" && lease === "loose") met.add([left, newest, "loose"].join(", "));
+      // What kind of host it is changes nothing for a branch that is not ours anyway.
+      if (left === "leftover" && lease === "loose") met.add([left, newest, "loose"].join(", "));
       else if (left !== "nothing") {
         met.add([left, newest, all.length ? "with another reason" : "alone"].join(", "));
         for (const each of all) met.add([left, each].join(", "));
-        const older = made.at(-2);
-        if (older && !all.length)
-          met.add([left, "older " + reported[older.state], newest].join(", "));
+        const [older, last] = made.slice(-2).map((each) => reported[each.state]);
+        if (last === newest && (older === "closed") !== (last === "closed"))
+          met.add(`${left}, older ${older === "closed" ? "closed" : "not closed"}, newest not`);
       }
       if (!stranger) return;
       // A job that does not hold the ticket is told so, whatever else waits, and the host is never asked.
@@ -387,7 +388,7 @@ it.effect.prop(
       expect(yield* w.looks(at.ticket, asker, meet)).toEqual({ _tag: "refused", reason: "denied" });
       expect(reads).toEqual(["records"]);
     }).pipe(local),
-  depth(150, 400),
+  depth(240, 800),
 );
 
 it("R2 the law above met every class of branch, change and reason", () => {
@@ -398,7 +399,7 @@ it("R2 the law above met every class of branch, change and reason", () => {
     ...[...waitings, "ending"].map((each) => [left, each].join(", ")),
   ]);
   all.push(...besides.map((state) => `leftover, ${state}, loose`));
-  all.push("leftover, older open, closed", "leftover, older closed, open");
+  all.push("leftover, older not closed, newest not", "leftover, older closed, newest not");
   expect(all.filter((each) => !met.has(each))).toEqual([]);
 });
 

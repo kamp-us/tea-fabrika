@@ -494,7 +494,7 @@ export const world = Effect.gen(function* () {
       }),
       hosts(meet, lease),
       { project, repository, writer: { name: written, version, program }, ticket, asker },
-    );
+    ).pipe(Effect.map(({ found }) => found));
   return {
     ...s,
     ledger,
