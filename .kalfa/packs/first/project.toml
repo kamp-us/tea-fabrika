@@ -1,0 +1,22 @@
+# The settings of a throwaway project for one person: one room, /public/work, where they and the second member may do all.
+[access]
+repository = "example/first"
+roles = []
+relationships = []
+
+[access.controls]
+pause = "allow"
+resume = "allow"
+stop = "allow"
+kill = "allow"
+
+[[access.rooms]]
+id = "work"
+path = "/public/work"
+read = ["human:a", "human:b"]
+write = ["human:a", "human:b"]
+use = ["human:a", "human:b"]
+
+# No program here runs a build. This kalfa also holds the project's own programs, and they need the name of one job.
+[ci.jobs]
+lint = { counts = true }
