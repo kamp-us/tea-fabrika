@@ -17,6 +17,7 @@ import { JobQuery, type JobReply, type JobRow, type Membership } from "./Routing
 import { authenticate, digest, evidence, failure, SendFailed } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
+import { typedLines } from "./TypedLines.ts";
 import { waitingOf } from "./Versions.ts";
 
 type Id = typeof Process.Id.Type;
@@ -257,7 +258,7 @@ export function jobRows(
       const steps = new Map(started.map((step) => [step.to.id, step]));
       const turns = [
         ...started.map((step) => step.to.id).filter((target) => !places.has(target)),
-        ...[...places.keys()].filter((target) => !flows.has(target)),
+        ...[...places.keys()].filter((target) => target !== root && !flows.has(target)),
       ];
       let through = query.after?.through ?? Position.make(0);
       let told = 0;
@@ -369,6 +370,18 @@ export function jobRows(
         show(label, lines);
         if (!lines.length) nothing();
       }
+      // Last, so that a line whose answer is in this reply is in it too. A line is saved before anything its job says about it.
+      const typed = yield* typedLines({
+        after: query.after,
+        read,
+        root,
+        computer,
+        senders,
+        door: yield* SendDoor,
+        executable,
+        proven: (step) => room.proven(read, step),
+      });
+      for (const row of typed.rows) found.push({ row, mine: true });
       // Only another person's live rows wait for a join. It is read after them, so no line said since a join is lost.
       const joined =
         history || found.every(({ mine }) => mine)
@@ -379,7 +392,7 @@ export function jobRows(
       );
       return {
         rows: shown.sort((a, b) => a.position - b.position),
-        after: { through, jobs: [...waiting, ...jobs] },
+        after: { through, jobs: [...waiting, ...jobs, ...typed.place] },
         // Only shown jobs count. What is left could be hidden.
         more: told === jobsPerReply,
         ...(open ? { refused, started: silent } : {}),

@@ -275,6 +275,53 @@ export function join(
   return { ...joined, original };
 }
 
+type Registered = ReturnType<typeof registration>;
+/** Whether a script made this process as a step of its own. What is sent to it is the script's business. */
+export const isStepOf = (tx: Transaction, { name, id }: typeof to.Type) => {
+  const { original } = registration(tx, { name, id });
+  return !!original?.parent?.id && name.startsWith("flow/" + original.parent.id + "/");
+};
+/**
+ * Reads a job of the room as this reader may: `"hidden"` when they may not, and nothing when the job has no version to describe it by. Access is
+ * checked before the program version is looked up. With access but not its current version installed, the reader's lines stay with no job to describe.
+ */
+export function inJob<A>(
+  tx: Transaction,
+  job: typeof to.Type,
+  {
+    read,
+    computer,
+    executable,
+    reader,
+    room,
+  }: {
+    readonly read: Read;
+    readonly computer: Computer;
+    readonly executable: Rooms["executable"] | undefined;
+    readonly reader: () => ReturnType<typeof permission>;
+    /** The room's flow, for a job that it started. */
+    readonly room?: typeof to.Type | undefined;
+  },
+  use: (
+    sources: Source[],
+    found: Registered & { original: NonNullable<Registered["original"]> },
+  ) => A,
+): A | "hidden" | undefined {
+  const found = registration(tx, job);
+  const { original, effective } = found;
+  if (!original || original.room !== read.room || original.place !== computer.place)
+    throw failure("unavailable");
+  if (room && (original.parent?.id !== room.id || original.parent.process !== room.name))
+    throw failure("unavailable");
+  if (!original.version) return;
+  try {
+    return use(capture(reader(), job.name, job.id, executable).sources, { ...found, original });
+  } catch (cause) {
+    if (cause instanceof Revoked) return "hidden";
+    if (executable?.(effective(original))) throw cause;
+  }
+}
+
 // Check every join against the original inbox, even if this device was registered later.
 function collect(
   tx: Transaction,
@@ -304,41 +351,42 @@ function collect(
   let reader: ReturnType<typeof permission> | undefined;
   const add = (job: typeof to.Type, room?: typeof to.Type) => {
     if (targets.has(job.id) || hidden.has(job.id)) return;
-    const { original, holder, effective } = registration(tx, job);
-    if (!original || original.room !== read.room || original.place !== place)
-      throw failure("unavailable");
-    if (room && (original.parent?.id !== room.id || original.parent.process !== room.name))
-      throw failure("unavailable");
-    if (!original.version) return;
-    try {
-      reader ??= permission(tx, gate, chain, { project, place, readers });
-      const { sources } = capture(reader, job.name, job.id, executable);
-      const starter = room
-        ? readersOf([Result.getOrThrow(roomStarter(tx, room, job))])[0].id
-        : undefined;
-      const paused =
-        holder?.id === job.id && typeof waiting(tx, job, { project, computer: place }) === "number";
-      let args = original.args;
-      if (scriptStart(sources[0]!.program)) {
-        // The launch also holds program text, read proofs and borrowed identities.
-        const launch = Schema.decodeUnknownSync(Launch, strict)(args);
-        args =
-          !launch.borrowed.length && launch.selections.every((s) => allowed(s.room))
-            ? launch.args
-            : undefined;
-      }
-      targets.set(job.id, {
-        sources,
-        paused,
-        ...(starter ? { starter } : {}),
-        ...(args === undefined ? {} : { args }),
-      });
-    } catch (cause) {
-      // Access is checked before the program version is looked up. With access but not
-      // its current version installed, the reader's lines stay with no job to describe.
-      if (cause instanceof Revoked) hidden.add(job.id);
-      else if (executable?.(effective(original))) throw cause;
-    }
+    const target = inJob(
+      tx,
+      job,
+      {
+        read,
+        computer,
+        executable,
+        reader: () => (reader ??= permission(tx, gate, chain, { project, place, readers })),
+        room,
+      },
+      (sources, { original, holder }): Target => {
+        const starter = room
+          ? readersOf([Result.getOrThrow(roomStarter(tx, room, job))])[0].id
+          : undefined;
+        const paused =
+          holder?.id === job.id &&
+          typeof waiting(tx, job, { project, computer: place }) === "number";
+        let args = original.args;
+        if (scriptStart(sources[0]!.program)) {
+          // The launch also holds program text, read proofs and borrowed identities.
+          const launch = Schema.decodeUnknownSync(Launch, strict)(args);
+          args =
+            !launch.borrowed.length && launch.selections.every((s) => allowed(s.room))
+              ? launch.args
+              : undefined;
+        }
+        return {
+          sources,
+          paused,
+          ...(starter ? { starter } : {}),
+          ...(args === undefined ? {} : { args }),
+        };
+      },
+    );
+    if (target === "hidden") hidden.add(job.id);
+    else if (target) targets.set(job.id, target);
   };
   for (const row of Result.getOrThrow(rows(tx, "os/sends"))) {
     const found = steps.get(row.id);
@@ -359,9 +407,7 @@ function collect(
         else hidden.add(result.to.id);
       }
     } else if (!target.name.startsWith("rooms/")) {
-      const { original } = registration(tx, target);
-      if (original?.parent?.id && target.name.startsWith("flow/" + original.parent.id + "/"))
-        continue;
+      if (isStepOf(tx, target)) continue;
       if (mine) add(target);
     }
     if (mine || found)

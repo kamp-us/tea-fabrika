@@ -42,6 +42,7 @@ import { type Membership, PostRow, type Pull } from "./RoutingLedger.ts";
 import { startRow } from "./ScriptStarts.ts";
 import { keyOf, SendFailed } from "./Send.ts";
 import type { SendDoor } from "./Tree.ts";
+import { typed } from "./TypedLines.ts";
 import type { Shown } from "./Waiting.ts";
 
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
@@ -180,6 +181,11 @@ function requests({ local, team, jobs, available, unsent = [] }: Snapshot) {
     const job = checked?.job;
     const current = checked?.current;
     const changed = job && current && current !== job;
+    // The rows of the room that say the same: what the job answered, and the line itself.
+    const occurrences = [
+      ...(item.occurrences ?? []).map((key) => JSON.stringify([job, key])),
+      ...(receipt._tag === "placed" && source !== undefined ? [typedId(typed + keyOf(send))] : []),
+    ];
     return {
       id: where + keyOf(send),
       text: source ?? operation + " " + name,
@@ -193,9 +199,7 @@ function requests({ local, team, jobs, available, unsent = [] }: Snapshot) {
         ? { source }
         : {}),
       ...(current ? { binding: current } : {}),
-      ...(item.occurrences
-        ? { occurrences: item.occurrences.map((key) => JSON.stringify([job, key])) }
-        : {}),
+      ...(occurrences.length ? { occurrences } : {}),
       ...(changed ? { warning: "name changed" } : {}),
     };
   };
@@ -253,18 +257,32 @@ function requests({ local, team, jobs, available, unsent = [] }: Snapshot) {
   ];
 }
 
-const jobLine = (pin: Read, row: JobRow): Row => ({
-  ...(row.result
-    ? { _tag: "step", result: row.result, ...(row.step ? { step: row.step } : {}) }
-    : { _tag: row.question ? "question" : "notice" }),
-  project: pin.project,
-  room: pin.room,
-  // Its own id. A caller's update can describe the same event in other words.
-  id: JSON.stringify(["job", row.source, row.occurrence]),
-  at: row.at,
-  senders: [{ id: row.job.id, name: row.job.name, starter: row.job.starter }],
-  text: row.text,
-});
+/** A line that this very reader typed to a job, as the project tells it. Its words are shown and never read. */
+const isTyped = (pin: Read, { source, occurrence, job, result, question }: JobRow) =>
+  occurrence.startsWith(typed) &&
+  source === job.id &&
+  job.starter === pin.readers[0].id &&
+  !result &&
+  !question;
+const typedId = (occurrence: string) => JSON.stringify(["job", occurrence]);
+const typedStart = typedId(typed).slice(0, -2);
+const jobLine = (pin: Read, me: ReturnType<typeof human>, row: JobRow): Row => {
+  const { at, text, job } = row;
+  const fields = { project: pin.project, room: pin.room, at, text };
+  if (isTyped(pin, row)) {
+    const name = Reader.guards.agent(pin.readers[0]) ? job.name : me.name;
+    return { ...fields, _tag: "line", id: typedId(row.occurrence), senders: [{ ...me, name }] };
+  }
+  return {
+    ...fields,
+    ...(row.result
+      ? { _tag: "step", result: row.result, ...(row.step ? { step: row.step } : {}) }
+      : { _tag: row.question ? "question" : "notice" }),
+    // Its own id. A caller's update can describe the same event in other words.
+    id: JSON.stringify(["job", row.source, row.occurrence]),
+    senders: [{ id: job.id, name: job.name, starter: job.starter }],
+  };
+};
 const zero = Revision.make(0);
 const status = (state: Membership) => ({
   joined: state._tag === "joined",
@@ -593,7 +611,7 @@ export const inTerminal = Effect.fnUntraced(function* (
         for (const name of item.actorNames) actors.add(name);
       }
     for (const row of rows) {
-      if (row._tag === "line") observeStart(row.text);
+      if (row._tag === "line" && !row.id.startsWith(typedStart)) observeStart(row.text);
       if ("senders" in row) for (const sender of row.senders) actors.add(sender.name);
     }
   };
@@ -874,7 +892,7 @@ export const inTerminal = Effect.fnUntraced(function* (
       const peers = new Set<string>();
       const answers = new Map<string, string>();
       const job = ({ row, peer, join }: (typeof jobs)[number]) => {
-        const line = jobLine(pin, row);
+        const line = jobLine(pin, senders[0]!, row);
         if (peer) {
           if (personal || held || state._tag !== "joined") return;
           if (join !== undefined && join !== state.join) return;
