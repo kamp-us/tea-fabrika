@@ -1,5 +1,6 @@
 // Ticket 4387: this app's agents on a project's own file, installed as `Programs.ts` names them: what "runs" means, and that the closed host of turns lets the project open again.
 import { join } from "node:path";
+import { inspect } from "node:util";
 
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
@@ -15,7 +16,18 @@ import { listen } from "@kalfa/os/socket";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Context, Effect, Exit, FileSystem, Layer, Option, Result, Schedule, Schema } from "effect";
+import {
+  Context,
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  Option,
+  Redacted,
+  Result,
+  Schedule,
+  Schema,
+} from "effect";
 import { Digest } from "effect/crypto";
 import { SocketServer } from "effect/socket";
 
@@ -244,7 +256,7 @@ const agentsProcess = Effect.fnUntraced(function* (folder: string) {
 });
 const reference = "0d0b7a7e-55a4-4d55-9f55-0b1f8d2c7e02";
 const harness =
-  '[agents.harnesses]\nclaude_code = ["/bin/agent"]\n"my own" = ["/bin/other", "--flag"]\n';
+  '[agents.harnesses]\nclaude_code = ["/bin/agent"]\nmy_own = ["/bin/other", "--flag"]\n';
 
 // Plants: give the desk the closed host; give the program the closed host.
 it.live.prop(
@@ -255,7 +267,7 @@ it.live.prop(
       const folder = yield* approved(harness);
       const at = yield* summoned(settings);
       const { desk, members, runner, host } = yield* open(at.file, at.caller, { settings: folder });
-      expect([desk.harnesses, desk.takesTurns]).toEqual([["claude_code", "my own"], false]);
+      expect([desk.harnesses, desk.takesTurns]).toEqual([["claude_code", "my_own"], false]);
       const { heard, until } = yield* agentsProcess(folder);
       expect(yield* desk.summon(members, at.given, at.ask)).toBe("runs");
       const start = yield* prompt({ runner, host }, at, reference);
@@ -337,7 +349,8 @@ it.live(
         const id = yield* Effect.scoped(
           Effect.gen(function* () {
             const { desk, members, runner } = yield* open(at.file, at.caller, { settings: folder });
-            expect([desk.harnesses, desk.takesTurns]).toEqual([["claude_code"], false]);
+            expect([desk.harnesses, desk.takesTurns]).toEqual([[], false]);
+            // The project lets nobody summon here, so this stands for an agent from before.
             expect(yield* desk.summon(members, at.given, at.ask)).toBe("runs");
             expect(yield* fs.readDirectory(folder)).toEqual([".kalfa"]);
             return Option.getOrThrow(yield* runner.whereis(at.name)).id;
@@ -355,6 +368,23 @@ it.live(
       }
     }).pipe(Effect.scoped, Effect.provide(services)),
   30_000,
+);
+
+// Plant: leave the refusal of the socket as it is.
+it.live("S17 a project that cannot open its socket stops its start, and says what to do", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const settings = yield* approved(harness);
+    // A folder that others may look into holds no private socket.
+    yield* fs.chmod(settings, 0o755);
+    const at = yield* summoned({ model: "fast-one" });
+    const { cause } = (yield* Effect.flip(
+      Effect.scoped(open(at.file, at.caller, { settings })),
+    )) as Node.OpenFailed;
+    expect(inspect(cause && Redacted.value(cause), { depth: 9 })).toContain(
+      "Stop any other kalfa and run this again.",
+    );
+  }).pipe(Effect.scoped, Effect.provide(services)),
 );
 
 // Plant: take a wrong row for none.

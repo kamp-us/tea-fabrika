@@ -14,6 +14,7 @@ import {
   Schema,
 } from "effect";
 
+import { Settings as Summoned } from "../../../kalfa/os/src/AgentWire.ts";
 import { readAgents, readHarnesses } from "./AgentSettings.ts";
 import { readRows } from "./LocalSettings.ts";
 
@@ -77,7 +78,7 @@ it.effect.prop(
       cpus: schema(Schema.Boolean),
       memory: schema(Schema.Boolean),
     }),
-    names: Arbitrary.array(oneOf(["claude", "codex", "my agent", "Ünal", "a.b"]), {
+    names: Arbitrary.array(oneOf(["claude", "codex", "my-agent", "Ünal", "a.b"]), {
       minLength: 1,
       maxLength: 3,
     }),
@@ -137,6 +138,8 @@ const wrong: ReadonlyArray<readonly [string, Rows]> = [
   ["harnesses", { harnesses: undefined }],
   ["harnesses", { harnesses: {} }],
   ["harnesses", { harnesses: { "": ["/a"] } }],
+  ["harnesses", { harnesses: { "my agent": ["/a"] } }],
+  ["harnesses", { harnesses: { ["a".repeat(201)]: ["/a"] } }],
   ["harnesses", { harnesses: { claude: [] } }],
   ["harnesses", { harnesses: { claude: "/a" } }],
   ["harnesses", { harnesses: { claude: ["claude"] } }],
@@ -206,7 +209,7 @@ it.effect("S1 a project without agents still gives its three other processes the
 it.effect.prop(
   "S2 the project reads only the names of the harnesses, and one that wrote none has none",
   {
-    names: Arbitrary.array(oneOf(["claude", "codex", "my agent", "Ünal", "a.b"]), {
+    names: Arbitrary.array(oneOf(["claude", "codex", "my-agent", "Ünal", "a.b"]), {
       maxLength: 4,
     }),
     table: schema(Schema.Boolean),
@@ -223,6 +226,21 @@ it.effect.prop(
       };
       const got = yield* readHarnesses("/p").pipe(Effect.provide(disk(textOf(rows))));
       expect([...got].sort()).toEqual([...new Set(names)].sort());
+    }),
+);
+// Plant: take a name with a space, or one of 201 characters.
+it.effect.prop(
+  "S2 the file may name exactly the harnesses that a summon can carry",
+  {
+    text: written,
+    long: oneOf([0, 0, 200, 201]),
+  },
+  ({ text: drawn, long }) =>
+    Effect.gen(function* () {
+      const name = long ? "a".repeat(long) : drawn;
+      const text = textOf({ harnesses: { [name]: ["/bin/agent"] } });
+      const got = yield* Effect.exit(readHarnesses("/p").pipe(Effect.provide(disk(text))));
+      expect(Exit.isSuccess(got)).toBe(Schema.is(Summoned)({ harness: name, model: "m" }));
     }),
 );
 it.effect("S2 a wrong table of harnesses is a fault for the project too", () =>

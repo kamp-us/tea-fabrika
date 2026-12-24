@@ -32,14 +32,14 @@ interface Installed {
 }
 /** What each open project installed, for its desk. */
 const installed = new WeakMap<ProjectPlace, Installed>();
-/** A project that approved no harness. It says no at once, since a host that never answers would keep the project from opening again. */
+/** A project that approved no harness, so nobody summons an agent there. It says no at once, since a host that never answers would keep the project from opening again. */
 const closed: Installed = {
   turns: Agent.Turns.of({
     contract: Agent.operation,
     call: () => Effect.succeed(false),
     retire: () => Effect.void,
   }),
-  harnesses: ["claude_code"],
+  harnesses: [],
 };
 
 type Desked = Parameters<ReturnType<ProjectAgents<ProjectPlace>["make"]>["desk"]>[1];

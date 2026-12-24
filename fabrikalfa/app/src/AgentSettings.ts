@@ -23,8 +23,11 @@ const Table = Schema.Record(
   Schema.String,
   Schema.TupleWithRest(Schema.Tuple([Program]), [Schema.NonEmptyString]),
 ).check(
-  // A record passes over a key that its own schema of keys does not take.
-  Schema.makeFilter((table) => !Object.hasOwn(table, ""), { expected: "a name for each harness" }),
+  // Each name is one that a person can type after `--harness`, so nobody approves a harness that no summon can name.
+  // It is a filter, since a record passes over a key that its own schema of keys does not take.
+  Schema.makeFilter((table) => Object.keys(table).every((name) => /^\S{1,200}$/u.test(name)), {
+    expected: "a name with no space for each harness",
+  }),
 );
 const Harnesses = Table.check(Schema.isMinProperties(1));
 

@@ -136,7 +136,7 @@ The project needs a kalfa that has agents, and its saved setup from [Start a pro
 summon agent --harness claude_code --model <model> --effort high as scout
 ```
 
-`--harness` takes a name from `[agents.harnesses]` in the project's file ([Run the agents](#run-the-agents)). In a project without that table it takes `claude_code`. `--effort` may be left out. The answer has four lines: where the agent runs, who pays, that its model and effort are not checked yet, and the command that opens its room. The same line again gives the same answer and starts nothing new. An agent takes no turns yet.
+`--harness` takes a name from `[agents.harnesses]` in the project's file ([Run the agents](#run-the-agents)). A project without that table has no agents: a summon says so, and you can still stop one from before. `--effort` may be left out. The answer has four lines: where the agent runs, who pays, that its model and effort are not checked yet, and the command that opens its room. The same line again gives the same answer and starts nothing new. An agent takes no turns yet.
 
 | What you type                                              | What happens                                                                          |
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------------- |
@@ -386,7 +386,7 @@ The project's agents run in a process of their own too, the agents process. Each
 **Nobody can ask an agent yet.** A project whose file names harnesses is ready to hand its agents' prompts to this process and to take the answers back. No program and no line in a room asks for a turn until a mention does ([4191](https://github.com/kamp-us/tea-fabrika/issues/4191)). Until then this process starts and waits, and no agent runs.
 
 1. Build the image on the project computer and take its digest, as [the image for Claude Code](../agents/claude/README.md#build-it) says.
-2. Add these rows to `kalfa.toml`, with the name and the digest of your image. Each row of `[agents.harnesses]` is a program an agent may run as: its name, and its command inside the image. The version is in the path, so change both rows together. A process that finds no program at that path starts, and only the agent's own turn fails.
+2. Add these rows to `kalfa.toml`, with the name and the digest of your image. Each row of `[agents.harnesses]` is a program an agent may run as: its name, with no space, and its command inside the image. The version is in the path, so change both rows together. A process that finds no program at that path starts, and only the agent's own turn fails.
 
    ```toml
    [agents]

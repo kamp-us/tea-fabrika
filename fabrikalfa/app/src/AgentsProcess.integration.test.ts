@@ -741,9 +741,9 @@ for (const [fill, what, prompts, answers] of [
 // The project installs its agents as the installed one does, and both sides read the harnesses from the one file of the project.
 // Plants: the slot gives the host that says no; the project names another harness than the summon did; the slot answers a step of another
 // version of the agent program.
-for (const [who, moment, other = "claude_code", harness = "my own"] of [
+for (const [who, moment, other = "claude_code", harness = "my_own"] of [
   ["nobody", ""],
-  ["nobody", "", "my own", "claude_code"],
+  ["nobody", "", "my_own", "claude_code"],
   ["the agents process", "in the hand-over"],
   ["the project", "in the hand-over"],
   ["both sides", "in the hand-over"],
@@ -789,7 +789,7 @@ it.live(
   () =>
     Effect.gen(function* () {
       const w = yield* world;
-      const harness = "my own";
+      const harness = "my_own";
       approve(w.folder, ["claude_code", harness]);
       const first = yield* w.open("agents", { harness });
       const project = yield* w.open("project", { harness, other: true });
