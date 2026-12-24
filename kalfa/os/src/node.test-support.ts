@@ -1,5 +1,5 @@
 import dns from "node:dns";
-import { realpath } from "node:fs/promises";
+import { realpath, statfs } from "node:fs/promises";
 
 import { AgentId, AgentName, HumanId, ProjectId, Sender } from "@kalfa/identity";
 import { Door, Target } from "@kalfa/kernel";
@@ -18,6 +18,17 @@ export const fileOf = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   return (yield* Path.Path).join(yield* fs.makeTempDirectoryScoped(), "history.db");
 });
+/**
+ * A new file in memory, for a law that asks nothing of the disk: it saves the disk's time. Where a machine has no such folder, may not write
+ * there or has little room there, the file goes to the usual folder. One project needs less than half a megabyte.
+ */
+export const inMemory = Effect.gen(function* () {
+  const directory = "/dev/shm";
+  const { bavail, bsize } = yield* Effect.tryPromise(() => statfs(directory));
+  if (bavail * bsize < 16 * 1024 * 1024) return yield* Effect.fail("no room");
+  const fs = yield* FileSystem.FileSystem;
+  return (yield* Path.Path).join(yield* fs.makeTempDirectoryScoped({ directory }), "history.db");
+}).pipe(Effect.catch(() => fileOf));
 export const disk = Effect.fnUntraced(function* (file: string) {
   const db = yield* acquire(file);
   return yield* Ledger.pipe(Effect.provide(Sqlite.layer(Sqlite.fromNodeSqlite(db))));

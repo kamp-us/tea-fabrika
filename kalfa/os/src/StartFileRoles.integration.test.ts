@@ -1,3 +1,6 @@
+import { realpath } from "node:fs/promises";
+import { dirname } from "node:path";
+
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import type { Reply } from "@kalfa/fabsh";
@@ -16,7 +19,7 @@ import { status } from "./Fabsh.test-support.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import { settings } from "./HostSettings.ts";
 import { PackRefused, Script, SendDoor, Tree } from "./index.ts";
-import { delivery, fileOf, loopback, scratch, seed } from "./node.test-support.ts";
+import { delivery, fileOf, inMemory, loopback, seed } from "./node.test-support.ts";
 import { Computer, openWith, prepare as personal } from "./node.ts";
 import { build, native, root, script, source, version } from "./Pack.test-support.ts";
 import { decisions, setup } from "./RoomFlow.test-support.ts";
@@ -71,9 +74,13 @@ type Line = readonly [
 
 /**
  * A project whose packs, start file and host are real, and a laptop that joined it. The scripts are those of the project's installation, as in
- * the installed product. Each `opened` opens the same file of the project, and deploys the same start file.
+ * the installed product. Each `opened` opens the same file of the project, and deploys the same start file. `place` makes
+ * the project's file and the laptop's folder.
  */
-const projectOf = Effect.fnUntraced(function* (draw: Parameters<typeof setup>[0]) {
+const projectOf = Effect.fnUntraced(function* (
+  draw: Parameters<typeof setup>[0],
+  place: typeof fileOf = fileOf,
+) {
   const f = yield* setup(draw);
   const { spec, setup: inputs } = source("pull", "pull", []);
   const needs = {
@@ -187,7 +194,7 @@ const projectOf = Effect.fnUntraced(function* (draw: Parameters<typeof setup>[0]
     answer: saved(seconds),
     source: "project file" as const,
   };
-  const file = yield* fileOf;
+  const file = yield* place;
   let ledger: Ledger["Service"];
   const open = (applied?: { readonly access: Applied }) =>
     openWith(
@@ -222,7 +229,8 @@ const projectOf = Effect.fnUntraced(function* (draw: Parameters<typeof setup>[0]
   const host = open({ access });
   yield* seed(file, f.ledger);
   yield* loopback;
-  const home = yield* scratch;
+  const folder = dirname(yield* place);
+  const home = yield* Effect.promise(() => realpath(folder));
   const joining = yield* personal(f.project, f.member, f.laptopKey, home);
   /** A computer that joined the project. */
   const joined = Effect.fnUntraced(function* ({ gateway }: Effect.Success<typeof host>) {
@@ -324,7 +332,7 @@ for (const place of places)
           // The script starts the process for its own step.
           ["filled as six"],
         ];
-        const { path, session } = yield* projectOf(draw);
+        const { path, session } = yield* projectOf(draw, inMemory);
         for (const open of ["first", "again"])
           yield* session(
             Effect.fnUntraced(function* ({ at, starts }) {
