@@ -35,16 +35,16 @@ is not. Section 7 has it clause by clause.
 
 All on one box with 4 cores, Node 22, SQLite, Effect 4.2.1 (what the product pins, not the lab's 4.2.2).
 
-| Check | Result |
-| --- | --- |
-| Shared suite, C1 to C6, 25 seeds of 40 operations (`run-conformance.sh`) | passes |
-| `test/kills.test.ts`: a kill at committed write 1 to 15 of every operation, and at 16 places between statement 1 and 90 | 32 of 32 pass. Each place was reached. No operation drawn makes a 16th write |
-| `test/` guarantees, libraries, evolution, connections, patch, rows | 77 of 77 pass |
-| `real/real.test.ts`: 30 `SIGKILL`s at uneven moments | 126 saves confirmed, 126 on file, once each, in order. An earlier run: 132 and 132 |
-| `real/real.test.ts`: two live Node processes on one file | 399 saves confirmed to the two, all there once, no id twice. The older copy heard `TakenOver`, and still told its senders the truth |
-| `test/mutants.mjs`: 14 copies of the runner, each with one promise broken | every one is caught. The unbroken copy passes |
-| The 77 again on `@kalfa/ledger` 0.2.0 from npm | 77 of 77. The suite (6 seeds) and the two real tests passed there too, before the last few tests were written |
-| `tsc --noEmit` | clean |
+| Check                                                                                                                   | Result                                                                                                                              |
+| ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Shared suite, C1 to C6, 25 seeds of 40 operations (`run-conformance.sh`)                                                | passes                                                                                                                              |
+| `test/kills.test.ts`: a kill at committed write 1 to 15 of every operation, and at 16 places between statement 1 and 90 | 32 of 32 pass. Each place was reached. No operation drawn makes a 16th write                                                        |
+| `test/` guarantees, libraries, evolution, connections, patch, rows                                                      | 77 of 77 pass                                                                                                                       |
+| `real/real.test.ts`: 30 `SIGKILL`s at uneven moments                                                                    | 126 saves confirmed, 126 on file, once each, in order. An earlier run: 132 and 132                                                  |
+| `real/real.test.ts`: two live Node processes on one file                                                                | 399 saves confirmed to the two, all there once, no id twice. The older copy heard `TakenOver`, and still told its senders the truth |
+| `test/mutants.mjs`: 14 copies of the runner, each with one promise broken                                               | every one is caught. The unbroken copy passes                                                                                       |
+| The 77 again on `@kalfa/ledger` 0.2.0 from npm                                                                          | 77 of 77. The suite (6 seeds) and the two real tests passed there too, before the last few tests were written                       |
+| `tsc --noEmit`                                                                                                          | clean                                                                                                                               |
 
 Two mutants lived at first: a step written with no expected revision, and a life that writes on after a failed write. The
 bridge was right both times, and my tests did not show it. I made the tests stronger.
@@ -57,15 +57,15 @@ before and after. No library or program noticed.
 
 From the 266 in `lab/upstream/kalfa-today/`. `guarantees.mjs` writes the full table and stops if a row or a named test is missing.
 
-| | Rows | |
-| --- | ---: | --- |
-| Kept, free from the Ledger | 8 | one entry for each id, the expected revision, order, the memory provider |
-| Kept, with lines the bridge owns | 59 | nearly all of step, recovery, tools, timers, restarts, takeover |
-| Partly | 9 | mostly: there is no metadata, and no send inside a step |
-| Settled another way | 14 | the last column of the table says how. A person should read these |
-| The page's own matter | 23 | what compiles. The runner has no part in it, and I did not test it again |
-| **Lost with the engine** | **2** | below |
-| Not built | 151 | below |
+|                                  |  Rows |                                                                          |
+| -------------------------------- | ----: | ------------------------------------------------------------------------ |
+| Kept, free from the Ledger       |     8 | one entry for each id, the expected revision, order, the memory provider |
+| Kept, with lines the bridge owns |    59 | nearly all of step, recovery, tools, timers, restarts, takeover          |
+| Partly                           |     9 | mostly: there is no metadata, and no send inside a step                  |
+| Settled another way              |    14 | the last column of the table says how. A person should read these        |
+| The page's own matter            |    23 | what compiles. The runner has no part in it, and I did not test it again |
+| **Lost with the engine**         | **2** | below                                                                    |
+| Not built                        |   151 | below                                                                    |
 
 **The two that the engine gives and the bridge lacks:**
 
@@ -83,11 +83,11 @@ these rows survive a change of layer. **I did not prove it.**
 
 **The three hardest, as `contenders/today/REPORT.md` section 7 names them:**
 
-| | Bridge | Test |
-| --- | --- | --- |
-| A host refuses the whole step from inside, and the program cannot catch it | Kept. Also in a region that cannot be interrupted, from a child fiber, and inside a tool | "nothing is kept, no catch or retry in the program sees it" |
-| The newest open owns the journal, checked at each write, with no clock | Kept, by the Ledger's expected revision and 26 lines | "a copy frozen in the middle of a step wakes after its replacement did that step" |
-| A process's life is on record | **Not built** | none |
+|                                                                            | Bridge                                                                                   | Test                                                                              |
+| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| A host refuses the whole step from inside, and the program cannot catch it | Kept. Also in a region that cannot be interrupted, from a child fiber, and inside a tool | "nothing is kept, no catch or retry in the program sees it"                       |
+| The newest open owns the journal, checked at each write, with no clock     | Kept, by the Ledger's expected revision and 26 lines                                     | "a copy frozen in the middle of a step wakes after its replacement did that step" |
+| A process's life is on record                                              | **Not built**                                                                            | none                                                                              |
 
 **Better than today, each with a test:**
 
@@ -111,28 +111,28 @@ these rows survive a change of layer. **I did not prove it.**
 
 One machine, same harness and same short notes, SQLite with no full sync. The last step's time is for one save when that many are there.
 
-| Saves | | File | Last step | Open again | Read all events |
-| --- | --- | ---: | ---: | ---: | ---: |
-| 100 | today | 2.3 MB | 7.5 ms | 150 ms | 134 ms |
-| | bridge | 0.07 MB | 2 ms | 8 to 16 ms | 7 to 12 ms |
-| | engine kept, states out of its model | 0.27 MB | | 28 to 33 ms | |
-| 1,000 | today | 192.4 MB | 27 ms | 8.6 s | 10.9 s |
-| | bridge | 0.76 MB | 4 to 5 ms | 19 to 21 ms | 52 to 71 ms |
-| | engine kept, states out of its model | 2.7 MB | | 139 to 170 ms | |
-| 2,000 | today | 766.2 MB | 65 ms | 39.3 s | 53.2 s |
-| 10,000 | today | not run | | | |
-| | bridge | 10.2 MB | 23 ms | 51 ms | 403 ms |
-| | engine kept, states out of its model | 26.9 MB | | 1.7 s | |
+| Saves  |                                      |     File | Last step |    Open again | Read all events |
+| ------ | ------------------------------------ | -------: | --------: | ------------: | --------------: |
+| 100    | today                                |   2.3 MB |    7.5 ms |        150 ms |          134 ms |
+|        | bridge                               |  0.07 MB |      2 ms |    8 to 16 ms |      7 to 12 ms |
+|        | engine kept, states out of its model |  0.27 MB |           |   28 to 33 ms |                 |
+| 1,000  | today                                | 192.4 MB |     27 ms |         8.6 s |          10.9 s |
+|        | bridge                               |  0.76 MB | 4 to 5 ms |   19 to 21 ms |     52 to 71 ms |
+|        | engine kept, states out of its model |   2.7 MB |           | 139 to 170 ms |                 |
+| 2,000  | today                                | 766.2 MB |     65 ms |        39.3 s |          53.2 s |
+| 10,000 | today                                |  not run |           |               |                 |
+|        | bridge                               |  10.2 MB |     23 ms |         51 ms |          403 ms |
+|        | engine kept, states out of its model |  26.9 MB |           |         1.7 s |                 |
 
 With Undo, 20 steps deep:
 
-| Saves | | File | Last step | Open again |
-| --- | --- | ---: | ---: | ---: |
-| 100 | today | 32.2 MB | 51 ms | 1.4 s |
-| | bridge | 0.12 MB | 3 ms | 4 to 7 ms |
-| 200 | today | 141.6 MB | 112 ms | 6.7 s |
-| 1,000 | bridge | 1.6 MB | 5 to 8 ms | 13 to 16 ms |
-| 10,000 | bridge | 19.1 MB | 60 ms | 139 ms |
+| Saves  |        |     File | Last step |  Open again |
+| ------ | ------ | -------: | --------: | ----------: |
+| 100    | today  |  32.2 MB |     51 ms |       1.4 s |
+|        | bridge |  0.12 MB |      3 ms |   4 to 7 ms |
+| 200    | today  | 141.6 MB |    112 ms |       6.7 s |
+| 1,000  | bridge |   1.6 MB | 5 to 8 ms | 13 to 16 ms |
+| 10,000 | bridge |  19.1 MB |     60 ms |      139 ms |
 
 - **Today at 10,000 was not run.** The file grows with the square of the saves, so it would be near 19 GB. Its own report says a job
   ends for good at about 550 notes with Undo, so that row cannot exist at 1,000.
@@ -144,13 +144,13 @@ With Undo, 20 steps deep:
 
 **Where the 192 MB comes from** (`bench/today-rows.ts`). One save next to 100 notes, a list of 7.2 KB, writes the whole list five times:
 
-| Row in today's journal | Characters | Copies of the list | Who puts it there |
-| --- | ---: | ---: | --- |
-| the message | 312 | 0 | |
-| `applied`, for the message | 14,783 | 2 | the engine saves its model. Kalfa puts `states` in the `step` command (`machine.ts:243`) |
-| the answer, `step_ok` | 14,919 | 2 | the command again, and the step's whole new value |
-| `applied`, for the answer | 7,453 | 1 | the engine saves its model |
-| `confirmed` | 134 | 0 | |
+| Row in today's journal     | Characters | Copies of the list | Who puts it there                                                                        |
+| -------------------------- | ---------: | -----------------: | ---------------------------------------------------------------------------------------- |
+| the message                |        312 |                  0 |                                                                                          |
+| `applied`, for the message |     14,783 |                  2 | the engine saves its model. Kalfa puts `states` in the `step` command (`machine.ts:243`) |
+| the answer, `step_ok`      |     14,919 |                  2 | the command again, and the step's whole new value                                        |
+| `applied`, for the answer  |      7,453 |                  1 | the engine saves its model                                                               |
+| `confirmed`                |        134 |                  0 |                                                                                          |
 
 The engine saves the model it is given. Kalfa gives it everything. That is a choice in `machine.ts`, and can be changed there.
 
@@ -158,18 +158,18 @@ The engine saves the model it is given. Kalfa gives it everything. That is a cho
 
 Paths are under `kalfa/program/src/internal/`. `machine.ts` is one fixed machine for every program. Its one real command runs the author's step.
 
-| What the engine does | Where | On the bridge |
-| --- | --- | --- |
-| Writes the message down before any work | `machine.ts:280`, `process.ts:700` | **Not needed.** The message is in the inbox stream before the process sees it. Today it is written twice, there and in the journal |
-| Remembers work that is owed, and runs only that after a cut | `machine.ts:243`, `journal.ts:125` | **Written again, smaller.** Each step entry holds the place in the inbox it answers. An open goes on from there |
-| Writes the answer, then the new model, then that it is confirmed | `machine.ts:328` | **Not needed.** One entry holds the answer, the changes and the place. The gaps between those writes are gone, and with them the rule for each gap |
-| Lets a write land only where the log last ended | `owned.ts:203`, `journal.ts:184` | **Free.** The Ledger's expected revision does it. 26 lines say what a refusal means |
-| Keeps checkpoints of the model in the log | `ledger.ts:76` | **Written again.** 17 lines to take a snapshot, 40 to read states back |
-| Takes one message at a time, and folds it | `process.ts:500` | **Written again.** One lock and one stream |
-| Keeps a tool's answer in the middle of a step | `machine.ts:282` | **Written again.** 59 lines. Known by what was asked, not by its number |
-| Keeps outside work open across steps, and asks again after a stop | `machine.ts:294`, `process.ts:276` | **Written again as an ordinary library,** `lib/Later.ts`, 52 lines. The kernel knows nothing of it |
-| Checks the whole log when it opens | `ledgerPublications.ts:145` | **Lost,** as section 2 says |
-| Provides a log in memory | `journal.ts:421` | **Free.** The Ledger has one |
+| What the engine does                                              | Where                              | On the bridge                                                                                                                                      |
+| ----------------------------------------------------------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Writes the message down before any work                           | `machine.ts:280`, `process.ts:700` | **Not needed.** The message is in the inbox stream before the process sees it. Today it is written twice, there and in the journal                 |
+| Remembers work that is owed, and runs only that after a cut       | `machine.ts:243`, `journal.ts:125` | **Written again, smaller.** Each step entry holds the place in the inbox it answers. An open goes on from there                                    |
+| Writes the answer, then the new model, then that it is confirmed  | `machine.ts:328`                   | **Not needed.** One entry holds the answer, the changes and the place. The gaps between those writes are gone, and with them the rule for each gap |
+| Lets a write land only where the log last ended                   | `owned.ts:203`, `journal.ts:184`   | **Free.** The Ledger's expected revision does it. 26 lines say what a refusal means                                                                |
+| Keeps checkpoints of the model in the log                         | `ledger.ts:76`                     | **Written again.** 17 lines to take a snapshot, 40 to read states back                                                                             |
+| Takes one message at a time, and folds it                         | `process.ts:500`                   | **Written again.** One lock and one stream                                                                                                         |
+| Keeps a tool's answer in the middle of a step                     | `machine.ts:282`                   | **Written again.** 59 lines. Known by what was asked, not by its number                                                                            |
+| Keeps outside work open across steps, and asks again after a stop | `machine.ts:294`, `process.ts:276` | **Written again as an ordinary library,** `lib/Later.ts`, 52 lines. The kernel knows nothing of it                                                 |
+| Checks the whole log when it opens                                | `ledgerPublications.ts:145`        | **Lost,** as section 2 says                                                                                                                        |
+| Provides a log in memory                                          | `journal.ts:421`                   | **Free.** The Ledger has one                                                                                                                       |
 
 What the engine does **not** do for Kalfa: named states, the step's draft, events, refusals, timers, restarts, the count of opens. Those
 are Kalfa's, built as fields of that one model.
@@ -182,38 +182,38 @@ settings check, no spans, and does not reopen its own open for a host that sleep
 
 **The lines the bridge owns** (`node lines.mjs`, no blanks or comments): 784, plus 315 for the page and 52 for `Later`.
 
-| | Lines |
-| --- | ---: |
-| One message, one entry, one answer | 109 |
-| Small changes: make, apply, turn around | 86 |
-| Run a step on a draft, in a fiber a host can end | 76 |
-| The process's face, options and imports | 62 |
-| Keep a tool's answer | 59 |
-| Connections | 51 |
-| What an entry may hold, and errors | 48 |
-| Read the states back | 40 |
-| Read a state, and refuse two under one name | 32 |
-| Take the process over. Lives and restarts, each | 30 |
-| Find the end of a stream, and follow it | 27 |
-| Append one step or hear of a newer copy. Build the handlers, each | 26 |
-| Tell events | 22 |
-| Tell how a message ended | 20 |
-| Take a snapshot | 17 |
-| Steps of background work | 14 |
-| Take a message in | 9 |
+|                                                                   | Lines |
+| ----------------------------------------------------------------- | ----: |
+| One message, one entry, one answer                                |   109 |
+| Small changes: make, apply, turn around                           |    86 |
+| Run a step on a draft, in a fiber a host can end                  |    76 |
+| The process's face, options and imports                           |    62 |
+| Keep a tool's answer                                              |    59 |
+| Connections                                                       |    51 |
+| What an entry may hold, and errors                                |    48 |
+| Read the states back                                              |    40 |
+| Read a state, and refuse two under one name                       |    32 |
+| Take the process over. Lives and restarts, each                   |    30 |
+| Find the end of a stream, and follow it                           |    27 |
+| Append one step or hear of a newer copy. Build the handlers, each |    26 |
+| Tell events                                                       |    22 |
+| Tell how a message ended                                          |    20 |
+| Take a snapshot                                                   |    17 |
+| Steps of background work                                          |    14 |
+| Take a message in                                                 |     9 |
 
 ## 5. What the Ledger lacks
 
 None of these stopped the bridge. I made none of them. Each is the smallest addition I can see.
 
-| Lack | What the bridge does | Smallest addition |
-| --- | --- | --- |
-| `RemoteLedger` cannot say where a stream ends | It appends with a revision that can never match, and reads the end from the refusal | `head(stream)` on `RemoteLedger`. `Ledger` has it inside a transaction already. **The one I would add first** |
-| It cannot fetch an entry by its id | It searches by halves over the step entries | `get(stream, id)`, the same way |
-| It cannot read from the end back | It asks for the end, then reads that one entry | an order for `read` |
-| `wait` hears only appends made through the same layer | It looks again each second. Two programs on one file need it | say so in the docs. SQLite has no bell to ring |
-| A client cannot ask how big an entry may be | It finds out by a refusal, and cuts snapshots at 400,000 characters | the limit as a value on the service |
-| Nothing can be trimmed | The file only grows, 0.76 KB for each save | a rule for cutting a stream below a snapshot. This is a design, not a line |
+| Lack                                                  | What the bridge does                                                                | Smallest addition                                                                                             |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `RemoteLedger` cannot say where a stream ends         | It appends with a revision that can never match, and reads the end from the refusal | `head(stream)` on `RemoteLedger`. `Ledger` has it inside a transaction already. **The one I would add first** |
+| It cannot fetch an entry by its id                    | It searches by halves over the step entries                                         | `get(stream, id)`, the same way                                                                               |
+| It cannot read from the end back                      | It asks for the end, then reads that one entry                                      | an order for `read`                                                                                           |
+| `wait` hears only appends made through the same layer | It looks again each second. Two programs on one file need it                        | say so in the docs. SQLite has no bell to ring                                                                |
+| A client cannot ask how big an entry may be           | It finds out by a refusal, and cuts snapshots at 400,000 characters                 | the limit as a value on the service                                                                           |
+| Nothing can be trimmed                                | The file only grows, 0.76 KB for each save                                          | a rule for cutting a stream below a snapshot. This is a design, not a line                                    |
 
 One trap for whoever builds on it: **the id is checked before the expected revision.** A copy that lost the process and then does the same step as the
 new one gets the first entry's place back, as if its write had worked. It must check that the place is the one after its own
@@ -225,21 +225,21 @@ Counted by reading imports and record shapes, not by doing it. "Lines" are lines
 
 **Route A: keep the engine, take the states out of its model.** The page stays, the packages stay.
 
-| Step | Files | Lines | Ships alone | Sure? |
-| --- | --- | ---: | --- | --- |
-| A1. Take `states` out of the `step` command | `machine.ts`, `process.ts`, `ledgerPublications.ts`, which reads them at lines 269 and 662 | 30 to 60 | yes | High on the files. It saves about 40% of the disk, and the growth stays square. Not built: whether the model is always at the same point when a cut step runs again |
-| A2. Save small changes, keep states beside the model, take snapshots | the same three, `journal.ts`, `step.ts`, `serviceChange.ts`, `cloudflare/internal/outputs.ts`, and two new files | 400 to 700 | yes, with a new saved shape | Medium on the files, low on the lines. The end is measured: 2.7 KB a save, flat |
+| Step                                                                 | Files                                                                                                            |      Lines | Ships alone                 | Sure?                                                                                                                                                               |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ---------: | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A1. Take `states` out of the `step` command                          | `machine.ts`, `process.ts`, `ledgerPublications.ts`, which reads them at lines 269 and 662                       |   30 to 60 | yes                         | High on the files. It saves about 40% of the disk, and the growth stays square. Not built: whether the model is always at the same point when a cut step runs again |
+| A2. Save small changes, keep states beside the model, take snapshots | the same three, `journal.ts`, `step.ts`, `serviceChange.ts`, `cloudflare/internal/outputs.ts`, and two new files | 400 to 700 | yes, with a new saved shape | Medium on the files, low on the lines. The end is measured: 2.7 KB a save, flat                                                                                     |
 
 **Route B: take the engine out.** It holds all of A2, plus:
 
-| Step | Files | Lines | Ships alone | Sure? |
-| --- | --- | ---: | --- | --- |
-| B1. `head` and `get` on `RemoteLedger` | `kalfa/ledger`: the interface, its shared provider and each transport, with laws | 100 to 250 | **yes, first** | Medium |
-| B2. One module that reads a journal's records, used by all who read them | In `kalfa/os/src`, 5 files read the record's shape: `Answer`, `Disconnect`, `Consequences`, `SavedEvents`, `ServiceChange`. 7 more in `kalfa/os` and 1 in `fabrikalfa/app` name the stream, or read its rows whole or its end | 100 to 200 | **yes, and good on any road** | High on the files, medium on the lines |
-| B3. The new log, in place of the machine and the glue | `machine.ts`, `journal.ts`, `owned.ts`, `ledger.ts` go: 1,497 lines. `Store`, `Patch` and a runner come | 700 to 1,200 new | no | Medium. The bridge does it in about 600, with fewer duties |
-| B4. The life of a process on the new log | `process.ts` (933 lines in the file), `tool.ts`, `deferred.ts`, `timers.ts`, `serviceChange.ts` | 500 to 900 | no | **Low.** It holds service change, replays and refusals that the bridge does not have |
-| B5. Those who read the log from outside | `ledgerPublications.ts` (696), `ledgerLocalRestart.ts` (172), `ledgerRecovery.ts` (333), `cloudflare/internal/registered.ts` (533), `outputs.ts` (212) | 300 to 600 | no | Low to medium |
-| B6. Tests that hold the old record's shape | 36 test files in three packages write or read `step_ok` or `step_err`. They are 21,007 lines long, and most of those lines would not change | not sized | with B3 to B5 | High on the count of files only |
+| Step                                                                     | Files                                                                                                                                                                                                                         |            Lines | Ships alone                   | Sure?                                                                                |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------: | ----------------------------- | ------------------------------------------------------------------------------------ |
+| B1. `head` and `get` on `RemoteLedger`                                   | `kalfa/ledger`: the interface, its shared provider and each transport, with laws                                                                                                                                              |       100 to 250 | **yes, first**                | Medium                                                                               |
+| B2. One module that reads a journal's records, used by all who read them | In `kalfa/os/src`, 5 files read the record's shape: `Answer`, `Disconnect`, `Consequences`, `SavedEvents`, `ServiceChange`. 7 more in `kalfa/os` and 1 in `fabrikalfa/app` name the stream, or read its rows whole or its end |       100 to 200 | **yes, and good on any road** | High on the files, medium on the lines                                               |
+| B3. The new log, in place of the machine and the glue                    | `machine.ts`, `journal.ts`, `owned.ts`, `ledger.ts` go: 1,497 lines. `Store`, `Patch` and a runner come                                                                                                                       | 700 to 1,200 new | no                            | Medium. The bridge does it in about 600, with fewer duties                           |
+| B4. The life of a process on the new log                                 | `process.ts` (933 lines in the file), `tool.ts`, `deferred.ts`, `timers.ts`, `serviceChange.ts`                                                                                                                               |       500 to 900 | no                            | **Low.** It holds service change, replays and refusals that the bridge does not have |
+| B5. Those who read the log from outside                                  | `ledgerPublications.ts` (696), `ledgerLocalRestart.ts` (172), `ledgerRecovery.ts` (333), `cloudflare/internal/registered.ts` (533), `outputs.ts` (212)                                                                        |       300 to 600 | no                            | Low to medium                                                                        |
+| B6. Tests that hold the old record's shape                               | 36 test files in three packages write or read `step_ok` or `step_err`. They are 21,007 lines long, and most of those lines would not change                                                                                   |        not sized | with B3 to B5                 | High on the count of files only                                                      |
 
 - **Order:** B1 and B2 now, since they are useful even if nothing else happens. Then A1 and A2. Then ask 0004 again. Then B3 to B5 as one change, behind
   the same laws: the 670 law titles are the best thing this move has. `Journal.ts` and `JournalLedger.ts` keep their names.
@@ -254,11 +254,11 @@ Counted by reading imports and record shapes, not by doing it. "Lines" are lines
 
 ## 7. Decision 0004
 
-| What it says | What this evidence says |
-| --- | --- |
-| Every piece of state that moves is a tea machine | **Not supported.** Every process is one and the same machine, and it sees no program. The promises of a step hold without it, on the same kills |
-| What survives is committed state, which boot installs without replaying anything | **Supported.** The bridge does the same: a snapshot, then saved changes. No author code runs again but the one step that was cut |
-| Outside work is a bounded effect whose answer comes back as a message | **Supported as a pattern.** `Later` does exactly this. It needs a state and a step, not an engine |
+| What it says                                                                                                        | What this evidence says                                                                                                                                                                                                              |
+| ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Every piece of state that moves is a tea machine                                                                    | **Not supported.** Every process is one and the same machine, and it sees no program. The promises of a step hold without it, on the same kills                                                                                      |
+| What survives is committed state, which boot installs without replaying anything                                    | **Supported.** The bridge does the same: a snapshot, then saved changes. No author code runs again but the one step that was cut                                                                                                     |
+| Outside work is a bounded effect whose answer comes back as a message                                               | **Supported as a pattern.** `Later` does exactly this. It needs a state and a step, not an engine                                                                                                                                    |
 | Workflow, replay engines and actor runtimes may not hold our state, since they gave two durable models side by side | **Supported, more than any other line.** The bridge uses none of them. But by this very reason the engine is now in question: decision 0009 made the Ledger the one store, and the engine's log is a second durable log on top of it |
 
 **I would not reopen it for the disk.** The disk can be mended with the engine in place. **I would reopen it for the glue**, 757 lines that
