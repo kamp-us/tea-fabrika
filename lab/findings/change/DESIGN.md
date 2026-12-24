@@ -110,3 +110,9 @@ on their own. Smaller ones are said to be noise.
 7. Before round 2: the `today` harness now carries messages between processes all the time, as the others do. Before,
    it did so only inside `settle()`. The control run on the unchanged program showed it. No round 1 grade rests on it
    apart from `connect`, which counts for no model anyway.
+8. After round 2, having seen its results: `connect-2` was right 9 of 9 times, `follow` 9 of 9 and `states` 8 of 9.
+   The subject is strong once it can read the kernel and run a check. Only `rename-state` still separates (13 of 18).
+   So round 3 is not the same four tasks again. It is 9 more `rename-state` trials as before, and 27 trials **with a
+   closed book**: `rename-state`, `states` and `follow`, one for each model, in a folder without the kernel's source and
+   without `./check`. The README, the programs and the libraries are all that teach the model, and there is one attempt
+   and no feedback. A closed trial is A, C or D, never B, and is counted apart from the open ones. The total stays 117.

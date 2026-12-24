@@ -27,7 +27,7 @@ const checks = (JSON.parse(list.stdout.trim().split("\n").at(-1)!) as string[]).
   if (line) return { ...JSON.parse(line.slice(2)), noise };
   return { check, ok: false, kind: "error", message: `no answer: ${out.signal ?? out.status}`, noise };
 });
-const changed = readdirSync(folder).filter((f) => !["node_modules", "programs", "wiring.ts", "try.ts", "TASK.md", "OUTPUT.txt", "tsc.txt", "check"].includes(f))
+const changed = readdirSync(folder).filter((f) => !["node_modules", "programs", "wiring.ts", "try.ts", "TASK.md", "OUTPUT.txt", "tsc.txt", "check", "ANSWER.md"].includes(f))
   .filter((f) => spawnSync("diff", ["-rq", join(base, f), join(folder, f)]).status !== 0);
 rmSync(ws, { recursive: true });
 const counted = checks.filter((c) => !c.check.startsWith("extra"));

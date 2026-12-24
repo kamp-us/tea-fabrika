@@ -35,6 +35,6 @@ for (const file of readdirSync(dir).filter((f) => f.endsWith(".jsonl"))) {
     tokens: { input: sum("input_tokens"), output: sum("output_tokens"), cacheWrite: sum("cache_creation_input_tokens"), cacheRead: sum("cache_read_input_tokens") },
     checks: existsSync(join(bench, "snap", id)) ? readdirSync(join(bench, "snap", id)).length : 0,
     ownRuns: touched.filter((t) => /\b(tsc|npx|vitest)\b|\bnode\s+(?!_modules)/.test(t) && !/^\S*\.\/check/.test(t)),
-    outside, answer: steps.findLast((s) => s.tool === "SubagentHandback")?.input ?? last, steps,
+    outside, answer: existsSync(join(home, "ANSWER.md")) ? readFileSync(join(home, "ANSWER.md"), "utf8") : steps.findLast((s) => s.tool === "SubagentHandback")?.input ?? last, steps,
   }, null, 1).replaceAll(home, "<ws>").replaceAll(bench, "<bench>"));
 }

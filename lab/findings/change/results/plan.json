@@ -489,19 +489,22 @@
   "id": "s082",
   "model": "service",
   "task": "follow",
-  "trial": 3
+  "trial": 3,
+  "book": "closed"
  },
  {
   "id": "s083",
   "model": "ideal",
-  "task": "connect-2",
-  "trial": 3
+  "task": "rename-state",
+  "trial": 3,
+  "book": "closed"
  },
  {
   "id": "s084",
   "model": "ideal",
   "task": "follow",
-  "trial": 3
+  "trial": 3,
+  "book": "closed"
  },
  {
   "id": "s085",
@@ -512,38 +515,44 @@
  {
   "id": "s086",
   "model": "atom",
-  "task": "connect-2",
-  "trial": 3
+  "task": "rename-state",
+  "trial": 3,
+  "book": "closed"
  },
  {
   "id": "s087",
   "model": "ideal",
   "task": "states",
-  "trial": 3
+  "trial": 3,
+  "book": "closed"
  },
  {
   "id": "s088",
   "model": "tx",
-  "task": "connect-2",
-  "trial": 3
+  "task": "rename-state",
+  "trial": 3,
+  "book": "closed"
  },
  {
   "id": "s089",
   "model": "atom",
   "task": "states",
-  "trial": 3
+  "trial": 3,
+  "book": "closed"
  },
  {
   "id": "s090",
   "model": "workflow",
   "task": "follow",
-  "trial": 3
+  "trial": 3,
+  "book": "closed"
  },
  {
   "id": "s091",
   "model": "tx",
   "task": "follow",
-  "trial": 3
+  "trial": 3,
+  "book": "closed"
  },
  {
   "id": "s092",
@@ -555,49 +564,57 @@
   "id": "s093",
   "model": "tx",
   "task": "states",
-  "trial": 3
+  "trial": 3,
+  "book": "closed"
  },
  {
   "id": "s094",
   "model": "service",
   "task": "states",
-  "trial": 3
+  "trial": 3,
+  "book": "closed"
  },
  {
   "id": "s095",
   "model": "sql",
   "task": "states",
-  "trial": 3
+  "trial": 3,
+  "book": "closed"
  },
  {
   "id": "s096",
   "model": "atom",
   "task": "follow",
-  "trial": 3
+  "trial": 3,
+  "book": "closed"
  },
  {
   "id": "s097",
   "model": "eventlog",
-  "task": "connect-2",
-  "trial": 3
+  "task": "rename-state",
+  "trial": 3,
+  "book": "closed"
  },
  {
   "id": "s098",
   "model": "cluster",
   "task": "follow",
-  "trial": 3
+  "trial": 3,
+  "book": "closed"
  },
  {
   "id": "s099",
   "model": "eventlog",
   "task": "follow",
-  "trial": 3
+  "trial": 3,
+  "book": "closed"
  },
  {
   "id": "s100",
   "model": "service",
-  "task": "connect-2",
-  "trial": 3
+  "task": "rename-state",
+  "trial": 3,
+  "book": "closed"
  },
  {
   "id": "s101",
@@ -627,7 +644,8 @@
   "id": "s105",
   "model": "eventlog",
   "task": "states",
-  "trial": 3
+  "trial": 3,
+  "book": "closed"
  },
  {
   "id": "s106",
@@ -639,37 +657,43 @@
   "id": "s107",
   "model": "today",
   "task": "states",
-  "trial": 3
+  "trial": 3,
+  "book": "closed"
  },
  {
   "id": "s108",
   "model": "today",
   "task": "follow",
-  "trial": 3
+  "trial": 3,
+  "book": "closed"
  },
  {
   "id": "s109",
   "model": "today",
-  "task": "connect-2",
-  "trial": 3
+  "task": "rename-state",
+  "trial": 3,
+  "book": "closed"
  },
  {
   "id": "s110",
   "model": "workflow",
-  "task": "connect-2",
-  "trial": 3
+  "task": "rename-state",
+  "trial": 3,
+  "book": "closed"
  },
  {
   "id": "s111",
   "model": "cluster",
-  "task": "connect-2",
-  "trial": 3
+  "task": "rename-state",
+  "trial": 3,
+  "book": "closed"
  },
  {
   "id": "s112",
   "model": "sql",
   "task": "follow",
-  "trial": 3
+  "trial": 3,
+  "book": "closed"
  },
  {
   "id": "s113",
@@ -681,19 +705,22 @@
   "id": "s114",
   "model": "cluster",
   "task": "states",
-  "trial": 3
+  "trial": 3,
+  "book": "closed"
  },
  {
   "id": "s115",
   "model": "sql",
-  "task": "connect-2",
-  "trial": 3
+  "task": "rename-state",
+  "trial": 3,
+  "book": "closed"
  },
  {
   "id": "s116",
   "model": "workflow",
   "task": "states",
-  "trial": 3
+  "trial": 3,
+  "book": "closed"
  },
  {
   "id": "s117",

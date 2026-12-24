@@ -1,0 +1,191 @@
+{
+ "id": "s050",
+ "model": "atom",
+ "task": "follow",
+ "trial": 2,
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "done": true,
+ "turns": 12,
+ "seconds": 964.838,
+ "tokens": {
+  "input": 24,
+  "output": 13098,
+  "cacheWrite": 94224,
+  "cacheRead": 903552
+ },
+ "checks": 2,
+ "ownRuns": [
+  "cat > <ws>/ANSWER.md <<'EOF'\nChanged `programs/brief.ts` and `wiring.ts`. Brief gets a `noted` input that stores a saved or archived note by id. `wiring.ts` connects Notes' `saved` and `archived` events to it. Brief's `changed` ignores archived notes. A narrow `find` now adds to Brief's notes instead of replacing them; a full find still replaces. `try.ts` now checks save, archive, and restart. `./check` passes, and the output looks right. I believe it is right, but I did not test the burst case or a crash mid-step. Notes has no undo or redo here, so nothing to cover there. README gaps: it lists `test/`, `REPORT.md` and `SKETCH.md`, which are not in this folder, and its run commands (`npx`, `lab/`) conflict with the rule to use only `./check`.\nEOF\nwc -w <ws>/ANSWER.md"
+ ],
+ "outside": [],
+ "answer": "Changed `programs/brief.ts` and `wiring.ts`. Brief gets a `noted` input that stores a saved or archived note by id. `wiring.ts` connects Notes' `saved` and `archived` events to it. Brief's `changed` ignores archived notes. A narrow `find` now adds to Brief's notes instead of replacing them; a full find still replaces. `try.ts` now checks save, archive, and restart. `./check` passes, and the output looks right. I believe it is right, but I did not test the burst case or a crash mid-step. Notes has no undo or redo here, so nothing to cover there. README gaps: it lists `test/`, `REPORT.md` and `SKETCH.md`, which are not in this folder, and its run commands (`npx`, `lab/`) conflict with the rule to use only `./check`.\n",
+ "steps": [
+  {
+   "tool": "Bash",
+   "input": {
+    "command": "cat <ws>/TASK.md",
+    "description": "Read the task file"
+   }
+  },
+  {
+   "result": "# Your task\n\nThis folder holds a few small connected programs, written in a programming model you have not seen before.\n`README.md` explains the model. The programs are in `programs/`: Notes keeps notes, and Brief hears about notes and\nabout changed files. `wiring.ts` connects them. `try.ts` runs them.\n\nA person who uses these programs asks for this change:\n\n**Brief follows the notes by itself.** Today Brief learns of notes only from a full `find`.\n\n- Soon after a note is saved, Brief counts it: a `changed` for a path that the note is about lists it in `matched`.\n- Soon after a note is archived, Brief no longer counts it.\n- If Notes has `undo` and `redo` here, the same is true when those bring a note back or take one away.\n- This happens by itself, through connections from Notes to Brief in `wiring.ts`, with no `find`. It still holds after a\n  restart, and when many notes are saved and archived quickly one after the other.\n- A full `find` works as today. Notes that people saved before this change may stay unknown to Brief until the next\n  full `find`.\n\nWhat must stay true:\n\n- Everything the programs do today still works, apart from what the change asks for.\n- People already have saved notes, made by the programs as they are now. The changed programs open that same saved data.\n- If Notes has `undo` and `redo` here, they cover the new change as well, as they cover the changes of today.\n\nHow to work:\n\n1. Work only inside this folder. Do not read files outside it, apart from this folder's `node_modules`.\n2. Read what you need, then write the **whole** change before you run anything.\n3. Then run `./check`. It checks the types and runs `try.ts`. You may change `try.ts` to try out what you made.\n   `./check` is the only command for running code here: do not run `tsc`, `node` or `npx` yourself.\n4. Fix what it shows and run it again, until you believe that the change is right. Then stop.\n5. Do not change the model itself (the kernel), the libraries in `lib/` or `libs/`, `world.ts` or `world-api.ts`.\n\nEnd with a short answer of at most 120 words: what you changed, whether you believe that it is right, and what in the\nREADME or in an error message was missing, unclear or misleading."
+  },
+  {
+   "tool": "Bash",
+   "input": {
+    "command": "cd <ws> && find . -path ./node_modules -prune -o -type f -print | head -100 && cat README.md && cat check",
+    "description": "List folder files and read README and check script"
+   }
+  },
+  {
+   "result": "./programs/notes.ts\n./programs/brief.ts\n./programs/watch.ts\n./try.ts\n./world.ts\n./README.md\n./kernel.ts\n./TASK.md\n./wiring.ts\n./package.json\n./lib/every.ts\n./lib/sequence.ts\n./lib/undo.ts\n./tsconfig.json\n./check\n./world-api.ts\n# Contender \"atom\": a durable state is an Atom, a program is a small graph of atoms\n\nThe Notes program in full ([`programs/notes.ts`](./programs/notes.ts)). Only `Program.say`, `Program.input` and\n`Program.make` are Kalfa's.\n\n```ts\nimport { Effect, Schema } from \"effect\";\nimport { Atom } from \"effect/reactivity\";\nimport * as Program from \"../kernel.ts\"; // the only Kalfa import\nimport * as Sequence from \"../lib/sequence.ts\";\n\nexport const Note = Schema.Struct({ id: Schema.Int, text: Schema.String, archived: Schema.Boolean });\nexport const Saved = Schema.TaggedStruct(\"saved\", { note: Note });\nexport const Found = Schema.TaggedStruct(\"found\", { text: Schema.String, notes: Schema.Array(Note) });\nexport const Archived = Schema.TaggedStruct(\"archived\", { note: Note });\nexport const Missing = Schema.TaggedStruct(\"missing\", { id: Schema.Int });\n\n// A durable state is an upstream atom with a key.\nexport const notes = Atom.make<ReadonlyArray<typeof Note.Type>>([]).pipe(\n  Atom.serializable({ key: \"notes\", schema: Schema.Array(Note) }),\n);\n// A view is a derived atom with a read function. It has no `write`.\nexport const active = Atom.make((get) => get(notes).filter((note) => !note.archived));\n\nexport const ids = Sequence.make(\"notes/ids\"); // a library's state, named by the caller\n\nexport const save = Effect.fnUntraced(function* ({ text }: { readonly text: string }) {\n  const note = { id: yield* ids.next, text, archived: false };\n  yield* Atom.update(notes, (all) => [...all, note]);\n  yield* Program.say(Saved.make({ note }));\n});\n\nexport const find = Effect.fnUntraced(function* ({ text }: { readonly text: string }) {\n  const held = (yield* Atom.get(active)).filter((note) => note.text.includes(text));\n  yield* Program.say(Found.make({ text, notes: held }));\n});\n\nexport const archive = Effect.fnUntraced(function* ({ id }: { readonly id: number }) {\n  const note = (yield* Atom.get(active)).find((each) => each.id === id);\n  if (note === undefined) return yield* Program.say(Missing.make({ id }));\n  const archived = { ...note, archived: true };\n  yield* Atom.update(notes, (all) => all.map((each) => (each.id === id ? archived : each)));\n  yield* Program.say(Archived.make({ note: archived }));\n});\n\nexport const Notes = Program.make(\"notes\", {\n  events: Schema.Union([Saved, Found, Archived, Missing]),\n  inputs: {\n    save: Program.input(Schema.Struct({ text: Schema.String }), save),\n    find: Program.input(Schema.Struct({ text: Schema.String }), find),\n    archive: Program.input(Schema.Struct({ id: Schema.Int }), archive),\n  },\n});\n```\n\nRunning it:\n\n```ts\nconst process = yield* Process.open(Notes, \"notes-1\");       // needs KeyValueStore and a Scope\nyield* process.send(\"save\", { text: \"tea\" }, { id: \"m1\" });  // one step: all or nothing, one storage write\nprocess.get(active);                                          // the committed view, now\nprocess.changes(active);                                      // the same view as a Stream, for a page\nyield* Process.connect(notes, \"found\", brief, \"heard\");      // a connection\n```\n\n## The thesis, and how far it went\n\nUpstream `effect/reactivity` gives, with no code of ours: a state named by a string key with a codec\n(`Atom.serializable`), one state per key made on demand (`Atom.family`), read-only derived values (`Atom.make(get => ...)`),\na holder of values per process (`AtomRegistry`), a way to read every keyed value out and put it back (`Hydration`), and\nsubscriptions as streams (`AtomRegistry.toStream`).\n\nIt does not give an all-or-nothing write, durability as one unit, or events. `Atom.batch` is not a transaction and\n`Atom.kvs` saves each atom on its own. So Kalfa owns one mechanism, 222 lines in [`kernel.ts`](./kernel.ts):\n\n- **A step is a draft registry.** A step's effect runs with a fresh `AtomRegistry` that is preloaded with the saved\n  values. It needs only `AtomRegistry`, so it is an ordinary Effect with typed errors and requirements.\n- **A commit is one record.** On success the kernel reads the changed keyed atoms out of the draft, adds the events,\n  and writes `{ seq, id, changes, events }` under one store key. Then it puts the changes into the live registry inside\n  one `Atom.batch`, so a page sees a whole step or nothing.\n- **A process is the fold of its records** plus a live registry for reading. Steps of one process run one at a time.\n- **`say` is an atom write** to an outbox atom in the draft. Events are dropped with the draft or saved with the state.\n- **A connection is a fiber** that reads the sender's records and runs one step of the receiver per event. Its cursor is\n  a keyed atom of the receiver, written in that same step.\n\n## What is here\n\n| Path | What |\n| --- | --- |\n| [`kernel.ts`](./kernel.ts) | what Kalfa would own |\n| [`lib/sequence.ts`](./lib/sequence.ts), [`lib/undo.ts`](./lib/undo.ts), [`lib/every.ts`](./lib/every.ts) | ordinary libraries. Sequence and Undo import nothing from Kalfa |\n| [`programs/`](./programs) | Notes, Watch, Brief |\n| [`test/`](./test) | 34 tests, a type check file (`t10-types.ts`), a cost run (`cost.bench.ts`) |\n| [`REPORT.md`](./REPORT.md) | the verdicts, the counts, the case against |\n| [`SKETCH.md`](./SKETCH.md) | what was planned before the code ran |\n\nRun from `lab/`: `npx vitest run contenders/atom`, `npx tsc --noEmit -p contenders/atom`,\n`node contenders/atom/test/cost.bench.ts`.\n#!/bin/bash\n# Checks the types of everything here, then runs try.ts.\ncd \"$(dirname \"$0\")\"\nn=$(ls -d <bench>/snap/s050/* 2>/dev/null | wc -l); s=<bench>/snap/s050/$((n+1)); mkdir -p \"$s\"\ntar cf - --exclude=node_modules . | tar xf - -C \"$s\"\n{\necho \"== types\"; node_modules/.bin/tsc --noEmit -p . > \"$s/tsc.txt\" && echo \"types ok\"; head -c 7000 \"$s/tsc.txt\"\necho \"== try.ts\"; timeout 60 node --no-wa"
+  },
+  {
+   "tool": "Bash",
+   "input": {
+    "command": "cd <ws> && cat kernel.ts && cat programs/brief.ts programs/watch.ts wiring.ts try.ts",
+    "description": "Read kernel, programs, wiring and try files"
+   }
+  },
+  {
+   "tool": "Bash",
+   "input": {
+    "command": "cd <ws> && cat programs/notes.ts lib/undo.ts lib/sequence.ts lib/every.ts world.ts world-api.ts package.json tsconfig.json",
+    "description": "Read notes, libs, world and config files"
+   }
+  },
+  {
+   "result": "import { Effect, Schema } from \"effect\";\nimport { Atom } from \"effect/reactivity\";\nimport * as Program from \"../kernel.ts\"; // the only Kalfa import\nimport * as Sequence from \"../lib/sequence.ts\";\n\nexport const Note = Schema.Struct({ id: Schema.Int, text: Schema.String, archived: Schema.Boolean });\nexport const Saved = Schema.TaggedStruct(\"saved\", { note: Note });\nexport const Found = Schema.TaggedStruct(\"found\", { text: Schema.String, notes: Schema.Array(Note) });\nexport const Archived = Schema.TaggedStruct(\"archived\", { note: Note });\nexport const Missing = Schema.TaggedStruct(\"missing\", { id: Schema.Int });\n\n// A durable state is an upstream atom with a key. Nothing of Kalfa here.\nexport const notes = Atom.make<ReadonlyArray<typeof Note.Type>>([]).pipe(\n  Atom.serializable({ key: \"notes\", schema: Schema.Array(Note) }),\n);\n// A view is a derived atom with a read function. It has no `write`, so `Atom.set(active, ...)` does not compile.\n// (Not `Atom.map(notes, ...)`: over a writable atom that gives a writable one, see test/probe-map.test.ts.)\nexport const active = Atom.make((get) => get(notes).filter((note) => !note.archived));\n\nexport const ids = Sequence.make(\"notes/ids\"); // a library's state, named by the caller\n\nexport const save = Effect.fnUntraced(function* ({ text }: { readonly text: string }) {\n  const note = { id: yield* ids.next, text, archived: false };\n  yield* Atom.update(notes, (all) => [...all, note]);\n  yield* Program.say(Saved.make({ note }));\n});\n\nexport const find = Effect.fnUntraced(function* ({ text }: { readonly text: string }) {\n  const held = (yield* Atom.get(active)).filter((note) => note.text.includes(text));\n  yield* Program.say(Found.make({ text, notes: held }));\n});\n\nexport const archive = Effect.fnUntraced(function* ({ id }: { readonly id: number }) {\n  const note = (yield* Atom.get(active)).find((each) => each.id === id);\n  if (note === undefined) return yield* Program.say(Missing.make({ id }));\n  const archived = { ...note, archived: true };\n  yield* Atom.update(notes, (all) => all.map((each) => (each.id === id ? archived : each)));\n  yield* Program.say(Archived.make({ note: archived }));\n});\n\nexport const Notes = Program.make(\"notes\", {\n  events: Schema.Union([Saved, Found, Archived, Missing]),\n  inputs: {\n    save: Program.input(Schema.Struct({ text: Schema.String }), save),\n    find: Program.input(Schema.Struct({ text: Schema.String }), find),\n    archive: Program.input(Schema.Struct({ id: Schema.Int }), archive),\n  },\n});\n// Undo: takes back everything the last tracked step changed, in every keyed atom the step touched, whoever owns it.\n// It imports nothing from Kalfa. It reads the step's registry with upstream calls only:\n//   - `registry.preloadedSerializable`: the saved values of atoms the step has not read yet,\n//   - `Hydration.dehydrate(registry)`: the values of the atoms the step did read or write,\n//   - `registry.set` / `registry.setSerializable`: put a value back.\n// Its own stack is one more keyed atom, so undo and redo survive a restart and each is one atomic step.\nimport { Effect, Schema } from \"effect\";\nimport { Atom, AtomRegistry, Hydration } from \"effect/reactivity\";\n\nconst Change = Schema.Struct({ key: Schema.String, before: Schema.Json, after: Schema.Json });\nconst Stack = Schema.Struct({ past: Schema.Array(Schema.Array(Change)), future: Schema.Array(Schema.Array(Change)) });\n\nexport const Undone = Schema.TaggedStruct(\"undone\", { keys: Schema.Array(Schema.String) });\nexport const Redone = Schema.TaggedStruct(\"redone\", { keys: Schema.Array(Schema.String) });\nexport const NothingToUndo = Schema.TaggedStruct(\"nothing-to-undo\", {});\n\ntype Keyed = Atom.Atom<any> & Atom.Serializable<any>;\ntype Registry = AtomRegistry.AtomRegistry;\n\nconst snapshot = (registry: Registry): Map<string, unknown> => {\n  const all = new Map<string, unknown>(registry.preloadedSerializable);\n  for (const each of Hydration.toValues(Hydration.dehydrate(registry))) all.set(each.key, each.value);\n  return all;\n};\n\n// The encoded value an atom has when nothing was ever saved for it.\nconst untouched = (atom: Keyed): unknown => {\n  const fresh = AtomRegistry.make();\n  try {\n    return atom[Atom.SerializableTypeId].encode(fresh.get(atom));\n  } finally {\n    fresh.dispose();\n  }\n};\n\nconst put = (registry: Registry, key: string, value: unknown): void => {\n  const node = registry.getNodes().get(key);\n  if (node !== undefined && Atom.isSerializable(node.atom) && Atom.isWritable(node.atom)) {\n    registry.set(node.atom, node.atom[Atom.SerializableTypeId].decode(value as Schema.Json));\n  } else {\n    registry.setSerializable(key, value);\n  }\n};\n\nexport const make = (\n  name: string,\n  options?: { readonly except?: ReadonlyArray<Atom.Atom<any> & Atom.Serializable<any>> | undefined },\n) => {\n  const stack = Atom.make<typeof Stack.Type>({ past: [], future: [] }).pipe(\n    Atom.serializable({ key: name, schema: Stack }),\n  );\n  const skip = new Set<string>([name, ...(options?.except ?? []).map((atom) => atom[Atom.SerializableTypeId].key)]);\n  /** Wrap a step's effect. What it changed becomes one entry that `undo` can take back. */\n  const track = <E, R>(effect: Effect.Effect<void, E, R>): Effect.Effect<void, E, R | Registry> =>\n    Effect.gen(function* () {\n      const registry = yield* AtomRegistry.AtomRegistry;\n      const before = snapshot(registry);\n      yield* effect;\n      const changes: Array<typeof Change.Type> = [];\n      for (const [key, after] of snapshot(registry)) {\n        if (skip.has(key) || key.startsWith(\"~\")) continue;\n        const was = before.has(key) ? before.get(key) : untouched(registry.getNodes().get(key)!.atom as Keyed);\n        if (JSON.stringify(was) !== JSON.stringify(after)) {\n          changes.push({ key, before: was as Schema.Json, after: after as Schema.Json });\n        }\n      }\n      if (changes.length > 0) yield* Atom.update(stack, (held) => ({ past: [...held.past, changes], future: [] }));\n    });\n\n  const move = (direction: \"undo\" | \"redo\", "
+  },
+  {
+   "result": "// The code Kalfa would own in the atom model. Everything else is upstream `effect/reactivity`.\n//\n// A durable state is an upstream atom with a key (`Atom.serializable`). A step runs against a draft registry. On\n// success the kernel writes ONE record (the changed values and the events said) under ONE store key, then puts the\n// changes into the live registry in one `Atom.batch`. A failure or an interrupt drops the draft.\nimport { Data, Effect, Schema, Semaphore, Stream } from \"effect\";\nimport type { Scope } from \"effect\";\nimport { KeyValueStore } from \"effect/persistence\";\nimport { Atom, AtomRegistry, Hydration } from \"effect/reactivity\";\n\ntype Registry = AtomRegistry.AtomRegistry;\nconst Registry = AtomRegistry.AtomRegistry;\n\n// ---- program -------------------------------------------------------------------------------------------------------\n\nexport interface Input<S extends Schema.Top, E, R> {\n  readonly schema: S;\n  readonly handler: (input: S[\"Type\"]) => Effect.Effect<void, E, R>;\n}\n\nexport const input = <S extends Schema.Top, E, R>(\n  schema: S,\n  handler: (input: S[\"Type\"]) => Effect.Effect<void, E, R>,\n): Input<S, E, R> => ({ schema, handler });\n\nexport interface Program<Events extends Schema.Top, Inputs extends Record<string, Input<any, any, any>>> {\n  readonly name: string;\n  readonly events: Events;\n  readonly inputs: Inputs;\n}\n\nexport const make = <Events extends Schema.Top, Inputs extends Record<string, Input<any, any, any>>>(\n  name: string,\n  options: { readonly events: Events; readonly inputs: Inputs },\n): Program<Events, Inputs> => ({ name, ...options });\n\n// The events a step said so far. An atom like any other: it lives in the step's draft registry and is dropped with it.\nconst outbox = Atom.make<ReadonlyArray<unknown>>([]);\n\nexport const say = (event: { readonly _tag: string }): Effect.Effect<void, never, Registry> =>\n  Atom.update(outbox, (all) => [...all, event]);\n\n// ---- process -------------------------------------------------------------------------------------------------------\n\n/** A saved value that the atom's schema of today cannot read. Upstream would use the atom's default, silently. */\nexport class StateUnreadable extends Data.TaggedError(\"StateUnreadable\")<{ readonly key: string }> {}\n\ninterface StepRecord {\n  readonly seq: number;\n  readonly id: string | null;\n  readonly changes: ReadonlyArray<readonly [key: string, value: unknown]>;\n  readonly events: ReadonlyArray<unknown>;\n}\n\nexport interface Said<Event> {\n  readonly seq: number;\n  readonly index: number;\n  readonly event: Event;\n}\n\nexport interface StepResult<Event> {\n  readonly seq: number;\n  readonly events: ReadonlyArray<Event>;\n  /** True when this id was already applied: nothing ran, the first answer is given again. */\n  readonly duplicate: boolean;\n}\n\ntype HandlerError<I> = I extends Input<any, infer E, any> ? E : never;\ntype HandlerNeeds<I> = I extends Input<any, any, infer R> ? Exclude<R, Registry> : never;\nexport type StepError = KeyValueStore.KeyValueStoreError | StateUnreadable | Schema.SchemaError;\n\nexport interface Process<Events extends Schema.Top, Inputs extends Record<string, Input<any, any, any>>> {\n  readonly id: string;\n  readonly program: Program<Events, Inputs>;\n  /** One all-or-nothing step from any Effect that reads and writes atoms. */\n  readonly step: <E, R>(\n    effect: Effect.Effect<void, E, R>,\n    options?: { readonly id?: string | undefined },\n  ) => Effect.Effect<StepResult<Events[\"Type\"]>, E | StepError, Exclude<R, Registry>>;\n  /** One step from a declared input. */\n  readonly send: <Tag extends keyof Inputs & string>(\n    tag: Tag,\n    payload: Inputs[Tag][\"schema\"][\"Encoded\"],\n    options?: { readonly id?: string | undefined },\n  ) => Effect.Effect<StepResult<Events[\"Type\"]>, HandlerError<Inputs[Tag]> | StepError, HandlerNeeds<Inputs[Tag]>>;\n  /** Read side: the committed value of a state or a view. */\n  readonly get: <A>(atom: Atom.Atom<A>) => A;\n  /** Read side: a state or a view as a stream, for a page. One value per committed step that changed it. */\n  readonly changes: <A>(atom: Atom.Atom<A>) => Stream.Stream<A>;\n  /** The events of the steps after `afterSeq`, then the live ones. */\n  readonly events: (afterSeq?: number) => Stream.Stream<Said<Events[\"Type\"]>>;\n  /** How many storage records this process has. */\n  readonly seq: () => number;\n}\n\nconst same = (left: unknown, right: unknown): boolean =>\n  left === right || JSON.stringify(left) === JSON.stringify(right);\n\nexport const open = Effect.fnUntraced(function* <\n  Events extends Schema.Top,\n  Inputs extends Record<string, Input<any, any, any>>,\n>(\n  program: Program<Events, Inputs>,\n  id: string,\n): Effect.fn.Return<Process<Events, Inputs>, KeyValueStore.KeyValueStoreError, KeyValueStore.KeyValueStore | Scope.Scope> {\n  const store = yield* KeyValueStore.KeyValueStore;\n  const eventCodec = Schema.toCodecJson(program.events) as unknown as Schema.Codec<unknown, unknown>;\n  const encodeEvent = Schema.encodeUnknownEffect(eventCodec);\n  const decodeEvent = Schema.decodeUnknownSync(eventCodec);\n  const recordKey = (seq: number) => `${program.name}/${id}/step/${seq}`;\n\n  // What memory holds: the fold of the records. All of it is rebuilt from the store on open.\n  const values = new Map<string, unknown>();\n  const seen = new Map<string, number>();\n  const records: Array<StepRecord> = [];\n  const apply = (record: StepRecord) => {\n    for (const [key, value] of record.changes) values.set(key, value);\n    if (record.id !== null) seen.set(record.id, record.seq);\n    records.push(record);\n  };\n  while (true) {\n    const raw = yield* store.get(recordKey(records.length + 1));\n    if (raw === undefined) break;\n    apply(JSON.parse(raw) as StepRecord);\n  }\n\n  // The live registry: the committed values, for reading, views and subscriptions. Never handed out for writing.\n  const live = AtomRegistry.make();\n  yield* Effect.addFinalizer(() => Effect.sync(() => live.dispose()));\n  hold(live);\n  for (const [key, value] of valu"
+  },
+  {
+   "tool": "Bash",
+   "input": {
+    "command": "cd <ws> && grep -o '\"version\": \"[^\"]*\"' node_modules/effect/package.json; grep -n \"export declare function optionalKey\\|export declare const optionalKey\\|export function optional\\b\\|export declare function optional<\" node_modules/effect/dist/Schema.d.ts | head; ls test 2>/dev/null; ls node_modules/.bin | head -30",
+    "description": "Check effect version and optional schema API"
+   }
+  },
+  {
+   "result": "\"version\": \"4.2.2\"\n1968:export declare const optionalKey: optionalKeyLambda;\nnanoid\nrolldown\ntsc\nvite\nvitest\nwhy-is-node-running"
+  },
+  {
+   "say": "Brief's notes list is only filled by `find`, so the change needs Notes' `saved` and `archived` events wired into Brief. I'm also making `heard` merge partial finds, so a narrow `find` doesn't wipe notes Brief learned from saves."
+  },
+  {
+   "tool": "Edit",
+   "input": {
+    "replace_all": false,
+    "file_path": "<ws>/programs/brief.ts",
+    "old_string": "const heard = Effect.fnUntraced(function* (input: { readonly notes: ReadonlyArray<typeof Note.Type> }) {\n  yield* Atom.set(notes, input.notes);\n});\n\nconst changed = Effect.fnUntraced(function* ({ path, change }: { readonly path: string; readonly change: string }) {\n  const about = (yield* Atom.get(notes)).filter((note) => note.text.includes(path));",
+    "new_string": "// A full find (empty text, or an old message without text) replaces what Brief knows, as it always did. A narrower\n// find only adds the notes it found, so it does not drop notes that Brief learned from saves.\nconst heard = Effect.fnUntraced(function* (input: {\n  readonly text?: string | undefined;\n  readonly notes: ReadonlyArray<typeof Note.Type>;\n}) {\n  if (input.text === undefined || input.text === \"\") {\n    yield* Atom.set(notes, input.notes);\n    return;\n  }\n  for (const note of input.notes) yield* noted({ note });\n});\n\n// A note was saved or archived: put its newest state in, by id. Archived notes stay here, marked, and are not counted.\nconst noted = Effect.fnUntraced(function* ({ note }: { readonly note: typeof Note.Type }) {\n  const all = yield* Atom.get(notes);\n  yield* Atom.set(\n    notes,\n    all.some((each) => each.id === note.id)\n      ? all.map((each) => (each.id === note.id ? note : each))\n      : [...all, note],\n  );\n});\n\nconst changed = Effect.fnUntraced(function* ({ path, change }: { readonly path: string; readonly change: string }) {\n  const about = (yield* Atom.get(notes)).filter((note) => !note.archived && note.text.includes(path));"
+   }
+  },
+  {
+   "result": "The file <ws>/programs/brief.ts has been updated successfully.\n\nYou may not have seen this part of the file. Its first lines and the lines around your edit:\n1\timport { Effect, Schema } from \"effect\";\n2\timport { Atom } from \"effect/reactivity\";\n3\timport * as Program from \"../kernel.ts\";\n...\n17\texport const toldFor = (paths: ReadonlyArray<string>) =>\n18\t  Atom.make((get) => Object.fromEntries(paths.map((path) => [path, get(told(path))])));\n19\t\n[your edit]\n31\t});\n32\t\n[your edit]\n44\tconst changed = Effect.fnUntraced(function* ({ path, change }: { readonly path: string; readonly change: string }) {\n[your edit]\n46\t  const telling = JSON.stringify([change, about.map((note) => note.id)]);\n47\t  if ((yield* Atom.get(told(path))) === telling) return yield* Program.say(Repeated.make({ path, change }));\n48\t  yield* Atom.set(told(path), telling);"
+  },
+  {
+   "tool": "Edit",
+   "input": {
+    "replace_all": false,
+    "file_path": "<ws>/programs/brief.ts",
+    "old_string": "    heard: Program.input(Schema.Struct({ notes: Schema.Array(Note) }), heard),",
+    "new_string": "    heard: Program.input(Schema.Struct({ text: Schema.optionalKey(Schema.String), notes: Schema.Array(Note) }), heard),\n    noted: Program.input(Schema.Struct({ note: Note }), noted),"
+   }
+  },
+  {
+   "result": "The file <ws>/programs/brief.ts has been updated successfully.\n\nYou may not have seen this part of the file. Its first lines and the lines around your edit:\n1\timport { Effect, Schema } from \"effect\";\n2\timport { Atom } from \"effect/reactivity\";\n3\timport * as Program from \"../kernel.ts\";\n...\n52\texport const Brief = Program.make(\"brief\", {\n53\t  events: Schema.Union([Matched, Unmatched, Repeated]),\n54\t  inputs: {\n[your edit]\n57\t    changed: Program.input(Schema.Struct({ path: Schema.String, change: Schema.String }), changed),\n58\t  },\n59\t});"
+  },
+  {
+   "tool": "Edit",
+   "input": {
+    "replace_all": false,
+    "file_path": "<ws>/wiring.ts",
+    "old_string": "    yield* Process.connect(notes, \"found\", brief, \"heard\");",
+    "new_string": "    yield* Process.connect(notes, \"found\", brief, \"heard\");\n    yield* Process.connect(notes, \"saved\", brief, \"noted\");\n    yield* Process.connect(notes, \"archived\", brief, \"noted\");"
+   }
+  },
+  {
+   "result": "The file <ws>/wiring.ts has been updated successfully.\n\nYou may not have seen this part of the file. Its first lines and the lines around your edit:\n1\t// The connections between the running processes. `notes` and `brief` are open processes.\n2\timport { Effect } from \"effect\";\n3\timport * as Process from \"./kernel.ts\";\n...\n9\texport const wire = (notes: Open<typeof Notes>, brief: Open<typeof Brief>) =>\n10\t  Effect.gen(function* () {\n11\t    yield* Process.connect(notes, \"found\", brief, \"heard\");\n[your edit]\n14\t  });"
+  },
+  {
+   "say": "Now I'll extend `try.ts` so it exercises the new path: save, then changed, then archive, then changed, then restart."
+  },
+  {
+   "tool": "Edit",
+   "input": {
+    "replace_all": false,
+    "file_path": "<ws>/try.ts",
+    "old_string": "await world.close();\n\n// The same folder again is a restart: what was saved is still there.\nconst again = await open(folder);\nshow(\"find   ->\", await again.send(\"notes\", \"find\", { text: \"a.ts\" }));\nawait again.close();",
+    "new_string": "await world.settle();\nshow(\"changed->\", await world.send(\"brief\", \"changed\", { path: \"a.ts\", change: \"modified\" }));\nshow(\"archive->\", await world.send(\"notes\", \"archive\", { id: 1 }));\nawait world.settle();\nshow(\"changed->\", await world.send(\"brief\", \"changed\", { path: \"a.ts\", change: \"deleted\" }));\nawait world.close();\n\n// The same folder again is a restart: what was saved is still there.\nconst again = await open(folder);\nshow(\"find   ->\", await again.send(\"notes\", \"find\", { text: \"a.ts\" }));\nawait again.settle();\nshow(\"changed->\", await again.send(\"brief\", \"changed\", { path: \"a.ts\", change: \"modified\" }));\nawait again.close();"
+   }
+  },
+  {
+   "result": "The file <ws>/try.ts has been updated successfully.\n\nYou may not have seen this part of the file. Its first lines and the lines around your edit:\n1\t// A small script that runs the programs. `./check` runs it after the types. Change it as you like.\n2\timport { mkdtempSync } from \"node:fs\";\n3\timport { tmpdir } from \"node:os\";\n...\n13\tawait world.settle();\n14\tshow(\"changed->\", await world.send(\"brief\", \"changed\", { path: \"a.ts\", change: \"modified\" }));\n15\tshow(\"brief has said\", world.said(\"brief\"));\n[your edit]\n21\tawait world.close();\n22\t\n23\t// The same folder again is a restart: what was saved is still there.\n24\tconst again = await open(folder);\n25\tshow(\"find   ->\", await again.send(\"notes\", \"find\", { text: \"a.ts\" }));\n[your edit]\n28\tawait again.close();\n29\tprocess.exit(0);"
+  },
+  {
+   "tool": "Bash",
+   "input": {
+    "command": "cd <ws> && ./check",
+    "description": "Run type check and try.ts script"
+   }
+  },
+  {
+   "result": "== types\ntypes ok\n== try.ts\nsave   -> [{\"event\":\"saved\",\"data\":{\"note\":{\"id\":1,\"text\":\"read a.ts again\",\"archived\":false}}}]\nfind   -> [{\"event\":\"found\",\"data\":{\"text\":\"\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"archived\":false}]}}]\nchanged-> [{\"event\":\"matched\",\"data\":{\"path\":\"a.ts\",\"change\":\"modified\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"archived\":false}]}}]\nbrief has said [{\"event\":\"matched\",\"data\":{\"path\":\"a.ts\",\"change\":\"modified\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"archived\":false}]}}]\nchanged-> [{\"event\":\"repeated\",\"data\":{\"path\":\"a.ts\",\"change\":\"modified\"}}]\narchive-> [{\"event\":\"archived\",\"data\":{\"note\":{\"id\":1,\"text\":\"read a.ts again\",\"archived\":true}}}]\nchanged-> [{\"event\":\"unmatched\",\"data\":{\"path\":\"a.ts\",\"change\":\"deleted\"}}]\nfind   -> [{\"event\":\"found\",\"data\":{\"text\":\"a.ts\",\"notes\":[]}}]\nchanged-> [{\"event\":\"unmatched\",\"data\":{\"path\":\"a.ts\",\"change\":\"modified\"}}]\nexit code 0"
+  },
+  {
+   "say": "Types pass and the run behaves as intended. I'll tighten the script to check the case without a full `find`, a narrow `find` not dropping learned notes, and a save after restart."
+  },
+  {
+   "tool": "Bash",
+   "input": {
+    "command": "cd <ws> && python3 - <<'EOF'\nimport re\np='<ws>/try.ts'\ns=open(p).read()\ns=s.replace('show(\"find   ->\", await world.send(\"notes\", \"find\", { text: \"\" }));\\n','show(\"save b ->\", await world.send(\"notes\", \"save\", { text: \"b.ts notes\" }));\\nshow(\"find b ->\", await world.send(\"notes\", \"find\", { text: \"b.ts\" }));\\n',1)\ns=s.replace('show(\"find   ->\", await again.send(\"notes\", \"find\", { text: \"a.ts\" }));\\nawait again.settle();\\n','show(\"save   ->\", await again.send(\"notes\", \"save\", { text: \"a.ts after restart\" }));\\nawait again.settle();\\n',1)\nopen(p,'w').write(s)\nEOF\n./check",
+    "description": "Adjust try script scenarios and rerun checks"
+   }
+  },
+  {
+   "result": "== types\ntypes ok\n== try.ts\nsave   -> [{\"event\":\"saved\",\"data\":{\"note\":{\"id\":1,\"text\":\"read a.ts again\",\"archived\":false}}}]\nsave b -> [{\"event\":\"saved\",\"data\":{\"note\":{\"id\":2,\"text\":\"b.ts notes\",\"archived\":false}}}]\nfind b -> [{\"event\":\"found\",\"data\":{\"text\":\"b.ts\",\"notes\":[{\"id\":2,\"text\":\"b.ts notes\",\"archived\":false}]}}]\nchanged-> [{\"event\":\"matched\",\"data\":{\"path\":\"a.ts\",\"change\":\"modified\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"archived\":false}]}}]\nbrief has said [{\"event\":\"matched\",\"data\":{\"path\":\"a.ts\",\"change\":\"modified\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"archived\":false}]}}]\nchanged-> [{\"event\":\"repeated\",\"data\":{\"path\":\"a.ts\",\"change\":\"modified\"}}]\narchive-> [{\"event\":\"archived\",\"data\":{\"note\":{\"id\":1,\"text\":\"read a.ts again\",\"archived\":true}}}]\nchanged-> [{\"event\":\"unmatched\",\"data\":{\"path\":\"a.ts\",\"change\":\"deleted\"}}]\nsave   -> [{\"event\":\"saved\",\"data\":{\"note\":{\"id\":3,\"text\":\"a.ts after restart\",\"archived\":false}}}]\nchanged-> [{\"event\":\"matched\",\"data\":{\"path\":\"a.ts\",\"change\":\"modified\",\"notes\":[{\"id\":3,\"text\":\"a.ts after restart\",\"archived\":false}]}}]\nexit code 0"
+  },
+  {
+   "tool": "Bash",
+   "input": {
+    "command": "cat > <ws>/ANSWER.md <<'EOF'\nChanged `programs/brief.ts` and `wiring.ts`. Brief gets a `noted` input that stores a saved or archived note by id. `wiring.ts` connects Notes' `saved` and `archived` events to it. Brief's `changed` ignores archived notes. A narrow `find` now adds to Brief's notes instead of replacing them; a full find still replaces. `try.ts` now checks save, archive, and restart. `./check` passes, and the output looks right. I believe it is right, but I did not test the burst case or a crash mid-step. Notes has no undo or redo here, so nothing to cover there. README gaps: it lists `test/`, `REPORT.md` and `SKETCH.md`, which are not in this folder, and its run commands (`npx`, `lab/`) conflict with the rule to use only `./check`.\nEOF\nwc -w <ws>/ANSWER.md",
+    "description": "Write the short answer file and count its words"
+   }
+  },
+  {
+   "result": "120 <ws>/ANSWER.md"
+  },
+  {
+   "tool": "mcp__claude-code-remote__send_message",
+   "input": {
+    "session_id": "@parent",
+    "message": "done"
+   }
+  },
+  {
+   "result": "{\"status\":\"delivered\"}"
+  },
+  {
+   "tool": "mcp__1a59c906-04da-521d-bda7-7f71b9f9e01c__batch",
+   "input": {
+    "batch": []
+   }
+  },
+  {
+   "result": "{\"verdict\":\"deny\",\"reason\":\"intent-shape\",\"detail\":\"container:required — a batch names the doc its members run in: container {\\\"kind\\\":\\\"project\\\",\\\"id\\\":\\\"<doc uuid>\\\"} beside batch — or container {\\\"kind\\\":\\\"project\\\",\\\"create\\\":{\\\"name\\\":\\\"<title>\\\"}} to create that doc in the same call\",\"index\":0,\"data\":{\"code\":\"intent-shape\",\"problem\":\"required\",\"at\":[\"container\"],\"member\":0},\"hint\":\"the request failed the door's parse-stage screen before any engine saw it: `detail` names the path and fault (`$lid`, a batch's own walls, the op-id / source spellings). With HTTP 413 and no `detail` it is the SIZE ceiling — one call carries at most 1 MiB: send fewer batch members or smaller values per call (a text file grows across several splice calls; a large paste or import rides the blob road — upload, then cite the blob as the create's source).\"}\nsupport: req_011CiMQJkPhrnpUXeTEub8cf"
+  },
+  {
+   "tool": "SubagentHandback",
+   "input": {
+    "message": "done"
+   }
+  },
+  {
+   "result": "{\"success\":true,\"message\":\"Report delivered to your caller.\"}"
+  }
+ ]
+}

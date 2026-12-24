@@ -5,10 +5,14 @@
 here=$(cd "$(dirname "$0")" && pwd); mkdir -p "$here/results/graded"; export here; : > "$BENCH/same"
 node -e 'const only=process.argv.slice(2);for(const p of JSON.parse(require("fs").readFileSync(process.argv[1])))if(!only.length||only.includes(p.id))console.log(p.model,p.task,p.id)' "$here/results/plan.json" "$@" |
 while read -r m t i; do
-  [ -d "$BENCH/snap/$i/1" ] || continue
   grep -q '"done": true' "$here/results/raw/$i.json" 2>/dev/null || { echo "$i has not handed back" >&2; continue; }
   g=$here/results/graded/$i.last.json
   if [ -e "$g" ] && [ -n "$(find "$BENCH/ws/$i/programs" "$BENCH/ws/$i/wiring.ts" -newer "$g")" ]; then rm "$g"; fi
+  # A closed trial has no ./check. What it handed back is its first and only attempt.
+  if grep -q '"book": "closed"' "$here/results/raw/$i.json" && [ ! -d "$BENCH/snap/$i/1" ]; then
+    mkdir -p "$BENCH/snap/$i/1"; cp -r "$BENCH/ws/$i/programs" "$BENCH/ws/$i/wiring.ts" "$BENCH/snap/$i/1/"
+  fi
+  [ -d "$BENCH/snap/$i/1" ] || continue
   # The first attempt is the first copy that differs from the unchanged program.
   f=; for n in $(ls "$BENCH/snap/$i" | sort -n); do
     s=$BENCH/snap/$i/$n
