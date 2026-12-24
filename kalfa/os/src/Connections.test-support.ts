@@ -37,7 +37,7 @@ import { decide, Input } from "./programs/Flow.ts";
 import { facts, mailOf } from "./RoomFlow.test-support.ts";
 import { roomHost, shared } from "./RoomFlow.ts";
 import { oldest } from "./RoomTurn.ts";
-import type { JobQuery } from "./RoutingLedger.ts";
+import type { JobQuery, JobReply, JobRow } from "./RoutingLedger.ts";
 import { promptStarts, startRow } from "./ScriptStarts.ts";
 import { byFile, id, read, reasked } from "./Send.test-support.ts";
 import { commands, digest, keyOf, placeMail } from "./Send.ts";
@@ -392,14 +392,15 @@ export const world = Effect.fnUntraced(function* (
   });
   /** A person's prompt stays open while the host restarts. */
   const prompts = new Map<string, Effect.Success<ReturnType<typeof newPrompt>>>();
-  const promptAs = Effect.fnUntraced(function* (who: Who) {
-    const at = who + here.path;
-    const prompt = prompts.get(at) ?? (yield* newPrompt(who));
+  const promptOf = Effect.fnUntraced(function* (chain: Chain) {
+    const at = JSON.stringify(readersOf(chain)) + here.path;
+    const prompt = prompts.get(at) ?? (yield* newPrompt(chain));
     prompts.set(at, prompt);
     return prompt;
   });
-  const newPrompt = Effect.fnUntraced(function* (who: Who) {
-    const { p, sendDoor } = yield* connect(rooms, people[who]);
+  const promptAs = (who: Who) => promptOf(people[who]);
+  const newPrompt = Effect.fnUntraced(function* (chain: Chain) {
+    const { p, sendDoor } = yield* connect(rooms, chain);
     const prompt = yield* p
       .fabsh(options)
       .prompt(here.path)
@@ -427,6 +428,9 @@ export const world = Effect.fnUntraced(function* (
     const prompt = yield* promptAs(who);
     return yield* prompt.line(line, key);
   });
+  /** Type a line as anybody, such as a person's agent. */
+  const typeAs = (chain: Chain, line: string, key?: Program.DeliveryId) =>
+    Effect.flatMap(promptOf(chain), (prompt) => prompt.line(line, key));
   const starting = Effect.map(
     Effect.suspend(() => facts(store)),
     (rows) => rows.filter((e) => e.type === "starting"),
@@ -588,6 +592,50 @@ export const world = Effect.fnUntraced(function* (
     /** How often the last run read one stream. */
     const reads = (name: string) => touched.filter((stream) => stream === name).length;
     return { next, join: change("join"), touched: () => [...new Set(touched)], reads };
+  });
+  /** One reader's whole replies, as a laptop gets them. `through` stands between these requests and the store. */
+  const reader = Effect.fnUntraced(function* (
+    chain: Chain,
+    through: (ledger: Ledger["Service"]) => Ledger["Service"] = (ledger) => ledger,
+    /** Readers with one name follow each job as one prompt, so their places can be compared. A new prompt has a name of its own. */
+    follow = "whole",
+  ) {
+    const { runner, sendDoor } = yield* connect(rooms, chain);
+    const { client } = projectPosts(
+      through(Ledger.of({ ...runner })),
+      f.computer,
+      { _tag: "project", project: f.project, root },
+      chain,
+      memoryContent(),
+      {},
+      rooms,
+    );
+    const run = Effect.provideService(SendDoor, sendDoor);
+    const pin = yield* client.open(here.path).pipe(run);
+    /** One request. With `live` it is that of a prompt that already printed the history. */
+    const ask = (after?: JobQuery["after"], live = false) =>
+      run(
+        client.followJobs({
+          read: pin,
+          follow: delivery(follow),
+          ...(live ? {} : { history: true as const }),
+          ...(after ? { after } : {}),
+        }),
+      );
+    /** Every reply until one is not full, as a prompt asks. */
+    const all = Effect.fnUntraced(function* (from?: JobQuery["after"], live?: boolean) {
+      const rows: JobRow[] = [];
+      for (let after = from, pages = 1; ; pages++) {
+        const reply: JobReply = yield* ask(after, live);
+        rows.push(...reply.rows);
+        after = reply.after;
+        if (!reply.more) return { rows, after, pages };
+      }
+    });
+    /** The file of the room as this reader gets it, with or without their private replies. */
+    const file = (format: "text" | "jsonl", includeMine: boolean) =>
+      run(Effect.map(client.exportRoom(pin, { format, includeMine }), ({ body }) => body));
+    return { ask, all, file };
   });
   let serial = 0;
   /** Put one message in the room's inbox as a host does, past every check of a prompt. */
@@ -827,14 +875,17 @@ export const world = Effect.fnUntraced(function* (
     const { p, sendDoor } = yield* connect(rooms, people[who]);
     return yield* p.find().pipe(Effect.provideService(SendDoor, sendDoor));
   });
-  /** What a prompt of this person tells of their own sends, and which of them My requests lists. */
+  /** What a prompt of this person tells of their own sends, and which of them My requests lists, with their places. */
   const own = Effect.fnUntraced(function* (who: Who) {
     const { p, sendDoor } = yield* connect(rooms, people[who]);
     const { read: pin } = yield* (yield* f.browser(people[who], source)).open(here.path);
     return yield* Effect.gen(function* () {
       const told = (yield* p.notices(pin)).map(({ text }) => text);
       const { team } = yield* p.inspect({ read: pin });
-      return { told, requests: team.map(({ send }) => send.local) };
+      const places = team.flatMap(({ receipt }) =>
+        receipt._tag === "placed" ? [receipt.position] : [],
+      );
+      return { told, requests: team.map(({ send }) => send.local), places };
     }).pipe(Effect.provideService(SendDoor, sendDoor));
   });
   /** Send any message as Noor, as a client of the project can. */
@@ -896,12 +947,15 @@ export const world = Effect.fnUntraced(function* (
   );
   return {
     ...f,
+    root,
     people,
     rounds,
     heard,
     output,
     roomId,
     type,
+    typeAs,
+    reader,
     promptAs,
     step,
     renew,

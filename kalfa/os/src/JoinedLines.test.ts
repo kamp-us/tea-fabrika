@@ -19,7 +19,7 @@ import { place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
 import { read } from "./Send.test-support.ts";
 import { commands } from "./Send.ts";
-import { enter, screen, type } from "./Terminal.test-support.ts";
+import { enter, key, screen, type } from "./Terminal.test-support.ts";
 import { SendDoor } from "./Tree.ts";
 import { stream as tree } from "./TreeLedger.ts";
 import { stamped } from "./Writers.ts";
@@ -570,5 +570,54 @@ law(
       const p = commands(runner, computer, f.chain, rooms.programs, f.root, undefined, rooms);
       yield* p.scripts.setAside(to, Program.DeliveryId.make(entry.id));
       yield* tab.see("Your input " + first.local + " was refused.");
+    }),
+);
+
+// Plants: show a line only when its job answered; show the line of a refused send; add `was answered`; leave the line's own row out of what My
+// requests knows it by.
+law(
+  "T1 T5 T7 a laptop's prompt shows each line its person typed to a job, above what the job says, open or opened again",
+  (r) =>
+    Effect.gen(function* () {
+      const quiet = "@after check --commit c1";
+      const note = "@t7 check --commit note";
+      const refused = "@t7 refuse";
+      const nobody = "@nobody check --commit x";
+      /** The lines and what came of them, in the order of the screen, without their times. */
+      const seen = (log: readonly string[]) =>
+        log.flatMap((line) => {
+          const text = line.replace(/^\s*\d\d:\d\d\s+/u, "").trim();
+          const mark = [quiet, note, refused, nobody].find((typed) => text.endsWith(">  " + typed));
+          if (mark) return [mark];
+          if (text.endsWith("noted")) return ["noted"];
+          return text.includes("Your input") ? [text.replace(/^.*Your input \S+/u, "input")] : [];
+        });
+      const said = [quiet, note, "noted", note, "noted", refused, "input was refused."];
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const tab = yield* terminal(r);
+          yield* typed(r, tab, quiet);
+          for (const line of [note, note]) {
+            yield* typed(r, tab, line);
+            yield* tab.see("noted");
+          }
+          yield* typed(r, tab, refused);
+          yield* tab.see("was refused.");
+          yield* tab.send(type(nobody), enter);
+          yield* tab.see("No such job");
+          // Ended by its own key, so that no request of it is cut off on the one connection.
+          yield* tab.end;
+          yield* Fiber.join(tab.fiber);
+          expect(seen(tab.log)).toEqual([...said, nobody]);
+        }),
+      );
+      const again = yield* terminal(r);
+      yield* again.see("was refused.");
+      // The line that was refused at Enter is saved nowhere.
+      expect(seen(again.log)).toEqual(said);
+      // Look-back holds the row of the line, and the line can be used again.
+      yield* again.send(key("pageup"), type("r"));
+      yield* again.see("> " + refused);
+      expect((yield* r.rows).length).toBe(4);
     }),
 );

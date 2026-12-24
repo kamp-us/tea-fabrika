@@ -284,6 +284,8 @@ export const setup = Effect.fnUntraced(function* (
   cancel?: string,
   audit: Audit = "local",
   init?: Effect.Effect<void, string>,
+  /** Programs that no script here starts, but whose jobs may still be sent something. */
+  others: readonly Program.Any[] = [],
 ) {
   const sample = yield* packOf(routes, cancel, audit, init);
   const view = yield* lab(draw);
@@ -291,7 +293,7 @@ export const setup = Effect.fnUntraced(function* (
   const plan = yield* Script.prepare(sample.pack, root, "task").pipe(
     Effect.provideService(Tree, yield* view.browser()),
   );
-  const f = yield* lab(draw, plan.programs);
+  const f = yield* lab(draw, [...plan.programs, ...others]);
   for (const change of sample.pack.changes) yield* f.change(change);
   const { runner, ledger, computer, project, guest } = f;
   const outage = { owner: "", read: "", skip: 0 };

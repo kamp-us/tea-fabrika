@@ -3,6 +3,7 @@ import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Redacted, Result, Schema } from "effect";
 
+import { readersOf } from "./Access.ts";
 import { bare } from "./Given.test-support.ts";
 import { delivery } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
@@ -11,7 +12,7 @@ import { roomHost, shared } from "./RoomFlow.ts";
 import { type JobQuery, type JobReply, type JobRow } from "./RoutingLedger.ts";
 import { setup as scripts, stream, success } from "./ScriptOrder.test-support.ts";
 import { id, read, wrap } from "./Send.test-support.ts";
-import { commands, keyOf } from "./Send.ts";
+import { commands, digest, keyOf, placeMail } from "./Send.ts";
 import { installation } from "./Versions.ts";
 
 type Draw = Parameters<typeof scripts>[0];
@@ -21,7 +22,7 @@ type Between = (seen: ReadonlySet<string>) => Effect.Effect<unknown, unknown>;
 
 const declaration = Program.make("tool", {
   args: {},
-  inputs: {},
+  inputs: { note: Schema.Struct({}).annotate({ actions: [] }) },
   outputs: {},
   events: {},
   startup: { actions: [] },
@@ -34,15 +35,18 @@ export const setup = Effect.fnUntraced(function* (
   routes: readonly string[],
   separate: boolean | number = false,
 ) {
-  const f = yield* scripts(draw, routes, undefined, separate);
-  const computer = { project: f.project, place: f.computer };
   const release = version(draw.word + 7);
   const tool = Result.getOrThrow(
     Program.bind(
-      { declaration, implementation: Program.implement(declaration, { inputs: {} }) },
+      {
+        declaration,
+        implementation: Program.implement(declaration, { inputs: { note: () => Effect.void } }),
+      },
       { name: "/public/secret/tool" },
     ),
   );
+  const f = yield* scripts(draw, routes, undefined, separate, undefined, [tool]);
+  const computer = { project: f.project, place: f.computer };
   yield* f.add("public", "secret", "secret", "own");
   yield* f.setup("secret");
   /** What the room's flow saves once it has started a job for a typed line. */
@@ -97,6 +101,45 @@ export const setup = Effect.fnUntraced(function* (
     });
     return { ...job, room, computer: f.computer };
   });
+  /** Another life of such a job, as a project that opens again saves it. */
+  const again = Effect.fnUntraced(function* (job: Job) {
+    const facts = ProcessLedger.streamOf(job.name);
+    const { runner } = yield* f.install([f.guest]);
+    const last = (yield* read(f.ledger, facts)).findLast(({ type }) => type === "started")!;
+    const life = Schema.decodeUnknownSync(Schema.JsonObject)(last.body);
+    const pid = crypto.randomUUID();
+    yield* runner.append(facts, EntryId.make("started:" + pid), {
+      type: "started",
+      body: { ...life, pid },
+    });
+  });
+  /** What the project saves when it takes a line that somebody typed to such a job. */
+  const typeTo = Effect.fnUntraced(function* (
+    job: typeof ProcessLedger.Addressed.fields.to.Type,
+    text: string,
+    senders: Senders = [f.guest],
+  ) {
+    const { runner } = yield* f.install(senders);
+    const send = { issuer: id(), local: delivery(crypto.randomUUID()) };
+    const readers = readersOf(senders);
+    const request = {
+      send,
+      project: f.project,
+      home: f.computer,
+      requester: readers[0],
+      senders: readers,
+      to: job,
+      sourceHash: yield* digest(text),
+    };
+    const message = { _tag: "note", data: {} };
+    const claim = { ...request, fingerprint: yield* digest({ ...request, message }) };
+    yield* runner.transaction((tx) =>
+      tx.append("os/sends", keyOf(send), {
+        type: "decision",
+        body: { ...claim, decision: placeMail(tx, claim, job, message, {}), source: text },
+      }),
+    );
+  });
   const reader = Effect.fnUntraced(function* (
     senders: Senders = [f.guest],
     options: {
@@ -105,9 +148,10 @@ export const setup = Effect.fnUntraced(function* (
       readonly between?: Between;
       /** Says which transactions the store loses. */
       readonly lose?: () => boolean;
+      readonly path?: string;
     } = {},
   ) {
-    const { alter = (tx) => tx, between, lose } = options;
+    const { alter = (tx) => tx, between, lose, path = "/public" } = options;
     const host = yield* f.install(senders);
     const selected = installation(f.plan.programs, f.plan.versions);
     const seen = new Set<string>();
@@ -170,7 +214,7 @@ export const setup = Effect.fnUntraced(function* (
       posts,
     );
     const client = posts();
-    const pin = yield* host.run(client.open("/public"));
+    const pin = yield* host.run(client.open(path));
     const follow = delivery(crypto.randomUUID());
     const ask = (query: Partial<JobQuery> = { history: true }) =>
       host.run(client.followJobs({ read: pin, follow, ...query }));
@@ -229,7 +273,7 @@ export const setup = Effect.fnUntraced(function* (
     { ...to, label: "" },
     ...labels.map((label, i) => ({ ...children[i]!, label: label + ": " })),
   ];
-  return { ...f, save, native, reader, said, steps };
+  return { ...f, save, native, again, typeTo, reader, said, steps };
 });
 
 /** The lines a step says itself. Its first work is told by the runner and has no event. */
