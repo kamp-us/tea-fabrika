@@ -290,6 +290,7 @@ const open = Effect.fnUntraced(function* <Name extends string, Inputs extends Re
 
   const reader = yield* SqliteClient.make({ filename: options.filename, readonly: true });
   const fibers = yield* FiberSet.make<void, unknown>();
+  const backgrounds = yield* FiberSet.make<void, unknown>();
   const pump = yield* Semaphore.make(1);
   const asking = new Set<number>();
 
@@ -404,7 +405,7 @@ const open = Effect.fnUntraced(function* <Name extends string, Inputs extends Re
   // After a restart: finish what was accepted, ask again what was not answered, start the libraries' fibers.
   yield* drain;
   for (const library of libraries.values()) {
-    if (library.background !== undefined) yield* FiberSet.run(fibers, Effect.ignore(library.background(process)));
+    if (library.background !== undefined) yield* FiberSet.run(backgrounds, Effect.ignore(library.background(process)));
   }
   return process;
 });
@@ -452,10 +453,10 @@ export const Connection = {
         AND seq > coalesce((SELECT seq FROM kalfa_delivery WHERE connection = ${connection.name}), 0)
       ORDER BY seq`;
     for (const row of rows) {
-      yield* Effect.ignore(
-        to.sendEncoded({ id: `${connection.name}/${row.seq}`, input: connection.input, payload: row.payload }),
-        { log: false },
-      );
+      // A receiver's step that fails is the receiver's to keep (its inbox says `failed`). The mark still moves.
+      yield* to
+        .sendEncoded({ id: `${connection.name}/${row.seq}`, input: connection.input, payload: row.payload })
+        .pipe(Effect.catchTag("StepFailed", () => Effect.void));
       yield* sql`INSERT INTO kalfa_delivery (connection, seq) VALUES (${connection.name}, ${row.seq})
                  ON CONFLICT (connection) DO UPDATE SET seq = excluded.seq`;
     }
