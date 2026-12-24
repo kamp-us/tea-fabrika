@@ -1091,63 +1091,125 @@ it.prop(
   depth,
 );
 
-/** Each reason to wait, as a person reads it. */
+/** Each reason to wait, as a person reads it, but for a branch with no change request. */
 const waits = {
   publishing: "a push to finish",
   ending: "an earlier job on this ticket to close",
   records: "the project's own records, which cannot be read right now",
-  branch:
-    "someone to open a change request from this ticket's branch, or to delete that branch if nobody needs it",
   missing: "change request 14, which the code host cannot find",
   host: "the code host to answer in full",
 } as const;
-const reasonsToWait = Object.keys(waits) as (keyof typeof waits)[];
+/** What a person reads of such a branch, by hand from the table of https://github.com/kamp-us/tea-fabrika/issues/4595. */
+const branches = {
+  /** Every commit on it is one that a job's push made. */
+  leftover: {
+    alone:
+      "a person to delete this ticket's branch. An earlier job left it without a change request, and no job can go on with it. After that this job builds again, which costs another agent run",
+    beside:
+      "a person to delete another branch of this ticket. An earlier job left it without a change request, and no job can go on with it",
+    other:
+      "a person to delete this ticket's branch. An earlier job left it without a change request, and no job can go on with it",
+  },
+  /** It may hold commits that no job made. */
+  branch: {
+    alone:
+      "a person to look at this ticket's branch. It has no change request, and it may hold commits that no job made. Save what you need from it before you delete it. After that this job builds again, which costs another agent run",
+    beside:
+      "a person to look at another branch of this ticket. It has no change request, and it may hold commits that no job made. Save what you need from it before you delete it",
+    other:
+      "a person to look at this ticket's branch. It has no change request, and it may hold commits that no job made. Save what you need from it before you delete it",
+  },
+} as const;
+/** While a push may still go on, or its end is not known, nobody is told to delete what it writes. */
+const notOver = "a change request for a branch of this ticket";
+type BranchTag = keyof typeof branches;
+type WaitTag = keyof typeof waits | BranchTag;
+const isBranch = (tag: WaitTag): tag is BranchTag => Object.hasOwn(branches, tag);
+const branchTags = Object.keys(branches) as BranchTag[];
+const reasonsToWait = [...(Object.keys(waits) as (keyof typeof waits)[]), ...branchTags];
 /** One reason with its details. A person sees none of them but the number of a change. */
 const reasonWith = (
-  tag: keyof typeof waits,
-  { hidden, change }: { readonly hidden: string; readonly change: number },
-) =>
-  ({
+  tag: WaitTag,
+  {
+    hidden,
+    change,
+    beside = false,
+  }: { readonly hidden: string; readonly change: number; readonly beside?: boolean },
+) => {
+  const branch = { branch: hidden, ...(beside ? { beside: true } : {}) };
+  return {
     publishing: { _tag: tag, writer: hidden },
     ending: { _tag: tag, job: hidden },
     records: { _tag: tag },
-    branch: { _tag: tag, branch: hidden },
+    branch: { _tag: tag, ...branch },
+    leftover: { _tag: tag, ...branch },
     missing: { _tag: tag, change },
     host: { _tag: tag },
-  })[tag];
+  }[tag];
+};
 const waitsOf = (answer: Schema.Json) => Program.waitsFrom(reader.declaration, { answer });
-const Why = Schema.NonEmptyArray(
+const Reasons = Schema.Array(
   Schema.Struct({
-    tag: Schema.Literals(reasonsToWait),
+    tag: Schema.Literals([...reasonsToWait, ...branchTags, ...branchTags]),
     change: Schema.Literals([14, 15, 3]),
     hidden: Schema.Union([
       Schema.Literals(["fabrikalfa/tea", "14", "a push to finish", "PRIVATE\nline", "constructor"]),
       Schema.String.check(Schema.isPattern(/\S/u)),
     ]),
   }),
-);
+).check(Schema.isMinLength(1), Schema.isMaxLength(3));
 
 it("W3 each reason to wait has its line in the table, and no answer yet has none", () => {
   for (const tag of reasonsToWait)
     expect(
       waitsOf({ _tag: "waiting", why: [reasonWith(tag, { hidden: "x", change: 14 })] }),
-    ).toEqual([waits[tag]]);
+    ).toEqual([isBranch(tag) ? branches[tag].alone : waits[tag]]);
   expect(waitsOf(null)).toEqual([]);
 });
 
-// Plants: swap two texts; print the branch; print the writer; keep repeats.
+const seenBranches = new Set<string>();
+// Plants: swap two texts; print the branch; print the writer; keep repeats. Of S1: say "delete" beside a push that is not over, or beside an earlier
+// job; say "builds again" beside a change, or beside one that the host cannot find; go by the first reason alone.
 it.prop(
-  "W3 and W4 a waiting reader says each line of the table once, in order, and no writer, job or branch, whatever its name",
-  { why: Why },
-  ({ why }) => {
-    const lines = why.map(({ tag, change }) =>
-      tag === "missing" ? waits.missing.replace("14", String(change)) : waits[tag],
-    );
-    const said = waitsOf({ _tag: "waiting", why: why.map((one) => reasonWith(one.tag, one)) });
-    expect(said).toEqual([...new Set(lines)]);
+  "W3, W4 and S1 a waiting reader says each line of the table once, in order, a branch by what else is waited for, and no writer, job or branch, whatever its name",
+  {
+    why: Reasons,
+    /** Whether the ticket has a change request beside the branch. */
+    beside: Schema.Boolean,
   },
-  depth,
+  ({ why, beside }) => {
+    const tags = why.map(({ tag }) => tag);
+    const others = tags.filter((tag) => !isBranch(tag));
+    const isOpen = tags.includes("publishing") || tags.includes("ending");
+    const lines = why.map(({ tag, change }) =>
+      tag === "missing"
+        ? waits.missing.replace("14", String(change))
+        : !isBranch(tag)
+          ? waits[tag]
+          : isOpen
+            ? notOver
+            : branches[tag][beside ? "beside" : others.length ? "other" : "alone"],
+    );
+    const said = waitsOf({
+      _tag: "waiting",
+      why: why.map((one) => reasonWith(one.tag, { ...one, beside })),
+    });
+    expect(said).toEqual([...new Set(lines)]);
+    for (const tag of new Set(tags.filter(isBranch)))
+      for (const each of others.length ? others : ["alone"])
+        seenBranches.add([tag, each, beside].join(", "));
+    if (tags.includes("leftover") && tags.includes("branch")) seenBranches.add("both");
+  },
+  { arbitrary: { runs: runsFor({ fast: 200, full: 1000 }) } },
 );
+it("S1 the law above met each branch with each other reason, beside a change and not", () => {
+  const all = branchTags.flatMap((tag) =>
+    ["alone", ...Object.keys(waits)].flatMap((each) =>
+      [true, false].map((beside) => [tag, each, beside].join(", ")),
+    ),
+  );
+  expect([...all, "both"].filter((each) => !seenBranches.has(each))).toEqual([]);
+});
 
 // Plant: give a line for `absent`.
 it("W3 every answer that is no wait has no line", () => {

@@ -165,6 +165,7 @@ const waits: readonly PrepareChange.Quiet[] = [
   { _tag: "ending", job: "job" },
   { _tag: "records" },
   { _tag: "branch", branch: "fabrikalfa/help" },
+  { _tag: "leftover", branch: "fabrikalfa/help" },
   { _tag: "missing", change: 3 },
   { _tag: "host" },
 ];
