@@ -1,0 +1,36 @@
+# First programs
+
+Small programs a person can run, connect and change in an installed project. `notes` keeps short notes. `notes2` is the
+same program after a change, and it can take over the notes of an older job.
+
+Build a `kalfa` that holds them, from `fabrikalfa/app`:
+
+```sh
+node ../../kalfa/os/src/build-mini.ts <output> --entry src/command.ts --config ../../.kalfa/etc/config.fab.ts --pack ../../.kalfa/packs/fabrika --pack ../../.kalfa/packs/first
+```
+
+Then [set up a project](../../../kalfa/os/README.md#prepare-the-members) and open a room with
+`kalfa program fabsh --room /public/work`:
+
+```text
+from /packs/first use notes
+notes as mine
+@mine save --text "Buy oat milk"
+@mine save --text "README.md needs a setup part"
+@mine find --text setup
+@mine archive --id 1
+@mine find --text ""
+```
+
+`find` with no text lists every active note. To move them to the changed program:
+
+```text
+from /packs/first use notes2
+notes2 as better
+@mine: found -> @better.take { notes: notes }
+@mine find --text ""
+@better find --text ""
+```
+
+A change needs a new build. Give the changed program a new name and keep the old one in the pack: a job whose program
+version is missing from the build takes no messages until that version is back.
