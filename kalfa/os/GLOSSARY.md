@@ -104,9 +104,10 @@ timer that is saved with its start.
 _Avoid_: wake (the program glossary's own word), init, activation
 
 **Wake**:
-The hint the project sends a computer when a **room** its person has joined gets a post. It names the room and nothing
-else. Each open prompt there reads the room again, with its **access** checked then. A lost wake is caught by the
-prompt's own look every ten seconds, or at once when the computer's connection comes back.
+The hint the project sends a computer when a **room** its person has joined gets a post, or when an agent answers that
+person's own mention, joined or not. It names the room and nothing else. Each open prompt there reads the room again,
+with its **access** checked then. A lost wake is caught by the prompt's own look every ten seconds, or at once when the
+computer's connection comes back.
 _Avoid_: notification, push, event, ping
 
 **Borrowed line**:

@@ -1,12 +1,12 @@
 // A program's own words are no part of its contract, so they never hold a live service back from its next version (ticket 4350). The other laws of a
 // version change run in `@kalfa/os`.
 import { expect, it } from "@effect/vitest";
-import { Effect, Result, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 
 import { Process, Program } from "./index.ts";
 import { memoryLedger } from "./JournalLedger.test-support.ts";
 import { ProcessLedger } from "./ledger.ts";
-import { on, place, ready } from "./ProcessLedger.recover.test-support.ts";
+import { on, place, ready, rows } from "./ProcessLedger.recover.test-support.ts";
 
 /** A check of our own, the same function at every load, as one from a module both versions import is. */
 const positive = Schema.makeFilter((value: { readonly count: number }) => value.count > 0);
@@ -14,6 +14,39 @@ const plain = () => Schema.Struct({ count: Schema.Int });
 /** The words function is new at each call, as it is at each load of a program. */
 const said = <S extends Schema.Codec<unknown, unknown>>(event: S, text = "told") =>
   Program.say(event, () => ({ _tag: "notice", text }));
+
+/** A program that takes nothing, new at each load. */
+const agent = () => {
+  const declaration = Program.make("agent", {
+    args: { seed: Schema.Int },
+    inputs: {},
+    outputs: {},
+    events: {},
+    startup: { actions: [] },
+    needs: [],
+  });
+  const implementation = Program.implement(declaration, {
+    inputs: {},
+    outputs: () => Effect.succeed({}),
+  });
+  return Program.supervise(Result.getOrThrow(Program.bind({ declaration, implementation })), {
+    restart: ProcessLedger.restartAfter([]),
+  });
+};
+type Ids = ReadonlySet<typeof Process.Id.Type>;
+/** One life of a runner that has this one version, and where these starts wait for code that it does not have. */
+const open = (program: ReturnType<typeof agent>, version: string, waiting: Ids) =>
+  ProcessLedger.recover({
+    place,
+    programs: [program],
+    versions: new Map([[program, version]]),
+    installation: {
+      waiting,
+      resolve: (start) => (waiting.has(start.id) ? undefined : program),
+      accepts: () => true,
+      build: () => version,
+    },
+  });
 
 /** Starts a service on the first version, then asks to move it to the second, as the host does between two messages. */
 const move = Effect.fnUntraced(function* (
@@ -144,4 +177,80 @@ it.effect("C4 a version with words that changes what an event is stays refused",
     expect(yield* move(said(own), said(own.annotate({ final: true })))).toBe("refused");
     expect(yield* move(said(own), said(plain()))).toBe("refused");
   }),
+);
+
+// Plants: end it whoever asks; leave its children; say nothing of its end; forget the end that a repeat asks for.
+it.effect(
+  "C6 a child whose version is not installed any more can be ended by who started it, with the children that wait with it, and its name is free then, also after the next open",
+  () =>
+    Effect.gen(function* () {
+      for (const signal of ["shutdown", "kill"] as const) {
+        const ledger = yield* memoryLedger();
+        const [name, inner] = [Process.Name.make("agent"), Process.Name.make("inner")];
+        const life = <A, E, R>(
+          version: string,
+          waiting: Ids,
+          use: (
+            service: Effect.Success<ReturnType<typeof open>>,
+            program: ReturnType<typeof agent>,
+          ) => Effect.Effect<A, E, R>,
+        ) => {
+          const program = agent();
+          return on(
+            ledger,
+            Effect.flatMap(open(program, version, waiting), (service) => use(service, program)),
+          );
+        };
+        const child = (program: ReturnType<typeof agent>, version: string, as = name) => ({
+          name: as,
+          program,
+          version,
+          args: { seed: 1 },
+        });
+        const [old, below] = yield* life("1", new Set(), (service, program) =>
+          Effect.gen(function* () {
+            const at = ready(yield* service.startChild(child(program, "1"), { id: "start" }));
+            const caller = { name, pid: at.pid };
+            const under = yield* service.startChild(child(program, "1", inner), {
+              id: "inner",
+              caller,
+            });
+            return [at.id, ready(under).id] as const;
+          }),
+        );
+        const target = { name, id: old };
+        const end = { id: "end", startRequest: "start", ...(signal === "kill" ? { signal } : {}) };
+        yield* life("2", new Set([old, below]), (service, program) =>
+          Effect.gen(function* () {
+            const wrong = yield* Effect.flip(
+              service.terminateChild(target, { ...end, id: "other", startRequest: "another" }),
+            );
+            expect(wrong._tag).toBe("NotChild");
+            expect((yield* service.startChild(child(program, "2"), { id: "early" }))._tag).toBe(
+              "already_started",
+            );
+            yield* Effect.all(
+              [service.terminateChild(target, end), service.terminateChild(target, end)],
+              { concurrency: 2 },
+            );
+            for (const as of [name, inner])
+              expect(
+                ready(yield* service.startChild(child(program, "2", as), { id: "next " + as })).id,
+              ).not.toBe(old);
+          }),
+        );
+        // The same end again never ends the one that has the name now.
+        yield* life("2", new Set(), (service) =>
+          Effect.gen(function* () {
+            yield* service.terminateChild(target, end);
+            expect(Option.isSome(yield* service.whereis(name))).toBe(true);
+          }),
+        );
+        const entries = yield* rows(ledger, name);
+        const exits = entries.flatMap(({ type, body }) =>
+          type === "exited" && Object(body).pid !== undefined ? [Object(body).reason._tag] : [],
+        );
+        expect(exits[0]).toBe(signal === "kill" ? "killed" : "shutdown");
+      }
+    }),
 );

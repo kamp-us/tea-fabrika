@@ -2,6 +2,7 @@
 import { HumanId, KeyId, ProjectId, Sender } from "@kalfa/identity";
 import { child, type Entry, EntryId, EntryName, Revision, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
 import { type Array, Equal, Result, Schema } from "effect";
 
 import { Outside } from "./Job.ts";
@@ -13,7 +14,7 @@ export const turns = "os/turns";
 export const budgets = "os/budgets";
 /** Every budget is in this currency. A cost in another one cannot be compared with it. */
 const currency = "USD";
-/** After this many turns with no cost in dollars the next one waits until the job's person looks. */
+/** After this many turns with no cost in dollars the next one waits until the person who pays looks. */
 const unpricedLimit = 10;
 
 const Uuid = Schema.String.check(Schema.isUUID(4));
@@ -67,27 +68,52 @@ export const Request = Schema.Struct({
   about: Schema.NonEmptyString,
 });
 export type Request = typeof Request.Type;
-export const Asked = Schema.TaggedStruct("job", {
-  ...Request.fields,
+const Step = {
+  name: Process.Name,
+  id: Process.Id,
+  program: Schema.NonEmptyString,
+  version: Schema.NonEmptyString,
+};
+/** What every requested turn says, whatever asked for it. */
+const common = {
+  reference: Uuid,
+  agent: Sender.cases.agent,
   project: ProjectId,
   computer: Process.Place,
   room: Schema.NonEmptyString,
-  step: Schema.Struct({
-    name: Process.Name,
-    id: Process.Id,
-    program: Schema.NonEmptyString,
-    version: Schema.NonEmptyString,
-  }),
+  send: EntryId,
+  senders: Schema.NonEmptyArray(Sender),
+  payer: HumanId,
+};
+/** A turn for reserved ticket work. */
+export const JobAsked = Schema.TaggedStruct("job", {
+  ...Request.fields,
+  ...common,
+  step: Schema.Struct(Step),
   /** The outermost job: a script a script calls works, and spends, for the one that called it. */
   job: Process.Id,
   /** What this turn is paid from, and who alone may raise it. Nobody may for a job the start file started. */
   budget: Schema.Struct({ key: EntryId, person: Schema.NullOr(HumanId) }),
-  send: EntryId,
-  senders: Schema.NonEmptyArray(Sender),
-  payer: HumanId,
   /** Whose session the agent works in. */
   person: HumanId,
 });
+export type JobAsked = typeof JobAsked.Type;
+/**
+ * A turn that answers one post which names an agent. Its reference is the id of that mention's own send, so one mention has one turn.
+ * `room` is where the post is, and the step's room is the agent's own. The post's words are never in here.
+ */
+export const MentionAsked = Schema.TaggedStruct("mention", {
+  ...common,
+  /** The agent's own process, and the room it lives in. */
+  step: Schema.Struct({ ...Step, room: Schema.NonEmptyString }),
+  /** The digest of the agent's start, the person who asks, the room and the agent. Only a turn of the same one holds the next. */
+  session: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
+  post: ProcessLedger.Addressed.fields.send,
+  /** What the payer's agents may spend in this room. */
+  budget: Schema.Struct({ key: EntryId, person: HumanId }),
+});
+export type MentionAsked = typeof MentionAsked.Type;
+export const Asked = Schema.Union([JobAsked, MentionAsked]);
 export type Asked = typeof Asked.Type;
 
 export const Why = Schema.Literals([
@@ -98,11 +124,16 @@ export const Why = Schema.Literals([
   "payer",
   /** The turn went further under an earlier attempt. */
   "over",
+  /** The post that asked for it is not there any more. */
+  "removed",
 ]);
 export const Evidence = Schema.Struct({
   registration: Revision,
   reservation: Schema.NullOr(Reservation),
-  about: Schema.NonEmptyString,
+  /** Null for a mention, which works on no brief. */
+  about: Schema.NullOr(Schema.NonEmptyString),
+  /** Where the room of the mentioning post stood. */
+  posts: Schema.optionalKey(Revision),
   members: Revision,
   tree: Revision,
   grants: Revision,
@@ -124,7 +155,7 @@ const Decided = Schema.TaggedUnion({
   no: { ...Ask.fields, why: Why, evidence: Evidence, at: Schema.Finite },
 });
 const Told = Schema.TaggedStruct("told", { report: Report, at: Schema.Finite });
-const Row = Schema.Union([Asked, Decided, Told]);
+const Row = Schema.Union([JobAsked, MentionAsked, Decided, Told]);
 const decodeRow = Schema.decodeUnknownResult(Row, strict);
 export const Budget = Schema.Struct({
   key: EntryId,
@@ -174,6 +205,8 @@ export interface Turn {
     readonly position: number;
   };
 }
+/** The process a turn is counted for: the outermost job, or the mentioned agent itself. */
+export const jobOf = (asked: Asked) => (asked._tag === "job" ? asked.job : asked.step.id);
 /** Settled once nothing more is owed. A turn that never started has no cost to wait for. */
 const settled = ({ end, costs }: Turn) => end === "refused" || (!!end && costs > 0);
 export const open = (turn: Turn) => turn.computer !== undefined && !settled(turn);
@@ -215,7 +248,7 @@ export const book = (tx: Pick<Transaction, "read" | "head">) =>
     const tied = new Map<string, string>();
     for (const row of yield* rows(tx, turns)) {
       const body = yield* decodeRow(row.body);
-      if (body._tag === "job") {
+      if (body._tag === "job" || body._tag === "mention") {
         all.set(body.reference, {
           asked: body,
           revision: row.revision,
@@ -342,7 +375,7 @@ export function facts(
 export function outside(job: typeof Process.Id.Type, tx: Reads): readonly Outside[] {
   const facts: Outside[] = [];
   for (const turn of Result.getOrThrow(book(tx)).all.values())
-    if (turn.asked.job === job && open(turn))
+    if (jobOf(turn.asked) === job && open(turn))
       facts.push(
         Outside.cases.turn.make({
           id: turn.asked.reference,

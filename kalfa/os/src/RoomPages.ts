@@ -4,6 +4,7 @@ import { Effect, Equal, Option, Result, Stream } from "effect";
 
 import { readersOf } from "./Access.ts";
 import { projectMentions } from "./Mentions.ts";
+import type { MentionStates } from "./MentionTurns.ts";
 import { type projectRoom, type Records, unavailable } from "./PostLedger.ts";
 import type { Read } from "./Read.ts";
 import {
@@ -29,6 +30,16 @@ const follows = (request: Pull, state: Membership) =>
 const mine = (read: Read, author: PostRow["author"]) =>
   Equal.equals(readersOf([author])[0], read.readers[0]);
 
+/** Whether this post is an agent's answer to a mention that this reader wrote. */
+export const isAnswerTo = (
+  items: Records["items"],
+  post: PostAttempt | undefined,
+  reader: Read["readers"][0],
+) => {
+  const asked = post?.answers && items.get(keyOf(post.answers.post))?.request;
+  return !!asked && Equal.equals(readersOf(asked.senders)[0], reader);
+};
+
 export function roomPage(
   tx: Transaction,
   stream: string,
@@ -39,6 +50,7 @@ export function roomPage(
   request: Pull,
   gate: RoomDoor["Service"],
   most = 100,
+  states?: () => ReturnType<MentionStates>,
 ) {
   const { read, after } = request;
   const current = tx.head(stream).revision;
@@ -46,9 +58,13 @@ export function roomPage(
   if (head > current || after > head) return Result.fail(failure("invalid"));
   const state = room.members.current(senders);
   if (!follows(request, state)) return Result.fail(failure("denied"));
+  // An older computer reads neither, and would drop the connection over them.
+  const turnOf = request.answers && states?.();
+  const answersMe = ({ send }: Pick<PostRow, "send">) =>
+    !!request.answers && isAnswerTo(items, items.get(keyOf(send))?.request, read.readers[0]);
   const project = (row: typeof PostRow.cases.posted.Type) => {
     const { request, position } = items.get(keyOf(row.send))!;
-    return projectMentions(tx, gate, senders, row, request, position);
+    return projectMentions(tx, gate, senders, row, request, position, turnOf);
   };
   const entries: Page["entries"][number][] = [];
   let through = after;
@@ -65,9 +81,17 @@ export function roomPage(
       if (!room.still(entry)) return Result.fail(unavailable());
       const row = key === undefined ? undefined : room.visible.get(key);
       const wanted =
-        row && (request._tag !== "personal" || row.removed !== undefined || mine(read, row.author));
+        row &&
+        (request._tag !== "personal" ||
+          row.removed !== undefined ||
+          mine(read, row.author) ||
+          answersMe(row));
       const shown = wanted ? (entry.type === "posted" ? room.shown(key!) : row) : undefined;
-      entries.push(shown ? project(shown) : null);
+      entries.push(
+        shown
+          ? { ...project(shown), ...(answersMe(shown) ? { answer: true as const } : {}) }
+          : null,
+      );
       size += shown?.words?.length ?? 0;
       if (size >= pageSize) break;
     }
@@ -162,7 +186,8 @@ export function roomClient<R>(
           ? row.words !== undefined || row.revision > revision
           : row.words === undefined ||
             row.revision !== revision ||
-            (request._tag === "personal" && !mine(read, row.author)))
+            (request._tag === "personal" && !mine(read, row.author) && !row.answer)) ||
+        (row.answer && !request.answers)
       )
         return yield* unavailable();
       rows.push(row);

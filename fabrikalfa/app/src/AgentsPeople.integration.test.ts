@@ -131,6 +131,8 @@ const world = Effect.gen(function* () {
           issued.push(origin);
           return { reference: uuid() };
         }),
+      mention: () => Effect.die("not asked"),
+      reply: () => Effect.die("not asked"),
       resume: () => Effect.die("not asked"),
     },
     () => Effect.void,

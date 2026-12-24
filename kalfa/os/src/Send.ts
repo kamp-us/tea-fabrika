@@ -71,7 +71,7 @@ const waiting = "os/pending";
 /** The messages a job set aside because their sender may not use it, each by its receipt. */
 export const refusals = "os/refusals";
 const { to: To, send: Send } = ProcessLedger.Addressed.fields;
-type Send = typeof Send.Type;
+export type Send = typeof Send.Type;
 const Recipient = Schema.Struct({ name: Process.Name, id: Process.Id });
 // An unsuccessful first name lookup has no registration. It can never gain one on a retry.
 const Destination = Schema.Struct({

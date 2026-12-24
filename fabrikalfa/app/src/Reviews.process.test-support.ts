@@ -337,7 +337,8 @@ const run = Effect.fnUntraced(function* (
               .files({ project, jobOf: () => Effect.die("a session asks for no job") })
               .of(origin)
               .pipe(Effect.provideService(Ledger, ledger!));
-            if (files._tag === "None") return yield* Effect.die("a session without files");
+            if (files._tag === "None" || files.value._tag !== "session")
+              return yield* Effect.die("a session without files");
             yield* folders.make(origin);
             yield* folders.refill(files.value.commit, folders.home(origin));
             opened.add(key);
