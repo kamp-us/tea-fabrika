@@ -5,12 +5,11 @@ import { expect, it } from "@effect/vitest";
 import * as Mac from "@kalfa/agents/mac";
 import { AgentId, AgentName, Change, Sender } from "@kalfa/identity";
 import { Revision } from "@kalfa/ledger";
-import { SendDoor, type TurnHosts } from "@kalfa/os";
+import { Door, SendDoor, type TurnHosts } from "@kalfa/os";
 import { openWith, type PayingHost } from "@kalfa/os/node";
 import { Process } from "@kalfa/program";
 import { Context, Effect, Result, Schema } from "effect";
 
-import { Door, RoomId } from "../../../kalfa/kernel/src/index.ts";
 import { agentRooms } from "../../../kalfa/os/src/AgentRoom.ts";
 import { mentionRows } from "../../../kalfa/os/src/MentionRows.ts";
 import { receiver } from "../../../kalfa/os/src/Mentions.test-support.ts";
@@ -46,7 +45,7 @@ it.live.prop(
       const { program } = receiver();
       const name = Process.Name.make(agent.actsFor + "/" + agent.name);
       const release = version(draw.word);
-      const scope = { _tag: "agent", agent, room: RoomId.make(own), requires: [] } as const;
+      const scope = { _tag: "agent", agent, room: own, requires: [] } as const;
       let host: PayingHost | undefined;
       const open = openWith(
         {

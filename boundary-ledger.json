@@ -9,6 +9,14 @@
       "to": "kalfa/os"
     },
     {
+      "from": "fabrikalfa/app/src/AgentsHost.test.ts",
+      "kind": "relative-import-crosses-workspace",
+      "reason": "A test law, H17 (ticket 4710): it holds a no of the agents process to the line under a post, through a real project opened with kalfa/os's own test support. A published package may not export a test file, and no product file crosses.",
+      "scope": "fabrikalfa/app",
+      "specifier": "../../../kalfa/os/src/AgentRoom.ts",
+      "to": "kalfa/os"
+    },
+    {
       "from": "fabrikalfa/app/src/InstalledChecks.integration.test.ts",
       "kind": "relative-import-crosses-workspace",
       "reason": "A test law, I (ticket 4742): it types at the prompt of the app's built kalfa with the driver that kalfa/os's own room laws use, as N8 does. A published package may not export a test file, and no product file crosses.",
