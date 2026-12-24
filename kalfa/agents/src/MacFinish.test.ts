@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import { Refused } from "@kalfa/container";
 import type { Ledger } from "@kalfa/ledger";
 import { Deferred, Effect, Schema, Stream } from "effect";
+import { ChildProcessSpawner } from "effect/process";
 import { TestClock } from "effect/testing";
 
 import { newer } from "./Containers.test-support.ts";
@@ -903,7 +904,9 @@ it.effect.prop(
       expect(yield* finish(f)).toEqual(kept("failed"));
       const [row] = yield* saved(f, "attached");
       const id: SessionId = Object(row!.body).session;
-      const { callbacks } = yield* guard(f.local, f.callbacks, f.sessions);
+      const { callbacks } = yield* guard(f.local, f.callbacks, f.sessions).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, f.box.tool),
+      );
       const calls = f.box.calls.length;
       expect(yield* callbacks.exited!(id)).toBe(true);
       expect(f.box.calls).toHaveLength(calls);

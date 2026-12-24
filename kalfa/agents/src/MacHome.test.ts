@@ -6,6 +6,7 @@ import { expect, it } from "@effect/vitest";
 import { Refused, Spec } from "@kalfa/container";
 import { AgentId } from "@kalfa/identity";
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schema, Scope, Tracer } from "effect";
+import { ChildProcessSpawner } from "effect/process";
 import { TestClock } from "effect/testing";
 
 import { image } from "./Containers.test-support.ts";
@@ -863,7 +864,7 @@ const session = Effect.fnUntraced(function* (
   const guarded = yield* guard(f.local, f.callbacks, {
     ...f.sessions,
     spec: { ...f.sessions.spec, ...spec },
-  });
+  }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, f.box.tool));
   const { exited } = guarded.callbacks;
   const history = makeHistory(
     f.local,

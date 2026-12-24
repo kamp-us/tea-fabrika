@@ -80,7 +80,7 @@ export const computer = () => {
     Effect.fnUntraced(function* (command) {
       if (!ChildProcess.isStandardCommand(command) || command.command !== "container")
         return yield* Effect.die("unexpected spawn");
-      const args = [...command.args];
+      const args = command.args.map(String);
       cli.commands.push(args);
       const reply = cli.fault?.(args) ?? answer(args);
       if (reply === "cannot start")
