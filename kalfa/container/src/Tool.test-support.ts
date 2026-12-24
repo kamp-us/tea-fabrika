@@ -105,6 +105,8 @@ interface Thing {
   running: boolean;
   /** The network it was created on, which it keeps. Another one of that name is not it. */
   readonly network?: number | undefined;
+  /** The digest of the image that a container was made from. It keeps that when the image's name moves. */
+  readonly image?: string | undefined;
   /** A volume's top folder: whether the agent's user got it from root, and its mode, which stays with the files. */
   owned?: boolean;
   mode?: number;
@@ -233,6 +235,7 @@ export const world = () => {
       running: false,
       table: undefined,
       network,
+      ...(kind === "container" ? { image: data.image } : {}),
     });
     return { code: 0 };
   };
@@ -359,6 +362,7 @@ export const world = () => {
           {
             id: name,
             configuration: {
+              image: { descriptor: { digest: one.image }, reference: "test/agent:1" },
               labels: one.labels,
               mounts: [
                 { type: { volume: { name: volume } }, source: "volume.img", destination },
@@ -530,6 +534,8 @@ export const world = () => {
     say: () => word,
     breakAt: (next: typeof fault) => (fault = next),
     dropImage: () => (data.image = undefined),
+    /** The one image name leads to this digest from now on. */
+    moveImage: (digest: string) => (data.image = digest),
     service: {
       /** The folder it runs over, or nothing while it is down. */
       over: () => (up ? folder : undefined),

@@ -43,11 +43,13 @@ it("C1 format: the reader takes what the real tool answered", () => {
   ];
   expect(Effect.runSync(Answers.container(json("inspect-running")))).toMatchObject({
     state: "running",
+    image: `sha256:${"1".repeat(64)}`,
     mounts,
     networks: [{ network: "kalfa-probe", ipv4Gateway: "192.0.2.1" }],
   });
   expect(Effect.runSync(Answers.container(json("list-stopped")))).toMatchObject({
     state: "stopped",
+    image: `sha256:${"1".repeat(64)}`,
     mounts,
     networks: [],
   });
