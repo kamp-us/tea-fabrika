@@ -218,9 +218,9 @@ Counted by `lines.mjs`. The ranges are mine, the upstream names are the builder'
 | 13 | One name, two shapes, found at run time | The product does it at compile time |
 | 6 | Exports | |
 
-So about 370 lines are types, naming, refusals and plumbing that any model needs in some form, and about 420 are the
-log, the mailbox, the step and delivery, where upstream has a candidate for most. **Every loss of data I found is in
-that second part.** The rule for two runners costs under ten lines, and it shows: it is the thinnest and the weakest.
+So about 380 lines are types, naming, refusals and plumbing that any model needs in some form, and about 410 are the
+log, the mailbox, the step, delivery and `once`, where upstream has a candidate for most. **The lost messages, the
+repeated steps and the bad deliveries all come from that second part.** The evolution breaks do not. The rule for two runners costs under ten lines, and it shows: it is the thinnest and the weakest.
 
 The fixes in `fix/apply.py` add 26 lines (818). They close counterexamples 2 and 3, the silent field drop, `clear`, the
 two `read` bugs and the double connection. Five of the builder's own tests then fail, as expected: four count log
@@ -237,7 +237,7 @@ fixed. The file store should not be patched: a store with a conflict check (SQLi
 
 ## A stranger's library
 
-`lib/Audit.ts`, an audit trail, took 20 minutes of thought and 20 lines, and it works. I had to give up on three
+`lib/Audit.ts`, an audit trail, is about 25 lines, and it works. I had to give up on three
 things: the name of the input, failed and refused inputs, and the events. I had to know about Undo to get the nesting
 right. The surface is missing one thing: **the finished step as a value** (input, writes, events, how it ended), for a
 library to read afterwards.
@@ -246,8 +246,8 @@ library to read afterwards.
 
 What confused me most:
 
-1. `State.Any | State.Write` is asked for everywhere and can be provided nowhere. I looked for the Layer.
-2. `base`. The comment says two runners cannot both win. It took a drawing to see that it is a position.
+1. `State.Any | State.Write` is asked for everywhere and can be provided nowhere. No Layer gives it.
+2. `base`. The comment says two runners cannot both win. It does not say that the check leans on places in the log.
 3. Four ways to run code on a process (`call`, `run`, `Self.run`, `read`), each with other rules for failure.
 
 The mistake I really made: I assumed that `next.call(...)` runs the code of `next`. With two copies alive, either may
