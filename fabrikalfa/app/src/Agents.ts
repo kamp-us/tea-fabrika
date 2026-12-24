@@ -29,16 +29,9 @@ const version = ProgramVersion.make("1".padStart(64, "0"));
 interface Installed {
   readonly turns: Agent.Turns["Service"];
   readonly harnesses: AgentDesk["harnesses"];
-  readonly takesTurns: boolean;
-  /** What a program of this project needs to ask such an agent for work. */
-  readonly asks?: Pick<Effect.Success<ReturnType<typeof agentsHost>>, "issue"> & {
-    readonly files: ReturnType<ReturnType<typeof tracker>["files"]>;
-  };
 }
-/** The host that each open project installed, for its desk and for whoever asks its agents for work. */
+/** What each open project installed, for its desk. */
 const installed = new WeakMap<ProjectPlace, Installed>();
-/** Nothing until the project's hosts are installed, and nothing when it approved no harness. */
-export const asksOf = (place: ProjectPlace) => installed.get(place)?.asks;
 /** A project that approved no harness. It says no at once, since a host that never answers would keep the project from opening again. */
 const closed: Installed = {
   turns: Agent.Turns.of({
@@ -47,7 +40,6 @@ const closed: Installed = {
     retire: () => Effect.void,
   }),
   harnesses: ["claude_code"],
-  takesTurns: false,
 };
 
 type Desked = Parameters<ReturnType<ProjectAgents<ProjectPlace>["make"]>["desk"]>[1];
@@ -67,7 +59,7 @@ const refusals = {
 export const agentDesk = (
   program: ReturnType<typeof Agent.supervise>,
   { home, services, ledger }: Desked,
-  { turns, harnesses, takesTurns }: Installed = closed,
+  { turns, harnesses }: Installed = closed,
 ): AgentDesk => {
   const process = Context.get(services, Process);
   const agent = (
@@ -152,7 +144,8 @@ export const agentDesk = (
   };
   return {
     harnesses,
-    takesTurns,
+    // A prompt reaches an agent, but no program and no line of a person asks for one yet. A mention will (ticket 4191).
+    takesTurns: false,
     saved,
     summon,
     end: Effect.fnUntraced(function* (members, signed, named, how) {
@@ -199,9 +192,8 @@ export const projectAgents = (
     const harnesses = yield* readHarnesses(folder).pipe(Effect.mapError(settingsRefused));
     let agents = closed;
     if (harnesses.length) {
-      const files = tickets.files({ project, jobOf: host.jobOf });
-      const { turns, issue } = yield* agentsHost({ folder, project }, host, {
-        files,
+      const { turns } = yield* agentsHost({ folder, project }, host, {
+        files: tickets.files({ project, jobOf: host.jobOf }),
         version,
         // Its cause may hold a prompt, so nothing of it is printed. The other side asks again.
         failure: () => Effect.logDebug("The agents process is asked to ask again"),
@@ -209,7 +201,7 @@ export const projectAgents = (
           "The agents process runs another build of kalfa, so no agent takes a turn. Start both with the same one.",
         ),
       }).pipe(Effect.catchTag("ConnectionFailed", () => Effect.fail(noAgents)));
-      agents = { turns, harnesses, takesTurns: true, asks: { files, issue } };
+      agents = { turns, harnesses };
     }
     installed.set(place, agents);
     return Context.make(Agent.Turns, agents.turns);

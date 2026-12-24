@@ -232,7 +232,7 @@ it.live.prop(
       const folder = yield* approved(harness);
       const at = yield* summoned(settings);
       const { desk, members, runner, host } = yield* open(at.file, at.caller, { settings: folder });
-      expect([desk.harnesses, desk.takesTurns]).toEqual([["claude_code", "my own"], true]);
+      expect([desk.harnesses, desk.takesTurns]).toEqual([["claude_code", "my own"], false]);
       const heard: unknown[] = [];
       const never = () => Effect.die("not asked");
       yield* serveAgents(
