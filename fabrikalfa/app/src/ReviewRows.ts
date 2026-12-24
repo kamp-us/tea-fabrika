@@ -94,6 +94,8 @@ const Row = Schema.TaggedUnion({
   },
   /** A request that waits for the turn of an earlier one. It can still ask for a turn of its own, when nobody paid for that one. */
   joined: { request: EntryId, to: EntryId },
+  /** A request that never gets an answer: a newer commit covers its own, and the job's `deliver` says what comes next. */
+  left: { request: EntryId },
   /** Every free check was true, and the prompt may leave from here on. No prompt leaves before this row. */
   sent: { request: EntryId },
   /** Under the request that bought the turn. */
@@ -109,7 +111,7 @@ const Row = Schema.TaggedUnion({
   },
 });
 type Row = typeof Row.Type;
-export const { asked: Asked, joined: Joined, sent: Sent } = Row.cases;
+export const { asked: Asked, joined: Joined, left: Left, sent: Sent } = Row.cases;
 export type Asked = typeof Asked.Type;
 /** The end of a turn that never left, for a reason of the host's own. */
 export const unsent = ({ request }: Asked, why: Why) => Row.cases.failed.make({ request, why });
@@ -214,6 +216,7 @@ export class Reviews {
   /** The newest one of each request. */
   readonly #joined = new Map<string, string>();
   readonly #sent = new Set<string>();
+  readonly #left = new Set<string>();
   readonly #ends = new Map<string, Ended>();
   readonly #looks: Looked[] = [];
 
@@ -224,6 +227,7 @@ export class Reviews {
         const row = yield* Result.mapError(decode(body), unavailable);
         if (row._tag !== type) return yield* Result.fail(unavailable("a row of another type"));
         if (Row.guards.asked(row)) all.#turns.set(row.request, row);
+        else if (Row.guards.left(row)) all.#left.add(row.request);
         else if (!all.#turns.has(Row.guards.joined(row) ? row.to : row.request))
           return yield* Result.fail(unavailable("a review without its turn"));
         else if (Row.guards.joined(row)) all.#joined.set(row.request, row.to);
@@ -242,6 +246,10 @@ export class Reviews {
   /** The turn that answers a request: its own, else the one it joined last. */
   turnOf(request: string) {
     return this.#turns.get(request) ?? this.#turns.get(this.#joined.get(request) ?? "");
+  }
+  /** Whether this request was left to the job's `deliver`. */
+  isLeft(request: string) {
+    return this.#left.has(request);
   }
   /** Whether its prompt may have left. If not, nobody paid for it. */
   isSent({ request }: Asked) {
@@ -316,7 +324,13 @@ type Append = (
   entry: LedgerAdmission.Incoming,
 ) => Result.Result<void, TicketFailure>;
 /** A turn has one end. */
-const kinds = { asked: "asked", sent: "sent", verdict: "ended", failed: "ended" } as const;
+const kinds = {
+  asked: "asked",
+  left: "left",
+  sent: "sent",
+  verdict: "ended",
+  failed: "ended",
+} as const;
 /** Saves a row, unless its request has one of that kind. A turn is looked at often, and a request can join one turn after another. */
 export const reviewRows = (append: Append) => ({
   save: (tx: Transaction, project: ProjectId, row: Row) =>

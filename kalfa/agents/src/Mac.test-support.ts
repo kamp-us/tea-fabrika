@@ -63,6 +63,7 @@ const target = (role: string, input = "note") =>
 /** Places in a worker's life where it can end, in the order it reaches them. */
 export const points = [
   "asked first",
+  "after making",
   "before make",
   "after make",
   "after began",

@@ -31,14 +31,15 @@ const OwnSetup = Schema.Literals([
 ]);
 
 it.prop(
-  "VB1: a package config that merges the base keeps both 60 s limits, the base's setup file and the base's globalSetup first, whatever its own settings",
+  "VB1: a package config that merges the base keeps both 60 s limits, the base's setup file, the base's globalSetup first and the base's inlined @effect/vitest beside its own, whatever its own settings",
   {
     name: Schema.String,
     include: Schema.Array(Glob),
     exclude: Schema.Array(Glob),
     own: Schema.Array(OwnSetup),
+    inline: Schema.Array(Schema.Literals(["@demlik/tea", "effect", "./src/own.ts"])),
   },
-  ({ name, include, exclude, own }) => {
+  ({ name, include, exclude, own, inline }) => {
     const merged = mergeConfig(
       base,
       defineConfig({
@@ -47,6 +48,7 @@ it.prop(
           include: [...include],
           exclude: [...exclude],
           ...(own.length === 0 ? {} : { globalSetup: [...own] }),
+          ...(inline.length === 0 ? {} : { server: { deps: { inline: [...inline] } } }),
         },
       }),
     );
@@ -59,6 +61,8 @@ it.prop(
     for (const file of setup) {
       expect(existsSync(file), `${file} exists`).toBe(true);
     }
+
+    expect(merged.test?.server?.deps?.inline).toEqual(["@effect/vitest", ...inline]);
 
     const ours = [base.test?.globalSetup ?? []].flat();
     expect(ours.length).toBeGreaterThan(0);

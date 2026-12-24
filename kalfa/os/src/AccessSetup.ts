@@ -31,7 +31,7 @@ import {
   rows,
   strict,
   take,
-  type TreeChange,
+  TreeChange,
   stream as treeStream,
   unavailable,
 } from "./TreeLedger.ts";
@@ -397,11 +397,18 @@ function idleIn(state: State, project: Project, me: string) {
   return found;
 }
 
+const isRename = Schema.is(TreeChange.cases.renamed);
 /** Writes the tree and its rights in the name of the project's own command key. */
 export const saver = Effect.fnUntraced(function* (project: ProjectId, sender: Sender) {
   const fill = yield* identityOf([sender]);
   const sentAt = yield* Clock.currentTimeMillis;
   return (tx: Transaction) => (stream: string, entry: NewEntry) => {
+    // An open prompt shows the path of a room under /users/ and learns of no rename. It has to follow one first (4728).
+    if (stream === treeStream && isRename(entry.body)) {
+      const { view } = Result.getOrThrow(fold(tx, project));
+      if (topOf(view, entry.body.parent) === "users")
+        throw new Error("A room under /users/ cannot be renamed.");
+    }
     const metadata = { tree: { project, sentAt } };
     const identity = Option.getOrThrow(fill({ ...entry, metadata }));
     const id = EntryId.make(SecureRandom.uuidV4Unsafe());

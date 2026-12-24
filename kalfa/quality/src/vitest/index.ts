@@ -29,10 +29,10 @@ export * as Recorder from "./Recorder.ts";
 export * as Stub from "./Stub.ts";
 
 /**
- * The test settings a package's vitest.config.ts merges: `base` names the setup file (a fresh home and one seed for
- * both property engines), one time limit for every test and hook, and leaves integration laws out; `integration`
- * makes the config that runs only them; `mutation` makes the config a mutation run uses, and `packageConfig` reads a
- * package's own config for it.
+ * The test settings a package's vitest.config.ts merges: `base` names the setup file (a fresh home, one seed for both
+ * property engines, and a law's first failure on stderr before the search for a smaller case), one time limit
+ * for every test and hook, and leaves integration laws out; `integration` makes the config that runs only them;
+ * `mutation` makes the config a mutation run uses, and `packageConfig` reads a package's own config for it.
  *
  * @category config
  */

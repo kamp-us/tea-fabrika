@@ -670,3 +670,40 @@ for (const [end, word, line] of [
       }).pipe(Effect.scoped),
     times,
   );
+
+// B8. Plant: work out what the provider shows when the script reads what it said.
+for (const how of ["stays", "is stopped"] as const)
+  it.effect.prop(
+    `B8 property: a script whose provider ${how} while what that shows never ends ${how === "stays" ? "still passes on every word of its own steps" : "still ends for it"}, and runs none of it`,
+    { ...draws, updates: some(3) },
+    ({ updates, ...draw }) =>
+      Effect.gen(function* () {
+        const f = yield* world(draw, {
+          beside: `from ./tickets use relay, sync_log
+use @x
+relay as r
+sync_log as log
+@r: passed -> @log.confirm
+@x: synced -> @log.record_failure`,
+        });
+        const provider = yield* f.serve("board", "showing");
+        const job = yield* f.start("beside with { x: @a } as job", { a: provider });
+        const [relay, log] = [yield* f.child(job.id, 0), yield* f.child(job.id, 1)];
+        yield* f.still;
+        // The provider has worked out its own by now, and it takes no more steps.
+        f.made.stuck.on = true;
+        const { length } = f.made.shown;
+        if (how === "stays") {
+          for (const update of updates) yield* f.tell(relay, "pass", update);
+          yield* f.still;
+          expect(yield* f.inbox(log, job)).toEqual(updates.map((update) => ["confirm", update]));
+          expect(yield* f.over(job)).toBe(false);
+        } else {
+          yield* f.stop(provider.to.name);
+          yield* f.ended(job);
+          expect(yield* f.reasons(job)).toContain("BindingLost");
+        }
+        expect(f.made.shown).toHaveLength(length);
+      }).pipe(Effect.scoped),
+    times,
+  );

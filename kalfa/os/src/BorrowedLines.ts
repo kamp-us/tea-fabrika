@@ -15,11 +15,12 @@ import { Sender } from "@kalfa/identity";
 import { child, EntryId, EntryName, type Position, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { type Context, Effect, Equal, Option, Result, Schema } from "effect";
+import { Effect, Equal, Option, Result, Schema } from "effect";
 
 import { type Borrowed, BorrowedList, launched, lend, standingOf, versionOf } from "./Bindings.ts";
 import { uncheckable } from "./ConnectionWords.ts";
 import { flowOf, roomName } from "./Pause.ts";
+import { savedEvents } from "./SavedEvents.ts";
 import type { Inspected, Occurrence, Saved } from "./ScriptDecision.ts";
 import { rows } from "./TreeLedger.ts";
 
@@ -61,10 +62,6 @@ interface TypedLines {
 }
 /** What the host knows of a saved process. */
 export interface Reading extends Programs {
-  /** The program of a start, and what that program is given: whoever reads what it says runs its code. */
-  readonly executable: Programs["executable"] & {
-    readonly given: (program: object) => Context.Context<never>;
-  };
   /** Whether a process can still act under its registration. */
   readonly standingOf: (
     registration: Pick<Registered, "holder" | "life">,
@@ -377,11 +374,10 @@ export const heard = (
   const { start, program, to } = end;
   if (!program || start.version === undefined) return Effect.succeedNone;
   const { id: owner } = start.parent ?? {};
-  const given = host.executable.given(program);
-  const source = { name: to.name, id: to.id, version: start.version, program, given };
+  const source = { name: to.name, id: to.id, version: start.version, program };
   return Effect.map(
-    ProcessLedger.publications(tx, { ...source, ...(owner !== undefined && { owner }) }, before),
-    Option.map(({ events }) =>
+    savedEvents(tx, { ...source, ...(owner !== undefined && { owner }) }, before),
+    Option.map((events) =>
       events.filter(
         ({ position, event }) => position > since || !ProcessLedger.Event.guards.event(event),
       ),

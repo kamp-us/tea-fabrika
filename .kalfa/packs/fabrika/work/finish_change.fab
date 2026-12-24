@@ -15,6 +15,7 @@ deliver as merger
                        then -> stopped!
 @ci: failed         -> failed
 @ci: canceled       -> stopped!
+@ci: passed         -> @merger.observe
 @ci: passed         -> @reviewer.check
 
 @reviewer: changes  -> changes

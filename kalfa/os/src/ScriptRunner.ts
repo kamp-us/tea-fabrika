@@ -71,6 +71,7 @@ import {
   slotsOf,
 } from "./BorrowedLines.ts";
 import { type Asked, DefaultRefused, type Pinned, readDefaults, unanswered } from "./Defaults.ts";
+import { savedEvents } from "./SavedEvents.ts";
 import {
   choose,
   type Door,
@@ -223,8 +224,6 @@ export interface Child {
   readonly choice?: typeof Choice.Type;
   readonly registration: string;
   readonly declaration: Program.Declaration;
-  /** What the program is given, for whoever reads what it shows. */
-  readonly given?: () => Context.Context<never>;
   /** A nested script's uses, so its caller can give it only the roles it leaves outstanding. */
   readonly uses?: ReadonlyArray<Traced>;
   readonly nested?: (
@@ -644,23 +643,9 @@ const search = Effect.fnUntraced(function* (
   const reads = yield* host.ledger.transaction((tx) => [
     ...state.children.map(({ name, id: source }, i) => {
       const step = steps[i]!;
-      const { version, program, given } = host.resolveChild?.(step) ?? step;
-      const from = {
-        name,
-        id: source,
-        owner: id,
-        version,
-        program,
-        ...(given && { given: given() }),
-      };
-      const read = ProcessLedger.publications(tx, from, before);
-      return {
-        source,
-        read: Effect.map(
-          read,
-          Option.map(({ events }) => events),
-        ),
-      };
+      const { version, program } = host.resolveChild?.(step) ?? step;
+      const from = { name, id: source, owner: id, version, program };
+      return { source, read: savedEvents(tx, from, before) };
     }),
     ...lent.map((end) => ({
       source: end.to.id,
