@@ -1822,7 +1822,7 @@ it.effect.prop(
       const { f, shell, post, check } = yield* reminder(draw);
       const columns = 34 + (draw.word % 10);
       const first = "start" + draw.id;
-      const long = "middle" + "界🌿é".repeat(30 + (draw.id % 9)) + "\x1b" + "tail";
+      const long = "middle" + "界🌿é".repeat(30 + (draw.id % 9)) + "\x1b tail";
       const last = "last" + draw.word;
       yield* post("one", first);
       yield* post("two", long);
@@ -2716,7 +2716,7 @@ const unsafe = {
 // A line can hold a name from outside, such as an account or a commit of a code host. It must not redraw the screen or turn its text around.
 // Plant: print the text, the step's name or the job's name as it came.
 it.effect.prop(
-  "W13 a job's line shows control characters and direction marks as text, in the log and in look-back",
+  "W13 a job's line shows control characters and direction marks as text, in the log and in look-back, and a line break in its words as a new line",
   inputs,
   (draw) =>
     Effect.gen(function* () {
@@ -2741,16 +2741,24 @@ it.effect.prop(
         const back = tab.output.join("");
         yield* tab.end;
         yield* Fiber.join(tab.fiber);
-        const safe = [mark, other].map((one) => unsafe[one as keyof typeof unsafe]).join("x");
+        // A name stays on one line. The words after it start a new one, set in under a bar.
+        const safe = (edge: string) =>
+          [mark, other]
+            .map((one) =>
+              one === "\n" && !"JS".includes(edge) ? one : unsafe[one as keyof typeof unsafe],
+            )
+            .join("x");
         for (const [screen, edges] of [
           [printed, "JASBNQ"],
           [back, "JASBNQ"],
         ] as const)
           for (const edge of edges) {
             const found = [
-              ...screen.matchAll(new RegExp("<" + edge + "(.*?)" + edge + ">", "gsu")),
+              ...screen
+                .replaceAll(/\r\n *│ {2}/gu, "\n")
+                .matchAll(new RegExp("<" + edge + "(.*?)" + edge + ">", "gsu")),
             ];
-            expect(new Set(found.map((match) => match[1])), edge).toEqual(new Set([safe]));
+            expect(new Set(found.map((match) => match[1])), edge).toEqual(new Set([safe(edge)]));
           }
       }
     }).pipe(Effect.scoped),

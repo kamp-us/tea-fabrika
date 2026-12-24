@@ -17,6 +17,8 @@ export const notice = (id: string, text = id) =>
   }) as const;
 export const small = { columns: 36, rows: 12 };
 export const large = { columns: 100, rows: 6 };
+/** Output that is no window, such as a file, has no size. */
+export const unsized = { columns: 0, rows: 0 };
 export const key = (name: string, ctrl = false, input?: string): Terminal.UserInput => ({
   key: { name, ctrl, meta: false, shift: false },
   input: Option.fromUndefinedOr(input),
@@ -105,7 +107,8 @@ export const open = Effect.fnUntraced(function* (
     reader = "a",
     canPrompt = true,
     canColor = false,
-    size = small,
+    canAnimate = canPrompt,
+    size = canPrompt ? small : unsized,
     /** What each frame waits for before its bytes reach the screen. */
     write = Effect.void,
     /** What each frame waits for after its bytes reached the screen. */
@@ -116,6 +119,7 @@ export const open = Effect.fnUntraced(function* (
     reader?: string;
     canPrompt?: boolean;
     canColor?: boolean;
+    canAnimate?: boolean;
     size?: Terminal.Size;
     write?: Effect.Effect<void>;
     written?: Effect.Effect<void>;
@@ -177,7 +181,7 @@ export const open = Effect.fnUntraced(function* (
     Effect.provideService(TerminalCapabilities.TerminalCapabilities, {
       canPrompt,
       canColor,
-      canAnimate: canPrompt,
+      canAnimate,
     }),
     Effect.forkScoped,
   );
