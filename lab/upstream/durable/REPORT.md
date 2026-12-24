@@ -184,3 +184,122 @@ workflow parked for good until someone requeues it (`effect/src/workflow/Durable
   entity handler does the outside work itself: a kill before the reply repeats the work" (2 calls) and "law 2, the
   outside work is a workflow Activity named by the message key: the kill does not repeat it" (1 call). Same job as
   `kalfa/program/src/Tool.ts`.
+
+## Event log (`effect/eventlog`)
+
+All modules `@stability unstable`.
+
+**What it is for.** Both things the brief asks about. It is an event log whose writes go through typed handlers (event
+sourcing, with projections you keep yourself), and it is local-first sync: remotes are optional replicas with RPC
+servers, encrypted or not (`effect/src/eventlog/EventLogRemote.ts`, `EventLogServer*.ts`).
+
+**Core API, as run** (`eventlog.test.ts`):
+
+```ts
+const G = EventGroup.empty.add({ tag: "Added", primaryKey: (p) => p.id, payload: Added, success: Schema.Int });
+const schema = EventLog.schema(G);
+const H = EventLog.group(G, (h) => h.handle("Added", ({ payload, entry, conflicts }) => /* fold into a projection */));
+const live = EventLog.layer(schema, H).pipe(
+  Layer.provide(SqlEventJournal.layer()),
+  Layer.provide(Layer.succeed(EventLog.Identity, { publicKey: "local", privateKey: Redacted.make(new Uint8Array(32)) })),
+  Layer.provideMerge(SqliteClient.layer({ filename })));
+const write = yield* EventLog.makeClient(schema);
+yield* write({ event: "Added", payload });
+const log = yield* EventLog.EventLog; // log.entries, log.writeMany, log.replay()
+```
+
+**What it persists, and where.** An entry is `{ id, event, primaryKey, payload bytes }`
+(`effect/src/eventlog/EventJournal.ts:460`). Journals: memory (`EventJournal.ts:794`), IndexedDB (`:1240`), SQL
+(`SqlEventJournal.ts:605`; sqlite, pg, mysql, mssql). No key-value journal. It needs no network and no crypto service
+to run locally: a constant `Identity` is enough. Test: "eventlog: writes go through the handler, then into a SQLite
+journal; no network or crypto needed".
+
+**Identity.** An entry id is a UUID v7 the journal makes, ascending (`EventJournal.ts:377-386`). `primaryKey` is not a
+unique key and not a dedupe key: it only pairs conflicts and groups compaction. Test: "eventlog: the same primaryKey
+twice is NOT deduped: two entries, two handler runs, no conflict". A log is found again by its database and table
+names and a store id that defaults to `"default"` (`EventLog.ts:580`). There is no registry of named logs.
+
+**Delivery and atomicity, as the source states them.** "`write` encodes the event payload, runs the matching handler,
+commits the entry only when the handler succeeds" (`EventLog.ts:102-104`). With the SQL journal the handler and the
+entry share one transaction (`SqlEventJournal.ts:461-475`). Test: "eventlog: a failed handler commits no entry, and its
+SQL writes on the journal's client roll back". With any other projection store: "the transaction commits before the
+journal does, and the two commits are not atomic ... a local write is lost from the journal while its projection
+changes remain" (`EventLog.ts:621-624`). A local write that fails "is not retried" (`:604`). "Replay handlers must
+tolerate running more than once for the same entry" (`:620`).
+
+**Restart.** Handlers do not run on restart. Test: "eventlog: after a restart the journal is read back, and handlers do
+NOT run again by themselves". `log.replay()` or `{ replay: true }` runs every handler over the whole journal, and "the
+projection must be empty first" (`EventLog.ts:151-152`). Test: "eventlog: `replay: true` (or log.replay()) runs every
+handler again and rebuilds a projection" (a kept SQL total doubled from 5 to 10). There is no checkpoint per
+projection, so no "replay only what I missed".
+
+**Compaction.** `EventLog.groupCompaction` and `groupBatchCompaction` (`EventLog.ts:985`, `:908`) fold entries of one
+key. They run on incoming remote batches, inside `replay`, and for a remote's history. Guess: the local journal is
+never rewritten. We saw no code that does it.
+
+**Schema evolution of events.** None built in. No version field. Test: "eventlog: there is no event version; an old
+entry that no longer decodes makes replay die" (`SchemaError: Missing key at ["extra"]`). For a remote, such an entry
+"stops sync from that remote until the app is updated" (`EventLog.ts:610-612`).
+
+**Tie to reactivity.** `EventLog.groupReactivity(group, keys)` (`EventLog.ts:1071`) invalidates the `Reactivity` keys
+of an entry's `primaryKey` after a write or a replay. That is the whole tie.
+
+**Fit for Kalfa.** It is the closest upstream thing to Kalfa's ledger plus journal in one: append, handler and
+projection in one SQL transaction. Misfits: one log per database (no named streams), no writer-made entry id so no
+safe resend, no expected revision, no dedupe, no read "after revision N" for a projection, and the event is the whole
+step (there is no "before and after" record, the handler either committed or did not). Not probed: remotes,
+conflicts, compaction, IndexedDB, the servers, a kill between handler and commit.
+
+## Reactivity (`effect/reactivity`)
+
+All modules `@stability unstable`.
+
+**What it is for.** `Atom` is a description of a piece of state or a derived value. An `AtomRegistry` holds the
+values, the dependency graph and the fibers. `Reactivity` is a separate small service: keyed invalidation, in one
+process, that caches nothing (`effect/src/reactivity/Reactivity.ts:2-4`).
+
+**Core API, as run** (`reactivity.test.ts`):
+
+```ts
+const r = AtomRegistry.make();
+const count = Atom.make(1).pipe(Atom.keepAlive);
+const double = Atom.make((get) => get(count) * 2);
+const byName = Atom.family((name: string) => Atom.make(0));
+const rt = Atom.runtime(KeyValueStore.layerFileSystem(dir).pipe(Layer.provide(NodeFileSystem.layer), Layer.provide(NodePath.layer)));
+const saved = Atom.kvs({ runtime: rt, key: "count", schema: Schema.Struct({ n: Schema.Int }), defaultValue: () => ({ n: 0 }) });
+r.set(saved, { n: 41 });
+yield* effect.pipe(Reactivity.mutation(["totals"])); // re-runs every Reactivity.query(["totals"])
+```
+
+**Does it run with no UI?** Yes, all of it, in plain Node. Only `windowFocusSignal` and `searchParam` touch `window`.
+The UI bindings are separate packages (`upstream/packages/atom/{react,solid,vue}`).
+
+**Identity and lifetime.** A value belongs to a registry, not to the atom (test: "atom: the value lives in the
+registry, not in the atom; two registries do not share it"). `Atom.family` is a memo from argument to atom, compared
+by `Equal`, held weakly (`effect/src/reactivity/Atom.ts:1604-1641`). Identity is the family function object plus the
+argument, so nothing about it has a name that outlives the process. A node with no listener and no `keepAlive` is
+dropped on the next task (test: "atom: with no listener and no keepAlive, a written value is dropped on the next
+task").
+
+**Persisted atom.** `Atom.kvs` (`Atom.ts:2844-2904`) is the only one, besides `searchParam`. It stores one key in any
+`KeyValueStore` through your schema. Test: "atom.kvs: a value written to a file store is read back by a new registry
+and a new layer". Three facts decide its fit:
+
+- The write is fire and forget: `ctx.set(setAtom, value)` then `setSelf` (`Atom.ts:2899-2901`). In the test the file
+  was still empty right after `set` returned.
+- A stored value that no longer decodes is shown as the default, silently, and stays on disk (`Atom.ts:2886`; test:
+  "atom.kvs: a stored value that no longer decodes is silently shown as the default, and stays on disk").
+- One key per write. No transaction with anything else.
+
+**Reactivity service.** `mutation`, `query`, `stream`, `invalidate`, `withBatch` (`Reactivity.ts:115-140`). Test:
+"reactivity: a query runs again when a mutation invalidates its key". The same test holds a counterexample to "keyed":
+an invalidation of `{ totals: ["b"] }` also re-runs a query on `{ totals: ["a"] }`, because both sides also register
+the bare key (`Reactivity.ts:487-500`). `SqlClient.reactive` uses it, and invalidations inside `withTransaction` wait
+for the commit (`effect/src/sql/SqlClient.ts:90-92`).
+
+**Could "a named durable state" be an Atom outside a UI?** It runs, and it is the wrong tool. An Atom is a cache with
+write-behind. Missing for a durable state: the write is not on disk when `set` returns, a store error goes to a result
+nobody reads, a bad stored value is hidden, there is no transaction with the step or its messages, the state is
+dropped unless mounted, and invalidation does not cross processes. Atoms fit the read side well: a view of a process
+is "a derived atom over state, refreshed by a key", which is what Kalfa's views need. Not probed: AtomRpc, AtomRef,
+Hydration.
