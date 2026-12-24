@@ -333,7 +333,7 @@ out:
 Three other places show the same trouble. In cluster, undo took back the
 kernel's own event counter and the receiver then dropped a real event (`cluster/REPORT.md`, finding 6). In sql, undoing
 a timer's tick stops the timer (`sql/REPORT.md`, T9 and line 112). In my own code, all five
-libraries, since each keeps books (Sequence, Undo, Every, Audit, RateLimit) needed the annotation.
+libraries (Sequence, Undo, Every, Audit, RateLimit) keep books of their own, and all five needed the annotation.
 **To be fair:** I built the annotation after seeing the failure, and any of the three could add it in a few lines. The
 sql report says as much: "the kernel owns a state registry after all". It also moves the risk: a library author can
 now forget the annotation, once, where a library test can catch it.
