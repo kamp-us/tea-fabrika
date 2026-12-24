@@ -280,17 +280,26 @@ const play = Effect.fnUntraced(function* (
 
 // Plants: say `over` of an entry that a delivery only followed; keep telling of the entry that was asked about when it turned out to be another;
 // let a look that is slower than its job save the last row.
-it.effect.prop(
-  "HL1 after every round the line says that a change may still merge exactly while the host holds an entry of it or a request may still make one",
-  draws,
-  (draw) =>
+it.effect(
+  "HL1 scenario: after every round of each written history the line says that a change may still merge exactly while the host holds an entry of it or a request may still make one",
+  () =>
     Effect.gen(function* () {
       const all = new Set<string>();
-      for (const each of paths) for (const what of (yield* play(draw, each)).seen) all.add(what);
+      for (const each of paths) for (const what of (yield* play(plainly, each)).seen) all.add(what);
       expect([...all].sort()).toEqual(["may merge", "merged", "nothing to tell", "over"]);
     }),
-  { ...depth, timeout: 60_000 },
+  60_000,
 );
+/** Names and bytes for the written histories. They play once each: the drawn law varies the rest. */
+const plainly = {
+  id: 0,
+  word: 0,
+  order: false,
+  left: "a",
+  right: "b",
+  parts: ["a", "b"],
+  bytes: [0],
+};
 it.effect.prop(
   "HL1 the same over drawn histories: pushes and returns, entries of the job, of another job and of a person, lost and late replies, and a merge or the end at any call",
   { ...draws, drawn: history },
