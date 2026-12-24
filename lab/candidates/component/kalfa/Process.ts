@@ -53,6 +53,8 @@ export interface Origin { readonly process: string; readonly born: number; reado
 /** One saved step. `cause` is the step that began it: its own number, or an earlier one's for an answer. */
 export interface Entry {
   readonly at: number
+  /** The mark of the entry before it, so the mark of the last entry stands for all of them. */
+  readonly prev?: number
   readonly cause: number
   readonly from?: Origin
   /** A hash of a message that came with an id, so that one id cannot stand for two messages. */
@@ -73,19 +75,21 @@ interface Waiting { readonly name: string; readonly group?: string | undefined; 
 interface Saved {
   readonly program: string
   readonly seq: number
+  /** The hash of the last entry's bytes. */
+  readonly mark: number | undefined
   readonly at: number
   readonly json: Json
   readonly model: unknown
   readonly waiting: ReadonlyMap<string, Waiting>
   readonly cursors: ReadonlyMap<string, Origin>
 }
-const nothing: Saved = { program: "", seq: 0, at: 0, json: null, model: undefined, waiting: new Map(), cursors: new Map() }
+const nothing: Saved = { program: "", seq: 0, mark: undefined, at: 0, json: null, model: undefined, waiting: new Map(), cursors: new Map() }
 const entryOf = (row: { readonly body: string }): Entry => JSON.parse(row.body)
 const wireOf = ({ process, wire }: Pick<Origin, "process" | "wire">) => JSON.stringify([process, wire])
 const isAfter = (a: Origin, b: Origin | undefined) => b === undefined || a.born !== b.born || a.seq > b.seq || (a.seq === b.seq && a.index > b.index)
 const stepId = (seq: number, id: string | null | undefined) => id ?? `step-${seq}`
 
-const fold = (saved: Saved, seq: number, id: string | null, entry: Entry): Saved => {
+const fold = (saved: Saved, { body, id, seq }: Row, entry = entryOf({ body })): Saved => {
   let { cursors, waiting } = saved
   if (entry.asks !== undefined || entry.ends !== undefined) {
     const next = new Map(waiting)
@@ -95,13 +99,19 @@ const fold = (saved: Saved, seq: number, id: string | null, entry: Entry): Saved
     waiting = next
   }
   if (entry.from !== undefined) cursors = new Map(cursors).set(wireOf(entry.from), entry.from)
-  return { ...saved, program: entry.program ?? saved.program, seq, at: entry.at, waiting, cursors, json: entry.patch === undefined ? saved.json : JsonPatch.apply(entry.patch, saved.json) }
+  return { ...saved, program: entry.program ?? saved.program, seq, mark: Hash.string(body), at: entry.at, waiting, cursors, json: entry.patch === undefined ? saved.json : JsonPatch.apply(entry.patch, saved.json) }
 }
-const snapshotOf = ({ at, cursors, json, program, seq, waiting }: Saved): Snapshot =>
-  ({ seq, body: JSON.stringify({ program, at, json, waiting: [...waiting], cursors: [...cursors] }) })
-const fromSnapshot = ({ body, seq }: Snapshot): Saved => {
-  const { at, cursors, json, program, waiting } = JSON.parse(body)
-  return { ...nothing, program, seq, at, json, waiting: new Map(waiting), cursors: new Map(cursors) }
+/** A snapshot is a copy. It names the entry it was made from, and a hash of itself. */
+const snapshotOf = ({ at, cursors, json, mark, program, seq, waiting }: Saved): Snapshot => {
+  const state = JSON.stringify({ program, at, json, waiting: [...waiting], cursors: [...cursors] })
+  return { seq, body: `${mark} ${Hash.string(state)} ${state}` }
+}
+/** Nothing when it is damaged, or was made from other entries than the ones that are there: the entries decide. */
+const fromSnapshot = ({ body, seq }: Snapshot, row: Row | undefined): Saved | undefined => {
+  const [, mark, own, state] = /^(-?\d+) (-?\d+) (.*)$/s.exec(body) ?? []
+  if (row?.seq !== seq || Number(mark) !== Hash.string(row.body) || Number(own) !== Hash.string(state!)) return undefined
+  const { at, cursors, json, program, waiting } = JSON.parse(state!)
+  return { ...nothing, program, seq, mark: Number(mark), at, json, waiting: new Map(waiting), cursors: new Map(cursors) }
 }
 
 // ---- One step, pure ---------------------------------------------------------------------------------------------
@@ -215,9 +225,12 @@ export const make = <C extends Program>(program: C, options: Options<C> & NeedsP
 
   // Open: the snapshot, every entry after it, and the Commands that were asked and not answered.
   const opened = yield* journal.open(id)
-  let saved = opened.rows.reduce((at, row) => fold(at, row.seq, row.id, entryOf(row)), opened.snapshot === undefined ? nothing : fromSnapshot(opened.snapshot))
-  let patchBytes = opened.rows.reduce((sum, row) => sum + row.body.length, 0)
-  let snapshotBytes = opened.snapshot?.body.length ?? 0
+  const copy = opened.snapshot === undefined ? undefined : fromSnapshot(opened.snapshot, opened.rows[0])
+  const rows = copy !== undefined ? opened.rows.slice(1)
+    : opened.snapshot === undefined ? opened.rows : yield* Stream.runCollect(rowsAfter(journal, id, 0))
+  let saved = rows.reduce((at, row) => fold(at, row), copy ?? nothing)
+  let patchBytes = rows.reduce((sum, row) => sum + row.body.length, 0)
+  let snapshotBytes = copy === undefined ? 0 : opened.snapshot!.body.length
   if (saved.seq > 0 && saved.program !== definition.name)
     return yield* new Unreadable({ process: id, message: `"${id}" was saved by the program "${saved.program}", and this is "${definition.name}"` })
   if (saved.seq > 0) saved = { ...saved, model: yield* decode(program.model, saved.json).pipe(unreadable("the saved Model")) }
@@ -270,10 +283,10 @@ export const make = <C extends Program>(program: C, options: Options<C> & NeedsP
     const interrupts: Array<Command.Interrupt> = []
     const add = (entry: Entry, named?: string) => {
       const seq = draft.seq + 1
-      const body = JSON.stringify(entry)
-      rows.push({ seq, id: named ?? null, body })
-      patchBytes += body.length
-      draft = fold(draft, seq, named ?? null, entry)
+      const row = { seq, id: named ?? null, body: JSON.stringify({ ...entry, prev: draft.mark }) }
+      rows.push(row)
+      patchBytes += row.body.length
+      draft = fold(draft, row, entry)
     }
     for (const job of batch) {
       const repeated = job.id === undefined ? undefined : seen.get(job.id)
@@ -371,8 +384,9 @@ export const make = <C extends Program>(program: C, options: Options<C> & NeedsP
       ...(first.events.length === 0 ? undefined : { events: first.events.map(encodeEvent) }),
       ...(first.asks.length === 0 ? undefined : { asks: first.asks.map(asked) })
     }
-    yield* journal.append(id, [{ seq: 1, id: null, body: JSON.stringify(entry) }])
-    saved = { ...fold(saved, 1, null, entry), model: first.model }
+    const row = { seq: 1, id: null, body: JSON.stringify(entry) }
+    yield* journal.append(id, [row])
+    saved = { ...fold(saved, row, entry), model: first.model }
     yield* SubscriptionRef.set(current, saved)
     again.push(...first.asks)
   }

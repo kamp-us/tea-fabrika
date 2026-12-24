@@ -9,7 +9,7 @@ judgment.**
   or `.make(...)` values with no Kalfa wrapper. Upstream's own `Story` test tool runs Notes
   and Watch as they are (`test/story.test.ts`).
 - **Upstream has no durable step.** Its runtime can restore Models, but it replaces a Model that no longer decodes with
-  a fresh one in silence, and starts `init`'s Commands again (`probes/facts.test.ts`). Kalfa would own 772 lines for
+  a fresh one in silence, and starts `init`'s Commands again (`probes/facts.test.ts`). Kalfa would own 782 lines for
   this.
 - **Upstream's own way to compose does not fit a saved process.** A provider or child is a second Model, moved in a
   second update (`probes/providers.test.ts`). So libraries here are fields and wrappers, and the wrapper is 75 of the
@@ -19,6 +19,16 @@ judgment.**
 
 ## Latest
 
+- **The steps alone now decide what happened. A snapshot is a copy.** The authority study (branch
+  `claude/lab-x-authority`) found that a snapshot was trusted when a process opened. If the `steps` table alone went
+  back in time, a newer snapshot brought back steps that were no longer there. I reproduced it, and found that a damaged
+  snapshot was trusted too.
+  - **The fix:** each entry holds a hash of the one before it, and a snapshot names its entry and holds a hash of
+    itself. When either does not match, the state is made again from the steps.
+  - **Shown by:** four tests in `test/authority.test.ts`, three of which failed before. The study's own experiment, run
+    on the fixed code with SQLite, now says `decides` for `steps` and `same` for `snapshots`.
+  - **Limits:** the hash is 32 bits. It catches accidents, not a person who means to deceive. The chain of entries is
+    not checked when there is no snapshot, so a changed old entry goes unseen.
 - **The reader's case for named states is about half answered** (`lab/findings/reading/REPORT.md`, section 5). Undo no
   longer costs every handler a line. A library that hands a value back in the middle of a handler still does. See
   **Against named states** below.
@@ -190,14 +200,15 @@ program declares its whole state up front**, and a program with none still write
 
 ### Size and growth
 
-SQLite file, one run each, one save at a time. "First" and "last" are the median of 200 steps.
+SQLite file, one run each, one save at a time. "First" and "last" are the median of 200 steps. The rows
+for 1,000 with Undo and for archives were measured before the hash was added.
 
 | Case | Total | A step, first and last | File | Open again |
 | --- | --- | --- | --- | --- |
-| Notes grows to 1,000 | 1.0 s | 1.17 and 0.80 ms | 0.4 MiB | 9 ms |
-| Notes grows to 10,000 | 9.8 s | 1.23 and 1.15 ms | 4.7 MiB | 30 ms |
+| Notes grows to 1,000 | 0.9 s | 1.08 and 0.63 ms | 0.4 MiB | 7 ms |
+| Notes grows to 10,000 | 8.3 s | 0.99 and 1.06 ms | 4.4 MiB | 54 ms |
 | The same with Undo, 1,000 | 1.2 s | 1.31 and 0.81 ms | 0.7 MiB | 9 ms |
-| The same with Undo, 10,000 | 11.2 s | 1.18 and 1.36 ms | 6.2 MiB | 92 ms |
+| The same with Undo, 10,000 | 9.6 s | 0.96 and 1.12 ms | 7.1 MiB | 73 ms |
 | 10,000 steps, about half saves and half archives | 7.1 s | 1.03 and 0.69 ms | 2.4 MiB | 21 ms |
 
 - **An entry holds only what changed,** and a snapshot is written when the entries since the last one outgrow it.
@@ -224,15 +235,15 @@ SQLite file, one run each, one save at a time. "First" and "last" are the median
 
 | Part | Lines, without comments and blanks |
 | --- | --- |
-| `Process.ts`: the loop, opening, connections | 435 |
+| `Process.ts`: the loop, opening, connections | 445 |
 | `Encoding.ts`: shared encoding, diff, strict read | 99 |
 | `Outside.ts`: both runners. One is enough, about 30 fewer | 83 |
 | `Library.ts`: wrappers | 75 |
 | `Journal.ts`: the store, in memory and SQL | 67 |
 | `Step.ts`, `index.ts` | 13 |
-| **Total** | **772** |
+| **Total** | **782** |
 
-Ideal's kernel is 557 by the same count. **The gap is wider than it looks:** my lines are longer, 57,527 characters with
+Ideal's kernel is 557 by the same count. **The gap is wider than it looks:** my lines are longer, 58,608 characters with
 comments beside 30,956. It buys Commands as steps, the fence, snapshots, refusals with a retry, and strict reads.
 
 **Names to learn beyond upstream:** 12 for a program's author (`Process.make`, `connect`, `send`, `ask`, `model`,
