@@ -13,6 +13,7 @@ import { prompts } from "./TwoComputers.prompt.test-support.ts";
 import {
   CheckStopped,
   inTurn,
+  joined,
   type Names,
   ProductWrong,
   tellable,
@@ -25,6 +26,7 @@ import {
   kalfaEnv,
   lookHere,
   Made,
+  namesBehind,
   namesOf,
   pathHere,
   quoted,
@@ -35,6 +37,7 @@ import {
   type Serving,
   ssh,
   there,
+  whyNot,
 } from "./TwoComputers.test-support.ts";
 
 const APP = join(import.meta.dirname, "..");
@@ -78,31 +81,21 @@ const begin = async (
       "Set KALFA_CHECK_PROJECT to the name of the project computer in ~/.ssh/config.",
     );
   learn(namesOf(host, settings.address));
-  if (line(await local("git", "git", ["status", "--porcelain"], ROOT)))
-    throw new CheckStopped("The checkout has changes, so its commit does not say what is checked.");
+  learn(await namesBehind(host));
+  const changes = line(await local("git", "git", ["status", "--porcelain"], ROOT));
   const commit = line(await local("git", "git", ["rev-parse", "HEAD"], ROOT));
   const { engines } = JSON.parse(await readFile(join(ROOT, "package.json"), "utf8")) as {
     engines: { node: string };
   };
-  if (process.version !== "v" + engines.node)
-    throw new CheckStopped(`This computer runs Node ${process.version}, not ${engines.node}.`);
 
   const computer = there(ssh(host));
   const near = await lookHere();
   const far = await computer.look();
   learn(namesOf(host, settings.address, near, far));
-  if (!far("hardware") || !near("hardware"))
-    throw new CheckStopped("A computer does not say which one it is. Both must be Macs.");
-  if (far("hardware") === near("hardware"))
-    throw new CheckStopped("The project computer must be another one than this.");
-  if (far("version") !== "v" + engines.node)
-    throw new CheckStopped(`A login shell there finds no Node ${engines.node}.`);
-  // Its service is one for the whole Mac. Started over another data folder, it would hide the containers of somebody's agents.
-  if (far("tool") && far("service") !== "running")
-    throw new CheckStopped("The container service there is down. Its owner starts it.");
-  const address = settings.address || far("address");
-  if (!address)
-    throw new CheckStopped("The project computer has no address. Set KALFA_CHECK_ADDRESS.");
+  const { address } = settings;
+  const node = "v" + engines.node;
+  const why = whyNot({ changes, node, runs: process.version, near, far, address });
+  if (why) throw new CheckStopped(why);
 
   const run = runName();
   if (needs.tmux) await tmuxOf(run)("-V");
@@ -123,7 +116,9 @@ const begin = async (
     here: made,
     there: madeThere,
     node: far("node"),
-    at: `${far("name")} ${address} ${far("port")}`,
+    at: `${far("name")} ${address || far("address")} ${far("port")}`,
+    /** Two computers. A force stop on this one is never allowed. */
+    apart: far("hardware") !== near("hardware"),
     others: async () => [
       line(await local("ps", "/bin/sh", ["-c", scripts.others(run, "")])),
       line(await computer.inside(madeThere, "ps there", scripts.others(run, far("tool")))),
@@ -144,21 +139,37 @@ const install = async ({ computer, here: made, there: madeThere }: Begun) => {
     throw fault("The build", { code: build.code, far: false, kalfa: true, said: build.errors });
   const packed = await local("tar", "tar", ["-cf", "-", "install"], folder);
   await computer.inside(madeThere, "The copy of the build", "tar -xf -", { input: packed });
+  await sameBuild({ computer, here: made, there: madeThere });
+};
+/** The check is of one build, so both computers have to hold the same bytes. */
+const sameBuild = async ({
+  computer,
+  here: made,
+  there: madeThere,
+}: Pick<Begun, "computer" | "here" | "there">) => {
+  const folder = await here.folder(made);
   const one = line(await local("The sum here", "/bin/sh", ["-c", scripts.sum], folder));
   const other = line(await computer.inside(madeThere, "The sum there", scripts.sum));
   if (one !== other) throw new CheckStopped("The two computers do not have the same build.");
 };
-/** Removes the files of a run on both computers, and nothing else. A program of it that still runs keeps them. */
+/** Removes the files of a run on both computers, and nothing else. A program of it that still runs keeps them. Says what was gone already. */
 const remove = async (record: typeof Record.Type) => {
   const computer = there(ssh(record.host));
   const folder = await here.folder(record.here);
+  const found: Awaited<ReturnType<typeof computer.find>> = record.there ?? "nothing";
+  if (found === "other")
+    throw new CheckStopped(
+      `On the project computer something else has the name ${record.here.run}. It has no mark of this run, so nothing was removed. Look at it and remove it yourself, then clean up again.`,
+    );
+  const far = typeof found === "string" ? undefined : (record.there ?? found);
   const left = [
     line(await local("ps", "/bin/sh", ["-c", scripts.left], folder)),
-    record.there ? line(await computer.inside(record.there, "ps there", scripts.left)) : "",
+    far ? line(await computer.inside(far, "ps there", scripts.left)) : "",
   ].join("");
   if (left) throw new CheckStopped("Programs of this run still run, so its files stay.\n" + left);
-  if (record.there) await computer.remove(record.there);
+  if (far) await computer.remove(far);
   await here.remove(record.here);
+  return far ? undefined : "The project computer had no folder of this run.";
 };
 
 export const installedCheck = (needs: { readonly tmux: boolean } = { tmux: true }) => {
@@ -243,7 +254,7 @@ export const installedCheck = (needs: { readonly tmux: boolean } = { tmux: true 
     /** Makes the run's two folders, and gives the commit that it is about. */
     begin: async () => {
       begun = await begin(
-        (more) => (names = more),
+        (more) => (names = joined(names, more)),
         (run) => (left = run),
         needs,
       );
@@ -251,6 +262,7 @@ export const installedCheck = (needs: { readonly tmux: boolean } = { tmux: true 
       return begun.commit;
     },
     install: () => install(now()),
+    sameBuild: () => sameBuild(now()),
     folders: () => ({ here: now().here, there: now().there }),
     start,
     /** Sets the project up with both people, as documented, and starts all three programs. */
@@ -313,16 +325,16 @@ export const installedCheck = (needs: { readonly tmux: boolean } = { tmux: true 
     },
     /** Stops a program there by force, if the person named it and it is this run's own. */
     force: async (name: "agents", program: Serving) => {
-      const { computer, there: made, settings } = now();
-      // `begin` refused a project computer that is this one.
-      await forceStop(computer, made, program, { named: settings.forceStop === name, apart: true });
+      const { computer, there: made, settings, apart } = now();
+      await forceStop(computer, made, program, { named: settings.forceStop === name, apart });
     },
     /** Removes the run's files. Says what else changed meanwhile, which may be somebody's own work. */
     clean: async () => {
       const { others, settings, here: made, there: madeThere } = now();
       const after = await others();
-      await remove({ host: settings.project, here: made, there: madeThere });
+      const gone = await remove({ host: settings.project, here: made, there: madeThere });
       left = undefined;
+      if (gone) return gone;
       return after.every((text, at) => text === before[at])
         ? undefined
         : "Other kalfa processes or containers changed meanwhile. That may be somebody's own work.";
@@ -338,21 +350,28 @@ export const installedCheck = (needs: { readonly tmux: boolean } = { tmux: true 
   };
 };
 
-/** Closes the prompts that a run left open, and removes its files. */
+/** Closes the prompts that a run left open, and removes its files. Says what was gone already. */
 export const cleanUp = async () => {
-  let names: Names = {};
+  let names = namesOf("", "");
   try {
     const { clean } = await given();
     if (!clean) throw new CheckStopped("Set KALFA_CHECK_CLEAN to the run that said it left files.");
     if (!Schema.is(Made.fields.run)(clean)) throw new CheckStopped("That is no name of a run.");
-    const text = await readFile(join(pathHere(clean), RECORD), "utf8");
-    const record = Schema.decodeUnknownSync(recordText)(text);
-    names = namesOf(record.host, "", await lookHere(), await there(ssh(record.host)).look());
+    const record = await readFile(join(pathHere(clean), RECORD), "utf8")
+      .then((text) => Schema.decodeUnknownSync(recordText)(text))
+      .catch(() => {
+        throw new CheckStopped(`There is no record of ${clean} on this computer.`);
+      });
+    // Before anything is asked of the other computer: also a first look that fails has names in it.
+    names = joined(
+      names,
+      namesOf(record.host, "", await lookHere(), await there(ssh(record.host)).look()),
+    );
     if (record.here.run !== clean) throw new CheckStopped("That record is of another run.");
     const shell = () => ({ home: "", command: "" });
     await prompts({ tmux: tmuxOf(clean), clock, wait: 0, shell }).closeAll();
-    await remove(record);
+    return await remove(record);
   } catch (error) {
-    throw tellable(error, { ...namesOf("", ""), ...names });
+    throw tellable(error, names);
   }
 };

@@ -10,6 +10,7 @@ import {
   readdir,
   readFile,
   realpath,
+  rename,
   rm,
   symlink,
   writeFile,
@@ -48,6 +49,7 @@ const SIGNAL = String.raw`\b(?:kill|pkill|killall)\b`;
 const allowed = process.env["KALFA_CHECK_FORCE_STOP"] === "agents";
 /** Runs a line in the other home. A line with a signal in it is told and not run, but in the one law that may. When the file \`lost\` comes, it is gone at once, as a cut line is: the far side only sees its input end. */
 const line = (
+  settings: string,
   home: string,
   bin: string,
   lost: string,
@@ -57,12 +59,19 @@ const line = (
 const { spawn } = require("node:child_process");
 const { existsSync, writeFileSync } = require("node:fs");
 const said = process.argv.at(-1);
+// Its settings, which it says without a connection.
+if (process.argv.includes("-G")) {
+  const settings = ${JSON.stringify(settings)} + said;
+  if (existsSync(settings)) process.stdout.write(require("node:fs").readFileSync(settings, "utf8"));
+  else if (said !== "far-mac") { console.error("/homes/mary/.ssh/config: line 3: Bad configuration option"); process.exitCode = 255; }
+  return;
+}
 if (new RegExp(${JSON.stringify(SIGNAL)}).test(said) && !existsSync(${JSON.stringify(may)})) {
   writeFileSync(${JSON.stringify(told)}, said);
   console.error("a signal was sent");
   process.exit(1);
 }
-const gone = () => existsSync(${JSON.stringify(lost)}) && (console.error("Connection closed"), process.exit(255));
+const gone = () => existsSync(${JSON.stringify(lost)}) && (console.error(require("node:fs").readFileSync(${JSON.stringify(lost)}, "utf8")), process.exit(255));
 gone();
 const child = spawn("/bin/sh", ["-c", said], {
   cwd: ${JSON.stringify(home)}, stdio: ["pipe", "pipe", "pipe"],
@@ -73,12 +82,17 @@ child.stdout.pipe(process.stdout); child.stderr.pipe(process.stderr);
 child.on("close", (code) => { process.exitCode = code ?? 137; process.stdin.destroy(); clearInterval(look); });
 const look = setInterval(gone, 50);
 `;
+/** Whether a real tmux is on this computer. */
+let tmuxHere = false;
 const before = { ...process.env };
 const kills = [process.kill, ChildProcess.prototype.kill] as const;
 beforeAll(async () => {
   box = await realpath(await mkdtemp(join(tmpdir(), "box-")));
   for (const folder of ["near", "far", "bin", "farbin"]) await mkdir(at(folder));
-  await program(at("bin/ssh"), line(at("far"), at("farbin"), at("lost"), at("signal"), at("may")));
+  await program(
+    at("bin/ssh"),
+    line(at("settings-"), at("far"), at("farbin"), at("lost"), at("signal"), at("may")),
+  );
   // The other home is another computer, with a Node of its login shell.
   await program(at("farbin/ioreg"), `#!/bin/sh\necho '"IOPlatformUUID" = "far"'\n`);
   await program(
@@ -93,6 +107,7 @@ beforeAll(async () => {
     KALFA_CHECK_FORCE_STOP: "",
     KALFA_SOMETHING: "of this person",
   });
+  tmuxHere = (await run("tmux", ["-V"])).code === 0;
   const never = () => {
     throw new Error("a signal was sent");
   };
@@ -102,6 +117,15 @@ beforeAll(async () => {
 });
 /** What a law that failed left, so the next one starts from nothing. */
 beforeEach(async () => {
+  for (const [name, value] of Object.entries({
+    PROJECT: "far-mac",
+    ADDRESS: "",
+    CLEAN: "",
+    FORCE_STOP: "",
+  }))
+    process.env["KALFA_CHECK_" + name] = value;
+  // No prompt is open, so tmux has no server.
+  if (!tmuxHere) await program(at("bin/tmux"), "#!/bin/sh\nexit 1\n");
   await rm(at("lost"), { force: true });
   for (const home of ["near", "far"]) await rm(at(home, FOLDER), { recursive: true, force: true });
 });
@@ -147,6 +171,11 @@ it("S2: a folder that this run did not make is refused, here and there, and noth
       await symlink(run + "-other", real);
     },
     "no mark": ({ real }) => rm(join(real, "mark")),
+    "its own folder at another place, by a link above it": async ({ real }) => {
+      const local = real.slice(0, real.indexOf("/share/"));
+      await rename(local, local + "-moved");
+      await symlink(local + "-moved", local);
+    },
     "the mark of another run": ({ real }) => writeFile(join(real, "mark"), "another"),
   };
   for (const [n, [name, change]] of Object.entries(ways).entries())
@@ -161,6 +190,11 @@ it("S2: a folder that this run did not make is refused, here and there, and noth
         "the check stopped",
         false,
       ]);
+      const local = at(home, ".local");
+      if (existsSync(local + "-moved")) {
+        await rm(local);
+        await rename(local + "-moved", local);
+      }
       // It is not made over what is there either.
       if (n > 0) {
         const again = home === "near" ? here.make(one.run) : far().make(one);
@@ -185,7 +219,8 @@ lines.on("line", (line) => {
 lines.on("close", () => { writeFileSync("ended", ""); process.exit(0); });
 `;
 /** A run whose folders are made and whose `kalfa` is the pretended one. */
-const pretended = async () => {
+const pretended = async (force = "") => {
+  process.env["KALFA_CHECK_FORCE_STOP"] = force;
   const check = installedCheck({ tmux: false });
   await check.begin();
   const { here: near, there: other } = check.folders();
@@ -196,6 +231,16 @@ const pretended = async () => {
   }
   return { ...check, near: near.real, other: other.real };
 };
+const clean = (run: string) => {
+  process.env["KALFA_CHECK_CLEAN"] = run;
+  return cleanUp();
+};
+const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+const said = (ended: Promise<unknown>) =>
+  ended.then(
+    (value) => `passed: ${value}`,
+    ({ name, message }: Error) => `${name}: ${message}`,
+  );
 const envOf = (said: string) =>
   said
     .split("\n")
@@ -262,26 +307,16 @@ it("S4: the clean-up removes the run's two folders and leaves a stranger's besid
 });
 // Plants: do not look at the name; do not look at the mark.
 it("S4: the clean-up of a run that stopped early takes that run alone, by its name and its mark", async () => {
-  // No prompt was opened, and then tmux has no server.
-  await program(at("bin/tmux"), "#!/bin/sh\nexit 1\n");
   const check = await pretended();
   const other = await pretended();
-  const [name, theirs] = [check.near, other.near].map((path) =>
-    path.slice(path.lastIndexOf("/") + 1),
-  );
+  const [name, theirs] = [nameOf(check.near), nameOf(other.near)];
   expect(await check.leave()).toContain(`KALFA_CHECK_CLEAN=${name} `);
-  const clean = (run: string) => {
-    process.env["KALFA_CHECK_CLEAN"] = run;
-    return cleanUp();
-  };
   for (const run of ["", "..", name + "/../" + theirs, "run-*"])
     expect(await told(clean(run)), run).toBe("the check stopped");
   await writeFile(join(other.near, "mark"), "another");
-  expect(await told(clean(theirs!))).toBe("the check stopped");
-  await clean(name!);
+  expect(await told(clean(theirs))).toBe("the check stopped");
+  await clean(name);
   for (const home of ["near", "far"]) expect(await readdir(at(home, FOLDER))).toEqual([theirs]);
-  delete process.env["KALFA_CHECK_CLEAN"];
-  await rm(at("bin/tmux"));
 });
 // Plants: read ssh's code as one of kalfa; keep the program's input open.
 it("a lost ssh is a fault of the check, and the program there ends by itself", async () => {
@@ -303,6 +338,23 @@ it("S3: a program that the person did not name is not stopped by force", async (
   await project.stop();
   await check.clean();
 });
+/** Says another command than the real one from this look on. A first look counts as one. */
+const psFrom = (look: number) =>
+  program(
+    at("farbin/ps"),
+    `#!/bin/sh\necho x >> ${at("looks")}\n[ $(wc -l < ${at("looks")}) -lt ${look} ] && exec /bin/ps "$@"\necho /somebody/else/kalfa\n`,
+  );
+// Plant: take every process as one that holds the run's folder.
+it("S3: a process that is another program by now is not asked for a signal", async () => {
+  const check = await pretended("agents");
+  const project = await check.start("project", "project serve");
+  await psFrom(1);
+  expect(await told(check.force("agents", project))).toBe("the check stopped");
+  for (const file of ["farbin/ps", "looks"]) await rm(at(file));
+  expect(project.running()).toBe(true);
+  await project.stop();
+  await check.clean();
+});
 // The one law with a real signal. It goes to a process of this Mac that the law itself started, so the person has to allow it.
 it("S3: a force stop there ends this run's own program", async ({ skip }) => {
   if (!allowed)
@@ -310,10 +362,14 @@ it("S3: a force stop there ends this run's own program", async ({ skip }) => {
       "It sends a real signal to a process of its own. KALFA_CHECK_FORCE_STOP=agents allows it.",
     );
   await writeFile(at("may"), "");
-  process.env["KALFA_CHECK_FORCE_STOP"] = "agents";
   try {
-    const check = await pretended();
+    const check = await pretended("agents");
     const project = await check.start("project", "project serve");
+    // Another program by the second look, in the same breath as the stop.
+    await psFrom(2);
+    expect(await told(check.force("agents", project))).toBe("the check stopped");
+    for (const file of ["farbin/ps", "looks"]) await rm(at(file));
+    expect(project.running()).toBe(true);
     // The first line that the far shell says is the process.
     expect(project.process()).toMatch(/^\d+$/u);
     await check.force("agents", project);
@@ -321,9 +377,135 @@ it("S3: a force stop there ends this run's own program", async ({ skip }) => {
     expect(existsSync(join(check.other, "project/ended"))).toBe(false);
     await check.clean();
   } finally {
-    process.env["KALFA_CHECK_FORCE_STOP"] = "";
     await rm(at("may"));
   }
+});
+
+// Plants: do not ask why a run may not begin; give it other facts.
+it("B1: a run that may not begin makes no folder, here or there", async () => {
+  const stops = async (why: RegExp) => {
+    const check = installedCheck({ tmux: false });
+    expect(await said(check.step(check.begin))).toMatch(why);
+    expect(await check.leave()).toBeUndefined();
+    expect(["near", "far"].map((home) => existsSync(at(home, FOLDER)))).toEqual([false, false]);
+  };
+  process.env["KALFA_CHECK_ADDRESS"] = "10.255.255.1";
+  await stops(/^the check stopped: KALFA_CHECK_ADDRESS is no address/u);
+  process.env["KALFA_CHECK_ADDRESS"] = "";
+  await program(
+    at("bin/git"),
+    `#!/bin/sh\n[ "$1" = status ] && echo " M a.ts"\nexec /usr/bin/git "$@"\n`,
+  );
+  await stops(/^the check stopped: The checkout has changes/u);
+  await rm(at("bin/git"));
+  const other = await readFile(at("farbin/ioreg"), "utf8");
+  await program(at("farbin/ioreg"), '#!/bin/sh\nexec /usr/sbin/ioreg "$@"\n');
+  await stops(/^the check stopped: The project computer must be another one than this/u);
+  await program(at("farbin/ioreg"), other);
+});
+// Plant: do not compare the sums.
+it("B2: two builds that differ in one letter are not one build", async () => {
+  const check = await pretended();
+  expect(await told(check.sameBuild())).toBe("passed");
+  await writeFile(join(check.other, "install/kalfa"), pretend + " ");
+  expect(await told(check.sameBuild())).toBe("the check stopped");
+  await check.clean();
+});
+// Plants: do not ask `ssh -G`; ask only the first name; show the words of a failed ssh; mask nothing in a step, or in the clean-up.
+it("S6: no name or address of the settings of ssh is told, however a run or its clean-up ends", async () => {
+  const words = [
+    "studio.lan",
+    "10.1.2.3",
+    "mary",
+    "gate",
+    "gate.lan",
+    "anna",
+    "door",
+    "door.lan",
+    "far-mac",
+  ];
+  await writeFile(
+    at("settings-far-mac"),
+    "user mary\nhostname studio.lan\nproxyjump anna@gate:22\n",
+  );
+  await writeFile(
+    at("settings-gate"),
+    "user anna\nhostname gate.lan\nproxycommand ssh -W %h:%p door\n",
+  );
+  await writeFile(at("settings-door"), "hostname door.lan\n");
+  const quiet = (text: string) => {
+    for (const word of [...words, box]) expect(text).not.toContain(word);
+    return text;
+  };
+  const check = await pretended();
+  const run = nameOf(check.near);
+  quiet(await said(check.step(async () => Promise.reject(new Error(words.join(" "))))));
+  // A program that still runs is told with its whole command, which holds a home.
+  const receiver = await check.start("a", "up");
+  expect(quiet(await said(clean(run)))).toContain("Programs of this run still run");
+  await receiver.stop();
+  // The stand-in then says what a real ssh says.
+  await writeFile(
+    at("lost"),
+    "ssh: connect to host 10.1.2.3 port 22: Connection refused by studio.lan",
+  );
+  expect(quiet(await said(clean(run)))).toContain("ssh did not get through");
+  const next = installedCheck({ tmux: false });
+  expect(quiet(await said(next.step(next.begin)))).toContain("ssh did not get through");
+  await rm(at("lost"));
+  process.env["KALFA_CHECK_PROJECT"] = "no-such-mac";
+  const bad = installedCheck({ tmux: false });
+  expect(await said(bad.step(bad.begin))).toBe(
+    "the check stopped: ssh cannot read its settings for the project computer. Try `ssh -G` with its name.",
+  );
+  for (const name of ["far-mac", "gate", "door"]) await rm(at("settings-" + name));
+  await clean(run);
+});
+// Plant: start the programs by the path with the link in it.
+it("S4: with a link in this home, a program that runs keeps its files", async () => {
+  await rename(at("near/.local"), at("near/dotfiles")).catch(() => mkdir(at("near/dotfiles")));
+  await symlink("dotfiles", at("near/.local"));
+  const check = await pretended();
+  const receiver = await check.start("a", "up");
+  expect(await said(check.clean())).toMatch(/^the check stopped: Programs of this run still run/u);
+  expect([receiver.running(), existsSync(check.near)]).toEqual([true, true]);
+  await receiver.stop();
+  await check.clean();
+  await rm(at("near/.local"));
+  await rm(at("near/dotfiles"), { recursive: true });
+});
+// Plants: trust the record alone; stop at a folder that is gone; remove what has no mark.
+it("S4: a clean-up after half a step gets to the end, and says what was not there", async () => {
+  const cut = async (change: (far: string) => Promise<unknown>) => {
+    const check = await pretended();
+    await change(check.other);
+    return nameOf(check.near);
+  };
+  // The folder there was made, and ssh was lost before it said so.
+  const untold = await cut(async (far) => {
+    const path = at("near", FOLDER, nameOf(far), "record.json");
+    const { there: _, ...rest } = JSON.parse(await readFile(path, "utf8"));
+    await writeFile(path, JSON.stringify(rest));
+  });
+  expect(await said(clean(untold))).toBe("passed: undefined");
+  // It was cut before the mark, or an earlier clean-up was cut after the folder there went.
+  const empty = async (far: string) => {
+    await rm(far, { recursive: true });
+    await mkdir(far);
+  };
+  for (const change of [empty, (far: string) => rm(far, { recursive: true })])
+    expect(await said(clean(await cut(change)))).toBe(
+      "passed: The project computer had no folder of this run.",
+    );
+  for (const home of ["near", "far"]) expect(await readdir(at(home, FOLDER))).toEqual([]);
+  // Something of somebody else stays, until they take it away.
+  const taken = await cut((far) => writeFile(join(far, "mark"), "another"));
+  expect(await said(clean(taken))).toMatch(
+    /^the check stopped: On the project computer something else/u,
+  );
+  expect(await readdir(at("far", FOLDER))).toEqual([taken]);
+  await rm(at("far", FOLDER, taken), { recursive: true });
+  expect(await said(clean(taken))).toMatch(/^passed/u);
 });
 
 it("S1: the real build is set up, restarted and stopped with no signal from here, and its saved file is read from a copy", async () => {
@@ -376,8 +558,7 @@ it("R2: a run that stops early shows the steps that did not run, and counts them
   );
 });
 it("S1: a whole run passes with no signal from here", async ({ skip }) => {
-  const tmux = await run("tmux", ["-V"]);
-  if (tmux.code !== 0) skip("tmux is not on this computer, so the whole run was not made.");
+  if (!tmuxHere) skip("tmux is not on this computer, so the whole run was not made.");
   const text = await whole();
   expect(text.trim().split("\n").at(-1), text).toMatch(
     /^installed check · [0-9a-f]{40} · 9 passed · 0 wrong · 0 not run · the check did not stop$/u,

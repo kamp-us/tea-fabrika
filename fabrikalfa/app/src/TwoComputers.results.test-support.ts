@@ -30,6 +30,9 @@ export const inTurn = () => {
   };
 };
 
+/** An address of any computer, also of one that nobody named: `ssh` and a program can say one that they looked up. */
+const ADDRESS =
+  "\\b\\d{1,3}(?:\\.\\d{1,3}){3}\\b|(?<![\\w:])(?:[0-9a-f]{1,4}:){1,7}(?::[0-9a-f]{1,4}){1,7}(?:%\\w+)?|(?<![\\w:])(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}";
 /** Takes the names of the real computers and people out of a text. Upper and lower case are one name, as in an address. */
 export type Names = Readonly<Record<string, readonly string[]>>;
 export const masked = (text: string, names: Names) => {
@@ -37,16 +40,22 @@ export const masked = (text: string, names: Names) => {
     .flatMap(([label, values]) => values.map((value) => [value, label] as const))
     .filter(([value]) => value)
     .sort(([one], [other]) => other.length - one.length);
-  if (!all.length) return text;
   // One pass, the longest first: a name inside another one, or inside a label, is not read twice.
-  const any = new RegExp(
-    all.map(([value]) => value.replaceAll(/[$()*+.?[\\\]^{|}]/gu, "\\$&")).join("|"),
-    "giu",
-  );
+  const known = all.map(([value]) => value.replaceAll(/[$()*+.?[\\\]^{|}]/gu, "\\$&"));
+  const any = new RegExp([...known, ADDRESS.slice(0, 0) + "$^"].join("|"), "giu");
   const labelOf = (found: string) =>
-    all.find(([value]) => value.toLowerCase() === found.toLowerCase())?.[1] ?? "name";
+    all.find(([value]) => value.toLowerCase() === found.toLowerCase())?.[1] ?? "address";
   return text.replace(any, (found) => `<${labelOf(found)}>`);
 };
+
+/** Two lists of names as one. */
+export const joined = (one: Names, other: Names): Names =>
+  Object.fromEntries(
+    [...new Set([...Object.keys(one), ...Object.keys(other)])].map((label) => [
+      label,
+      [...(one[label] ?? []), ...(other[label] ?? [])],
+    ]),
+  );
 
 /** The same error, masked. Any other error is one of the check. */
 export const tellable = (error: unknown, names: Names) => {

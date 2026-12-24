@@ -13,7 +13,7 @@ import * as fc from "fast-check";
 import { leftOut } from "./LeftOut.test-support.ts";
 import { ciSettings, paying } from "./Programs.ts";
 import { known, look, word } from "./TwoComputers.answer.test-support.ts";
-import { projectFile, wronglyLeftOut } from "./TwoComputers.project.test-support.ts";
+import { projectFile, type Saved, wronglyLeftOut } from "./TwoComputers.project.test-support.ts";
 import { prompts } from "./TwoComputers.prompt.test-support.ts";
 import {
   CheckStopped,
@@ -25,7 +25,8 @@ import {
   resultOf,
   tellable,
 } from "./TwoComputers.results.test-support.ts";
-import { fault, isOurs, mayForce, type There } from "./TwoComputers.test-support.ts";
+import { talk } from "./TwoComputers.steps.test-support.ts";
+import { fault, isOurs, mayForce, type There, whyNot } from "./TwoComputers.test-support.ts";
 
 const runs = runsFor({ fast: 100, full: 2_000 });
 const check = (property: fc.IProperty<any> | fc.IAsyncProperty<any>) =>
@@ -80,18 +81,22 @@ it("J1 and J2: only a row by the one who answers, below the typed line, with exa
     }),
   ));
 
+/** A room that never shows its prompt, and one that the shell says something about. */
+type Shut = "never" | { readonly said: string };
 /** A tmux whose tabs are a small shell and a small room, on a clock that moves only when the check waits. */
 const stage = (options: {
   /** What a room shows before anybody types. */
   readonly shown?: readonly string[];
-  /** What a typed line brings, by its text. */
-  readonly answers?: (line: string) => readonly string[];
+  /** What a typed line brings, by its text. A post is seen by who typed it, if nothing else is said. */
+  readonly answers?: (line: string, who: string, room: string) => readonly string[];
+  /** What a person sees when they open a room, or how it does not open. */
+  readonly opens?: (who: string, room: string) => readonly string[] | Shut;
   /** How many times Ctrl-D is pressed in vain, for each tab in its turn. */
   readonly stuck?: readonly number[];
 }) => {
   const tabs = new Map<
     string,
-    { at: "shell" | "room"; rows: string[]; line: string; deaf: number }
+    { at: "shell" | "room" | "never"; room: string; rows: string[]; line: string; deaf: number }
   >();
   const typed: string[] = [];
   const opened: string[] = [];
@@ -106,29 +111,40 @@ const stage = (options: {
       const name = rest[rest.indexOf("-s") + 1]!;
       if (tabs.has(name)) return { status: 1, out: "duplicate session: " + name };
       const deaf = options.stuck?.[opened.push(name) - 1] ?? 0;
-      tabs.set(name, { at: "shell", rows: [], line: "", deaf });
+      tabs.set(name, { at: "shell", room: "", rows: [], line: "", deaf });
       return answer();
     }
     const name = rest[rest.indexOf("-t") + 1]!.replace(/^=/u, "");
+    const who = name.split("-")[0]!;
     const tab = tabs.get(name);
     if (!tab) return { status: 1, out: "no such session" };
     if (command === "has-session") return answer();
     if (command === "capture-pane")
-      return answer([...tab.rows, (tab.at === "shell" ? "$ " : "public> ") + tab.line].join("\n"));
+      return answer(
+        [...tab.rows, { shell: "$ ", room: tab.room + "> ", never: "" }[tab.at] + tab.line].join(
+          "\n",
+        ),
+      );
     const key = rest.at(-1)!;
     if (rest.includes("-l")) tab.line += key;
-    else if (key === "C-d" && tab.at === "room" && !tab.line && tab.deaf-- <= 0) tab.at = "shell";
+    else if (key === "C-d" && tab.at !== "shell" && !tab.line && tab.deaf-- <= 0) tab.at = "shell";
     else if (key === "Enter") {
       const line = tab.line;
       tab.line = "";
       if (tab.at === "room") {
         typed.push(line);
-        if (line.startsWith("# ")) tab.rows.push(written("a", "#", line.slice(1)));
-        tab.rows.push(...(options.answers?.(line) ?? []));
+        const own = line.startsWith("# ") ? [written(who, "#", line.slice(1))] : [];
+        tab.rows.push(...(options.answers?.(line, who, tab.room) ?? own));
       } else if (line === "exit") tabs.delete(name);
       else {
-        tab.at = "room";
-        tab.rows.push("$ " + line, ...(options.shown ?? []));
+        const room = line.slice(line.lastIndexOf(" ") + 1);
+        const shut = options.opens?.(who, room) ?? options.shown ?? [];
+        tab.room = room.slice(room.lastIndexOf("/") + 1);
+        tab.at = shut === "never" ? "never" : "said" in shut ? "shell" : "room";
+        tab.rows.push(
+          "$ " + line,
+          ...(shut === "never" ? [] : "said" in shut ? [shut.said] : shut),
+        );
       }
     }
     return answer();
@@ -154,7 +170,12 @@ it("J3: when the answer was typed or shown before the question, the check stops 
         const question = where === "in the question" ? `ask ${answer} now` : "ask now";
         const { prompt, typed, tabs } = stage({
           shown: where === "on the screen" ? [shown] : [],
-          answers: (line) => (line === question ? [written("job", "·", answer)] : []),
+          answers: (line) =>
+            line === question
+              ? [written("job", "·", answer)]
+              : line.startsWith("# ")
+                ? [written("a", "#", line.slice(1))]
+                : [],
         });
         const asked = prompt("a", "/public", async (tab) => {
           await tab.say(where === "in a line typed before" ? `use ${answer}` : "use it");
@@ -175,6 +196,195 @@ it("J3: a new word is never one that was used", () => {
   expect(new Set(all).size).toBe(all.length);
   expect(all.every((one) => /^[a-z]{12}$/u.test(one))).toBe(true);
   expect(known(all[0]!, all.slice(1), all.slice(1).join("\n"))).toBe(false);
+});
+
+/** One row, before somebody sees it. */
+interface Said {
+  readonly by: string;
+  readonly sign: string;
+  readonly text: string;
+}
+interface Seen {
+  readonly who: string;
+  readonly room: string;
+  /** The project was stopped and started. */
+  readonly after: boolean;
+}
+/** How a team goes wrong: what becomes of a row on its way to somebody, and how a room opens. */
+interface Wrong {
+  readonly shows?: (row: Said, seen: Seen) => readonly Said[];
+  readonly opens?: (seen: Seen) => Shut | undefined;
+}
+const refused = (room: string) => ({
+  said: `Couldn’t open /public${room === "public" ? "" : "/" + room}. Check the path and your access. [os.room]`,
+});
+/** The steps over a team that is right but for one thing. Gives the first step that did not pass, and what it came to. */
+const over = async ({ shows = (row) => [row], opens = () => undefined }: Wrong) => {
+  const history: (Said & { readonly room: string })[] = [];
+  let after = false;
+  const render = (rows: readonly Said[], seen: Seen) =>
+    rows.flatMap((row) => shows(row, seen)).map(({ by, sign, text }) => written(by, sign, text));
+  const team = stage({
+    opens: (who, path) => {
+      const room = path.slice(path.lastIndexOf("/") + 1);
+      const seen = { who, room, after };
+      const shut = opens(seen) ?? (who === "b" && room === "desk" ? refused(room) : undefined);
+      return (
+        shut ??
+        render(
+          history.filter((row) => row.room === room),
+          seen,
+        )
+      );
+    },
+    answers: (line, who, room) => {
+      const job = / as ([a-z]+)$/u.exec(line)?.[1] ?? "";
+      const rows: Said[] = line.startsWith("# ")
+        ? [{ by: who, sign: "#", text: line.slice(1) }]
+        : line.startsWith("file_ticket")
+          ? [{ by: job, sign: "·", text: "filed ticket 1" }]
+          : line.startsWith("read_ticket --ticket 1 ")
+            ? [{ by: job, sign: "·", text: "found ticket 1" }]
+            : [];
+      history.push(...rows.map((row) => ({ ...row, room })));
+      return render(rows, { who, room, after });
+    },
+  });
+  const { typed } = talk(
+    async () => team,
+    async () => void (after = true),
+  );
+  for (const [name, body] of Object.entries(typed)) {
+    const ended = await body().then(
+      () => "passed",
+      (error: Error) => error.name,
+    );
+    if (ended !== "passed") return [Number(name[0]), ended];
+  }
+  return "every step passed";
+};
+const isPost = ({ sign }: Said) => sign === "#";
+const starts = (words: string) => (row: Said) => row.text.startsWith(words);
+/** Drops, changes or doubles the rows that this is about. */
+const only =
+  (about: (row: Said, seen: Seen) => boolean, become: (row: Said) => readonly Said[]) =>
+  (row: Said, seen: Seen) =>
+    about(row, seen) ? become(row) : [row];
+const toB = (row: Said, { who, after }: Seen) => isPost(row) && who === "b" && !after;
+const later = (row: Said, { room, after }: Seen) => isPost(row) && room === "public" && after;
+const none = () => [];
+const twice = (row: Said) => [row, row];
+/** Each way is wrong at one step alone, and that step has to say so. */
+const wrong: Record<string, readonly [step: number, team: Wrong]> = {
+  "a post never shows": [3, { shows: only(isPost, none) }],
+  "a room never shows its prompt": [3, { opens: () => "never" }],
+  "a post does not reach b": [4, { shows: only(toB, none) }],
+  "b has a post twice": [4, { shows: only(toB, twice) }],
+  "b has the post by another person": [4, { shows: only(toB, (row) => [{ ...row, by: "b" }]) }],
+  "b has a part of the post": [
+    4,
+    { shows: only(toB, (row) => [{ ...row, text: row.text.slice(2) }]) },
+  ],
+  "b has the words as a line of a program": [
+    4,
+    { shows: only(toB, (row) => [{ ...row, sign: "·" }]) },
+  ],
+  "the open room is refused": [
+    4,
+    { opens: ({ who, room }) => (who === "b" && room === "public" ? refused(room) : undefined) },
+  ],
+  "the desk is refused to a": [
+    5,
+    { opens: ({ room }) => (room === "desk" ? refused(room) : undefined) },
+  ],
+  "no reply": [5, { shows: only(starts("filed"), none) }],
+  "an older reply": [5, { shows: only(starts("filed"), (row) => [{ ...row, by: "older" }]) }],
+  "a line that a program says by itself": [
+    5,
+    {
+      shows: only(starts("filed"), (row) => [
+        { ...row, by: "a", text: "Your input 1-2 was answered." },
+      ]),
+    },
+  ],
+  "another number": [
+    5,
+    { shows: only(starts("filed"), (row) => [{ ...row, text: "filed ticket 2" }]) },
+  ],
+  "a job that was cut": [
+    5,
+    { shows: only(starts("filed"), (row) => [{ ...row, sign: "!", text: "did not finish" }]) },
+  ],
+  "the post is gone after the restart": [6, { shows: only(later, none) }],
+  "the post is there twice after the restart": [6, { shows: only(later, twice) }],
+  "the ticket is not read": [6, { shows: only(starts("found"), none) }],
+  "the closed room opens for b": [
+    7,
+    { opens: ({ who, room }) => (who === "b" && room === "desk" ? ([] as never) : undefined) },
+  ],
+  "the closed room says something else": [
+    7,
+    {
+      opens: ({ who, room }) =>
+        who === "b" && room === "desk" ? { said: "Kalfa isn’t running." } : undefined,
+    },
+  ],
+  "b can open no room after the restart": [
+    7,
+    { opens: ({ who, room, after }) => (who === "b" && after ? refused(room) : undefined) },
+  ],
+};
+// Plants: let `ask`, `reads`, `post` or `refusal` pass whatever they saw; drop the author or the sign in `reads`; take a refused room as open.
+it("T1: over a team that does all of it right every step passes", async () => {
+  expect(await over({})).toBe("every step passed");
+});
+it.each(Object.entries(wrong))("T2: the product is wrong: %s", async (_, [step, team]) => {
+  expect(await over(team)).toEqual([step, "the product is wrong"]);
+});
+it("T3: when somebody answers the line that nobody answers, the check stops", async () => {
+  const echo = only(isPost, (row) => [row, { ...row, by: "b" }]);
+  expect(await over({ shows: echo })).toEqual([3, "the check stopped"]);
+});
+// Plants: pass whatever was saved; look at the first ticket alone.
+it("T4: the saved file has to hold the one ticket that was typed, and no other", () => {
+  const typed: string[] = [];
+  const { typed: steps, kept } = talk(
+    async () => ({
+      prompt: (_, __, body) =>
+        body({
+          say: async () => {},
+          ask: async ({ line }: { line: string }) => void typed.push(line),
+        } as never),
+      refusal: async () => "",
+    }),
+    async () => {},
+  );
+  return steps["5 a files a ticket and reads the answer"]().then(() => {
+    const title = /--title "([^"]+)"/u.exec(typed[0]!)![1]!;
+    const row = (change: object = {}): Saved[number] => ({
+      stream: "tracker/1",
+      type: "file",
+      body: {
+        room: "desk",
+        senders: [{ _tag: "human", id: "a" }],
+        contents: {
+          title,
+          body: "Link to support",
+          criteria: ["Works with the keyboard", "Opens in a new tab"],
+        },
+        ...change,
+      },
+    });
+    expect(() => kept([row(), { ...row(), stream: "os/sends" }])).not.toThrow();
+    for (const saved of [
+      [],
+      [row(), row()],
+      [row({ room: "public" })],
+      [row({ senders: [{ _tag: "human", id: "b" }] })],
+      [row({ contents: { title } })],
+    ])
+      expect(() => kept(saved), JSON.stringify(saved)).toThrow(ProductWrong);
+  });
 });
 
 // ---------------------------------------------------------------- the project file
@@ -286,6 +496,44 @@ it("S2: a run uses a folder only if it is the one that it made", () =>
       },
     ),
   ));
+const mac = {
+  hardware: "one",
+  address: "192.168.7.20",
+  addresses: "192.168.7.20 10.8.0.2",
+  version: "v9",
+  tool: "",
+  service: "",
+};
+const facts = (all: Record<string, string>) => (name: string) => all[name] ?? "";
+// Plants: drop any one of the reasons.
+it.each<[string, { far?: object; near?: object; about?: object }, RegExp | undefined]>([
+  ["nothing is wrong", {}, undefined],
+  ["the container service runs", { far: { tool: "/x", service: "running" } }, undefined],
+  ["a second address of that computer", { about: { address: "10.8.0.2" } }, undefined],
+  ["the same computer twice", { far: { hardware: "one" } }, /another one than this/u],
+  ["a computer that says nothing", { far: { hardware: "" } }, /which one it is/u],
+  ["this one says nothing", { near: { hardware: "" } }, /which one it is/u],
+  ["changes in the checkout", { about: { changes: " M a.ts" } }, /has changes/u],
+  ["another Node here", { about: { runs: "v8" } }, /This computer runs Node v8/u],
+  ["another Node there", { far: { version: "v8" } }, /finds no Node/u],
+  ["no Node there", { far: { version: "" } }, /finds no Node/u],
+  ["the container service is down", { far: { tool: "/x", service: "" } }, /service there is down/u],
+  ["no address", { far: { address: "" } }, /has no address/u],
+  ["an address of no computer there", { about: { address: "192.168.7.21" } }, /is no address of/u],
+  ["an address that only it can reach", { about: { address: "127.0.0.1" } }, /is no address of/u],
+])("B1: a run begins, or says why not: %s", (_, { far, near, about }, why) => {
+  const said = whyNot({
+    changes: "",
+    node: "v9",
+    runs: "v9",
+    address: "",
+    near: facts({ ...mac, ...near }),
+    far: facts({ ...mac, hardware: "two", ...far }),
+    ...about,
+  });
+  if (why) expect(said).toMatch(why);
+  else expect(said).toBeUndefined();
+});
 // Plants: drop any one of the four.
 it("S3: of the 16 mixes of the four needs, a force stop goes on with all four alone", () => {
   const mixes = Array.from({ length: 16 }, (_, n) => ({
@@ -305,13 +553,18 @@ const names = {
   account: ["mary"],
   home: ["/homes/mary"],
 };
+/** Addresses that nobody named: `ssh` looks one up, and says it. */
+const unnamed = ["10.20.30.40", "fe80::1c2b:3d4e", "2001:db8:0:1:2:3:4:5"];
 // Plants: mask only the first one; mask the shortest first; mind upper and lower case.
 it("S6: a told text holds no name of a real computer or person, also inside an error", () =>
   check(
     fc.property(
       fc.array(
         fc.tuple(
-          fc.constantFrom(...Object.values(names).flat()),
+          fc.constantFrom(
+            ...Object.values(names).flat(),
+            ...unnamed.map((address) => ` ${address} `),
+          ),
           fc.constantFrom("", " ", "/", "wss://", '{"at":"', "\n", "@"),
           fc.constantFrom("as it is", "in small letters"),
         ),
@@ -327,7 +580,7 @@ it("S6: a told text holds no name of a real computer or person, also inside an e
         const told = as === "a text" ? masked(text, names) : tellable(error, names).message;
         // The labels are words of the check's own.
         const rest = told.replaceAll(/<(?:project computer|name|address|account|home)>/gu, "");
-        for (const name of Object.values(names).flat())
+        for (const name of [...Object.values(names).flat(), ...unnamed])
           expect(rest.toLowerCase()).not.toContain(name.toLowerCase());
         if (as !== "a text")
           expect(tellable(error, names).name).toBe(
@@ -392,6 +645,9 @@ it("R1: a lost ssh, a missing program and a refused folder are faults of the che
         const { name } = fault("It", { code, far, kalfa, said: "" });
         expect(name).toBe(kalfa && !cannot ? "the product is wrong" : "the check stopped");
         expect(resultOf(name)).toBe(name);
+        // Nobody can know which names are in the words of a failed ssh.
+        if (far && code === 255)
+          expect(fault("It", { code, far, kalfa, said: "studio" }).message).not.toContain("studio");
       },
     ),
   ));

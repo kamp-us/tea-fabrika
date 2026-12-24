@@ -3,4 +3,7 @@ import { it } from "vitest";
 
 import { cleanUp } from "./TwoComputers.run.test-support.ts";
 
-it("the files of that run are gone", cleanUp);
+it("the files of that run are gone", async () => {
+  const told = await cleanUp();
+  if (told) console.log(told);
+});
