@@ -50,9 +50,6 @@ export const make = (
     Atom.serializable({ key: name, schema: Stack }),
   );
   const skip = new Set<string>([name, ...(options?.except ?? []).map((atom) => atom[Atom.SerializableTypeId].key)]);
-  const say = (event: { readonly _tag: string }, emit: (event: { readonly _tag: string }) => Effect.Effect<void, never, Registry>) =>
-    emit(event);
-
   /** Wrap a step's effect. What it changed becomes one entry that `undo` can take back. */
   const track = <E, R>(effect: Effect.Effect<void, E, R>): Effect.Effect<void, E, R | Registry> =>
     Effect.gen(function* () {
@@ -75,7 +72,7 @@ export const make = (
       const registry = yield* AtomRegistry.AtomRegistry;
       const held = yield* Atom.get(stack);
       const entry = direction === "undo" ? held.past.at(-1) : held.future.at(-1);
-      if (entry === undefined) return yield* say(NothingToUndo.make({}), emit);
+      if (entry === undefined) return yield* emit(NothingToUndo.make({}));
       for (const change of entry) put(registry, change.key, direction === "undo" ? change.before : change.after);
       yield* Atom.set(
         stack,
@@ -84,7 +81,7 @@ export const make = (
           : { past: [...held.past, entry], future: held.future.slice(0, -1) },
       );
       const keys = entry.map((change) => change.key);
-      yield* say(direction === "undo" ? Undone.make({ keys }) : Redone.make({ keys }), emit);
+      yield* emit(direction === "undo" ? Undone.make({ keys }) : Redone.make({ keys }));
     });
 
   return {

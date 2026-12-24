@@ -53,8 +53,6 @@ it.effect("T7b a state gets a new name, T7c a list becomes a map by id: a new at
   Effect.gen(function* () {
     const disk = makeDisk();
     yield* seed(disk);
-    const Note = Notes.inputs.archive.schema; // any schema would do here
-    void Note;
     const ById = Schema.Record(Schema.String, Schema.Struct({ id: Schema.Int, text: Schema.String, archived: Schema.Boolean }));
     // The whole migration: the new state reads the old one until it is first saved under its own key.
     const byId = Atom.writable(

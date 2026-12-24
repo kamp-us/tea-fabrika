@@ -13,8 +13,9 @@ export const Missing = Schema.TaggedStruct("missing", { id: Schema.Int });
 export const notes = Atom.make<ReadonlyArray<typeof Note.Type>>([]).pipe(
   Atom.serializable({ key: "notes", schema: Schema.Array(Note) }),
 );
-// A view is a derived atom. It has no `write`, so `Atom.set(active, ...)` does not compile.
-export const active = Atom.map(notes, (all) => all.filter((note) => !note.archived));
+// A view is a derived atom with a read function. It has no `write`, so `Atom.set(active, ...)` does not compile.
+// (Not `Atom.map(notes, ...)`: over a writable atom that gives a writable one, see test/probe-map.test.ts.)
+export const active = Atom.make((get) => get(notes).filter((note) => !note.archived));
 
 export const ids = Sequence.make("notes/ids"); // a library's state, named by the caller
 
