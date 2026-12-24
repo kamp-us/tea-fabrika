@@ -70,6 +70,8 @@ export const search = Effect.fnUntraced(function* (
   tree: Tree["Service"],
   name: string,
   range: Range,
+  /** Whether what a pack has under this name is no match. */
+  skips?: (path: string) => Effect.Effect<boolean, PackRefused | TreeRefused>,
 ) {
   const matches = Effect.fnUntraced(function* (path: string) {
     const listing = yield* tree.open(path);
@@ -84,7 +86,7 @@ export const search = Effect.fnUntraced(function* (
   for (const entry of packs.entries) {
     if (entry.kind !== "room") continue;
     const hit = yield* matches("/packs/" + entry.name);
-    if (hit) found.push(hit);
+    if (hit && !(skips && (yield* skips(hit.path)))) found.push(hit);
   }
   if (!found[0]) return yield* missing();
   if (found.length > 1)
@@ -96,6 +98,24 @@ export const search = Effect.fnUntraced(function* (
         "Choose a source with from: " + found.map((hit) => direct(hit.path, name)).join(", "),
     } satisfies Fault);
   return found[0];
+});
+
+/** Only a script can be unreadable, and that is all `invalid` means here. Any other failure ends the lookup. */
+const isScript = Effect.fnUntraced(function* (
+  options: Fabsh,
+  tree: Tree["Service"],
+  path: string,
+  name: string,
+) {
+  const pack = options.packs?.get(path.split("/")[2]!);
+  if (!pack) return false;
+  return yield* pack.inspect(path, name).pipe(
+    Effect.provideService(Tree, tree),
+    Effect.map((found) => found._tag === "script"),
+    Effect.catchTag("PackRefused", (cause) =>
+      cause.reason === "invalid" ? Effect.succeed(true) : Effect.fail(cause),
+    ),
+  );
 });
 
 const inspect = Effect.fnUntraced(function* (
@@ -140,7 +160,12 @@ export function selection(options: Fabsh, tree: Tree["Service"], base: string, l
         ? yield* resolve(tree, base, explicit.room, options.home)
         : profile
           ? yield* resolve(tree, profile.base, profile.room, options.home)
-          : yield* search(tree, name, range);
+          : yield* search(
+              tree,
+              name,
+              range,
+              options.bare === name ? (at) => isScript(options, tree, at, name) : undefined,
+            );
       const choice = yield* inspect(options, tree, path, listing, name);
       const { source, read } = choice;
       let program: Program.Any | undefined;

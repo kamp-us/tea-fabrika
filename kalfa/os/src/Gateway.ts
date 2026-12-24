@@ -12,7 +12,7 @@ import { Operation as Agents } from "./AgentWire.ts";
 import { Operation as Passkeys } from "./ApprovalWire.ts";
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
-import { type Lacking, lackingOf, Request, type Fabsh } from "./Fabsh.ts";
+import { isBare, type Lacking, lackingOf, Request, type Fabsh } from "./Fabsh.ts";
 import type { MentionStates } from "./MentionTurns.ts";
 import { oversize } from "./MessageSize.ts";
 import { memoryContent } from "./PostContent.ts";
@@ -505,15 +505,19 @@ export const projectHost = Effect.fnUntraced(function* (
             : node._tag === "start"
               ? [node.program.text]
               : [];
+        // A bare name is looked up here, for a person's own prompt alone. A name with a source needs its full path.
+        const bare =
+          node._tag === "start" && !op.agent && isBare(line, node) ? node.program.text : undefined;
         if (
           !line.choices.every((c) => !jobs || c.room.startsWith("/")) ||
-          !names.every((name) =>
-            line.choices.some((c) => c.name === name && c.room.startsWith("/")),
+          !names.every(
+            (name) =>
+              name === bare || line.choices.some((c) => c.name === name && c.room.startsWith("/")),
           )
         )
           return yield* failure("invalid");
         const manager = yield* command(issuer)
-          .prepare(installed.options, path, pin)
+          .prepare(bare ? { ...installed.options, bare } : installed.options, path, pin)
           .pipe(Effect.provideService(SendDoor, door));
         const result = yield* manager.prepare(line, node);
         if (result._tag === "refused") {

@@ -121,6 +121,8 @@ export interface Fabsh {
   /** The launches that wait on this computer. They can be read and canceled with no connection. */
   readonly requests?: Requests;
   readonly home?: string;
+  /** The first word of the line, when nobody brought it in. It never means a script. */
+  readonly bare?: string;
   readonly profile?: readonly {
     readonly base: string;
     readonly room: string;
@@ -169,6 +171,13 @@ const Routed = Schema.Struct({
 const isProcessName = Schema.is(Process.Name);
 const none = Effect.succeed(undefined);
 const offline = "Offline · nothing sent";
+/** All that a joined computer says of a line when the project gave no reason. */
+export const theirs = "The project could not accept this line.";
+/** A start typed at a prompt, of a program that nobody brought in. */
+export const isBare = (
+  { entry, choices }: Pick<Submission, "entry" | "choices">,
+  node: Extract<Line, { readonly _tag: "start" }>,
+) => entry === "prompt" && !choices.some((c) => c.name === node.program.text);
 const faultOf = (
   code: string,
   range: Range,
@@ -755,7 +764,7 @@ export function fabsh(
       if (pin && pinned?._tag === "Failure" && pinned.failure.reason === "unavailable")
         pinned = yield* pin;
       if (pinned?._tag === "Failure" && pinned.failure.reason !== "unavailable")
-        return refuse(pinned.failure.reason, range, "The project could not accept this line.");
+        return refuse(pinned.failure.reason, range, theirs);
       return yield* remote.prepare(issuer, path, line, pinned && Result.getOrUndefined(pinned));
     });
     /** Hand one checked message on. A `shared` one goes to the room's flow, which may have to start or be asked about first. */
@@ -793,6 +802,9 @@ export function fabsh(
     });
     // Jobs of a project room live on the project, so it looks up their names. This laptop's own history has none of them.
     const joined = !!options.remote && !/^\/users\/[^/]+\/computers\//u.test(path);
+    // In a person's own folders a bare name stays on this computer, but for the rooms of their agents, which the project holds.
+    const asksProject =
+      joined && (!path.startsWith("/users/") || /^\/users\/[^/]+\/agents\//u.test(path));
     const prepare: LineHost["Service"]["prepare"] = (line, node) =>
       Effect.gen(function* () {
         if (node?._tag === "post") return refuse("invalid", node.range);
@@ -869,6 +881,16 @@ export function fabsh(
                   : c.name === program,
               );
           return yield* onProject(options.remote, { ...line, choices: selected }, node.range);
+        }
+        // The project looks a bare name up. Its plain refusal says no more than this computer's own would.
+        // Nobody can confirm it either: the question would not say which program it means.
+        if (asksProject && options.remote && node?._tag === "start" && isBare(line, node)) {
+          const choices = personal ? line.choices : [];
+          const answer = yield* onProject(options.remote, { ...line, choices }, node.range);
+          return answer._tag === "confirmationRequired" ||
+            (answer._tag === "refused" && answer.fault.explanation === theirs)
+            ? refuse("denied", node.range)
+            : answer;
         }
         if (opened._tag === "Failure" && opened.failure.reason === "unavailable")
           opened = yield* enter;
