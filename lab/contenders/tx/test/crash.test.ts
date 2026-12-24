@@ -286,3 +286,55 @@ describe("the body can run again after it stored its record", () => {
     }),
   );
 });
+
+describe("the body reran after it stored a record, and then", () => {
+  const setUp = (disk: Disk, second: "dies" | "fails") =>
+    Effect.gen(function* () {
+      const process = yield* Process.open(Empty, "p");
+      const volatile = yield* TxRef.make(10);
+      const inSet = yield* Latch.make();
+      const gate = yield* Latch.make();
+      let sets = 0;
+      disk.duringSet = Effect.suspend(() => (++sets === 1 ? Effect.andThen(inSet.open, gate.await) : Effect.void));
+      yield* Effect.forkChild(inSet.await.pipe(Effect.andThen(TxRef.set(volatile, 20)), Effect.andThen(gate.open)));
+      if (second === "dies") disk.killAt = { call: disk.calls + 2, when: "before" };
+      const exit = yield* Effect.exit(
+        process.transact(
+          Effect.gen(function* () {
+            const seenValue = yield* TxRef.get(volatile);
+            yield* Cell.set(a, seenValue);
+            yield* Process.say(Done, { n: seenValue });
+            if (second === "fails" && seenValue === 20) return yield* Effect.fail("no" as const);
+          }),
+        ),
+      );
+      return { exit: exit._tag, a: yield* Effect.exit(process.transact(Cell.get(a))), bytes: [...disk.data.keys()] };
+    });
+  const wake = (disk: Disk) =>
+    disk.life(
+      Effect.gen(function* () {
+        const process = yield* Process.open(Empty, "p");
+        return { a: yield* process.transact(Cell.get(a)), events: yield* process.events };
+      }),
+    );
+
+  it.effect("the process dies before the second record lands: the first attempt's record is what a restart finds", () =>
+    Effect.gen(function* () {
+      const disk = new Disk();
+      yield* disk.life(setUp(disk, "dies"));
+      // The first attempt read a volatile value (10) that no longer held when it would have committed.
+      // After a crash nothing volatile is left, so the stored step is one the caller could have seen happen.
+      expect(yield* wake(disk)).toMatchObject({ value: { a: 10, events: [{ n: 10 }] } });
+    }),
+  );
+
+  it.effect("the second attempt fails: the first attempt's record is taken out of the store", () =>
+    Effect.gen(function* () {
+      const disk = new Disk();
+      const seen = yield* disk.life(setUp(disk, "fails"));
+      expect(seen).toMatchObject({ value: { exit: "Failure", a: { value: 0 }, bytes: [] } });
+      expect(disk.trace.filter((call) => !call.startsWith("get"))).toEqual(["set p/log/0", "remove p/log/0"]);
+      expect(yield* wake(disk)).toMatchObject({ value: { a: 0, events: [] } });
+    }),
+  );
+});

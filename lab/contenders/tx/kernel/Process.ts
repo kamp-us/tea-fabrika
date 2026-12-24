@@ -73,7 +73,8 @@ const collect = (registry: Registry) =>
       said?.written === true ? said.value.slice(registry.outbox.value.length) : [];
     const cells: { [name: string]: Schema.Json } = {};
     const gone: Array<string> = [];
-    for (const change of changed) {
+    // Names in order, so the same step always stores the same bytes.
+    for (const change of [...changed].sort((x, y) => (x.name < y.name ? -1 : 1))) {
       if (change.after === undefined) gone.push(change.name);
       else cells[change.name] = change.after;
     }
