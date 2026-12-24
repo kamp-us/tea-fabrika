@@ -1,0 +1,17 @@
+// A project choice. Stop after one check. No planner, review or delivery.
+from /packs/fabrika use build, ci
+
+args    --ticket build.ticket
+        --builder build.by
+outputs checked { commit }
+        stopped {}
+
+build --ticket $ticket --by $builder as builder
+ci as ci
+
+@builder: pushed -> @ci.check
+@builder: stuck  -> stopped!
+@ci: passed      -> checked!
+@ci: failed      -> stopped!
+@ci: canceled    -> stopped!
+@ci: unchecked   -> stopped!

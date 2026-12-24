@@ -1169,6 +1169,43 @@ it.effect.prop(
   depth,
 );
 
+it.effect.prop(
+  "R2 property: a cut name keeps two rooms with one name apart, and two names of one room",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      const long = "same".repeat(12);
+      const path = (middle: string) => "/users/" + name + "/agents/" + long + middle + long;
+      const frames: Record<"normal" | "pending" | "history", string>[] = [];
+      for (const [id, destination] of [
+        ["one", path("a")],
+        ["two", path("a")],
+        ["one", path("b")],
+      ] as const) {
+        const own = { ...room, room: id };
+        const tab = yield* open(undefined, { label: "same", destination }, {}, undefined, own);
+        yield* tab.send(type("ready"));
+        const normal = cells(yield* tab.until("ready"), small.columns).line;
+        yield* tab.show({ ...own, id: "id", reader: "a", _tag: "pending" });
+        const pending = cells(yield* tab.until("pending"), small.columns).line;
+        yield* tab.send(back);
+        const history = strip(yield* tab.next);
+        expect(history).toContain("Posting in ");
+        frames.push({ normal, pending, history });
+        yield* tab.end;
+        yield* Fiber.join(tab.fiber);
+      }
+      const different = (view: "normal" | "pending" | "history") =>
+        new Set(frames.map((frame) => frame[view])).size;
+      expect({
+        normal: different("normal"),
+        pending: different("pending"),
+        history: different("history"),
+      }).toEqual({ normal: 3, pending: 3, history: 3 });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 it("R1 type: a generic writer can forward its row stream unchanged", () => {
   const adapt: typeof run = <E, R>(...args: Parameters<typeof run<E, R>>) => {
     const rows: Stream.Stream<Row, E, R> = args[1];
