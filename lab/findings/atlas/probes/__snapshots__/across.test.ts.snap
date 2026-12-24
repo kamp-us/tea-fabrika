@@ -67,6 +67,71 @@ exports[`atom > two live copies 1`] = `
 }
 `;
 
+exports[`candidate > a step that dies 1`] = `
+{
+  "dies": "failed",
+  "next": "ok",
+  "sameIdAfterTheFix": "ok",
+  "triedAgainByItself": false,
+}
+`;
+
+exports[`candidate > a typed failure, sent again 1`] = `
+{
+  "answers": [
+    "failed",
+    "failed",
+  ],
+  "ran": 1,
+}
+`;
+
+exports[`candidate > old code after new code 1`] = `
+{
+  "answers": [
+    "ok",
+    "failed",
+  ],
+  "color": "red",
+}
+`;
+
+exports[`candidate > one name, one schema 1`] = `
+{
+  "answers": {
+    "refusedBeforeItStarts": "Error: "bench" gets two states named "shared". Give one of them its own name.",
+  },
+  "secondLibraryReads": "nothing",
+}
+`;
+
+exports[`candidate > one name, two schemas 1`] = `
+{
+  "answers": {
+    "refusedBeforeItStarts": "Error: "bench" gets two states named "shared". Give one of them its own name.",
+  },
+  "secondLibraryReads": "nothing",
+}
+`;
+
+exports[`candidate > the input when nobody sends it again 1`] = `
+{
+  "stepsDone": 1,
+}
+`;
+
+exports[`candidate > two live copies 1`] = `
+{
+  "answers": [
+    "ok",
+    "ok",
+    "failed",
+    "ok",
+  ],
+  "counted": 3,
+}
+`;
+
 exports[`cluster > a step that dies 1`] = `
 {
   "dies": "no answer",

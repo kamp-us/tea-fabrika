@@ -6,5 +6,5 @@ const rows = {};
 for (const [, model, probe, body] of text.matchAll(/exports\[`(\w+) > (.*?) 1`\] = `\n([\s\S]*?)\n`;/g)) (rows[probe] ??= {})[model] = body.replace(/\s+/g, " ").replace(/, ([}\]])/g, " $1");
 for (const [probe, models] of Object.entries(rows)) {
   console.log(`\n${probe}`);
-  for (const name of ["tx", "cluster", "workflow", "eventlog", "sql", "service", "atom", "ideal"]) console.log(`  ${name.padEnd(9)} ${models[name]}`);
+  for (const name of ["tx", "cluster", "workflow", "eventlog", "sql", "service", "atom", "ideal", "candidate"]) console.log(`  ${name.padEnd(9)} ${models[name]}`);
 }

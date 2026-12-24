@@ -1,11 +1,11 @@
-// The same small programs in all eight prototypes. Each test records what a model does and pins it, so that a row of
+// The same small programs in all eight prototypes, and in the candidate of `synthesis/`. Each test records what a model does and pins it, so that a row of
 // the atlas is a run and not a reading. A line in `expected` is an observation, not a judgment.
 import { Effect, Fiber, Schema } from "effect";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { load, names } from "../uniform/index.ts";
+import { load, names as prototypes } from "../uniform/index.ts";
 import type { Copy, Home, Model } from "../uniform/model.ts";
 
 const home = (): Home => ({ kind: "sqlite", file: join(mkdtempSync(join(tmpdir(), "atlas-probe-")), "p.sqlite") });
@@ -19,6 +19,7 @@ const outcome = (effect: Effect.Effect<unknown, any>, millis = 1500) =>
     const exit = yield* Effect.timeoutOption(Fiber.join(fiber), millis);
     return exit._tag === "None" ? "no answer" : exit.value._tag === "Success" ? "ok" : "failed";
   });
+const names = [...prototypes, "candidate"];
 const run = <A>(effect: Effect.Effect<A, any>) => Effect.runPromise(effect);
 const table: Record<string, Record<string, unknown>> = {};
 const note = (probe: string, model: string, seen: unknown) => ((table[probe] ??= {})[model] = seen);
@@ -41,7 +42,7 @@ const probes: Record<string, (model: Model) => Promise<unknown>> = {
           return [yield* outcome(copy.send("a", "1")), yield* outcome(copy.send("b", "2"))];
         }),
       ),
-    );
+    ).catch((error) => ({ refusedBeforeItStarts: String(error) }));
     return { answers, secondLibraryReads: read };
   },
   // The same, but one holds a number and the other text.
@@ -55,21 +56,22 @@ const probes: Record<string, (model: Model) => Promise<unknown>> = {
           return [yield* outcome(copy.send("a", "1")), yield* outcome(copy.send("b", "2"))];
         }),
       ),
-    );
+    ).catch((error) => ({ refusedBeforeItStarts: String(error) }));
     return { answers, secondLibraryReads: read };
   },
   // New code adds a field. Old code reads, changes something else and writes. New code looks for its field.
   "old code after new code": async (model) => {
     const Old = Schema.Struct({ text: Schema.String });
     const New = Schema.Struct({ text: Schema.String, color: Schema.optionalKey(Schema.String) });
-    const before = model.state<typeof Old.Type>("note", Old, { text: "" });
-    const after = model.state<typeof New.Type>("note", New, { text: "" });
     const disk = home();
     let color: unknown;
+    let after = model.state<typeof New.Type>("note", New, { text: "" });
     const first = await run(model.life(disk, { save: Effect.asVoid(after.set({ text: "tea", color: "red" })) }, (copy) => outcome(copy.send("save", "1"))));
+    const before = model.state<typeof Old.Type>("note", Old, { text: "" });
     const second = await run(
       model.life(disk, { edit: Effect.asVoid(Effect.flatMap(before.get, (v) => before.set({ ...v, text: "milk" }))) }, (copy) => outcome(copy.send("edit", "2"))),
     );
+    after = model.state<typeof New.Type>("note", New, { text: "" });
     await run(
       model.life(disk, { look: Effect.asVoid(Effect.tap(after.get, (v) => Effect.sync(() => (color = v.color ?? "gone")))) }, (copy) => outcome(copy.send("look", "3"))),
     );
@@ -149,7 +151,7 @@ const probes: Record<string, (model: Model) => Promise<unknown>> = {
   },
 };
 
-describe.each([...names])("%s", (name) => {
+describe.each(names)("%s", (name) => {
   for (const [probe, body] of Object.entries(probes))
     it(
       probe,
