@@ -132,42 +132,42 @@ it.effect.prop(
 );
 
 /** Each other way a mention ends with no start or no answer. */
-const others: Readonly<Record<string, (scene: Effect.Success<ReturnType<typeof scene>>) => void>> =
-  {
-    ...Object.fromEntries(
-      Refused.fields.reason.literals.map((reason) => [
-        "the container is refused: " + reason,
-        ({ f }: Effect.Success<ReturnType<typeof scene>>) => {
-          f.parts.at = (moment) =>
-            moment === "before open" ? new Refused({ reason, detail: "private" }) : Effect.void;
-        },
-      ]),
-    ),
-    "no files": ({ f }) => {
-      f.parts.fill = () => Effect.fail(new NoSession());
-    },
-    "access lost": ({ f }) => {
-      f.door.people = (_, usual) => ({ ...usual, payer: f.other });
-    },
-    "the harness says nothing readable": ({ now }) => {
-      now.answers = { initialize: (wire) => wire.respond({ protocolVersion: "none" }) };
-    },
-    "the harness ends at its start": ({ now }) => {
-      now.answers = { initialize: (wire) => wire.respond("eof") };
-    },
-    "the harness ends at the session": ({ now }) => {
-      now.answers = { "session/new": (wire) => wire.respond("eof") };
-    },
-    "the harness refuses the session for another reason": ({ now }) => {
-      now.answers = { "session/new": (wire) => wire.reject(-32603) };
-    },
-    "the login ends in the middle of the turn": ({ now }) => {
-      now.answers = { "session/prompt": (wire) => wire.reject(-32000) };
-    },
-    "the harness ends in the middle of the turn": ({ now }) => {
-      now.answers = { "session/prompt": (wire) => wire.respond("eof") };
-    },
-  };
+type Scene = Effect.Success<ReturnType<typeof scene>>;
+const others: Readonly<Record<string, (made: Scene) => void>> = {
+  ...Object.fromEntries(
+    Refused.fields.reason.literals.map((reason) => [
+      "the container is refused: " + reason,
+      ({ f }: Scene) => {
+        f.parts.at = (moment) =>
+          moment === "before open" ? new Refused({ reason, detail: "private" }) : Effect.void;
+      },
+    ]),
+  ),
+  "no files": ({ f }) => {
+    f.parts.fill = () => Effect.fail(new NoSession());
+  },
+  "access lost": ({ f }) => {
+    f.door.people = (_, usual) => ({ ...usual, payer: f.other });
+  },
+  "the harness says nothing readable": ({ now }) => {
+    now.answers = { initialize: (wire) => wire.respond({ protocolVersion: "none" }) };
+  },
+  "the harness ends at its start": ({ now }) => {
+    now.answers = { initialize: (wire) => wire.respond("eof") };
+  },
+  "the harness ends at the session": ({ now }) => {
+    now.answers = { "session/new": (wire) => wire.respond("eof") };
+  },
+  "the harness refuses the session for another reason": ({ now }) => {
+    now.answers = { "session/new": (wire) => wire.reject(-32603) };
+  },
+  "the login ends in the middle of the turn": ({ now }) => {
+    now.answers = { "session/prompt": (wire) => wire.reject(-32000) };
+  },
+  "the harness ends in the middle of the turn": ({ now }) => {
+    now.answers = { "session/prompt": (wire) => wire.respond("eof") };
+  },
+};
 
 for (const [name, breaks] of Object.entries(others))
   it.effect.prop(
