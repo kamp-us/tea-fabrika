@@ -10,7 +10,26 @@ packaging, not a behavior at run time. Everything else is behavior.
 
 ## Counts
 
-COUNTS_PLACEHOLDER
+- Titles read: 670, in 113 files.
+- Guarantees after merging: 266. Of these 13 are type-level (or partly), 16 are shape, and 237 are behavior.
+
+| Concern | Guarantees | Type-level | Shape | Behavior |
+| --- | ---: | ---: | ---: | ---: |
+| 1 declaration and typing | 26 | 11 | 5 | 10 |
+| 2 step and state buffer | 25 | 0 | 0 | 25 |
+| 3 journal and recovery | 27 | 0 | 2 | 25 |
+| 4 inbox, delivery, events out | 23 | 0 | 2 | 21 |
+| 5a processes, names, pids | 36 | 0 | 3 | 33 |
+| 5b links, monitors, exit signals | 25 | 0 | 0 | 25 |
+| 5c supervisors and restart | 13 | 0 | 1 | 12 |
+| 6 timers | 14 | 1 | 0 | 13 |
+| 7 tools, quick and deferred | 19 | 1 | 1 | 17 |
+| 8 views, pages, MCP, stdio | 11 | 0 | 1 | 10 |
+| 9 takeover and ownership | 13 | 0 | 0 | 13 |
+| 10 permission refusals and blame | 11 | 0 | 0 | 11 |
+| 11 versions and service change | 6 | 0 | 0 | 6 |
+| 12 cloudflare runner | 17 | 0 | 1 | 16 |
+| **Total** | 266 | 13 | 16 | 237 |
 
 The "Laws" column gives the law ids from the titles (`J2`, `O1` and so on). Ids repeat across files, so read an id
 together with its file.
@@ -154,7 +173,7 @@ together with its file.
 | G5a.12 | The place comes from the layer, and a step cannot read its own place. | Process, Process.types | R11 |
 | G5a.13 | A reused parent name gets no kept answer from the old parent. | Process | R17 |
 | G5a.14 | A child's init is not its parent's step: process calls in init die as a tool used outside a step. | Process, Send | R18, D6 |
-| G5a.15 | The facts record has a fixed shape: `started`, `exited`, `owed`, `ended`, with no time, sender or args. (shape) | Facts | F1, F2, F18 |
+| G5a.15 | The facts record has a fixed shape: `started`, `exited`, `owed`, `ended`, with no time, sender or args. (shape) | Facts, InboxLedger | F1, F2, I18 |
 | G5a.16 | Who is live is a fold of the facts: the newest `started` with no `exited`. | Facts | F3 |
 | G5a.17 | The registry writes one `started` per ready life and one `exited` per `started`, for every kind of end. | Facts | F4, F15 |
 | G5a.18 | A child's `started` fact names its parent's name and pid at the call. | Facts | F6 |
