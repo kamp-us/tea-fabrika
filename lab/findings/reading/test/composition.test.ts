@@ -158,6 +158,44 @@ describe("a state that changed", () => {
       const options = { schema: Schema.Array(Schema.Int), defaultValue: () => [] }
       assert.deepStrictEqual(yield* story(State.make("cards", options)), [2])
     }))
+
+  it.effect("BREAKS in silence when old code writes after new code: the field it does not know is gone", () =>
+    Effect.gen(function*() {
+      const Old = Schema.Struct({ text: Schema.String })
+      const New = Schema.Struct({ text: Schema.String, color: Schema.optionalKey(Schema.String) })
+      const Card = Program.make("card", { inputs: { edit: { text: Schema.String } } })
+      const old = State.make("card", { schema: Old, defaultValue: () => ({ text: "" }) })
+      const now = State.make("card", { schema: New, defaultValue: () => ({ text: "" }) })
+      const newer = Card.toLayer({ edit: ({ text }) => State.set(now, { text, color: "red" }) })
+      const older = Card.toLayer({ edit: ({ text }) => State.update(old, (card) => ({ ...card, text })) })
+      const start = Process.make(Card, { id: "c" })
+      const edit = (text: string) => Effect.scoped(Effect.flatMap(start, (card) => card.send("edit", { text })))
+      const look = Effect.scoped(Effect.flatMap(start, (card) => card.query(State.get(now)))).pipe(Effect.provide(newer))
+      yield* edit("tea").pipe(Effect.provide(newer))
+      assert.deepStrictEqual(yield* look, { text: "tea", color: "red" })
+      yield* edit("milk").pipe(Effect.provide(older))
+      assert.deepStrictEqual(yield* look, { text: "milk" })
+    }).pipe(Effect.provide(Journal.layerMemory)))
+})
+
+describe("one library twice in one program", () => {
+  it.effect("two sequences count apart, because the program names each", () =>
+    Effect.gen(function*() {
+      const [notes, receipts] = [Sequence.make("note-ids"), Sequence.make("receipts")]
+      const Desk = Program.make("desk", {
+        inputs: { note: {}, receipt: {} },
+        events: { gave: { n: Schema.Int } }
+      })
+      const DeskLayer = Desk.toLayer({
+        note: () => Effect.flatMap(Sequence.next(notes), (n) => Desk.emit("gave", { n })),
+        receipt: () => Effect.flatMap(Sequence.next(receipts), (n) => Desk.emit("gave", { n }))
+      })
+      const given = yield* Effect.gen(function*() {
+        const desk = yield* Process.make(Desk, { id: "d" })
+        return [yield* desk.send("note", {}), yield* desk.send("note", {}), yield* desk.send("receipt", {})]
+      }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(DeskLayer, Journal.layerMemory)))
+      assert.deepStrictEqual(given.flat().map((event) => event.n), [1, 2, 1])
+    }))
 })
 
 describe("Watch by itself", () => {
