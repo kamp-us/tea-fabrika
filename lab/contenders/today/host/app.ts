@@ -52,6 +52,10 @@ export const open = async (
     readonly services?: Context.Context<never>;
     readonly version?: string;
     readonly place?: string;
+    /** The request each start is made under. The same request gets the first answer again, for good. */
+    readonly request?: string;
+    /** `root` is a shared service of the host. Left out, it is an ordinary job. */
+    readonly role?: "root";
     readonly extra?: Partial<Parameters<typeof ProcessLedger.recover>[0]>;
   },
 ) => {
@@ -104,8 +108,8 @@ export const open = async (
     for (const { name, program, args } of options.start) {
       const answer = await run(
         service.startChild(
-          { name: Process.Name.make(name), program, version, ...(args === undefined ? {} : { args }) },
-          { id: `start-${name}` },
+          { name: Process.Name.make(name), program, version, ...(options.role ? { role: options.role } : {}), ...(args === undefined ? {} : { args }) },
+          { id: `${options.request ?? "start"}-${name}` },
         ) as Effect.Effect<any>,
       );
       if (answer._tag !== "started") throw new Error(`${name} did not start: ${JSON.stringify(answer)}`);
