@@ -9,12 +9,18 @@ export const leftOut = ["build", "land"].map((script) => ({
     'It names a role with "use @config". This kalfa cannot start such a script. It needs a later kalfa.',
 }));
 
-/** The lines for the programs that need a merge rule, a command for each job and the accounts, in a project whose file has none of the three. */
-export const noChanges = ["changerequest", "deliver", "work/read_change_request"].map((path) => ({
-  state: "unloaded",
-  program: "/packs/fabrika/" + path,
-  reason: `The project's file sets none of ci.local.commands, codehost.rules and codehost.accounts. To use ${path.split("/").at(-1)}, set all three in kalfa.toml.`,
-}));
+/** The lines for the three programs that make and follow changes, in a project that lacks this. */
+export const without = (what: string, todo: string) =>
+  ["changerequest", "deliver", "work/read_change_request"].map((path) => ({
+    state: "unloaded",
+    program: "/packs/fabrika/" + path,
+    reason: `${what}. To use ${path.split("/").at(-1)}, ${todo}.`,
+  }));
+/** The same lines in a project whose file has the jobs alone. */
+export const noChanges = without(
+  "The project's file lacks ci.local.commands, codehost.rules and codehost.accounts",
+  "add them to kalfa.toml",
+);
 interface Opened {
   readonly ask: (line: string) => Promise<string>;
   readonly said: readonly unknown[];

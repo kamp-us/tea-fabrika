@@ -1,13 +1,27 @@
 // Ticket 4307, part 3: what the project of an installed kalfa opens on, what it leaves out or refuses, and who may write there. Every law types
 // at a room prompt of this project's own kalfa, built and copied away. The whole way of a change to `main` is in InstalledQueue.integration.test.ts.
 import { existsSync } from "node:fs";
+import { rename } from "node:fs/promises";
+import { join } from "node:path";
 
 import { expect, it } from "@effect/vitest";
 import { ChangeRequest, Check, CodeHost, Write } from "@kalfa/codehost";
+import { able, build as imageOf, tool } from "@kalfa/container/test/image";
 import * as Ref from "@kalfa/git/Ref";
 import { Effect } from "effect";
 
-import { builds, CONFIGURE, run, settings, until, without } from "./InstalledKalfa.test-support.ts";
+import {
+  builds,
+  CONFIGURE,
+  containersOf,
+  discard,
+  evidence,
+  programs,
+  run,
+  settings,
+  until,
+  without,
+} from "./InstalledKalfa.test-support.ts";
 import {
   atHost,
   changesQuery,
@@ -19,8 +33,9 @@ import {
   repository,
   team,
 } from "./InstalledProject.test-support.ts";
-import { noChanges } from "./LeftOut.test-support.ts";
+import { noChanges, without as leftOutFor } from "./LeftOut.test-support.ts";
 
+const image = await imageOf("kalfa-app-4307-queue-test:1");
 const both = { relationships: [mayPush, mayQueue] };
 const quick = { ...both, more: '[codehost.local]\npoll-interval = "50 millis"' };
 const FILE = settings(quick);
@@ -28,7 +43,7 @@ const TWO = settings({ ...quick, branches: ["main", "release/1"] });
 const anyone = '{ paths = ["**"], approvals = 1, from = "any", person = true }';
 const fix = `Fix the file and run: ${CONFIGURE}`;
 /** The file of a project from before its programs could make changes, with the one setting that is gone since. */
-const BEFORE =
+const JOBS =
   without(
     FILE,
     "[ci.local]",
@@ -158,7 +173,7 @@ const twoRules = {
     "This project has merge rules for main and release/1, and takes changes to one branch for now. To use changerequest, keep one [codehost.rules.<branch>] table in kalfa.toml.",
 };
 // Plants: refuse to open; always leave the services of `changerequest` out; never leave them out.
-it("B1 with two merge rules the project opens without `changerequest` and says so, an old writer still answers, and one rule brings it back", async () => {
+it("B1 with two merge rules the project opens without `changerequest` and says so, old writers still answer, and one rule brings it back", async () => {
   const t = await team("rules");
   try {
     await t.configure(TWO);
@@ -180,11 +195,12 @@ it("B1 with two merge rules the project opens without `changerequest` and says s
     project = await t.opens();
     expect(project.said).toEqual([]);
     const one = await commit("one");
-    push(one, "fabrikalfa/first");
+    push(one, "fabrikalfa/second");
     tab = t.prompt();
     tab.type("from /packs/fabrika use changerequest");
     await tab.starts(`${writer} fabrikalfa/first`, `change`);
-    tab.type(`@change propose --job hand --turn 1 --base ${one} --title "First"`);
+    await tab.starts(`${writer} fabrikalfa/second --target main`, "named");
+    tab.type(`@named propose --job hand --turn 1 --base ${one} --title "Second"`);
     await tab.see("patch set 1 of change 1");
     await tab.close();
     await project.stop();
@@ -195,9 +211,13 @@ it("B1 with two merge rules the project opens without `changerequest` and says s
     expect(project.said).toEqual([twoRules]);
     const two = await commit("two");
     push(two, "fabrikalfa/first");
+    push(two, "fabrikalfa/second");
     tab = t.prompt();
-    tab.type(`@change propose --job hand --turn 2 --base ${two} --title "First"`);
+    tab.type(`@named propose --job hand --turn 2 --base ${two} --title "Second"`);
     await tab.see("patch set 2 of change 1");
+    // This one was never told where its changes go, and the project cannot say it any more.
+    tab.type(`@change propose --job hand --turn 1 --base ${two} --title "First"`);
+    await tab.see("failed to publish: the code host refused it");
     await tab.close();
     await project.stop();
 
@@ -215,61 +235,122 @@ it("B1 with two merge rules the project opens without `changerequest` and says s
   }
 }, 240_000);
 
-const file =
+const filing =
   'file_ticket --title "Help link" --body "Link to support" --criteria "[\\"Keyboard access\\"]" as filing';
+const NO_COMMANDS = without(FILE, "[ci.local.commands]");
+const noCommands = leftOutFor("The project's file lacks ci.local.commands", "add it to kalfa.toml");
 // The history here is made by this kalfa and not by the one of before, whose code is not here: a `ci` that its start file started, and a
-// ticket. The same way was gone once by hand from a project that the kalfa of c7d270740 made, as the commit that made this law pass says.
-// Plant: read the commands, the rules and the accounts of every project first.
-it("O1 a project whose file has the jobs alone opens as it did before: the same `ci`, its tickets, and one line for each program that it has no rows for", async () => {
-  const t = await team("before");
-  try {
-    await t.configure(BEFORE, CI);
-    let project = await t.opens();
-    expect(project.said.slice(0, -1)).toEqual(noChanges);
-    const started = project.said.at(-1)!;
-    expect(started).toEqual({
-      state: "program",
-      status: "started",
-      name: "ci",
-      program: "/packs/fabrika/ci",
-      id: expect.any(String),
-    });
-    // No build host ever ran here.
-    expect(existsSync(builds(t.mini))).toBe(true);
-    let tab = t.prompt();
-    tab.type("from /packs/fabrika/tickets use file_ticket");
-    tab.type(file);
-    await tab.see("filed ticket 1");
-    await tab.close();
-    await project.kill();
+// ticket. The same was done once by hand with projects that the kalfa of c7d270740 made, as the commit that made this law pass says.
+// Plant: read the rules and the accounts of every project first.
+it.each([
+  { file: "the jobs alone", text: JOBS, left: noChanges },
+  { file: "a rule and accounts and no commands", text: NO_COMMANDS, left: noCommands },
+])(
+  "O1 a project whose file has $file opens as it did before: the same `ci`, its tickets, and one line for each program that it has no rows for",
+  async ({ file, text, left }) => {
+    const t = await team("before-" + file.split(" ")[1]);
+    try {
+      await t.configure(text, CI);
+      let project = await t.opens();
+      expect(project.said.slice(0, -1)).toEqual(left);
+      const started = project.said.at(-1)!;
+      expect(started).toEqual({
+        state: "program",
+        status: "started",
+        name: "ci",
+        program: "/packs/fabrika/ci",
+        id: expect.any(String),
+      });
+      // No build host ever ran here.
+      expect(existsSync(builds(t.mini))).toBe(true);
+      let tab = t.prompt();
+      tab.type("from /packs/fabrika/tickets use file_ticket");
+      tab.type(filing);
+      await tab.see("filed ticket 1");
+      await tab.close();
+      await project.kill();
+      const before = await historyOf(t.mini);
 
-    project = await t.opens();
-    expect(project.said).toEqual([...noChanges, { ...started, status: "running" }]);
-    tab = t.prompt();
-    tab.type("from /packs/fabrika/tickets use read_ticket");
-    tab.type("read_ticket --ticket 1");
-    await tab.see("found ticket 1");
-    // A check is taken and waits, since no build host can start on this file.
-    tab.type("from /packs/fabrika use ci, changerequest");
-    await tab.starts("ci", "mine");
-    tab.type("@mine check --commit " + "d".repeat(40));
-    await until(
-      "the build",
-      () => existsSync(builds(t.mini)) && project.text().includes("CI answer waits"),
-    );
-    await tab.starts(`${writer} fabrikalfa/first`, `change`);
-    await tab.close();
-    await project.stop();
-  } finally {
-    t.close();
-  }
-}, 240_000);
+      project = await t.opens();
+      expect(project.said).toEqual([...left, { ...started, status: "running" }]);
+      expect((await historyOf(t.mini)).slice(0, before.length)).toEqual(before);
+      tab = t.prompt();
+      tab.type("from /packs/fabrika/tickets use read_ticket");
+      tab.type("read_ticket --ticket 1");
+      await tab.see("found ticket 1");
+      // A check is taken and waits, since no build host can start on this file.
+      tab.type("from /packs/fabrika use ci, changerequest");
+      await tab.starts("ci", "mine");
+      tab.type("@mine check --commit " + "d".repeat(40));
+      await until("the build", () => project.text().includes("CI answer waits"));
+      tab.type(`${writer} fabrikalfa/first as change`);
+      await tab.see(LACKS);
+      await tab.close();
+      await project.stop();
+    } finally {
+      t.close();
+    }
+  },
+  240_000,
+);
 
-// Each program alone, in one project: the one before it was ended by hand.
+const RULES = "No queue process has put the merge rules of the project's file in place yet";
+const START = "start the queue process, then start the project again";
+// Plants: refuse to open; say the reason of a file that lacks rows; leave `ci` without its build host.
+it.runIf(able)(
+  "B a project whose queue process never ran opens with `ci` alone and says which processes to start, a check finishes, and once the queue process ran the rest loads",
+  async () => {
+    const t = await team("queueless");
+    try {
+      await t.configure(
+        settings({ ...quick, image, commands: 'lint = ["/usr/bin/test", "-e", "one"]' }),
+      );
+      let project = await t.opens();
+      expect(project.said).toEqual(leftOutFor(RULES, "start the build host, then " + START));
+      await project.stop();
+      const path = await programs("project-container", { container: `exec ${tool} "$@"` });
+      const host = run(t.mini, "project serve builds", path);
+      await host.sees("ready");
+      project = await t.opens();
+      expect(project.said).toEqual(leftOutFor(RULES, START));
+      const { commit, push } = await clone(t.mini, "queueless");
+      const one = await commit("one");
+      push(one, "main");
+      let tab = t.prompt();
+      tab.type("from /packs/fabrika use ci, changerequest");
+      await tab.starts("ci", "mine");
+      tab.type("@mine check --commit " + one);
+      await until("the build", () => evidence(t.mini)[0]?.state._tag === "HostEnded", 90);
+      await tab.see("passed " + one.slice(0, 7));
+      tab.type(`${writer} fabrikalfa/first as early`);
+      await tab.see(LACKS);
+      await tab.close();
+      await project.stop();
+
+      const queue = run(t.mini, "project serve queue");
+      await queue.sees("ready");
+      project = await t.opens();
+      expect(project.said).toEqual([]);
+      tab = t.prompt();
+      tab.type("from /packs/fabrika use changerequest");
+      await tab.starts(`${writer} fabrikalfa/first`, "change");
+      await tab.close();
+      await project.stop();
+      await queue.stop();
+      await host.stop();
+    } finally {
+      t.close();
+      await discard(await containersOf(t.mini).catch(() => []));
+    }
+  },
+  240_000,
+);
+
+// Each program alone, in one project: the one before it was ended by hand. A queue process that never ran is one whose file is gone.
 // Plants: leave the services out without a look at the saved jobs; look at the first of the three programs alone.
-it("O2 a project with a saved job of a program that its file has no rows for says which rows it needs, until that job is ended", async () => {
+it("O2 a project that lacks what a saved job of one of its programs needs says so and takes nothing away, until it is there or the job is ended", async () => {
   const t = await team("saved");
-  const bare = without(FILE, "[ci.local.commands]", "[codehost.rules", "[codehost.accounts]");
+  const changes = join(t.mini, ".kalfa-mini", "changes.db");
   try {
     await t.configure(FILE);
     await hostsRun(t.mini);
@@ -286,12 +367,17 @@ it("O2 a project with a saved job of a program that its file has no rows for say
       await tab.close();
       await project.stop();
 
-      await t.configure(bare);
       const before = await historyOf(t.mini);
+      await rename(changes, changes + ".away");
       expect(await t.refuses()).toBe(
-        `There is a saved job of ${name}, and the project's file sets none of ci.local.commands, codehost.rules and codehost.accounts. Set all three in kalfa.toml. ${fix}`,
+        `There is a saved job of ${name}. ${RULES}. ${START[0]!.toUpperCase() + START.slice(1)}.`,
       );
-      // A refusal takes nothing away. What is there after it is what the job is ended from below.
+      await rename(changes + ".away", changes);
+      expect(await historyOf(t.mini)).toEqual(before);
+      await t.configure(NO_COMMANDS);
+      expect(await t.refuses()).toBe(
+        `There is a saved job of ${name}. The project's file lacks ci.local.commands. Add it to kalfa.toml. ${fix}`,
+      );
       expect((await historyOf(t.mini)).slice(0, before.length)).toEqual(before);
 
       await t.configure(FILE);
@@ -302,9 +388,9 @@ it("O2 a project with a saved job of a program that its file has no rows for say
       await tab.close();
       await project.stop();
     }
-    await t.configure(bare);
+    await t.configure(NO_COMMANDS);
     const project = await t.opens();
-    expect(project.said).toEqual(noChanges);
+    expect(project.said).toEqual(noCommands);
     await project.stop();
   } finally {
     t.close();

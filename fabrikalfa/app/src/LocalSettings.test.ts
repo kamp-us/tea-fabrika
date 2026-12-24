@@ -345,19 +345,17 @@ const WRONG = {
   accounts: [["[codehost.accounts]"], ["[codehost.accounts]", "people = []"]],
 } as const;
 const tables = Arr.fromRecord(WRONG).map(([part]) => part);
-// O3 of ticket 4307. Every way that each table can be there, 4 for each of 3, so nothing is drawn. Left out is a file with rules or accounts
-// and no commands.
-// Plants: count a table with a mistake as absent; look at one table alone; take a part of them for none.
+const HOW = ["absent", "good", 0, 1] as const;
+const STATES = ["never", "this file", "another"] as const;
+// O3 of ticket 4307. Every way that each table can be there, 4 for each of 3, on hosts that never ran, ran by this file or ran by another, so
+// nothing is drawn. Plants: count a table with a mistake as absent; count a saved rule that does not fit as one that is not there; ask for the
+// rules and the accounts too before `ci` alone may start.
 it.effect.each(
-  Arr.makeBy(4 ** tables.length, (n) =>
-    tables.map((part, at) => (["absent", "good", 0, 1] as const)[Math.floor(n / 4 ** at) % 4]!),
-  )
-    .filter(
-      ([commands, ...others]) => commands !== "absent" || others.every((is) => is === "absent"),
-    )
-    .map((how) => ({ how })),
+  Arr.makeBy(HOW.length ** tables.length, (n) => ({
+    how: tables.map((_, at) => HOW[Math.floor(n / HOW.length ** at) % HOW.length]!),
+  })),
 )(
-  "O3 a file with none of the commands, rules and accounts has no change programs, one with all of them has its rows, and any other is refused: $how",
+  "O3 a file without commands starts `ci` alone, so does a whole one whose queue process never ran, one that both hosts work by starts all, and any other is refused: $how",
   ({ how }) =>
     Effect.gen(function* () {
       const text = textOf(
@@ -368,18 +366,109 @@ it.effect.each(
           }),
         ),
       );
-      const said = yield* Effect.exit(startable("/p").pipe(Effect.provide(disk(text))));
-      if (how.every((is) => is === "absent"))
-        return expect(said).toMatchObject({ value: { _tag: "CiAlone" } });
-      if (how.every((is) => is === "good"))
-        return expect(said).toMatchObject({ value: { _tag: "All", rows: yield* read(text) } });
-      const fault = Option.getOrUndefined(Exit.findErrorOption(said));
-      expect(fault?._tag).toBe("SettingsError");
-      // It names a table that is wrong or not there, never a good one.
-      const named = tables.filter((part) => fault!.message.includes(KEYS[part]));
-      expect(named).toHaveLength(1);
-      expect(how[tables.indexOf(named[0]!)]).not.toBe("good");
+      const ran = <A>(state: (typeof STATES)[number], by: A, another: A) =>
+        state === "never" ? Option.none() : Option.some(state === "another" ? another : by);
+      for (const builder of STATES)
+        for (const queue of STATES) {
+          const on = `build host: ${builder}, queue process: ${queue}`;
+          const said = yield* Effect.exit(
+            startable("/p", (rows) =>
+              Effect.as(
+                checkHosts(rows, {
+                  repository,
+                  commands: Effect.succeed(ran(builder, rows.commands, fewer)),
+                  rules: {
+                    read: (_path, target) => {
+                      const mine = rows.rules.get(target)!;
+                      return Effect.succeed(ran(queue, mine, { ...mine, needs: [] }));
+                    },
+                  },
+                }),
+                rows,
+              ),
+            ).pipe(Effect.provide(disk(text))),
+          );
+          const fault = Option.getOrUndefined(Exit.findErrorOption(said));
+          if (how[0] === "absent") {
+            const lacks = tables.filter((_, at) => how[at] === "absent").map((part) => KEYS[part]);
+            const listed = [lacks.slice(0, -1).join(", "), lacks.at(-1)].filter((part) => part);
+            expect(said, on).toMatchObject({
+              value: {
+                _tag: "CiAlone",
+                lacking: { what: "The project's file lacks " + listed.join(" and "), inFile: true },
+              },
+            });
+          } else if (how.some((is) => is !== "good")) {
+            // It names a table that is wrong or not there, never a good one.
+            const named = tables.filter((part) => fault?.message.includes(KEYS[part]));
+            expect(named, `${fault?.message}`).toHaveLength(1);
+            expect(how[tables.indexOf(named[0]!)]).not.toBe("good");
+          } else if (builder === "another" || queue === "another") {
+            expect(fault?._tag, on).toBe("HostsRefused");
+            expect(fault?.message).toContain(
+              builder === "another" ? "Restart the build host." : "estart the queue process.",
+            );
+          } else if (queue === "never") {
+            const todo = "start the queue process, then start the project again";
+            expect(said, on).toMatchObject({
+              value: {
+                _tag: "CiAlone",
+                lacking: {
+                  what: RULES,
+                  todo: builder === "never" ? "start the build host, then " + todo : todo,
+                  inFile: false,
+                },
+              },
+            });
+          } else
+            expect(said, on).toMatchObject({
+              value: { _tag: "All", opened: yield* read(text) },
+            });
+        }
     }),
+);
+const RULES = "No queue process has put the merge rules of the project's file in place yet";
+// Plant: look at the first branch alone.
+it.effect("O3 a queue process that put one of two rules in place ran by another file", () =>
+  Effect.gen(function* () {
+    const release = Ref.BranchName.make("release/1");
+    for (const [has, isRefused] of [
+      [[main], true],
+      [[release], true],
+      [[], false],
+    ] as const) {
+      const said = yield* Effect.exit(
+        startable("/p", (rows) =>
+          checkHosts(rows, {
+            repository,
+            commands: Effect.succeedSome(rows.commands),
+            rules: {
+              read: (_path, target) =>
+                Effect.succeed(
+                  has.some((branch) => branch === target)
+                    ? Option.fromUndefinedOr(rows.rules.get(target))
+                    : Option.none(),
+                ),
+            },
+          }),
+        ).pipe(
+          Effect.provide(
+            disk(
+              textOf({
+                main: [...GOOD.main, '[codehost.rules."release/1"]', ...GOOD.main.slice(1)],
+              }),
+            ),
+          ),
+        ),
+      );
+      const missing = [main, release].find((branch) => !has.some((one) => one === branch));
+      if (isRefused)
+        expect(Option.getOrUndefined(Exit.findErrorOption(said))?.message).toBe(
+          `There is no merge rule for ${missing} yet. Start the queue process.`,
+        );
+      else expect(said).toMatchObject({ value: { _tag: "CiAlone" } });
+    }
+  }),
 );
 
 const branchNames = Arbitrary.array(
