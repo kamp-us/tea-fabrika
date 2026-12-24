@@ -58,6 +58,8 @@ export const team = async (label: string) => {
   const room = installed({ temp: home, install: kalfa, env: { PATH: process.env["PATH"] } });
   await room.setUp(mini, a, b);
   let up: Awaited<ReturnType<typeof room.service>> | undefined;
+  /** The programs the pack always leaves out, once the project has a file. Before that it has no pack. */
+  let always: typeof leftOut = [];
   const serve = () => {
     const { child, ended } = room.start(
       mini,
@@ -79,15 +81,18 @@ export const team = async (label: string) => {
           .slice(0, -1)
           .filter((line) => line.startsWith('{"state":'))
           .map((line) => Line(line));
-        expect(lines.slice(0, leftOut.length), text).toEqual(leftOut);
-        return lines.slice(leftOut.length).filter(({ state }) => state !== "missing");
+        expect(lines.slice(0, always.length), text).toEqual(always);
+        return lines.slice(always.length).filter(({ state }) => state !== "missing");
       },
     };
   };
   return {
     mini,
     /** Approves this file of the project, with a start file that starts nothing unless it is told what. */
-    configure: (text: string, start = "") => configure(mini, text, start),
+    configure: (text: string, start = "") => {
+      always = leftOut;
+      return configure(mini, text, start);
+    },
     /** Opens the project, and answers with what it said before it was ready. The laptop `a` is connected to it. */
     opens: async () => {
       const { child, ended, text, said } = serve();
@@ -259,5 +264,23 @@ export const historyOf = async (home: string) => {
   } finally {
     db.close();
     await rm(at, { recursive: true });
+  }
+};
+
+/**
+ * Leaves the saved entries as a project leaves them that dies right after it saved this about the job of this name. What it saved in the same
+ * step stays too, and arrived at the same time. The project must be down.
+ */
+export const cutAfter = (home: string, type: string, name: string) => {
+  const db = new DatabaseSync(join(folder(home), "history.db"));
+  try {
+    const { changes } = db
+      .prepare(
+        "DELETE FROM ledger_entries WHERE arrived_at > (SELECT MAX(arrived_at) FROM ledger_entries WHERE type = ? AND stream LIKE ?)",
+      )
+      .run(type, `processes/%/${Buffer.from(name).toString("hex")}`);
+    if (changes === 0) throw new Error("Nothing was saved after " + type);
+  } finally {
+    db.close();
   }
 };

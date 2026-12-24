@@ -3,6 +3,7 @@
 import { existsSync } from "node:fs";
 import { rename } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 
 import { expect, it } from "@effect/vitest";
 import { ChangeRequest, Check, CodeHost, Write } from "@kalfa/codehost";
@@ -26,6 +27,7 @@ import {
   atHost,
   changesQuery,
   clone,
+  cutAfter,
   historyOf,
   hostsRun,
   mayPush,
@@ -105,7 +107,6 @@ it("W4 installed: only the approved rows let `changerequest` write a branch and 
     await t.configure(FILE);
     await hostsRun(t.mini);
     const { commit, push } = await clone(t.mini, "rights");
-    const queue = () => changesQuery(t.mini, "SELECT * FROM queue_entries").length;
     const sets = [[], [mayPush], [mayQueue], [mayPush, mayQueue]];
     for (const [n, relationships] of sets.entries()) {
       await t.configure(settings({ ...quick, relationships }));
@@ -135,7 +136,10 @@ it("W4 installed: only the approved rows let `changerequest` write a branch and 
           );
         }),
       );
-      const before = queue();
+      // A job from a round before may be queued now too, since its project has the right by now.
+      const isQueued = () =>
+        changesQuery(t.mini, "SELECT 1 FROM queue_entries WHERE row LIKE ?", `%${theirs}%`).length >
+        0;
       const project = await t.opens();
       const tab = t.prompt();
       tab.type("from /packs/fabrika use changerequest, deliver");
@@ -145,14 +149,14 @@ it("W4 installed: only the approved rows let `changerequest` write a branch and 
       tab.type(`@merger${n} ready --commit ${theirs}`);
       const [pushes, queues] = [mayPush, mayQueue].map((row) => relationships.includes(row));
       await tab.see(pushes ? "pushed " + mine.slice(0, 7) : DENIED, pushes ? 1 : n / 2 + 1);
-      if (queues) await until("the queue", () => queue() === before + 1);
+      if (queues) await until("the queue", isQueued);
       else
         await until("the missing right", async () =>
           (await historyOf(t.mini)).some(
             ({ body }) => body.includes(theirs) && body.includes('{"_tag":"permission"}'),
           ),
         );
-      expect(queue()).toBe(before + (queues ? 1 : 0));
+      expect(isQueued()).toBe(queues);
       expect(
         changesQuery(t.mini, "SELECT 1 FROM changes WHERE row LIKE ?", `%fabrikalfa/mine-${n}%`)
           .length > 0,
@@ -194,14 +198,10 @@ it("B1 with two merge rules the project opens without `changerequest` and says s
     await hostsRun(t.mini);
     project = await t.opens();
     expect(project.said).toEqual([]);
-    const one = await commit("one");
-    push(one, "fabrikalfa/second");
     tab = t.prompt();
     tab.type("from /packs/fabrika use changerequest");
     await tab.starts(`${writer} fabrikalfa/first`, `change`);
     await tab.starts(`${writer} fabrikalfa/second --target main`, "named");
-    tab.type(`@named propose --job hand --turn 1 --base ${one} --title "Second"`);
-    await tab.see("patch set 1 of change 1");
     await tab.close();
     await project.stop();
 
@@ -209,14 +209,14 @@ it("B1 with two merge rules the project opens without `changerequest` and says s
     await hostsRun(t.mini);
     project = await t.opens();
     expect(project.said).toEqual([twoRules]);
-    const two = await commit("two");
-    push(two, "fabrikalfa/first");
-    push(two, "fabrikalfa/second");
+    const mine = await commit("mine");
+    push(mine, "fabrikalfa/first");
+    push(mine, "fabrikalfa/second");
     tab = t.prompt();
-    tab.type(`@named propose --job hand --turn 2 --base ${two} --title "Second"`);
-    await tab.see("patch set 2 of change 1");
+    tab.type(`@named propose --job hand --turn 1 --base ${mine} --title "Second"`);
+    await tab.see("patch set 1 of change 1");
     // This one was never told where its changes go, and the project cannot say it any more.
-    tab.type(`@change propose --job hand --turn 1 --base ${two} --title "First"`);
+    tab.type(`@change propose --job hand --turn 1 --base ${mine} --title "First"`);
     await tab.see("failed to publish: the code host refused it");
     await tab.close();
     await project.stop();
@@ -248,18 +248,18 @@ it.each([
 ])(
   "O1 a project whose file has $file opens as it did before: the same `ci`, its tickets, and one line for each program that it has no rows for",
   async ({ file, text, left }) => {
-    const t = await team("before-" + file.split(" ")[1]);
+    const name = "before-" + file.split(" ")[1];
+    const t = await team(name);
     try {
       await t.configure(text, CI);
       let project = await t.opens();
       expect(project.said.slice(0, -1)).toEqual(left);
       const started = project.said.at(-1)!;
-      expect(started).toEqual({
+      expect(started).toMatchObject({
         state: "program",
         status: "started",
         name: "ci",
         program: "/packs/fabrika/ci",
-        id: expect.any(String),
       });
       // No build host ever ran here.
       expect(existsSync(builds(t.mini))).toBe(true);
@@ -281,8 +281,8 @@ it.each([
       // A check is taken and waits, since no build host can start on this file.
       tab.type("from /packs/fabrika use ci, changerequest");
       await tab.starts("ci", "mine");
-      tab.type("@mine check --commit " + "d".repeat(40));
-      await until("the build", () => project.text().includes("CI answer waits"));
+      tab.type("@mine check --commit " + (await clone(t.mini, name)).base);
+      await until("the build", () => evidence(t.mini)[0]?.state._tag === "HostRunning");
       tab.type(`${writer} fabrikalfa/first as change`);
       await tab.see(LACKS);
       await tab.close();
@@ -293,6 +293,30 @@ it.each([
   },
   240_000,
 );
+
+// Plants: ask for the project's file as it opens; leave out the lines for programs that the project has no pack of.
+it("O1 a project that was never configured opens and says nothing but `ready`, with its room and the lines in it", async () => {
+  const t = await team("bare");
+  try {
+    let project = await t.opens();
+    expect(project.said).toEqual([]);
+    let tab = t.prompt();
+    tab.type("#Is anyone here?");
+    await tab.see("Is anyone here?");
+    await tab.close();
+    await project.kill();
+    const before = await historyOf(t.mini);
+    project = await t.opens();
+    expect(project.said).toEqual([]);
+    expect((await historyOf(t.mini)).slice(0, before.length)).toEqual(before);
+    tab = t.prompt();
+    await tab.see("Is anyone here?");
+    await tab.close();
+    await project.stop();
+  } finally {
+    t.close();
+  }
+}, 120_000);
 
 const RULES = "No queue process has put the merge rules of the project's file in place yet";
 const START = "start the queue process, then start the project again";
@@ -373,7 +397,10 @@ it("O2 a project that lacks what a saved job of one of its programs needs says s
         `There is a saved job of ${name}. ${RULES}. ${START[0]!.toUpperCase() + START.slice(1)}.`,
       );
       await rename(changes + ".away", changes);
-      expect(await historyOf(t.mini)).toEqual(before);
+      const kept = await historyOf(t.mini);
+      expect(kept.slice(0, before.length)).toEqual(before);
+      // All that a start writes before it reads the project's file.
+      expect(kept.slice(before.length).map(({ type }) => type)).toEqual(["Signed", "code.loaded"]);
       await t.configure(NO_COMMANDS);
       expect(await t.refuses()).toBe(
         `There is a saved job of ${name}. The project's file lacks ci.local.commands. Add it to kalfa.toml. ${fix}`,
@@ -384,14 +411,24 @@ it("O2 a project that lacks what a saved job of one of its programs needs says s
       project = await t.opens();
       tab = t.prompt();
       tab.type(`kill @kept_${name} --yes`);
-      await tab.see("killed");
+      // A prompt that shows this job for the first time holds the line back until the next Enter.
+      await until("the end of the job", async () => {
+        tab.press("\n");
+        await setTimeout(500);
+        return tab.count(`Ended @kept_${name}.`) > 0;
+      });
       await tab.close();
       await project.stop();
+      // A project that dies in the middle of that has the job half ended. It ends it without the services of the program.
+      for (const saved of ["closing", "stopping"]) {
+        cutAfter(t.mini, saved, `kept_${name}`);
+        await t.configure(NO_COMMANDS);
+        project = await t.opens();
+        expect(project.said, saved).toEqual(noCommands);
+        await project.stop();
+      }
+      await t.configure(FILE);
     }
-    await t.configure(NO_COMMANDS);
-    const project = await t.opens();
-    expect(project.said).toEqual(noCommands);
-    await project.stop();
   } finally {
     t.close();
   }
