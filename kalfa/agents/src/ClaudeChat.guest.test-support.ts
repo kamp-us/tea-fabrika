@@ -605,7 +605,8 @@ const crash = async (signal: NodeJS.Signals) => {
     .flatMap((name) => {
       const id = Number(name);
       const was = running(id);
-      return was?.session && was.name === "claude" ? [{ id, ...was }] : [];
+      // The image's start file runs `unchanged`. Where a case takes that file away, the adapter runs `claude`.
+      return was?.session && /^(claude|unchanged)$/.test(was.name) ? [{ id, ...was }] : [];
     });
   for (const { id } of before) process.kill(id, signal);
   await new Promise((resolve) => setTimeout(resolve, 1500));

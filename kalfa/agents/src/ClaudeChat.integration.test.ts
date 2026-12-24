@@ -69,8 +69,12 @@ let count = 0;
 const wrong = (rows: ReadonlyArray<Row>) =>
   Effect.map(drive(rows), (seen) => {
     expect(Object.keys(seen)).toStrictEqual(rows.map(({ name }) => name));
-    for (const [name, { ended }] of Object.entries(seen))
+    for (const [name, { ended, marks, said }] of Object.entries(seen)) {
       if (ended.length > 0) process.stdout.write(`${name}: ended ${JSON.stringify(ended)}\n`);
+      // What a command got back, for a person who reads the run. Not where it could hold a mark.
+      if (name.startsWith("the command ") && marks.length === 0)
+        process.stdout.write(`${name}: the person read ${JSON.stringify(said)}\n`);
+    }
     return Object.fromEntries(
       rows.flatMap((row) => {
         const all = faults(row, seen[row.name]!);
