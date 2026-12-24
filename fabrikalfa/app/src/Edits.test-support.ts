@@ -806,6 +806,12 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
     });
     yield* verifies(by, [id, message]);
   }, Effect.orDie);
+  /** The process turns a message away, and its project saves that. */
+  const refuse = (id: string) =>
+    Effect.suspend(() => {
+      script.ended.add(id);
+      return db.ledger.append("os/refusals", sentAs(id), { type: "refused", body: {} });
+    }).pipe(Effect.orDie);
   const sentAs = (id: string) => key({ issuer: origin.recipient, local: EntryId.make(id) });
   /** The id of a request's one use of its tool. A new life is handed the same one. */
   const useOf = (id: string) => {
@@ -880,11 +886,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
       // The app's own read, over the rows and journals that the project itself keeps.
       waiting: Effect.gen(function* () {
         // The process never took in a message that is gone.
-        for (const id of checks.keys())
-          if (script.ended.has(id))
-            yield* Effect.orDie(
-              db.ledger.append("os/refusals", sentAs(id), { type: "refused", body: {} }),
-            );
+        for (const id of checks.keys()) if (script.ended.has(id)) yield* refuse(id);
         for (const by of mail.keys()) yield* verifies(by);
         return yield* kept;
       }),
@@ -1084,6 +1086,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
     open,
     script,
     hitches,
+    refuse,
     broken,
     paid,
     issued,

@@ -1398,7 +1398,7 @@ it.effect("E10 the rules a builder is told are the ones its commits are held to"
   }).pipe(Effect.scoped),
 );
 
-// Plants: put the message of a commit in `accepted`; log the whole error of a pending edit; read the rules' files with spans on.
+// Plants: put the message of a commit in `accepted`; save the edit of a check with its no; log the whole error of a pending edit; read the rules' files with spans on.
 it.effect(
   "E8 no row, answer, span or log line holds a prompt, a plan, the notes of a fix, a folder, a caller, a path, a message or what git said",
   () =>
@@ -1424,6 +1424,10 @@ it.effect(
           })) as { edit: Edit };
           world.hitches.push("ours", "late", "container");
           yield* yield* ask({ kind: "check", id: "c1", by: step, data: { edit } });
+          const strange = { edit: { ...edit, job: MARK } };
+          expect(yield* yield* ask({ kind: "check", id: "c2", by: step, data: strange })).toEqual(
+            failed("other"),
+          );
           // The notes of a fix are as private, also when its session is asked for again and when it is not done.
           world.script.resume.push("away");
           const fix = { kind: "fix", by: step, data: { notes: MARK + " again" } } as const;
@@ -1448,9 +1452,10 @@ it.effect(
       for (const { text } of [...world.turns.values()].slice(1, 3))
         expect(text).toContain(MARK + " again");
       expect(heard.filter((each) => each.includes(MARK))).toEqual([]);
-      expect(JSON.stringify([yield* world.rows, world.answers, yield* world.refs])).not.toContain(
-        MARK,
-      );
+      const failures = yield* world.failures;
+      expect(failures).toHaveLength(1);
+      const kept = [yield* world.rows, failures, world.answers, yield* world.refs];
+      expect(JSON.stringify(kept)).not.toContain(MARK);
     }).pipe(Effect.scoped),
 );
 
@@ -2421,6 +2426,29 @@ it.effect.each([
       expect(yield* at.end(open)).toMatchObject({ _tag: "verified" });
       expect(yield* at.end(last)).toMatchObject({ _tag: "verified" });
       expect(yield* checked(world)).toEqual([...before, three!.request, four!.request]);
+    }).pipe(Effect.scoped),
+);
+
+// Law V11. Plant: read the list of earlier checks only once.
+it.effect(
+  "V11 a check that waits goes on once the earlier one, which has no row, leaves the project's list",
+  () =>
+    Effect.gen(function* () {
+      const { world, at, edits } = yield* fixes(2);
+      // The first life gets no look, and the next one is not handed the check that this one leaves open.
+      world.hitches.push(...often("container", 1));
+      yield* at.startCheck("c1", edits[0]!);
+      for (let n = 0; n < 50; n++) yield* Effect.yieldNow;
+      yield* at.restart;
+      world.hitches.length = 0;
+      const later = yield* at.startCheck("c2", edits[1]!);
+      yield* settle;
+      expect(later.pollUnsafe()).toBeUndefined();
+      expect(world.verdicts).toEqual([]);
+      yield* world.refuse("c1");
+      for (let n = 0; n < 10; n++) yield* settle;
+      expect(later.pollUnsafe()).toMatchObject({ _tag: "Success", value: { _tag: "verified" } });
+      expect(world.verdicts).toEqual(["c2"]);
     }).pipe(Effect.scoped),
 );
 
