@@ -855,17 +855,26 @@ const promptLine = Effect.fnUntraced(function* (s: Screen) {
 });
 
 it.effect.prop(
-  "R2 property: the prompt of an agent's room shows its path and not its random id, and none of its rooms can be renamed meanwhile",
+  "R2 property: the prompts of an agent's room and the rooms above it show their paths and not their random ids, and none can be renamed meanwhile",
   inputs,
   (draw) =>
     Effect.gen(function* () {
       const { f, A, a, open } = yield* network(draw);
       const agent = yield* f.summon;
       const id = yield* agentRooms(f.ledger, { project: f.project, sender: f.host })(agent.id);
-      const path = "/users/" + agent.actsFor + "/agents/" + agent.name;
+      const person = "/users/" + agent.actsFor;
+      const path = person + "/agents/" + agent.name;
       const remote = A.remote(yield* open(a));
       const { posts } = remote;
-      const s = yield* screen(f, f.p.fabsh({ remote }), path);
+      const shell = f.p.fabsh({ remote });
+      // The rooms above it have random ids too.
+      for (const above of [person, person + "/agents"]) {
+        const tab = yield* screen(f, shell, above);
+        expect(yield* promptLine(tab)).toBe(above + "> x");
+        yield* tab.end;
+        yield* Fiber.join(tab.fiber);
+      }
+      const s = yield* screen(f, shell, path);
       expect(yield* promptLine(s)).toBe(path + "> x");
       yield* s.send(key("pageup"));
       expect(yield* s.see("Posting in ")).toContain("Posting in " + path + "\r\n");
