@@ -25,7 +25,7 @@ import { fixture } from "./Tree.test-support.ts";
 /** How many `pass` steps each script has after its first step. The first step of a script is the next script, and `say` in the last one. */
 export type Graph = readonly [number, ...number[]];
 /** What a build does to one of its files. */
-type Fault = "changed" | "broken" | "unread" | "circle" | "missing" | "gone";
+type Fault = "changed" | "broken" | "unread" | "circle" | "missing" | "gone" | "lent";
 export type Build = Readonly<Record<string, Fault | undefined>>;
 export const scriptOf = (k: number) => "script" + k;
 const root = "/packs/story/";
@@ -35,6 +35,15 @@ const textOf = (graph: Graph, k: number, idle: boolean, fault?: Fault) => {
   const passes = Array.from({ length: graph[k]! }, (_, n) => "p" + n);
   const from = (n: number) =>
     n < 0 ? `@first: ${first === "say" ? "said" : "done"}` : `@p${n}: passed`;
+  // It sends what its step says to a process that its caller lends it, and nowhere else.
+  if (fault === "lent")
+    return [
+      "from . use " + first,
+      "use @provider",
+      "args --words",
+      first + " --words $words as first",
+      "@first: said -> @provider.on",
+    ].join("\n");
   return [
     `from . use ${[first, ...(passes.length ? ["pass"] : [])].join(", ")}`,
     ...(idle && k === 0 ? ["from . use spare"] : []),

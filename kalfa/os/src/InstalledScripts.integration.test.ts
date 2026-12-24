@@ -261,6 +261,38 @@ it.effect(
   60_000,
 );
 
+// Fixed: one script with one line. Plant: load a script that names a role. Then the line starts, and what its step says is lost (4561).
+it.effect(
+  "S3 scenario: a start line whose script sends only to a process it is lent is refused by this kalfa, which saves nothing of it and loses no event",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* lab({ id: 1, word: 1, order: false }, [0]);
+      const p = yield* f.open({ script0: "lent" }, { stepRunner: "script0" });
+      f.answer(1);
+      const source = [
+        "from /packs/story use script0, pass",
+        "summon pass as board",
+        "summon script0 --words a with { provider: @board } as one",
+      ].join("\n");
+      const reports = yield* p.startup.deploySource(source);
+      for (let n = 0; n < 20; n++) yield* round;
+      const why = p.prepared.installation.unloaded.get("/packs/story/script0");
+      const reason = "Check the import or named summon.";
+      expect({ why, reports, calls: f.calls, jobs: yield* p.jobs }).toMatchObject({
+        why: { _tag: "role", role: "provider" },
+        reports: [
+          { number: 1, status: "refused", reason },
+          { name: "board", status: "started" },
+          { number: 3, status: "refused", reason },
+        ],
+        // Its step never ran, so it never said the word that would be lost.
+        calls: [],
+        jobs: [{ name: "board", events: 0 }],
+      });
+    }).pipe(visit, Effect.provide(NodeServices.layer)),
+  60_000,
+);
+
 // Fixed: one update of one script. The project's own tree keeps the version that the name had first (4237).
 it.effect(
   "S3 scenario: the start file starts a script that an update changed, in its new version, and the script runs to its end",
