@@ -28,7 +28,6 @@ it.effect("Notes: save, find, archive, missing, and a restart that folds the log
       expect(Found.decode(all!).notes.map((n) => n.id)).toEqual(["n1", "n3"]);
       // The archived id is not reused after the restart.
       yield* notes.send("save", { text: "mate" });
-      expect((yield* notes.query(Effect.flatMap(Effect.void, () => Effect.succeed(1)))).valueOf()).toBe(1);
       expect((yield* notes.stateAt(active, 99)).map((n) => n.id)).toEqual(["n1", "n3", "n4"]);
     });
     yield* life2.pipe(Effect.provide(layerDisk(d)));

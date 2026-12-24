@@ -1,6 +1,6 @@
 # Sketch: state is a fold over a log of typed events
 
-Written in the first minutes, before anything compiles. Names may still move.
+Written in the first minutes, before anything compiled. Kept as it was. What was built differs in small ways (a fold is built with `.on(...)`, not a list). [`README.md`](./README.md) has the real code.
 
 ## What I found upstream first (read, not yet run)
 

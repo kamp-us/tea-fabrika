@@ -40,3 +40,35 @@ it.effect("probe: 50,000 commits, then a restart, then an undo", () =>
     }).pipe(Effect.provide(layerDisk(d)));
   }),
 );
+
+import { SqliteClient } from "@effect/sql-sqlite-node";
+import { Layer } from "effect";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { layerSql } from "../journals.ts";
+import { Notes } from "../programs/notes.ts";
+
+it.effect("probe: start one Notes process and handle 1,000 inputs, in memory and on SQLite", () =>
+  Effect.gen(function* () {
+    const sqlite = layerSql.pipe(
+      Layer.provide(SqliteClient.layer({ filename: join(mkdtempSync(join(tmpdir(), "eventlog-")), "j.sqlite") })),
+    );
+    for (const [label, layer] of [["memory", layerDisk(disk())], ["sqlite file", sqlite]] as const) {
+      let t = performance.now();
+      yield* Effect.gen(function* () {
+        const notes = yield* spawn(Notes, "n");
+        const start = performance.now() - t;
+        t = performance.now();
+        for (let i = 0; i < 1000; i++) yield* notes.send(i % 10 === 9 ? "find" : "save", { text: `note ${i}` }, `m${i}`);
+        process.stderr.write(`speed probe (${label}): start ${start.toFixed(1)} ms, 1,000 inputs ${(performance.now() - t).toFixed(0)} ms\n`);
+      }).pipe(Effect.provide(layer));
+      t = performance.now();
+      yield* Effect.gen(function* () {
+        const notes = yield* spawn(Notes, "n");
+        yield* notes.send("find", { text: "note 5" });
+        process.stderr.write(`speed probe (${label}): restart with 1,000 commits and first step ${(performance.now() - t).toFixed(1)} ms\n`);
+      }).pipe(Effect.provide(layer));
+    }
+  }),
+);
