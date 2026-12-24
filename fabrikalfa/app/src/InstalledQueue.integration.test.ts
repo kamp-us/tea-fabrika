@@ -258,7 +258,7 @@ const line =
   'file_ticket --title "Help link" --body "Link to support" --criteria "[\\"Keyboard access\\"]" as filing';
 // R7 held the kills and the container before the installed project had these hosts. It put the change in the queue by hand, and here a person
 // types each line. A review has no installed way in yet, so this law adds it as the code host's own page would.
-// Plants: say `ready` and copy no result; read another `changes.db` or `builds.db` than the other two; leave out what `deliver` is given; ask for
+// Plants: say `ready` and copy no result; read another `changes.db` or `builds.db` than the other two; give `deliver` no right to queue; ask for
 // no review.
 it.runIf(able)(
   "R7 W1 W2 R3 a change that a person made and queued by typed lines is merged once, after its check and its review, with the project down and by queue processes that are killed on the way, and the project then tells it once",

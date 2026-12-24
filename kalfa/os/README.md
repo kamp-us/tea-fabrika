@@ -406,7 +406,7 @@ The room says `pushed COMMIT, patch set 1 of change 1`, then `passed`, then `lan
 
 A rule that asks for a review holds the change back until it has one. A person cannot give a review from an installed `kalfa` yet, so such a change waits.
 
-`kalfa project serve` leaves these programs out when it cannot run them, and the rest of the project works. `ci` always starts:
+`kalfa project serve` leaves these programs out when the project lacks something they need, and the rest of the project works. Wherever it opens, `ci` can start:
 
 | Your project                                                       | What `serve` does                                                                                                                                                                     |
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

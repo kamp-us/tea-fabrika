@@ -475,7 +475,7 @@ const branchNames = Arbitrary.array(
   Arbitrary.schema(Schema.String.check(Schema.isPattern(/^[a-z]{1,6}(?:\/[a-z0-9]{1,4})?$/u))),
   { minLength: 1, maxLength: 5 },
 );
-// B1 of ticket 4307, the part without a project. Plants: take the first name; leave out the last name; say a name twice.
+// B1 of ticket 4307, the part without a project. Plants: take the first name; leave out the last name.
 it.prop(
   "B1 pure: one rule gives the branch that changes go to, and more give none and one line that holds each branch once",
   { drawn: branchNames },

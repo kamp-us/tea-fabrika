@@ -60,7 +60,7 @@ const DENIED = "failed to publish: this program may not write that branch";
 const LACKS =
   'changerequest needs "codehost", and this project does not supply it. Nothing was started.';
 
-// Plants: one general sentence; tell a person to mend the file for a process that works by an older one; skip the comparison with the hosts.
+// Plants: leave out how a new file is approved; skip the comparison with the hosts.
 it("R2 R5 V2 installed: a project says what is wrong in its file or which process works by an older one, and opens on what both left there", async () => {
   const t = await team("opens");
   try {
@@ -100,7 +100,7 @@ it("R2 R5 V2 installed: a project says what is wrong in its file or which proces
 }, 240_000);
 
 // The four sets of rows that a file can have. No container runs: the check is written by hand, since the rights alone are what this law is about.
-// Plant: write the rights in Programs.ts.
+// Plant: give both rights whatever the file says.
 it("W4 installed: only the approved rows let `changerequest` write a branch and `deliver` queue a change", async () => {
   const t = await team("rights");
   try {
@@ -294,7 +294,7 @@ it.each([
   240_000,
 );
 
-// Plants: ask for the project's file as it opens; leave out the lines for programs that the project has no pack of.
+// Nothing of this app runs before the project has a file. Plant, in Mini.ts of kalfa/os: refuse a project that has none.
 it("O1 a project that was never configured opens and says nothing but `ready`, with its room and the lines in it", async () => {
   const t = await team("bare");
   try {
@@ -320,7 +320,7 @@ it("O1 a project that was never configured opens and says nothing but `ready`, w
 
 const RULES = "No queue process has put the merge rules of the project's file in place yet";
 const START = "start the queue process, then start the project again";
-// Plants: refuse to open; say the reason of a file that lacks rows; leave `ci` without its build host.
+// Plants: refuse to open; give `ci` another file of builds.
 it.runIf(able)(
   "B a project whose queue process never ran opens with `ci` alone and says which processes to start, a check finishes, and once the queue process ran the rest loads",
   async () => {
@@ -371,7 +371,7 @@ it.runIf(able)(
 );
 
 // Each program alone, in one project: the one before it was ended by hand. A queue process that never ran is one whose file is gone.
-// Plants: leave the services out without a look at the saved jobs; look at the first of the three programs alone.
+// Plants: leave the services out without a look at the saved jobs; look at the first of the three programs alone; count a job that is stopping or closing.
 it("O2 a project that lacks what a saved job of one of its programs needs says so and takes nothing away, until it is there or the job is ended", async () => {
   const t = await team("saved");
   const changes = join(t.mini, ".kalfa-mini", "changes.db");
