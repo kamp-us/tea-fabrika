@@ -1071,7 +1071,17 @@ for (const [place, from] of places)
     depth,
   );
 
-const odd = ["forged", "-1", "1.5", "1e99", "NaN", "Infinity", "01", "0x10", "99999999999999999999"];
+const odd = [
+  "forged",
+  "-1",
+  "1.5",
+  "1e99",
+  "NaN",
+  "Infinity",
+  "01",
+  "0x10",
+  "99999999999999999999",
+];
 // Plants: follow every entry of the place as a job; take whatever the place holds for a number.
 it.effect.prop(
   "T13 the place of the lines names no job and no flow, and what somebody puts in it changes no other row",
