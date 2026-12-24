@@ -25,7 +25,7 @@ import { BranchHosts, ChangeHosts, MayCheck, QueueHosts } from "@kalfa/os";
 import { ConfigProvider, Context, Effect, Layer, Option, Schema } from "effect";
 
 import { gitSettings } from "./LocalGit.ts";
-import { checkHosts, checkRan, readRows, refuse, type Tables } from "./LocalSettings.ts";
+import { checkHosts, HostsRefused, type ProjectRows, readRows, refuse } from "./LocalSettings.ts";
 import { retrying, serveQueue } from "./QueueProcess.ts";
 import type { SavedVerdict } from "./ReviewRows.ts";
 
@@ -74,13 +74,20 @@ const buildSettings = SettingGroup.make(
 );
 const changeSettings = SettingGroup.make("kalfa", ...Settings.all, Changes.pollInterval);
 const pollSettings = SettingGroup.make("kalfa", Builds.pollInterval);
-const standard = <A>(setting: { readonly default: Option.Option<A> }) =>
-  Option.getOrThrow(setting.default);
 const duration = Schema.decodeSync(Schema.DurationFromString);
 const from = ({ settings }: Pick<Place, "settings">) => ({ version: "0.0.0", repo: settings });
 
 // SQLite's own number for a file that another connection holds.
 const isBusy = Schema.is(Schema.Struct({ errcode: Schema.Literal(5) }));
+/** `ci` needs only one of the two files, so a project without the other one can still start it. */
+const unusable = (path: string) => {
+  const what = `This file of the project cannot be used: ${path}`;
+  const todo = "check that this account may write it and that nothing else was saved in its place";
+  return new HostsRefused({
+    message: `${what}. C${todo.slice(1)}. Then run this again.`,
+    lacking: { what, todo: `${todo}, then start the project again`, inFile: false },
+  });
+};
 /** Opens one of the project's files, also while another process holds it. A writer then waits for its turn. */
 const open = (path: string) =>
   Effect.acquireRelease(
@@ -100,10 +107,7 @@ const open = (path: string) =>
         db.exec("PRAGMA busy_timeout=5000");
         return db;
       },
-      catch: () =>
-        refuse(
-          `This file of the project cannot be used: ${path}. Check that this account may write it and that nothing else was saved in its place. Then run this again.`,
-        ),
+      catch: () => unusable(path),
     }),
     (db) => Effect.sync(() => db.close()),
   ).pipe(Effect.map(fromNodeSqlite));
@@ -111,10 +115,12 @@ const open = (path: string) =>
 /** The local code host with everything it offers, written to as the project's account. Only this file sees it whole. */
 const changeHost = Effect.fnUntraced(function* (
   place: HostPlace,
-  { accounts }: Pick<Tables, "accounts">,
+  { accounts }: ProjectRows,
   repo: Repository["Service"],
-  settings: Changes.Options["settings"],
 ) {
+  const settings = yield* changeSettings.pipe(
+    Effect.provide(SettingGroup.layer(changeSettings, from(place))),
+  );
   const database = yield* open(place.changes);
   const host = Effect.suspend(() =>
     Layer.build(
@@ -128,8 +134,6 @@ const changeHost = Effect.fnUntraced(function* (
   );
   return { host, poll: duration(settings.pollInterval) };
 });
-const changeValues = (place: Pick<Place, "settings">) =>
-  changeSettings.pipe(Effect.provide(SettingGroup.layer(changeSettings, from(place))));
 const repositoryAt = (place: Pick<Place, "git">) =>
   Effect.map(
     Layer.build(Git.layer({ path: place.git, settings: gitSettings })),
@@ -217,7 +221,7 @@ export const queueProcess = Effect.fn("fabrikalfa.hosts.queue")(function* (place
   const rows = yield* readRows(place.settings);
   const repo = yield* repositoryAt(place);
   const builds = yield* open(place.builds);
-  const { host, poll } = yield* changeHost(place, rows, repo, yield* changeValues(place));
+  const { host, poll } = yield* changeHost(place, rows, repo);
   return Effect.fnUntraced(function* (ready: Effect.Effect<void>) {
     // The other processes write these files too, and one may hold a file right now.
     const again = retrying(poll);
@@ -252,7 +256,7 @@ const buildsHost = Effect.fnUntraced(function* (
   );
 });
 /** How often `ci` alone looks. It reads no setting for that, so a wrong one closes no project that only checks. */
-export const ciPoll = standard(Builds.pollInterval);
+export const ciPoll = Option.getOrThrow(Builds.pollInterval.default);
 /** The hosts of `ci` alone, for a project that makes no changes yet. Its cancels name no account. */
 export const ciHosts = (place: Pick<Place, "git" | "builds">) =>
   Layer.effectContext(
@@ -261,22 +265,6 @@ export const ciHosts = (place: Pick<Place, "git" | "builds">) =>
       return yield* buildsHost(yield* open(place.builds), repo, ciPoll);
     }),
   );
-
-/** Stops a project whose queue process never ran, as `checkRan` says it. It reads no setting of the hosts, and closes what it opened. */
-export const hostsRan = (place: HostPlace) =>
-  Effect.fnUntraced(function* (tables: Tables) {
-    const { repository } = place;
-    const context = yield* (yield* changeHost(place, tables, yield* repositoryAt(place), {
-      most: standard(Settings.listMost),
-      pollInterval: standard(Changes.pollInterval),
-    })).host;
-    const { commands } = yield* Builds.history({ database: yield* open(place.builds) });
-    yield* checkRan(tables, {
-      repository,
-      commands,
-      rules: Context.get(context, Changes.RefRules),
-    });
-  }, Effect.scoped);
 
 /**
  * The hosts the project's programs work through, to be given to their installers. It holds no way to write a check, set a rule, add a review
@@ -288,12 +276,18 @@ export const projectHosts = (place: HostPlace) =>
       const rows = yield* readRows(place.settings);
       const { repository } = place;
       const repo = yield* repositoryAt(place);
-      const context = yield* (yield* changeHost(place, rows, repo, yield* changeValues(place)))
-        .host;
+      const opened = yield* changeHost(place, rows, repo);
+      const noFile = () => Effect.fail(unusable(place.changes));
+      const context = yield* Effect.catchTags(opened.host, {
+        HostUnavailable: noFile,
+        HostUnreadable: noFile,
+      });
       const builds = yield* open(place.builds);
       const { commands } = yield* Builds.history({ database: builds });
       const rules = Context.get(context, Changes.RefRules);
-      yield* checkHosts(rows, { repository, commands, rules });
+      yield* checkHosts(rows, { repository, commands, rules }).pipe(
+        Effect.catchTags({ HostUnavailable: noFile, HostUnreadable: noFile }),
+      );
       // The rest of `ci.local` is the build host's own.
       const { pollInterval } = yield* pollSettings.pipe(
         Effect.provide(SettingGroup.layer(pollSettings, from(place))),
@@ -367,8 +361,7 @@ export const reviewHosts = (place: HostPlace) =>
     Effect.gen(function* () {
       const repo = yield* repositoryAt(place);
       const rows = yield* readRows(place.settings);
-      const context = yield* (yield* changeHost(place, rows, repo, yield* changeValues(place)))
-        .host;
+      const context = yield* (yield* changeHost(place, rows, repo)).host;
       const host = Context.get(context, CodeHost.CodeHost);
       const poster = Context.get(context, CodeHost.PostCheckWriter);
       return Context.make(ReviewHost, reviewHost(place.repository, { host, poster })).pipe(

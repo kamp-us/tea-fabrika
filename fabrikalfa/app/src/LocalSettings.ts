@@ -34,10 +34,11 @@ export class HostsRefused extends Schema.TaggedError<HostsRefused>()("HostsRefus
   message: Schema.String,
   /** The fault is in the project's file, so a person mends it there. */
   inFile: Schema.optionalKey(Schema.Literal(true)),
-  /** Nothing is wrong, and a host that the programs for changes need never ran. */
+  /** `ci` can start without it: a host that the programs for changes need never ran, or its file cannot be used. */
   lacking: Schema.optionalKey(Lacking),
 }) {}
 const isHostsRefused = Schema.is(HostsRefused);
+const isSettingsError = Schema.is(SettingGroup.SettingsError);
 export const refuse = (message: string) => new HostsRefused({ message });
 
 const AccountRow = Schema.Struct({ id: HostAccount.AccountId, name: Schema.NonEmptyString });
@@ -91,7 +92,8 @@ const group = SettingGroup.make(
   accounts,
   TurnSettings.budget,
 );
-const added = SettingGroup.make("kalfa", BranchSettings.ci);
+const addedGroup = SettingGroup.make("kalfa", BranchSettings.ci);
+const from = (folder: string) => ({ version: "0.0.0", repo: folder });
 
 /** Gives each row its host account. An id of two rows, or a member of two accounts, is refused. */
 const toAccounts = Effect.fnUntraced(function* ({ project, people }: typeof AccountTable.Type) {
@@ -153,8 +155,6 @@ const checkReviews = Effect.fnUntraced(function* (
   }
 });
 
-const from = (folder: string) => ({ version: "0.0.0", repo: folder });
-/** The tables of the file, checked, with a way to make the rules once the other paths that count as CI are known. */
 const rowsOf = Effect.fn("fabrikalfa.hosts.rows")(function* (folder: string) {
   const values = yield* group.pipe(Effect.provide(SettingGroup.layer(group, from(folder))));
   const jobs = values.jobs.map(({ name }) => name);
@@ -179,35 +179,32 @@ const rowsOf = Effect.fn("fabrikalfa.hosts.rows")(function* (folder: string) {
   const required = values.jobs.filter(({ counts }) => counts).map(({ name }) => name);
   if (!Arr.isReadonlyArrayNonEmpty(required)) return yield* Effect.die("the setting checks this");
   const checks = required.map((name) => Check.CheckName.make(name));
-  const rulesWith = (more: readonly string[]): ProjectRows["rules"] =>
+  const rulesWith = (added: readonly string[]) =>
     new Map(
       Object.entries(values.rules).map(([branch, table]) => [
         Ref.BranchName.make(branch),
-        RefRuleSettings.toRule(table, { checks, ci: ciPaths([...powers, ...more]) }),
+        RefRuleSettings.toRule(table, { checks, ci: ciPaths([...powers, ...added]) }),
       ]),
     );
   const accounts = yield* toAccounts(values.accounts);
-  // No path changes who can give a review.
-  const rules = rulesWith([]);
-  yield* checkReviews(rules, accounts);
-  const branches = [...rules.keys()];
-  return { required, commands, branches, rulesWith, accounts, budget: values.budget };
+  // No path changes who can give a review, so the tables are found right or wrong before the one other setting is read.
+  yield* checkReviews(rulesWith([]), accounts);
+  const { ci } = yield* addedGroup.pipe(
+    Effect.provide(SettingGroup.layer(addedGroup, from(folder))),
+  );
+  const rules = rulesWith(ci);
+  return { required, commands, rules, accounts, budget: values.budget } satisfies ProjectRows;
 });
-const tablesOf = (folder: string) =>
+/**
+ * Reads the project's file in this folder. A job without a command, a command without a job, a job named `review`, and a rule that the
+ * listed people can never meet are refused.
+ */
+export const readRows = (folder: string) =>
   rowsOf(folder).pipe(
     Effect.catchTag("HostsRefused", ({ message }) =>
       Effect.fail(new HostsRefused({ message, inFile: true })),
     ),
   );
-/**
- * Reads the project's file in this folder. A job without a command, a command without a job, a job named `review`, and a rule that the
- * listed people can never meet are refused.
- */
-export const readRows = Effect.fnUntraced(function* (folder: string) {
-  const { branches: _, rulesWith, ...tables } = yield* tablesOf(folder);
-  const { ci } = yield* added.pipe(Effect.provide(SettingGroup.layer(added, from(folder))));
-  return { ...tables, rules: rulesWith(ci) } satisfies ProjectRows;
-});
 
 /** A table of the file by its name, and whether nothing sets it. One with a mistake is set. */
 const table = <S extends Setting.Any>(setting: S) => {
@@ -229,17 +226,14 @@ const listed = (names: readonly string[]) =>
   [names.slice(0, -1).join(", "), names.at(-1)].filter((part) => part).join(" and ");
 
 const ciAlone = (lacking: typeof Lacking.Type) => ({ _tag: "CiAlone", lacking }) as const;
-/** What the file says before any setting of the programs for changes is read. */
-export type Tables = Effect.Success<ReturnType<typeof tablesOf>>;
 /**
- * Decides what a project can start, every program or `ci` alone, once, from its file and from its hosts. A file without commands has only
- * `ci`, whatever else it says, and so has a whole one that `ran` finds no queue process for. Only then are the other settings read: every
- * other file must be right, and every host must work by it when all of it `opens`.
+ * Decides what a project can start, every program or `ci` alone, once, from its file and from the hosts that `opens` finds. A file without
+ * commands has only `ci`, whatever else it says. So has one whose tables are right, when another setting of the programs for changes is wrong
+ * or their host is not there. Tables that are wrong refuse, and so does a host that works by others.
  */
-export const startable = Effect.fnUntraced(function* <E1, R1, A, E2, R2>(
+export const startable = Effect.fnUntraced(function* <A, E, R>(
   folder: string,
-  ran: (tables: Tables) => Effect.Effect<unknown, E1, R1>,
-  opens: (rows: ProjectRows) => Effect.Effect<A, E2, R2>,
+  opens: (rows: ProjectRows) => Effect.Effect<A, E, R>,
 ) {
   const unset = yield* Effect.filter(changeTables, ({ isUnset }) => isUnset(folder));
   if (unset.includes(commandTable)) {
@@ -250,10 +244,12 @@ export const startable = Effect.fnUntraced(function* <E1, R1, A, E2, R2>(
       inFile: true,
     });
   }
-  return yield* ran(yield* tablesOf(folder)).pipe(
-    Effect.andThen(readRows(folder)),
+  // A fault in a table ends here, so one that comes later is in another setting.
+  yield* group.pipe(Effect.provide(SettingGroup.layer(group, from(folder))));
+  return yield* readRows(folder).pipe(
     Effect.flatMap(opens),
     Effect.map((opened) => ({ _tag: "All", opened }) as const),
+    Effect.catchIf(isSettingsError, (wrong) => Effect.succeed({ _tag: "CiAlone", wrong } as const)),
     Effect.catchIf(
       (error): error is typeof error & { readonly lacking: typeof Lacking.Type } =>
         isHostsRefused(error) && error.lacking !== undefined,
@@ -287,61 +283,43 @@ export const checkCommands = Effect.fnUntraced(function* (
     );
 });
 
-interface Hosts {
-  readonly repository: RepositoryPath.RepositoryPath;
-  readonly commands: Builds.History["commands"];
-  readonly rules: Pick<RefRules["Service"], "read">;
-}
-/**
- * Stops a project whose build host works by other commands, or whose queue process did not put a rule in place for each branch of the file.
- * It answers with those rules.
- */
-export const checkRan = Effect.fnUntraced(function* (
-  { commands, branches }: Pick<Tables, "commands" | "branches">,
-  hosts: Hosts,
+/** Stops a project whose build host or queue still works by another file. A build host that never ran says nothing yet. */
+export const checkHosts = Effect.fnUntraced(function* (
+  rows: ProjectRows,
+  hosts: {
+    readonly repository: RepositoryPath.RepositoryPath;
+    readonly commands: Builds.History["commands"];
+    readonly rules: Pick<RefRules["Service"], "read">;
+  },
 ) {
   const runs = yield* hosts.commands;
-  if (Option.isSome(runs)) yield* checkCommands({ commands }, runs.value);
+  if (Option.isSome(runs)) yield* checkCommands(rows, runs.value);
   // The queue process sets no rule before the build host has run, so the queue process alone would not help.
   const queueAfter = (action: "start" | "restart") =>
     Option.isSome(runs)
       ? `${action} the queue process`
       : `start the build host, then ${action} the queue process`;
-  const found = yield* Effect.forEach(branches, (branch) =>
-    Effect.map(hosts.rules.read(hosts.repository, branch), (rule) => ({ branch, rule })),
+  const saved = yield* Effect.forEach(rows.rules, ([branch, rule]) =>
+    Effect.map(hosts.rules.read(hosts.repository, branch), (found) => ({ branch, rule, found })),
   );
-  const saved = new Map(
-    found.flatMap(({ branch, rule }) =>
-      Option.isSome(rule) ? [[branch, rule.value] as const] : [],
-    ),
-  );
-  const missing = branches.find((branch) => !saved.has(branch));
-  if (missing !== undefined)
-    return yield* new HostsRefused({
-      // One that ran put every rule of its file in place at once.
-      message: `There is no merge rule for ${missing} yet. ${Str.capitalize(queueAfter(saved.size > 0 ? "restart" : "start"))}.`,
-      ...(saved.size === 0 && {
-        lacking: {
-          what: "No queue process has put the merge rules of the project's file in place yet",
-          // One may run by an older file, whose rules were all for branches of other names.
-          todo: `${queueAfter("start")}, or restart it if it runs, then start the project again`,
-          inFile: false,
-        },
-      }),
-    });
-  return { saved, queueAfter };
-});
-/** Stops a project whose build host or queue still works by another file. A build host that never ran says nothing yet. */
-export const checkHosts = Effect.fnUntraced(function* (
-  { commands, rules }: Pick<ProjectRows, "commands" | "rules">,
-  hosts: Hosts,
-) {
-  const { saved, queueAfter } = yield* checkRan({ commands, branches: [...rules.keys()] }, hosts);
-  for (const [branch, found] of saved) {
-    const rule = rules.get(branch)!;
+  // One that ran put every rule of its file in place at once.
+  const neverRan = saved.every(({ found }) => Option.isNone(found));
+  for (const { branch, rule, found } of saved) {
+    if (Option.isNone(found))
+      return yield* new HostsRefused({
+        message: `There is no merge rule for ${branch} yet. ${Str.capitalize(queueAfter(neverRan ? "start" : "restart"))}.`,
+        ...(neverRan && {
+          lacking: {
+            what: "No queue process has put the merge rules of the project's file in place yet",
+            // One may run by an older file, whose rules were all for branches of other names.
+            todo: `${queueAfter("start")}, or restart it if it runs, then start the project again`,
+            inFile: false,
+          },
+        }),
+      });
     const parts = [
-      ...(Equal.equals(found.checks, rule.checks) ? [] : ["checks"]),
-      ...(Equal.equals(found.needs, rule.needs) ? [] : ["reviews"]),
+      ...(Equal.equals(found.value.checks, rule.checks) ? [] : ["checks"]),
+      ...(Equal.equals(found.value.needs, rule.needs) ? [] : ["reviews"]),
     ];
     if (parts.length > 0)
       return yield* refuse(

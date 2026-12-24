@@ -23,14 +23,7 @@ import {
   Schema,
 } from "effect";
 
-import {
-  checkHosts,
-  checkRan,
-  type ProjectRows,
-  readRows,
-  startable,
-  targetOf,
-} from "./LocalSettings.ts";
+import { checkHosts, type ProjectRows, readRows, startable, targetOf } from "./LocalSettings.ts";
 import {
   between,
   commands,
@@ -353,15 +346,10 @@ const starts = (
   holds: (rows: Pick<ProjectRows, "commands" | "rules">) => Omit<Holds, "repository">,
   home = "",
 ) =>
-  startable(
-    "/p",
-    ({ commands, branches, rulesWith }) =>
-      checkRan(
-        { commands, branches },
-        { repository, ...holds({ commands, rules: rulesWith([]) }) },
-      ),
-    (rows) => Effect.as(checkHosts(rows, { repository, ...holds(rows) }), rows),
-  ).pipe(Effect.provide(disk(text, home)), Effect.exit);
+  startable("/p", (rows) => Effect.as(checkHosts(rows, { repository, ...holds(rows) }), rows)).pipe(
+    Effect.provide(disk(text, home)),
+    Effect.exit,
+  );
 
 /** Each table that the change programs alone need, and ways to write it wrong. The first way holds nothing, and it is still there. */
 const WRONG = {

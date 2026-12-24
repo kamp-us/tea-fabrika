@@ -6,12 +6,13 @@ import {
   type ProjectHosts,
   type ProjectPlace,
   ProjectRefused,
+  settingsRefused,
 } from "@kalfa/os/command";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Console, Context, Effect, Result, String as Str } from "effect";
 
 import { inKalfa, inPack, PACK } from "./KalfaPack.ts";
-import { hostsRan, placeOf } from "./LocalHosts.ts";
+import { placeOf } from "./LocalHosts.ts";
 import { ciAlone, withoutReview } from "./LocalPrograms.ts";
 import { startable, targetOf } from "./LocalSettings.ts";
 import { refusedHosts } from "./RefusedHosts.ts";
@@ -35,6 +36,24 @@ const withJobs = (ledger: Parameters<typeof ProcessLedger.registrationsOn>[0]) =
     ),
   );
 
+type CiAlone = Extract<
+  Effect.Success<ReturnType<typeof startable<unknown, never, never>>>,
+  { readonly _tag: "CiAlone" }
+>;
+/** Why this program cannot start. A wrong setting says it in its own words, with its place and what to do. */
+const without = (name: string, why: CiAlone) =>
+  "wrong" in why
+    ? settingsRefused(why.wrong).reason
+    : `${why.lacking.what}. To use ${name}, ${why.lacking.todo}.`;
+/** Refuses a project whose saved job needs what is not there. */
+const keeps = (job: string, why: CiAlone) => {
+  if ("wrong" in why)
+    return new ProjectRefused({ reason: `${job} ${settingsRefused(why.wrong).reason}` });
+  const { what, todo, inFile } = why.lacking;
+  const reason = `${job} ${what}. ${Str.capitalize(todo)}.`;
+  return inFile ? fileRefused(reason) : new ProjectRefused({ reason });
+};
+
 export const localHosts: ProjectHosts<ProjectPlace> = {
   admissions: [],
   install: Effect.fnUntraced(
@@ -42,7 +61,7 @@ export const localHosts: ProjectHosts<ProjectPlace> = {
       yield* Effect.forEach(["ci", ...forChanges], inPack, { discard: true });
       const place = placeOf(approved);
       const pack = inKalfa(approved);
-      const found = yield* startable(place.settings, hostsRan(place), ({ rules }) => {
+      const found = yield* startable(place.settings, ({ rules }) => {
         const target = targetOf(rules);
         const one = Result.getOrUndefined(target);
         // The rights are the approved rows, as they are.
@@ -54,16 +73,11 @@ export const localHosts: ProjectHosts<ProjectPlace> = {
       });
       const jobs = yield* withJobs(host.ledger);
       if (found._tag === "CiAlone") {
-        const { what, todo, inFile } = found.lacking;
         const kept = forChanges.find((path) => jobs.has(PACK + path));
-        if (kept) {
-          const reason = `There is a saved job of ${nameOf(kept)}. ${what}. ${Str.capitalize(todo)}.`;
-          return yield* inFile ? fileRefused(reason) : new ProjectRefused({ reason });
-        }
+        if (kept) return yield* keeps(`There is a saved job of ${nameOf(kept)}.`, found);
         const { services } = yield* ciAlone(pack, place);
         const given = yield* services(host);
-        for (const path of forChanges)
-          yield* leaveOut(path, `${what}. To use ${nameOf(path)}, ${todo}.`);
+        for (const path of forChanges) yield* leaveOut(path, without(nameOf(path), found));
         return given;
       }
       const { target, services } = found.opened;
