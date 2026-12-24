@@ -25,6 +25,7 @@ import { Context, Duration, Effect, Layer, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { judging, type Published } from "./Homes.ts";
+import { fitting, orUnfit } from "./WorktreeGit.test-support.ts";
 
 const exec = promisify(execFile);
 const image = await build("kalfa-app-homes-test:1");
@@ -170,7 +171,7 @@ it.live(
   () =>
     Effect.gen(function* () {
       const { path, parent, repository, fill } = yield* project;
-      const read = yield* local;
+      const read = (yield* fitting)(yield* local);
       const services = Layer.merge(Layer.succeed(Repository, repository), NodeServices.layer);
       const judge = (published: Effect.Effect<Published, "cannot say">) =>
         judging({ published: () => published, limit }).pipe(Effect.provide(services));
@@ -236,7 +237,7 @@ it.live(
         Effect.succeed({ _tag: "files", parent: CommitId.make("1".repeat(40)), trees }),
       );
       expect(yield* lacking(origin, one!.home)).toBe("unread");
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, orUnfit, Effect.provide(NodeServices.layer)),
   120_000,
 );
 
