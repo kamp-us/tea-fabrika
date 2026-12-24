@@ -266,7 +266,7 @@ A script starts the same way. Of the Fabrika pack, `pickup` and `settle` run to 
 
 | What you read                                                                         | What it means                                                                                                                                                                                                                               |
 | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `deliver needs "codehost", and this project does not supply it. Nothing was started.` | The pack has the program, and this `kalfa` has no host for what it needs. Build a `kalfa` that has the host.                                                                                                                                |
+| `deliver needs "codehost", and this project does not supply it. Nothing was started.` | This project cannot start the program now. If `kalfa project serve` printed an `unloaded` line for it, that line says what to do. If not, this `kalfa` has no host for what it needs, and a later one may.                                  |
 | `The project could not accept this line.`                                             | One of four things, and it does not say which: there is no such name, you may not start jobs in this room, an argument is mistyped, or this `kalfa` could not load that program or has a newer version of it than the project's rooms list. |
 
 When the answer takes more than a second, a row above the prompt says where the line stands. The setting `fabsh.sent-after` is that second.
@@ -286,7 +286,7 @@ A laptop on an older `kalfa` reads the second line for a missing host too. Updat
 The jobs of `ci` run in a process of their own, the build host. It starts and stops apart from the project: a kill of either leaves the other as it is. Each job runs in an Apple container, so the project computer needs Apple's `container` tool, and an image.
 
 1. On a Mac where the container service never ran, run `container system start` once and answer its question. For a data folder of your own, add `--app-root '<your folder>'` and name that folder as "The data folder" below says. Then build the image from [`Containerfile`](../container/Containerfile), and take the digest that `image inspect` shows, as [the container package says](../container/README.md). Keep that image: a second build of the same file gives another digest, and then `kalfa.toml` needs the new one. For the same reason each project computer has a digest of its own.
-2. Add these rows to `kalfa.toml`. Each job of `[ci.jobs]` needs a command here. A command starts in the commit's files. It gets `HOME`, `PATH=/usr/local/bin:/usr/bin:/bin`, `LANG` and `TMPDIR`, and nothing of this computer's environment. The last two tables are for the merge rules, which the build host and the queue process check at their start. The project will too, once it can put a change in the queue ([4307](https://github.com/kamp-us/tea-fabrika/issues/4307)). If your file has one of these tables already, add only the rows it lacks: a table may stand there once. `qualified` holds the account ids of who reviews a change to CI. The accounts are the project's own: you pick each `id`, a whole number used once. The project writes as `project`, and `people` are the members who may review, each `member` written as in `[access]`.
+2. Add these rows to `kalfa.toml`. Each job of `[ci.jobs]` needs a command here. A command starts in the commit's files. It gets `HOME`, `PATH=/usr/local/bin:/usr/bin:/bin`, `LANG` and `TMPDIR`, and nothing of this computer's environment. The last two tables are for the merge rules. All three processes check these rows at their start. If your file has one of these tables already, add only the rows it lacks: a table may stand there once. `qualified` holds the account ids of who reviews a change to CI. The accounts are the project's own: you pick each `id`, a whole number used once. The project writes as `project`, and `people` are the members who may review, each `member` written as in `[access]`.
 
    ```toml
    [ci.local]
@@ -359,7 +359,7 @@ These commands take only the files that `configure` saved: a copy that somebody 
 
 ## Merge the queue
 
-The queue process copies each finished build to the project's code host as checks, and merges the changes that wait in its queue. It is a third process, in a terminal of its own, and it goes on while the project is down. It reads the same rows as the build host, so [the rows above](#run-the-builds) are all it needs. The installed project cannot put a change in that queue yet ([4307](https://github.com/kamp-us/tea-fabrika/issues/4307)). Until then the queue process copies checks and finds nothing to merge.
+The queue process copies each finished build to the project's code host as checks, and merges the changes that wait in its queue. It is a third process, in a terminal of its own, and it goes on while the project is down. It reads the same rows as the build host, so [the rows above](#run-the-builds) are all it needs. [Take a change to `main`](#take-a-change-to-main) says how a change gets there.
 
 Start the three in this order, each once the one before says `ready`:
 
@@ -382,6 +382,54 @@ Type `stop` to stop it. Nothing is lost: the next start copies what it missed, a
 - **Run all three from the same copy of `kalfa`.** What the queue process saves can change from one version to the next.
 
 An app adds such a process in the third argument of `runCommand`, and such a cancel in the fourth, each under the word a person types. This package compares the approved files before the process opens and again before it runs, and says its lines.
+
+## Take a change to `main`
+
+Three programs of the Fabrika pack take a change all the way: `changerequest` opens it, `ci` checks it and `deliver` puts it in the queue. Two rows of `kalfa.toml` give them the right to write. Put them in the `[access]` table, in place of its `relationships = []` line, since the file may name `relationships` once. Use your repository's name. `branches` ends with the names of the branches that `changerequest` may write:
+
+```toml
+relationships = [
+  { subject = "program:fabrika/changerequest", relation = "pusher", object = "branches:OWNER/REPOSITORY/work/**" },
+  { subject = "program:fabrika/deliver", relation = "queuer", object = "queue:OWNER/REPOSITORY" },
+]
+```
+
+Stop the three processes, run `kalfa project configure` with this file, and [start them again](#merge-the-queue). Then push your commit, from your clone on the project computer, to the project's repository under such a branch. `COMMIT` is its full id, here and below:
+
+```sh
+git push --no-verify ~/.kalfa-mini/.kalfa/repository.git 'COMMIT^0:refs/heads/work/first'
+```
+
+Then type at a prompt in a room where you may start jobs:
+
+```text
+from /packs/fabrika use changerequest, ci, deliver
+changerequest --repository OWNER/REPOSITORY --branch work/first as change
+@change propose --job hand --turn 1 --base COMMIT --title "My first change"
+ci as mine
+@mine check --commit COMMIT
+deliver as merger
+@merger ready --commit COMMIT
+```
+
+The room says `pushed COMMIT, patch set 1 of change 1`, then `passed`, then `landed as` with the id of the merge. Without the first row it says `failed to publish: this program may not write that branch`. Without the second, `deliver` waits and does not say why.
+
+A rule that asks for a review holds the change back until it has one. A person cannot give a review from an installed `kalfa` yet, so such a change waits.
+
+`kalfa project serve` leaves these programs out when the project lacks something they need, and the rest of the project works. Wherever it opens, `ci` can start:
+
+| Your project                                                                                                                                                        | What `serve` does                                                                                                                                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No `[ci.local.commands]`                                                                                                                                            | One `unloaded` line each for `changerequest`, `deliver` and `read_change_request`, which names the tables to add                                                                      |
+| Every table, and no queue process put a rule for one of the file's branches in place yet: it never ran, or you renamed the branch                                   | The same three lines, which say what to start, or to restart if it runs. Then start the project again                                                                                 |
+| Every table is right, and another setting that these programs use is wrong, such as `delivery.ci` or `codehost.local.poll-interval`, or `changes.db` cannot be used | The same three lines, which say what is wrong and where. Correct it, then start the project again                                                                                     |
+| `[ci.local.commands]`, and a table that is missing or wrong                                                                                                         | It refuses, and names what to correct                                                                                                                                                 |
+| Every table, and one of the other two processes runs an older file                                                                                                  | It refuses, and says which one to start again                                                                                                                                         |
+| More than one `[codehost.rules.<branch>]` table                                                                                                                     | One `unloaded` line for `changerequest`, since the project takes changes to one branch for now. One that already runs goes on: it can open a change if it was started with `--target` |
+
+In the first three rows `ci` looks for its results once a second, whatever `ci.local.poll-interval` says.
+
+If one of the left out programs still has a job that is not over, `serve` refuses in the first three rows and names the program. Nothing is lost. Do what the line says, or `kill` the job once the project opens again.
 
 ## Run the agents
 
