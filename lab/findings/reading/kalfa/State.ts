@@ -61,6 +61,7 @@ export type Any = State<any>
  * @stability experimental
  * @category services
  * @since 0.1.0
+ * @effect-leakable-service
  */
 export class CurrentProcess extends Context.Service<CurrentProcess, {
   readonly id: string

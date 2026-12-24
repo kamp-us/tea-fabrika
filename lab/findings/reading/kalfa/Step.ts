@@ -62,6 +62,7 @@ export interface AnnotatedChange extends Change {
  * @stability experimental
  * @category services
  * @since 0.1.0
+ * @effect-leakable-service
  */
 export class CurrentStep extends Context.Service<CurrentStep, {
   /** The id of the message this step handles. A step made by `Step.run` has none. */
