@@ -68,8 +68,8 @@ for (const [name, step] of Object.entries(steps))
             }),
           ).pipe(Effect.timeout("5 seconds"), Effect.exit);
           const said = Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "";
-          for (const part of ["Git 2.41 or newer", version ?? "no Git", folder])
-            expect(said, version).toContain(part);
+          const found = version === undefined ? ["no Git", folder] : [version, folder + "/git."];
+          for (const part of ["Git 2.41 or newer", ...found]) expect(said, version).toContain(part);
         }
       }),
     60_000,
