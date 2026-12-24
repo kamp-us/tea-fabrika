@@ -60,8 +60,8 @@ export interface Homes {
 /** What starts in a home: a harness that the caller gave, or a chat. */
 export interface Start<A> {
   /**
-   * Asked before anything is made or started. After its no, a container that this home has already is stopped. It gives what looks at the container right after its start test, before any other
-   * program, and that says what may start.
+   * Asked before anything is made or started. After its no, a container that this home has already is stopped. It gives what
+   * looks at the container right after its start test, before any other program, and that says what may start.
    */
   readonly admit: Effect.Effect<
     (guest: Guest) => Effect.Effect<A, NotForChat | Refused>,

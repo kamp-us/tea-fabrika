@@ -139,6 +139,10 @@ it("P2 nothing in the package makes a check for another image, so no entry can g
     "effect/process",
   ]);
   expect(text).not.toMatch(/process\.|globalThis|import\(|Config|Context|Reference/);
+  // Whoever puts the check to use reads no file and no setting for it either.
+  expect(read("./mac/guard.ts")).not.toMatch(
+    /"node:|process\.env|globalThis|import\(|FileSystem|Config/,
+  );
   // The one place that says it in words, for the person who selects it.
   expect(read("../claude/chat/README.md").match(/sha256:[0-9a-f]{64}/g)).toEqual([REVIEWED]);
 });
