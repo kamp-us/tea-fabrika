@@ -40,6 +40,78 @@ const later = (what: string) =>
   new AgentsUnavailable({ reason: new Unreachable({ cause: Redacted.make(what) }) });
 /** Nobody could read it, so nobody knows. That is never a no. */
 const unread = Effect.mapError(() => later("the project's rows"));
+const readOn = <A>(
+  ledger: Ledger["Service"],
+  run: (tx: Transaction) => Result.Result<A, unknown>,
+) =>
+  ledger.transaction(run).pipe(
+    Effect.flatMap(Effect.fromResult),
+    Effect.catchDefect((cause) => Effect.fail(cause)),
+    unread,
+  );
+
+/** Trouble in the project's rows can pass. Any other refusal is a no for good. */
+const ruled = <A>(run: Effect.Effect<A, TurnRefused | TicketFailure>) =>
+  Effect.mapError(run, ({ reason }) =>
+    reason === "unavailable" ? later("the project's rows") : new NoSession(),
+  );
+/**
+ * Asks again until the agents process answers, however long that takes. Its no is an answer, and final. A step that gave up would be
+ * tried again only a few times, and after the last one nobody hands its prompt over until the project opens the next time.
+ */
+const reach = <A, E extends NoSession | AgentsUnavailable>(call: Effect.Effect<A, E>) =>
+  Effect.retry(call, {
+    while: ({ _tag }) => _tag === "AgentsUnavailable",
+    schedule: Schedule.spaced("250 millis"),
+  });
+
+/**
+ * The turns of a project that approved no harness, so nobody runs one. The question of a person ends there, and the line under its post
+ * says how. `closed` says no to everything, and at once: a host that never answers would keep the project from opening again.
+ */
+export const noHarness = (
+  closed: Agent.Turns["Service"],
+  { ledger, turns }: Pick<ListedHost, "ledger" | "turns">,
+  failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>,
+) => {
+  const { mentions, record } = turns.own;
+  const none = new NoSession();
+  const told = (_tag: "unknown" | "refused", reference: string, turn: string) =>
+    reach(ruled(record({ _tag, reference, turn, attempt: reference })));
+  /** A hand-over that was cut comes again. Only a turn that had its yes can be `unknown`: it may have cost money. A job's is left as it is. */
+  const cut = (reference: string, turn: string) =>
+    Effect.gen(function* () {
+      const asked = yield* reach(readOn(ledger, (tx) => PaidTurns.asked(tx, reference)));
+      if (!Option.exists(asked, ({ _tag }) => _tag === "mention")) return;
+      yield* Effect.catchTag(told("unknown", reference, turn), "NoSession", () =>
+        told("refused", reference, turn),
+      );
+    }).pipe(Effect.ignore);
+  const turnless = Agent.withMentions(
+    {
+      provider: Agent.Turns.of({
+        ...closed,
+        call: (input) =>
+          input._tag === "prompt"
+            ? Effect.andThen(cut(input.reference, input.turn), closed.call(input))
+            : closed.call(input),
+      }),
+      mention: () => Effect.fail(none),
+      reply: () => Effect.fail(none),
+    },
+    {
+      // It is saved first, so that there is a turn whose line can say that it could not start.
+      ask: ({ _tag, ...mention }) =>
+        Effect.ignore(reach(ruled(mentions.ask(mention)))).pipe(
+          Effect.andThen(Effect.ignore(told("refused", mention.reference, mention.reference))),
+          Effect.andThen(Effect.fail(none)),
+        ),
+      answer: () => Effect.fail(none),
+      failure,
+    },
+  );
+  return { turns: turnless };
+};
 
 type Side = Effect.Success<ReturnType<typeof Mac.projectSide>>;
 type MayUse = Parameters<typeof Mac.projectSide>[0]["mayUse"];
@@ -73,12 +145,7 @@ export const agentsHost = Effect.fnUntraced(function* (
     Effect.provide(Identity.layer),
     Effect.provideService(RemoteLedger, ledger),
   );
-  const read = <A>(run: (tx: Transaction) => Result.Result<A, unknown>) =>
-    ledger.transaction(run).pipe(
-      Effect.flatMap(Effect.fromResult),
-      Effect.catchDefect((cause) => Effect.fail(cause)),
-      unread,
-    );
+  const read = <A>(run: (tx: Transaction) => Result.Result<A, unknown>) => readOn(ledger, run);
   const on = <A, E>(run: Effect.Effect<A, E, Ledger | Digest.Digest>) =>
     run.pipe(Effect.provideService(Ledger, ledger), Effect.provide(Digest.layerWebCrypto));
   /** Whose session a prompt is for. One that nobody issued here is nobody's. */
@@ -137,11 +204,6 @@ export const agentsHost = Effect.fnUntraced(function* (
     return { ...input, start, work, caller };
   });
   const { mentions, record } = host.turns.own;
-  /** Trouble in the project's rows can pass. Any other refusal is a no for good. */
-  const ruled = <A>(run: Effect.Effect<A, TurnRefused | TicketFailure>) =>
-    Effect.mapError(run, ({ reason }) =>
-      reason === "unavailable" ? later("the project's rows") : new NoSession(),
-    );
   /**
    * The turn of a mention that a no of this computer ended before it began, so that the line under its post says so. It changes nothing for
    * a turn that the project itself refused, or that is not in its rows.
@@ -200,15 +262,6 @@ export const agentsHost = Effect.fnUntraced(function* (
   const ask = yield* askAgents(other).pipe(
     Effect.provideServiceEffect(Socket.Socket, dial(folder, sockets.agents)),
   );
-  /**
-   * Asks again until the agents process answers, however long that takes. Its no is an answer, and final. A step that gave up would be
-   * tried again only a few times, and after the last one nobody hands its prompt over until the project opens the next time.
-   */
-  const reach = <A, E extends NoSession | AgentsUnavailable>(call: Effect.Effect<A, E>) =>
-    Effect.retry(call, {
-      while: ({ _tag }) => _tag === "AgentsUnavailable",
-      schedule: Schedule.spaced("250 millis"),
-    });
   /** Ends once this agent is told to end. Its step would use up all the time it has for that, waiting for nobody. */
   const ending = Effect.fnUntraced(
     function* ({ agent }: Pick<Agent.TurnOperation, "agent">) {
