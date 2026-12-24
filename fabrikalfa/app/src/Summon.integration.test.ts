@@ -11,7 +11,7 @@ import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 import { inject } from "vitest";
 
-import { installed } from "../../../kalfa/os/src/InstalledRoom.test-support.ts";
+import { installed, sized } from "../../../kalfa/os/src/InstalledRoom.test-support.ts";
 import { serve } from "./LeftOut.test-support.ts";
 
 const Row = Schema.Struct({ stream: Schema.String, type: Schema.String, body: Schema.Json });
@@ -96,6 +96,12 @@ it("S11 scenario: a person summons an agent at the installed prompt, finds it ag
     const room = prompt(a, own);
     room.type("#hello scout");
     await room.see("#  hello scout");
+    // In a window its prompt and its history name it by its path, and not by the random id it was saved under.
+    const named = prompt(a, own, a, sized(100, 24));
+    await named.see(own + "> ");
+    named.press("\x1b[5~");
+    await named.see("Posting in " + own);
+    await named.close();
 
     // 2. The project dies and comes back. The same line finds the same agent.
     await project.kill();

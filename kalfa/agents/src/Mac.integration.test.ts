@@ -198,6 +198,7 @@ const desk = Effect.gen(function* () {
   return { dir, start, cut };
 });
 const cuts: ReadonlyArray<Point> = [
+  "after making",
   "after make",
   "after began",
   "after open",

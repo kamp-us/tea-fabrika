@@ -10,6 +10,7 @@ import { ProgramVersion } from "@kalfa/os/version";
 import { Effect, FileSystem, Layer, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
+import type * as Land from "./Land.test-support.ts";
 import type * as PlanWork from "./PlanWork.test-support.ts";
 import type * as PrepareChange from "./PrepareChange.test-support.ts";
 
@@ -200,6 +201,53 @@ it.effect(
       ]);
       expect(summary.worstCase).toEqual({ _tag: "known", rounds: 7 });
     }).pipe(Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto))),
+);
+
+const { realDesk }: typeof Land = load("./Land.test-support.ts");
+// By hand, the rounds that nobody is asked about. `land`: 1 stuck, 1 failed merge, 2 reviews, and 3 failed checks before, between and after those
+// 2, so 9. `finish_change` brings its own 7, and `prepare_change` 1. Together 21.
+// Plants: `max 2` on `stuck`; an input less; a limit of the start that `land` is over.
+it.effect(
+  "L0 scenario: the decided land script has its three steps, five arguments, two inputs, two endings and 21 rounds, and it starts",
+  () =>
+    Effect.gen(function* () {
+      const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+      const { script, open, start } = yield* realDesk(dir + "/project.db", inject("pack"), "land");
+      const { children, declaration, summary } = script;
+      expect(children.map((child) => child.registration)).toEqual([
+        "/packs/fabrika/work/prepare_change",
+        "/packs/fabrika/work/build_change",
+        "/packs/fabrika/work/finish_change",
+      ]);
+      expect(Object.keys(declaration.args)).toEqual([
+        "ticket",
+        "planner",
+        "builder",
+        "reviewer",
+        "reviewMaxAge",
+      ]);
+      expect(Object.keys(declaration.inputs)).toEqual(["answer", "fix"]);
+      const fields = Object.entries(declaration.events).map(([name, data]) => [
+        name,
+        Object.keys("fields" in data ? Object(data.fields) : {}),
+      ]);
+      expect(Object.fromEntries(fields)).toEqual({ done: ["commit"], stopped: [] });
+      expect(summary.worstCase).toEqual({ _tag: "known", rounds: 21 });
+      const life = yield* open;
+      const job = yield* start(life);
+      // Its third step runs, so the checks of the start let the whole of it through.
+      yield* life.stepOf(job, 2);
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto))),
+);
+it.effect("L0 scenario: the project's own check_after_land starts over the same real pack", () =>
+  Effect.gen(function* () {
+    const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+    const desk = yield* realDesk(dir + "/project.db", inject("pack"), "check_after_land");
+    const life = yield* desk.open;
+    const job = yield* desk.start(life);
+    yield* life.stepOf(yield* life.stepOf(job, 0), 2);
+    yield* life.stepOf(job, 1);
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto))),
 );
 
 // Plants: in fabsh, compare a field that may be left out with its mark on; make `commits` a list with a check.

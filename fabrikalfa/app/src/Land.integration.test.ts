@@ -70,15 +70,15 @@ const found = (state: "open" | "queued" | "merged", next: string): readonly Beat
 const written: readonly Beat[] = [
   ...pickedUp,
   [["change", "absent", { brief }], "plan_work.check by @scribe"],
-  [["planner", "ready", { brief, plan }], "build_change.write by @forge"],
+  [["planner", "ready", { brief, plan }], "builder.write by @forge"],
 ];
-const fixes = (notes: string) => "build_change.fix by @forge: " + notes;
+const fixes = (notes: string) => "builder.fix by @forge: " + notes;
 const isPushed = (commit: Commit): Beat => [
   ["builder", "pushed", about(commit)],
   "ci.check " + commit,
 ];
 const isStuck = (why: string, then?: string): Beat => [["builder", "stuck", { why }], then];
-const retried = isStuck("the turn was cut off", fixes("the turn was cut off"));
+const retried = isStuck("cut", fixes("cut"));
 /** It is followed before its review, so a push during that review is told. */
 const passed = (commit: Commit): Beat => [
   ["ci", "passed", about(commit)],
@@ -121,6 +121,8 @@ interface Row {
   readonly beats: readonly Beat[];
   /** Everything the job itself said in the end. Nothing, for one that waits. */
   readonly told: readonly object[];
+  /** What is behind `build_change`. Without it, the real script is. */
+  readonly builder?: Land.Builder;
 }
 
 /** Plays beats one by one on a job. After each, the programs must have got exactly the requests of all beats so far. */
@@ -140,14 +142,16 @@ const player = (f: Desk) => {
         expect(yield* life.told(job)).toEqual([]);
       } else {
         const requests = [then ?? []].flat();
-        // A new request shows in memory. The job's journal grows with every beat and is slow to read, so only one look in ten reads it.
-        let looks = 0;
+        // A new request shows in memory. The job's journal grows with every beat and is slow to read. So where a request must come, only one look
+        // in a hundred reads it, for a job that ended in its place.
+        const often = requests.length ? 100 : 10;
+        let looks = 1;
         yield* until(
           `an answer to ${who} ${what}`,
           Effect.suspend(() => {
             if (f.calls().length >= before + Math.max(requests.length, 1))
               return Effect.succeed(true);
-            if (looks++ % 10 > 0) return Effect.succeed(undefined);
+            if (looks++ % often > 0) return Effect.succeed(undefined);
             return Effect.map(life.told(job), (all) => all.length > 0 || undefined);
           }),
         );
@@ -166,20 +170,23 @@ const player = (f: Desk) => {
 };
 /** Runs a law on a project where a person types this script. */
 const onDeskOf =
-  (script: Land.Typed) =>
+  (script: Land.Typed, builder?: Land.Builder) =>
   <A, E, R>(law: (f: Desk) => Effect.Effect<A, E, R>) =>
     Effect.gen(function* () {
       const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
-      return yield* law(yield* desk(dir + "/project.db", script));
+      return yield* law(yield* desk(dir + "/project.db", script, builder));
     });
 const onDesk = onDeskOf("land");
 /** Plays one row on a new job. With `reopens`, the project is closed and opened again after every beat. */
 const plays = (
-  { beats, told }: Row,
+  { beats, told, builder }: Row,
   { reopens, script = "land" }: { readonly reopens: boolean; readonly script?: Land.Typed },
 ) =>
   run(
-    onDeskOf(script)((f) =>
+    onDeskOf(
+      script,
+      builder,
+    )((f) =>
       Effect.gen(function* () {
         const { play, rests } = player(f);
         let job: Job | undefined;
@@ -197,7 +204,7 @@ const plays = (
   );
 
 // Each row also shows that `land` passes the check of its file and of its start under the product's own limit: the stage prepares and types it
-// as the product does, and passes no limit. Here the builder is a stand-in. Plants: a limit that the file, or only the start, is over.
+// as the product does, and passes no limit. Plants: a limit that the file, or only the start, is over.
 //
 // By hand, from the resume table of the plan. Plants, all of which the checker takes: `open` to `follow`, `check` or `done!`; `delivering` to
 // `observe`, `check` or `done!`; `pushed` to `observe`, `follow` or `done!`; the planner and the builder swapped.
@@ -252,7 +259,7 @@ it.effect(
           const life = yield* f.open;
           const job = yield* f.start(life);
           yield* player(f).play(life, job, [...written, ...checked("c1")]);
-          expect(f.reviewAges).toEqual({ build_change: 5, review: 5 });
+          expect(f.reviewAges).toEqual({ push: 5, review: 5 });
         }),
       ),
     ),
@@ -294,7 +301,7 @@ it.effect("L2b scenario: only its own builder's receipt moves a job", () =>
         const job = yield* f.start(life);
         yield* play(life, job, written);
         const other = yield* f.otherBuilder(life);
-        yield* life.send(other, "foreign", { _tag: "say_pushed", data: about("c9") });
+        yield* f.otherPushes(life, other, ["c9"]);
         yield* passes(60);
         expect(yield* life.said("/packs/fabrika/work/build_change", other)).toMatchObject([
           { _tag: "event", name: "pushed", data: about("c9") },
@@ -323,22 +330,61 @@ const waitsForAnswer: readonly Beat[] = [
   changesWait("c3"),
 ];
 
+// L4 and the long row of L3 run over a stand-in with the declaration of the real `build_change`, since the script itself is too slow for them
+// until https://github.com/kamp-us/tea-fabrika/issues/4608 is done. This row holds the two together: `land` gets the same events from both, in
+// the same order, and asks the same. Plants: a stand-in that says `stuck` once more; one whose second `pushed` has the commit of the first.
+for (const builder of ["real", "declared"] as const)
+  it.effect(
+    `L3 scenario: \`land\` hears and asks the same with ${builder === "real" ? "the real `build_change`" : "the stand-in for it"}`,
+    () =>
+      run(
+        onDeskOf(
+          "land",
+          builder,
+        )((f) =>
+          Effect.gen(function* () {
+            const { play, rests } = player(f);
+            const life = yield* f.open;
+            const job = yield* f.start(life);
+            yield* play(life, job, [
+              ...written,
+              isPushed("c1"),
+              failed,
+              retried,
+              isPushed("c2"),
+              failed,
+              isStuck("tests"),
+            ]);
+            yield* rests(life, job, stopped);
+            expect(yield* f.built(life, job)).toMatchObject([
+              { _tag: "event", name: "pushed", data: about("c1") },
+              { _tag: "event", name: "stuck", data: { why: "cut" } },
+              { _tag: "event", name: "pushed", data: about("c2") },
+              { _tag: "event", name: "stuck", data: { why: "tests" } },
+              // `land` stopped, and its steps with it.
+              { _tag: "ended", reason: { _tag: "shutdown" } },
+            ]);
+          }),
+        ),
+      ),
+  );
+
 // Plants, all of which the checker takes. Stuck: `max 2`, `-> stopped!`, `per @checks: changes`. CI: `max 2`, `max 4`, no `per`. Review:
 // `max 1`, `max 3`, `then -> stopped!`. Merge: `max 2`, `-> stopped!`, `per @checks: changes`.
 const limits: readonly Row[] = [
   {
     what: "L3a scenario: stuck twice gets one retry",
-    beats: [...written, retried, isStuck("again")],
+    beats: [...written, retried, isStuck("tests")],
     told: stopped,
   },
   {
     what: "L3a scenario: a push and a failed check between do not give the retry back",
-    beats: [...written, retried, isPushed("c1"), failed, isStuck("again")],
+    beats: [...written, retried, isPushed("c1"), failed, isStuck("tests")],
     told: stopped,
   },
   {
     what: "L3a scenario: a review round between does not give the retry back",
-    beats: [...written, retried, ...checked("c1"), changes("c1"), isStuck("again")],
+    beats: [...written, retried, ...checked("c1"), changes("c1"), isStuck("tests")],
     told: stopped,
   },
   {
@@ -347,8 +393,8 @@ const limits: readonly Row[] = [
     beats: [
       ...found("open", "ci.observe c1"),
       failed,
-      isStuck("there is no edit to fix yet", fixes("there is no edit to fix yet")),
-      isStuck("there is no edit to fix yet"),
+      isStuck("nothing", fixes("nothing")),
+      isStuck("nothing"),
     ],
     told: stopped,
   },
@@ -359,6 +405,8 @@ const limits: readonly Row[] = [
   },
   {
     what: "L3b scenario: a review round gives three more fixes, and no fourth",
+    // Eight pushes with a restart after every step: https://github.com/kamp-us/tea-fabrika/issues/4608
+    builder: "declared",
     beats: [
       ...written,
       ...failThrice("c1", "c2", "c3"),
@@ -418,19 +466,23 @@ const spent = (f: Desk) => {
   const count = (request: string) =>
     f.calls().filter((call) => call.split(" ", 1)[0] === request).length;
   return {
-    write: count("build_change.write"),
-    fix: count("build_change.fix"),
+    write: count("builder.write"),
+    fix: count("builder.fix"),
     review: count("review.check"),
     ci: count("ci.check"),
     ready: count("deliver.ready"),
   };
 };
-// Plants: leave out the question's id; `max 3` on the review; take a second answer to a question that has one.
+// Plants: leave out the question's id; `max 3` on the review; take a second answer to a question that has one. Over the real `build_change` it
+// takes more than the time of one law: https://github.com/kamp-us/tea-fabrika/issues/4608
 it.effect(
   "L4 scenario: the simulated repair sequence asks for 13 fixes by itself, and one answer adds one fix and one review",
   () =>
     run(
-      onDesk((f) =>
+      onDeskOf(
+        "land",
+        "declared",
+      )((f) =>
         Effect.gen(function* () {
           const { play, rests, expected } = player(f);
           const job = yield* Effect.scoped(
@@ -536,6 +588,44 @@ for (const row of lastChecks)
   it.effect(`L5 scenario: ${row.what}`, () =>
     plays(row, { reopens: false, script: "check_after_land" }),
   );
+
+// The project's own `try_once`, over `build` and the same `build_change`. Each row expects the whole list of requests, so no planner, reviewer or
+// delivery is ever asked. Plants, which the checker takes: `@builder: pushed` to `@ci.observe` or `checked!`; `@ci: unchecked` to `checked!`.
+const builds: readonly Beat[] = [
+  [["lookup", "found", { brief }], "reserve.take"],
+  [["slot", "held", { brief }], "check_plan.check"],
+  [["checked", "ready", { brief, plan }], "builder.write by @forge"],
+];
+const checkedOnce = [...builds, isPushed("c1")];
+const tries: readonly Row[] = [
+  {
+    what: "a build that passes gives its commit",
+    beats: [...checkedOnce, [["ci", "passed", about("c1")]]],
+    told: [{ _tag: "ending", name: "checked", data: about("c1") }],
+  },
+  {
+    what: "a build that fails stops it, and buys no fix",
+    beats: [...checkedOnce, [["ci", "failed", { why: FAILURE }]]],
+    told: stopped,
+  },
+  {
+    what: "a canceled build stops it",
+    beats: [...checkedOnce, [["ci", "canceled", { account: null }]]],
+    told: stopped,
+  },
+  {
+    what: "a build that never ran stops it",
+    beats: [...checkedOnce, [["ci", "unchecked", about("c1")]]],
+    told: stopped,
+  },
+  {
+    what: "a builder that is stuck stops it, and gets no second try",
+    beats: [...builds, isStuck("cut")],
+    told: stopped,
+  },
+];
+for (const row of tries)
+  it.effect(`L9 scenario: ${row.what}`, () => plays(row, { reopens: false, script: "try_once" }));
 
 it.effect("L6 scenario: `land` again after the merge only follows it", () =>
   run(
