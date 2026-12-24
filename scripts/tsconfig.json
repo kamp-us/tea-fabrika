@@ -8,6 +8,7 @@
     "vitest.config.ts",
     "vitest.integration.config.ts",
     "code-graph-*.ts",
+    "integration-halves.integration.test.ts",
     "integration-reuse.integration.test.ts"
   ]
 }

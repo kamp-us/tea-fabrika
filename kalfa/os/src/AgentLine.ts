@@ -215,6 +215,8 @@ export const roomAgents = ({ project, author, device, ask }: AgentLines) => {
       const { action, range } = node;
       const asked = line.question === undefined ? undefined : questions.get(line.question);
       if (asked) {
+        // The prompt remembered it by itself. Nobody was shown it at this Enter, so it stays open.
+        if (line.kind !== "job") return fault("NoProcess", words.noJob, range);
         // It ends the agent the person was asked about, and no other that has the name since.
         const reply = yield* end(
           asked.agent,

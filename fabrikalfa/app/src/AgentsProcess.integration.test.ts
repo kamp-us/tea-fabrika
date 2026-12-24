@@ -70,6 +70,7 @@ const world = Effect.gen(function* () {
   const until = Effect.fnUntraced(function* (what: string, is: () => boolean) {
     for (let left = 1200; left > 0; left--) {
       if (is()) return;
+      if (text("unfit")) return yield* Effect.die(new Error(text("unfit")));
       yield* Effect.sleep("25 millis");
     }
     return yield* Effect.die(
@@ -846,9 +847,9 @@ for (const busy of [false, true])
           yield* w.answer;
           yield* w.saves("the end", over);
         }
-        // The call that says so is always lost here.
-        yield* w.stop;
-        yield* project.kill;
+        // The agents process stands still from before the stop until the project is gone, so it cannot hear of the stop in between.
+        yield* agents.freeze;
+        yield* Effect.andThen(w.stop, project.kill).pipe(Effect.ensuring(agents.thaw));
         yield* Effect.sleep("3 seconds");
         // Nobody can say yet that the agent is gone for good.
         expect(w.agents()).toHaveLength(1);

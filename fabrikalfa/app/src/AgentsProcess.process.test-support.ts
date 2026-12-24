@@ -58,6 +58,7 @@ import { handsOn } from "./Runner.test-support.ts";
 import { sources, sourcesIn } from "./SessionFiles.test-support.ts";
 import { filling } from "./SessionFill.ts";
 import { TicketAdmission, tracker } from "./Tracker.ts";
+import { fitting, orUnfit, Unfit } from "./WorktreeGit.test-support.ts";
 
 /** Our own repository, where a law fills homes from it. */
 export const storeOf = (folder: string) => join(folder, "store.git");
@@ -190,8 +191,9 @@ const containers = (
   folder: string,
   spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
   fills: boolean,
+  fits: Effect.Success<typeof fitting>,
 ) => {
-  const run = Builds.reader(spawner);
+  const run = fits(Builds.reader(spawner));
   const at = (name: string) => join(folder, "boxes", name);
   const stop = (name: string) =>
     Effect.promise(async () => {
@@ -276,7 +278,7 @@ const agentsSide = Effect.fnUntraced(function* (
       ? { [lacks ? "another" : "first"]: [process.execPath, entry, folder] }
       : (yield* readAgents(folder)).harnesses;
   const local: AgentsLocal = {
-    containers: containers(folder, spawner, fill !== null),
+    containers: containers(folder, spawner, fill !== null, yield* fitting),
     spec: { image },
     fill: (files) => (origin, home) => {
       if (fill === null) return Effect.void;
@@ -767,6 +769,13 @@ if (import.meta.main) {
       process.stdout.write("up\n");
       return yield* Effect.never;
     }).pipe(
+      orUnfit,
+      Effect.tapCause((cause) =>
+        Effect.sync(() => {
+          const why = Cause.squash(cause);
+          if (why instanceof Unfit) put(join(folder, "unfit"), why.message);
+        }),
+      ),
       Effect.tapCause((cause) => Effect.sync(() => console.error(order.side, kinds(cause)))),
       Effect.scoped,
       Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
