@@ -628,6 +628,28 @@ it.effect("F3 what cannot be moved, and why", () =>
   ),
 );
 
+// Plant: take the refusal of a session without a commit out of `move`.
+it.effect(
+  "F3 the session of a mention is never moved to a commit: nothing is filled, asked or saved",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const w = yield* world;
+        yield* w.provide(w.at().mentioned(id(63), origin));
+        const before = yield* w.rowsOf();
+        const met: string[] = [];
+        const how = {
+          isOver: () => Effect.sync(() => (met.push("over"), true)),
+          fill: () => Effect.sync(() => void met.push("fill")),
+        };
+        const moved = w.at().move(origin, { commit: w.commits[1], turn: "one" }, how);
+        expect(yield* reason(w.provide(moved))).toBe("denied");
+        expect(met).toEqual([]);
+        expect(yield* w.rowsOf()).toEqual(before);
+      }),
+    ),
+);
+
 it.effect("F3 a moved row that is not this session's, or cannot be read, is never its answer", () =>
   Effect.scoped(
     Effect.gen(function* () {

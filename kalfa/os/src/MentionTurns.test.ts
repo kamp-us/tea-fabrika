@@ -575,6 +575,71 @@ it.effect.prop(
   slow,
 );
 
+// Plant: look at `unknown` also once the turn has its end.
+it.effect.prop(
+  "Q8 a turn that nobody knew of for a while and that then ended waits for its answer like any other, and never tells its person to ask again",
+  { ...inputs, late: Schema.Boolean },
+  ({ late, ...draw }: Draw & { readonly late: boolean }) =>
+    Effect.gen(function* () {
+      const f = yield* talk(draw);
+      const reads = lines(f, [f.host]);
+      const { mine, held } = yield* f.ask("hi" + draw.text, f.shared, [f.host]);
+      const use = (type: "Write" | "Delete") => f.grant(f.home.room, "user", f.me, type, f.guest);
+      yield* f.admit(mine);
+      // The two reports can come in either order.
+      for (const how of late ? ["ended", "unknown"] : ["unknown", "ended"]) yield* f.end(mine, how);
+      expect(yield* reads).toEqual([unnamed("@scout is working")]);
+      yield* use("Delete");
+      expect(yield* reads).toEqual([unnamed(withheldLine)]);
+      yield* use("Write");
+      yield* f.answer(held.reference, "there");
+      expect(yield* reads).toEqual([]);
+    }).pipe(Effect.scoped),
+  slow,
+);
+
+/** How the turns stand under the posts that somebody reads, whatever words that has. */
+const standing = (f: Talk, chain: Parameters<Talk["reader"]>[0]) =>
+  Effect.gen(function* () {
+    const { rows } = yield* (yield* f.reader(chain)).pull("history", f.shared.path);
+    return rows
+      .flatMap((row) => (row._tag === "posted" ? (row.mentions ?? []) : []))
+      .map(({ turn }) => turn);
+  });
+// Plant: ask for the first person alone.
+it.effect.prop(
+  "Q8 an answer is also kept back while a second person behind the post may not use the agent: the first one alone reads so, and it is shown once that right is back",
+  inputs,
+  (draw: Draw) =>
+    Effect.gen(function* () {
+      for (const from of ["the agent's own room", "the room of the post"]) {
+        const f = yield* talk(draw);
+        // Ada is first behind the post, and Noor second.
+        const [chain, first, second] = [[f.guest, f.host], [f.guest], [f.host]] as const;
+        const own = from === "the agent's own room";
+        // Noor owns the room of the post, so there Noor is the first and Ada the second.
+        const [asked, asker, other] = own
+          ? [chain, first, second]
+          : [[f.host, f.guest], second, first];
+        const use = (type: "Write" | "Delete") =>
+          own
+            ? f.grant(f.home.room, "user", f.me, type, f.guest)
+            : f.grant(f.shared.room, "user", f.them, type);
+        const { mine, held } = yield* f.ask("hi" + draw.text, f.shared, [...asked] as never);
+        yield* f.admit(mine);
+        yield* f.end(mine);
+        expect(yield* standing(f, [...asker]), from).toEqual(["working"]);
+        yield* use("Delete");
+        expect(yield* standing(f, [...asker]), from).toEqual(["withheld"]);
+        expect(yield* standing(f, [...other]), from).toEqual([]);
+        yield* use("Write");
+        yield* f.answer(held.reference, "there");
+        expect(yield* standing(f, [...asker]), from).toEqual(["answered"]);
+      }
+    }).pipe(Effect.scoped),
+  slow,
+);
+
 // Plants: leave a mention without a turn as received; say it of any process; say it when the turns cannot be read; ask by the name alone.
 it.effect.prop(
   "Q8 a mention whose agent was stopped before its step ran could not start, also once another one has its name, and one whose agent may come back still waits",
