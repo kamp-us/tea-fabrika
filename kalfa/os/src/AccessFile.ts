@@ -82,7 +82,7 @@ const Relationship = Schema.Struct({
   object: Schema.String,
 });
 const right =
-  "This row is not a program's right to push branches, to queue changes or to publish a check of the file's repository.";
+  "This row is not a right that a program can have: to push branches, queue changes or publish a check of the file's repository, or to start its own steps.";
 const Rows = Schema.Struct({
   repository: RepositoryPath.RepositoryPath,
   roles: Schema.Array(Schema.Struct({ id: Word, members: Members })),

@@ -27,6 +27,10 @@ export const model = Model.make("os")
     relations: { checker: Relation.many(["program"]) },
     permissions: { check: (r) => r.union("checker") },
   })
+  .type("steps", {
+    relations: { step_runner: Relation.many(["program"]) },
+    permissions: { run: (r) => r.union("step_runner") },
+  })
   .type("agent", {})
   .type("human", { relations: { agent: Relation.many(["agent"]) } })
   .type("role", {
@@ -155,6 +159,8 @@ export type Grants = typeof permissions.empty;
 export const Reader = Schema.TaggedUnion({
   human: { id: HumanId },
   agent: { id: AgentId, owner: HumanId },
+  /** One of the project's own programs, by its place below `/packs`, with nobody behind it. */
+  program: { id: Schema.NonEmptyString },
 });
 type Reader = typeof Reader.Type;
 
@@ -221,6 +227,8 @@ export const present = (project: Project, readers: readonly Reader[]) =>
     Reader.match(reader, {
       human: ({ id }) => Option.isSome(project.human(id)),
       agent: ({ id, owner }) => project.agentsFor(owner).some((agent) => agent.id === id),
+      // A program is no member. What it may do is in the project's reviewed rows, and `ProgramRights` alone reads those.
+      program: () => false,
     }),
   );
 
@@ -267,6 +275,7 @@ export function door(
         human: ({ id }) => allows(view, grants, `human:${id}`, room, action),
         agent: ({ id, owner }) =>
           allows(view, grants, `human:${owner}`, room, action, `agent:${encodeURIComponent(id)}`),
+        program: () => false,
       }),
     )
       ? Result.void
@@ -326,6 +335,7 @@ export function permits(
       human: ({ id }) => check(`human:${id}`),
       agent: ({ id, owner }) =>
         check(`human:${owner}`) && check(`human:${owner}`, `agent:${encodeURIComponent(id)}`),
+      program: () => false,
     }),
   );
 }
@@ -343,7 +353,9 @@ export function homeGate(owner: HumanId, readers: readonly Reader[]): RoomDoor["
         const subject = Reader.match(reader, {
           human: ({ id }) => `human:${id}` as const,
           agent: ({ id }) => `agent:${encodeURIComponent(id)}` as const,
+          program: () => undefined,
         });
+        if (subject === undefined) return false;
         return Result.isSuccess<unknown, unknown>(
           checks[action].checkIn(permissions.empty, subject, `room:${room}`, { contextual }),
         );

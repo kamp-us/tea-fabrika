@@ -5,8 +5,9 @@
 // The rules come first, as in `changerequest`: `step` does its outside work only through the ports it is given. The shell is below it.
 import { Program, State, Tool } from "@kalfa/program";
 
+import { CommitId as Commit } from "./checks.ts";
+
 const { Schema } = Program;
-const Commit = Program.CommitId;
 const CommitBody = Schema.Struct({ commit: Commit });
 const Names = Schema.Array(Schema.String);
 

@@ -21,8 +21,8 @@ import { ciHosts, ciPoll, type Place, projectHosts, reviewHosts } from "./LocalH
 import type { buildPacks, Found, Source } from "./Packs.ts";
 import { installReviews } from "./Reviews.ts";
 
-/** All that `ci` itself reads. */
-const group = SettingGroup.make("kalfa", ...Settings.all, whyBytes);
+/** All that `ci` itself reads of the project's file when the project starts. */
+export const ciSettings = SettingGroup.make("kalfa", ...Settings.all, whyBytes);
 const lookGroup = SettingGroup.make("kalfa", Builds.pollInterval);
 const queueGroup = SettingGroup.make("kalfa", Changes.pollInterval, BranchSettings.ci);
 const duration = Schema.decodeSync(Schema.DurationFromString);
@@ -41,8 +41,8 @@ const from = ({ settings }: Pick<Place, "settings">) => ({ version: "0.0.0", rep
 
 /** Reads what the project's file says of `ci`, with the one way to install it. */
 const readCI = Effect.fnUntraced(function* (place: Pick<Place, "settings" | "repository">) {
-  const { whyBytes: why, ...values } = yield* group.pipe(
-    Effect.provide(SettingGroup.layer(group, from(place))),
+  const { whyBytes: why, ...values } = yield* ciSettings.pipe(
+    Effect.provide(SettingGroup.layer(ciSettings, from(place))),
   );
   // Every repository path is such a name.
   const repository = Build.Repository.make(place.repository);

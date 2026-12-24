@@ -420,10 +420,13 @@ it.effect.prop(
   runs,
 );
 
-it("T1 a prompt says that it starts a paid turn, and no other input does", () => {
+it("T1 a prompt and a mention say that they start a paid turn, and no other input does", () => {
   const paid = Object.entries(turn).flatMap(([name, input]) => {
     const { actions, description } = { ...SchemaAST.resolve(input.ast) };
     return Array.isArray(actions) && actions.length ? [[name, actions, description]] : [];
   });
-  expect(paid).toEqual([["prompt", ["turn"], "Start a paid turn."]]);
+  expect(paid).toEqual([
+    ["mention", ["turn"], "Start a paid turn that answers a post."],
+    ["prompt", ["turn"], "Start a paid turn."],
+  ]);
 });

@@ -3,6 +3,8 @@
 import { appendFileSync, existsSync } from "node:fs";
 import { createInterface } from "node:readline";
 
+/** What it says at the end of each turn. */
+export const SAYS = "Rooms: one.";
 /** What one prompt costs. It reports this at once, or when a law that wants it quiet lets it. */
 export const DOLLARS = 0.5;
 
@@ -23,8 +25,12 @@ if (import.meta.main) {
         protocolVersion: 1,
         agentCapabilities: { sessionCapabilities: { resume: {} } },
       });
-    if (method !== "session/prompt") return answer({ sessionId: "stand-in" });
+    if (method !== "session/prompt") {
+      appendFileSync(folder + "/calls", method + "\n");
+      return answer({ sessionId: "stand-in" });
+    }
     appendFileSync(folder + "/prompts", [process.pid, ...harness].join(" ") + "\n");
+    appendFileSync(folder + "/texts", JSON.stringify(params.prompt) + "\n");
     const cost = { amount: DOLLARS * ++prompts, currency: "USD" };
     let told = false;
     const report = () => {
@@ -44,6 +50,9 @@ if (import.meta.main) {
       if (!told && (may || !quiet || existsSync(folder + "/tell"))) report();
       if (!may) return;
       clearInterval(look);
+      const content = { type: "text", text: SAYS };
+      const update = { sessionUpdate: "agent_message_chunk", content };
+      say({ method: "session/update", params: { sessionId: params.sessionId, update } });
       answer({ stopReason: "end_turn" });
     }, 20);
   });

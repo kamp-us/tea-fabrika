@@ -498,6 +498,9 @@ importers:
 
   .kalfa/packs/fabrika:
     dependencies:
+      '@kalfa/git':
+        specifier: workspace:*
+        version: link:../../../kalfa/git
       '@kalfa/program':
         specifier: workspace:*
         version: link:../../../kalfa/program

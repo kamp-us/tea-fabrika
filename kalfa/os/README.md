@@ -136,7 +136,11 @@ The project needs a kalfa that has agents, and its saved setup from [Start a pro
 summon agent --harness claude_code --model <model> --effort high as scout
 ```
 
-`--harness` takes a name from `[agents.harnesses]` in the project's file ([Run the agents](#run-the-agents)). A project without that table has no agents: a summon says so, and you can still stop one from before. `--effort` may be left out. The answer has four lines: where the agent runs, who pays, that its model and effort are not checked yet, and the command that opens its room. The same line again gives the same answer and starts nothing new. An agent takes no turns yet.
+`--harness` takes a name from `[agents.harnesses]` in the project's file ([Run the agents](#run-the-agents)). A project without that table has no agents: a summon says so, and you can still stop one from before. `--effort` may be left out. The answer has four lines: where the agent runs, who pays, that its model and effort are not checked yet, and the command that opens its room. The same line again gives the same answer and starts nothing new.
+
+To ask it something, post its name: `#@scout which rooms are there?`. It answers once, as a post in that room, and a line under your post says how its turn stands. It sees only your post and your earlier talk with it in that room, and it can change nothing. The agents process has to run ([Run the agents](#run-the-agents)).
+
+After an update of `kalfa` an agent can be down. The same `summon` line then says so. Type `stop @scout` and summon it again.
 
 | What you type                                              | What happens                                                                          |
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------------- |
@@ -241,7 +245,7 @@ This app's `kalfa` also holds the project's own config. The lines `from . use co
 3. `serve` applies the approved file before anything starts, and prints one line with state `room` for each room that it made or changed, as it was saved. Then it prints one line with state `program` for each line of the start file, then `ready`. A started program shows `started` and its process id.
 4. Kill the `kalfa` process, then run `kalfa project serve` again. Expect the same id, now `running`, and no `room` line.
 
-A prompt of the project knows these names. A typed `@ci` means the room's own step `ci`, then your own agent `ci`, then the process this file started. A script gets each role that its line's `with` leaves empty from the process of that name, while the person may use its room. A line whose process is not running, or does not serve what the script needs, is refused with the reason, and nothing starts. `kalfa project serve` loads the scripts of its packs that name no role. For each program it leaves out, it first prints one line with state `unloaded`, the reason and what would load it. The others still run. Scripts with `use @role`, and scripts with a step that a running program could serve, come with [4561](https://github.com/kamp-us/tea-fabrika/issues/4561). In the Fabrika pack, `build` and `land` are left out, since both name `@config`. A line of the start file that names a script is refused for now, and the refusal says what to type in a room instead. After [4518](https://github.com/kamp-us/tea-fabrika/pull/4518) the same line starts it.
+A prompt of the project knows these names. A typed `@ci` means the room's own step `ci`, then your own agent `ci`, then the process this file started. A script gets each role that its line's `with` leaves empty from the process of that name, while the person may use its room. A line whose process is not running, or does not serve what the script needs, is refused with the reason, and nothing starts. `kalfa project serve` loads the scripts of its packs that name no role. For each program it leaves out, it first prints one line with state `unloaded`, the reason and what would load it. The others still run. Scripts with `use @role`, and scripts with a step that a running program could serve, come with [4561](https://github.com/kamp-us/tea-fabrika/issues/4561). In the Fabrika pack, `build` and `land` are left out, since both name `@config`. A line of the start file that names a script starts it only when `kalfa.toml` has a row for it. Without the row the line is refused, and the refusal says which row to add.
 
 A job of a script keeps the versions it started with. After an update of `kalfa` that changes one of them, the job waits. It goes on by itself once a `kalfa` with those versions runs again.
 
@@ -431,7 +435,7 @@ If one of the left out programs still has a job that is not over, `serve` refuse
 
 The project's agents run in a process of their own too, the agents process. Each agent session gets an Apple container for itself. The process goes on while the project is down.
 
-**Nobody can ask an agent yet.** A project whose file names harnesses is ready to hand its agents' prompts to this process and to take the answers back. No program and no line in a room asks for a turn until a mention does ([4191](https://github.com/kamp-us/tea-fabrika/issues/4191)). Until then this process starts and waits, and no agent runs.
+A post that names an agent asks it for a turn, as in [Summon your own agent](#summon-your-own-agent). While this process is not running, the question waits and is asked once it is back.
 
 1. Build the image on the project computer and take its digest, as [the image for Claude Code](../agents/claude/README.md#build-it) says.
 2. Add these rows to `kalfa.toml`, with the name and the digest of your image. Each row of `[agents.harnesses]` is a program an agent may run as: its name, with no space, and its command inside the image. The version is in the path, so change both rows together. A process that finds no program at that path starts, and only the agent's own turn fails.
@@ -472,17 +476,18 @@ The table `[access]` names every room under `/public` and every right in it.
 | `controls`                 | Whether people who may read and use a room may `pause`, `resume`, `stop` and `kill` its jobs                                                                                                                          |
 | `[[access.rooms]]`         | One room: an `id` that never changes, a `path` whose last name may change, and either `follows = true` or the lists `read`, `write` and `use`. A list holds `human:<id>`, `agent:<id>` and `role:<id>`                |
 | A control in a room        | That room's own rule, as `kill = { everyone = "deny", allow = ["human:b"], deny = ["agent:scout"] }`. `everyone` replaces the project's rule. Then the roles count, where an allow wins, and a rule for one name wins |
-| `[[access.relationships]]` | A program's right to push branches, to queue changes or to publish a check, with `subject`, `relation` and `object`                                                                                                   |
+| `[[access.relationships]]` | A program's right, with `subject`, `relation` and `object`: to push branches (`pusher`), to queue changes (`queuer`), to publish a check (`checker`) or, for a script, to start its own steps (`step_runner`)         |
 
 - A room that follows its parent has the parent's people and controls. Under `/public` that is every member.
 - The project's own rooms, `/etc` and `/packs`, are not this file's. Every member may read them and use what the start file runs there. Nobody starts a job there from a room, or pauses, resumes, stops or kills one of those processes, whatever `controls` says.
+- Nobody stands behind a line of the start file, so a script on such a line starts its own steps only with a row for it: `subject = "program:fabrika/sync_tickets"`, `relation = "step_runner"`, `object = "steps:fabrika/sync_tickets"`. The name is the script's place under `/packs`. Each script that it calls needs a row too. A line without its rows is refused, and the report holds each missing row. When a row is taken away, a script that already runs waits at the next `serve`, and goes on when the row is back. It waits in the same way for a grant that its start needs, and for its own version when a deploy leaves that out.
 - The person whose command key runs the project owns every room, and always has read, write and use there. Only the project's own person can use a room with empty lists.
 - An agent also needs its person in the list, by name or through a role. `serve` prints a line with state `idle` for an agent whose person is not there.
 - A person or agent who has not joined may be named. The right waits for that id. `serve` prints them in a line with state `waiting`.
 - Rooms under `/users` and `/private` are not this file's. The setup leaves them alone, and when `serve` changes a room it also prints how many there are, in a line with state `untouched`.
 - A room cannot be removed, move under another room or follow its parent again. To close one, keep its row and empty its lists.
 - An unknown key inside `[access]` is refused with its line. A misspelled table at the top of the file is not, because other packages own tables there. Compare the rooms that `configure` prints with the ones you meant.
-- After an update of `kalfa`, a program's name in the project tree may still hold the older version. `serve` prints it with state `outdated`, and nobody can start it from a room by that name ([4237](https://github.com/kamp-us/tea-fabrika/issues/4237)). The start file still can, unless it is a script: until 4237 nothing starts a script that an update changed. A script with a fault gets no name until it is corrected.
+- After an update of `kalfa`, a program's name in the project tree may still hold the older version. `serve` prints it with state `outdated`, and nobody can start it from a room by that name ([4237](https://github.com/kamp-us/tea-fabrika/issues/4237)). The start file still can, also when the program is a script. A script with a fault gets no name until it is corrected.
 
 ## Remove a lost laptop
 

@@ -35,6 +35,7 @@ import {
   started,
   writerOf,
 } from "./changerequest.test-support.ts";
+import { CommitId } from "./checks.ts";
 import pack from "./package.json" with { type: "json" };
 
 const check = (fast: number, full: number) => ({
@@ -102,13 +103,13 @@ const lab = Effect.gen(function* () {
 
 const J1 = { job: "J1", turn: "t1" };
 
-// C1. Plant: import `@kalfa/codehost` in the pack file.
+// C1. Plants: import `@kalfa/codehost` in the pack file; import `@kalfa/git/CommitId` in it.
 it.effect(
-  "C1 scenario: the pack file imports only `@kalfa/program`; the declaration has the args, inputs, events, outputs and three needs the plans name, no caller may send `@published`, `@wake` holds nothing, and the pack exports it; a missing or wrong host fails `service` before any publish",
+  "C1 scenario: the pack file imports only `@kalfa/program` and the pack's own checks; the declaration has the args, inputs, events, outputs and three needs the plans name, no caller may send `@published`, `@wake` holds nothing, and the pack exports it; a missing or wrong host fails `service` before any publish",
   () =>
     Effect.gen(function* () {
       const imported = [...file.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*"([^"]+)"/gu)];
-      expect(imported.map(([, name]) => name)).toEqual(["@kalfa/program"]);
+      expect(imported.map(([, name]) => name)).toEqual(["@kalfa/program", "./checks.ts"]);
 
       const description = yield* Effect.fromResult(Program.inspect(writer.declaration));
       expect(description.name).toBe("changerequest");
@@ -342,6 +343,22 @@ it.each(Object.entries(places))(
   },
 );
 
+// R, for the saved writer. Its outputs have the very fields of what it saves. Plants: ask for uppercase ids in `checks.ts`; take any text as a commit in the saved writer.
+it("R vector: a writer saved before the checks moved to the pack reads back whole, and one bad commit in it is refused", () => {
+  const id = "0123456789abcdef0123456789abcdef01234567";
+  const saved = (commit: string) => [
+    `{"change":7,"head":"${id}","patchSets":[{"patchSet":1,"commit":"${commit}","parent":"${id}","job":"J1","turn":"t1","request":"d1"}],"unsettled":{"job":"J1","turn":"t2","request":"d2","parent":"${id}"},"moved":null}`,
+    `{"change":7,"head":"${id}","patchSets":[],"unsettled":null,"moved":{"job":"J1","turn":"t2","request":"d2","expected":"${id}","found":"${commit}"}}`,
+    `{"change":7,"head":"${commit}","patchSets":[],"unsettled":null,"moved":null}`,
+  ];
+  const row = Schema.fromJsonString(Schema.Struct(outputs));
+  for (const text of saved(id))
+    expect(Schema.encodeSync(row)(Schema.decodeUnknownSync(row)(text))).toBe(text);
+  for (const wrong of ["", id.slice(1), id + "0", id.toUpperCase()])
+    for (const text of saved(wrong))
+      expect(Schema.decodeUnknownOption(row)(text)._tag, text).toBe("None");
+});
+
 // C4. Plants: drop the `stale` check, and a push on an older head of ours reaches the host; refuse a `propose` that names no commits, which only
 // the host can judge; let a change from a branch to itself reach the host; call a branch and a target that were both left out the same one.
 it.effect.prop(
@@ -462,7 +479,7 @@ const receipts = Arbitrary.all({
   repository: words,
   change: between(1, 99),
   patchSet: between(1, 99),
-  commit: Arbitrary.schema(Program.CommitId),
+  commit: Arbitrary.schema(CommitId),
   job: words,
   request: pick(["d1", "d2"].map(id)),
   turn: words,
@@ -552,7 +569,7 @@ it.effect.prop(
 // Plant: say that it builds on an older commit of the branch, which is false while there is no branch.
 it.effect.prop(
   "C12 property: a first `propose` on a base that is not the edit's parent, there or not, and a `push` on an older head all say one line in the room, and it is true of each",
-  { base: Arbitrary.schema(Program.CommitId), count: between(1, 3), later: between(1, 3) },
+  { base: Arbitrary.schema(CommitId), count: between(1, 3), later: between(1, 3) },
   ({ base, count, later }) =>
     Effect.gen(function* () {
       const said = (played: Played) =>
@@ -834,7 +851,7 @@ const lastTold = ({ events }: Played) => {
   return Program.wordsFrom(writer.declaration, { name: _tag, data });
 };
 
-const hash = Arbitrary.schema(Program.CommitId);
+const hash = Arbitrary.schema(CommitId);
 
 // P6 and P7. https://github.com/kamp-us/tea-fabrika/issues/4307: only a branch that held a commit of this writer can lose one.
 // Plants: save each move, and the right base is refused; save none, and P7 is red; say "someone else moved the branch" of a base typed wrong.

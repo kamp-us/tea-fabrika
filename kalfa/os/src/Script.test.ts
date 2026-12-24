@@ -226,13 +226,13 @@ task --ticket $ticket as job
         cut = false;
         return Effect.asVoid(Queue.offer(dropped, action.local));
       },
-      verify: (metadata, room) =>
+      verify: (metadata, room, job) =>
         ending.trouble
           ? Effect.andThen(
               Effect.sync(() => void (ending.met += 1)),
               Effect.die(new Error("trouble")),
             )
-          : p.scripts.verify(metadata, room),
+          : p.scripts.verify(metadata, room, job),
     }),
     Effect.provideService(KnownPrograms, (name) =>
       name === "probe" ? Program.make("probe", blank) : undefined,

@@ -19,7 +19,8 @@ import { localHosts } from "./ProjectChanges.ts";
 import { ticketHosts } from "./Tickets.ts";
 import { tracker } from "./Tracker.ts";
 
-const paying = SettingGroup.make("kalfa", TurnSettings.budget);
+/** What the turns of an agent read of the project's file. */
+export const paying = SettingGroup.make("kalfa", TurnSettings.budget);
 const tickets = tracker();
 export const programs: ProjectPrograms<ProjectPlace> = {
   packs,

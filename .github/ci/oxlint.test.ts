@@ -1,9 +1,10 @@
 // L2 (ticket 3660) checks every tracked .oxlintrc.json.
 // X1 (ticket 2667), O6 (ticket 3802), I1 (ticket 4082), B1 (ticket 2168), W10 (ticket 1960), P1 (ticket 3551),
-// H9 (ticket 2211), the Program exit admission (ticket 3981) and M1 (ticket 4573) restrict imports that code-graph cannot see. Each rule
+// H9 (ticket 2211), the shared checks of the pack (ticket 4742), the Program exit admission (ticket 3981) and M1 (ticket 4573) restrict imports that code-graph cannot see. Each rule
 // lives in the package it guards (decision 2563). The root extends the shared baseline and names no package.
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
 import { describe, expect, it } from "@effect/vitest";
@@ -87,7 +88,10 @@ describe("L2: where oxlint's configs sit", () => {
         "node_modules/oxlint/configuration_schema.json",
       );
       const overrides = config.overrides ?? [];
-      const expectedOverrides = file === O6 ? 6 : file === W10 ? 2 : 1;
+      // Two of the app are for its check on two computers (ticket 4739): one keeps it from sending a signal, the other keeps the laws with real files
+      // from changing one outside of their own folder.
+      const expectedOverrides =
+        file === O6 ? 6 : file === X1 ? 3 : file === P1 ? 4 : file === W10 ? 2 : 1;
       expect(overrides).toHaveLength(expectedOverrides);
       if (file === X1) expect(overrides[0]?.files).toEqual(["src/**"]);
       for (const override of overrides) {
@@ -198,25 +202,35 @@ describe("L2: where oxlint's configs sit", () => {
     ]);
   });
 
-  it("scenario: P1 pack programs can import only the Program root", () => {
+  it("scenario: P1 pack programs import only the Program root and the pack's checks.ts, which takes one name from git", () => {
+    const only = (...more: ReadonlyArray<string>) => ({
+      group: ["**", "!@kalfa/program", "@kalfa/program/**", ...more],
+      caseSensitive: true,
+      message: expect.any(String),
+    });
+    const rules = (options: object) => ({ "no-restricted-imports": ["error", options] });
+
+    // Oxlint uses the last matching rule, so each narrow entry follows the one for the whole pack.
     expect(decode(read(P1)).overrides).toEqual([
       {
         files: ["**/*"],
         excludeFiles: ["**/*.test.ts", "**/*.test-support.ts", "vitest.config.ts"],
-        rules: {
-          "no-restricted-imports": [
-            "error",
+        rules: rules({ patterns: [only()] }),
+      },
+      { files: ["./*.fab.ts"], rules: rules({ patterns: [only("!./checks.ts")] }) },
+      { files: ["./*/*.fab.ts"], rules: rules({ patterns: [only("!../checks.ts")] }) },
+      {
+        files: ["./checks.ts"],
+        rules: rules({
+          paths: [
             {
-              patterns: [
-                {
-                  group: ["**", "!@kalfa/program", "@kalfa/program/**"],
-                  caseSensitive: true,
-                  message: expect.any(String),
-                },
-              ],
+              name: "@kalfa/git/CommitId",
+              allowImportNames: ["CommitId"],
+              message: expect.any(String),
             },
           ],
-        },
+          patterns: [only("!@kalfa/git/CommitId")],
+        }),
       },
     ]);
   });
@@ -386,4 +400,102 @@ describe("L2: where oxlint's configs sit", () => {
       },
     ]);
   });
+});
+
+const program = 'import { Program } from "@kalfa/program";';
+const beside = 'import { CommitId as beside } from "./checks.ts";';
+const above = 'import { CommitId as above } from "../checks.ts";';
+const git = 'import { CommitId as git } from "@kalfa/git/CommitId";';
+
+/** The files of a pack that oxlint tells apart, each with the lines it may hold. Every other line of the table is refused there. */
+const holds: Readonly<Record<string, ReadonlyArray<string>>> = {
+  "ci.fab.ts": [program, beside],
+  "work/push.fab.ts": [program, above],
+  "tickets/providers/local.fab.ts": [program],
+  "work/deep/push.fab.ts": [program],
+  "checks.ts": [program, git],
+  "work/checks.ts": [program],
+  "work/deep/checks.ts": [program],
+  "index.ts": [program],
+  "helper.ts": [program],
+};
+/** Each line binds a name of its own: oxlint skips a file that names one thing twice. */
+const lines = [
+  program,
+  beside,
+  above,
+  git,
+  // Another way to checks.ts, or another file with that name.
+  'import { CommitId as higher } from "../../checks.ts";',
+  'import { CommitId as short } from "./checks";',
+  'import { CommitId as lower } from "./work/checks.ts";',
+  'import { CommitId as around } from "./work/../checks.ts";',
+  'import { CommitId as named } from "@kalfa/fabrika/checks";',
+  // Any other file of the pack.
+  'import { declaration as near } from "./listener.fab.ts";',
+  'import { declaration as far } from "../listener.fab.ts";',
+  'import { help } from "./helper.ts";',
+  'export * from "./helper.ts";',
+  // More of git than the one check.
+  'import { from as reader } from "@kalfa/git/CommitId";',
+  'import { CommitId as one, from as two } from "@kalfa/git/CommitId";',
+  'import { BadCommitId } from "@kalfa/git/CommitId";',
+  'import plain from "@kalfa/git/CommitId";',
+  'import * as whole from "@kalfa/git/CommitId";',
+  'export * from "@kalfa/git/CommitId";',
+  'export * as all from "@kalfa/git/CommitId";',
+  'export { from } from "@kalfa/git/CommitId";',
+  'import * as Repository from "@kalfa/git/Repository";',
+  'import * as root from "@kalfa/git";',
+  // What no file of the pack may take.
+  'import { Schema } from "effect";',
+  'import { ledger } from "@kalfa/program/ledger";',
+];
+
+const Report = Schema.fromJsonString(
+  Schema.Struct({
+    diagnostics: Schema.Array(
+      Schema.Struct({
+        code: Schema.String,
+        severity: Schema.String,
+        filename: Schema.String,
+        labels: Schema.Array(Schema.Struct({ span: Schema.Struct({ line: Schema.Int }) })),
+      }),
+    ),
+  }),
+);
+
+// Fixed: a closed list of files and import forms, and one run of oxlint takes them all. Plants: take the `./` off a `files` entry; move git's
+// allowed name into `patterns`.
+it("B vector: in the pack only programs reach checks.ts, and only checks.ts reaches git's commit check", () => {
+  using folder = mkdtempDisposableSync(join(tmpdir(), "pack-imports-"));
+  const config = join(folder.path, ".oxlintrc.json");
+  writeFileSync(config, JSON.stringify({ extends: [join(root, P1)] }));
+  const files = Object.keys(holds).map((name) => join(folder.path, name));
+  for (const file of files) {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, lines.join("\n") + "\n");
+  }
+
+  const run = spawnSync(
+    join(root, "node_modules/.bin/oxlint"),
+    ["-c", config, "-f", "json", ...files],
+    { encoding: "utf8" },
+  );
+  expect(run.error).toBeUndefined();
+  expect(run.status, run.stderr).toBe(1);
+  const refused = Schema.decodeUnknownSync(Report)(run.stdout).diagnostics.filter(
+    ({ code, severity }) => code === "eslint(no-restricted-imports)" && severity === "error",
+  );
+  const allowed = files.map((file) => {
+    const bad = new Set(
+      refused.flatMap(({ filename, labels }) =>
+        filename === file ? labels.slice(0, 1).map(({ span }) => span.line) : [],
+      ),
+    );
+    return lines.filter((_, at) => !bad.has(at + 1));
+  });
+  expect(Object.fromEntries(Object.keys(holds).map((name, at) => [name, allowed[at]]))).toEqual(
+    holds,
+  );
 });
