@@ -1,0 +1,139 @@
+G1.1-G1.8	page
+G1.9	page
+G1.10	page		two states of one key and two types: a defect at the first touch, not a compile error
+G1.11-G1.14	page
+G1.15	changed	(d) a removed state	a state has no delete here either, but its last change stops being written
+G1.16-G1.20	page
+G1.21	owned	the kernel imports Effect	page
+G1.22-G1.24	notbuilt
+G1.25	page
+G1.26	notbuilt		no one-step test helper
+G2.1	owned	C1 says	One message, one entry
+G2.2	owned	a read inside a step sees	Run a step on a draft
+G2.3	owned	a typed error keeps nothing	Run a step on a draft
+G2.4	changed	a typed error keeps nothing	it goes to the sender with its type, not to a reporter
+G2.5	owned	a defect keeps nothing	Run a step on a draft
+G2.6	owned	a step that interrupts itself	One message, one entry
+G2.7	owned	two libraries with one state name	Read a state
+G2.8	changed	one id is one step	each message is one entry, also one that changed nothing: the cursor lives there
+G2.9	owned	(c) a list becomes a map	Read a state
+G2.10	owned	C5 a hundred	a Ledger stream for each process
+G2.11	page
+G2.12	owned	the arguments and the program	Take the process over
+G2.13	changed		no outputs: a program says events, and anyone may query states
+G2.14	changed		the same
+G2.15	page		does not compile
+G2.16-G2.17	notbuilt		the page has no init. Building the handlers may run steps of its own
+G2.18	partly	one id is one step	a step knows its message id. There is no metadata
+G2.19	notbuilt		no metadata
+G2.20	owned	one id is one step	Tell how a message ended
+G2.21	notbuilt		a process has no end of input
+G2.22	owned	a copy closed %s its writes	Run a step on a draft
+G2.23	notbuilt		a program cannot finish its process
+G2.24	owned	a typed error keeps nothing	One message, one entry
+G2.25	partly		two spans, with no test
+G3.1	owned	C2 a stop after any step	the cursor in each entry
+G3.2	owned	one id is one step	the cursor in each entry
+G3.3	owned	a copy closed %s its writes	Read the states back
+G3.4	partly	a stop before the answer is kept	the same message id and keys. No metadata
+G3.5	owned	a defect keeps nothing	Lives and restarts
+G3.6	changed	a commit that fails once	cannot happen: the answer and its confirmation are one entry
+G3.7	owned	a typed error keeps nothing	Tell how a message ended
+G3.8	notbuilt		no init
+G3.9	owned	(a) a required field	Read a state
+G3.10	engine	an entry that is no step	only the first entry, the last and those since the snapshot are checked at an open. A bad one before it is met by whoever reads events
+G3.11	owned	two senders of one program	a Ledger stream for each process
+G3.12	engine		no entry says a step began, so nobody can tell that it runs again
+G3.13	changed		other streams, other ids
+G3.14	free	two copies that open in turn	expected revision
+G3.15	free	a commit that fails once	entry ids
+G3.16	changed	two copies that open in turn	a conflict means a newer copy, so nothing is tried again but the open
+G3.17	owned	a commit that fails once	Append one step
+G3.18	owned	a step too big	better: that one step is refused, and the process goes on
+G3.19	partly	an entry that is no step	as G3.10
+G3.20	free	the same program on the memory ledger	the Ledger's own memory provider
+G3.21	owned	a step costs the store	the cursor in each entry
+G3.22	changed		there is no cached view: the states in memory are the view
+G3.23	owned	a stop between any two writes of a snapshot	Take a snapshot
+G3.24	owned	C2 a stop after any step	the cursor in each entry
+G3.25	notbuilt		needs the registry's start id in the stream's name, as today
+G3.26-G3.27	notbuilt
+G4.1	free	one id is one step	entry ids and revisions
+G4.2	free	one id with another message	entry ids
+G4.3	partly	what was said while the receiver was down	for connections. There is no send inside a step
+G4.4	notbuilt
+G4.5	owned	an input that was accepted needs no sender	the cursor in each entry
+G4.6-G4.8	notbuilt		the registry
+G4.9	owned	a defect keeps nothing	the cursor in each entry
+G4.10	changed	a message this code cannot read	better: refused on record, its sender told, no life lost
+G4.11-G4.12	notbuilt
+G4.13	owned	two live copies on one file: every save	Find the end of a stream
+G4.14	notbuilt		pages of the inbox are read ahead
+G4.15-G4.16	notbuilt
+G4.17	owned	a commit that fails once	Lives and restarts
+G4.18-G4.23	notbuilt
+G5a.1-G5a.10	notbuilt
+G5a.11	owned	C5 a hundred	a Ledger stream for each process
+G5a.12-G5a.30	notbuilt
+G5a.31	changed	a step too big	better: that one step is refused, and the process goes on
+G5a.32	partly	(a) a required field	it stays as saved. The words of the report were not checked for values
+G5a.33-G5a.36	notbuilt
+G5b.1-G5b.25	notbuilt
+G5c.1	owned	C2 a stop after any step	Lives and restarts
+G5c.2	owned	new code that dies	Lives and restarts
+G5c.3	owned	a life starts no sooner	Lives and restarts
+G5c.4	owned	a typed error keeps nothing	Lives and restarts
+G5c.5	owned	a life starts no sooner	Lives and restarts
+G5c.6	owned	the restarts are counted from	Lives and restarts
+G5c.7-G5c.8	notbuilt
+G5c.9	notbuilt		restarts are counted in memory, so each open starts at none
+G5c.10	notbuilt
+G5c.11	partly	a copy frozen in the middle	a takeover spends no restart. The wait before a restart was not tried
+G5c.12-G5c.13	notbuilt
+G6.1	owned	a timer is kept with	the Later library
+G6.2	owned	a timer is kept with	the Later library
+G6.3	owned	many timers come in the order	the Later library
+G6.4	notbuilt		Later has no cancel
+G6.5	partly	a timer is kept with	a failed step sets none. No cancel
+G6.6	notbuilt		no init
+G6.7	owned	a timer is kept with	the Later library
+G6.8	notbuilt		the registry
+G6.9	changed	a timeout's step that dies	no message is lost, but the timer comes again only at the next start
+G6.10-G6.11	notbuilt
+G6.12	owned	many timers come in the order	the Later library
+G6.13-G6.14	notbuilt
+G7.1	owned	a step cut after the answer	Keep a tool's answer
+G7.2	owned	a step cut after the answer	Keep a tool's answer
+G7.3	owned	a stop before the answer is kept	Keep a tool's answer
+G7.4	owned	a stop before the answer is kept	Keep a tool's answer
+G7.5	owned	a tool's answer that was kept while	Keep a tool's answer
+G7.6	owned	what a tool is asked must fit	Keep a tool's answer
+G7.7	owned	a stop before the answer is kept	Keep a tool's answer
+G7.8	changed	a step cut after the answer	a use is known by what it asks, so a changed step asks anew and is no defect
+G7.9	owned	a step cut after the answer	Keep a tool's answer
+G7.10	owned	what a tool is asked must fit	Keep a tool's answer
+G7.11	page
+G7.12	notbuilt
+G7.13	owned	work that does not hold	the Later library
+G7.14	partly	work that does not hold	one answer for each question. An answer from outside comes as the program's own input, with no token checked
+G7.15	owned	work that does not hold	the Later library
+G7.16	owned	work that does not hold	the Later library
+G7.17-G7.19	notbuilt
+G8.1-G8.11	notbuilt
+G9.1	free	two live copies on one file: every save	expected revision
+G9.2	free	a copy frozen in the middle	expected revision
+G9.3	owned	a copy frozen in the middle	Append one step
+G9.4	owned	two copies that open in turn	Take the process over. An entry for each open, with no count in it
+G9.5	free	two copies that open in turn	expected revision
+G9.6	owned	a copy frozen in the middle	Append one step
+G9.7	owned	a life starts no sooner	a Ledger stream for each process
+G9.8	owned	a timer moves with the process	the Later library
+G9.9-G9.13	notbuilt
+G10.1	notbuilt		no process calls to guard. A host can refuse any request of a step: G10.8
+G10.2-G10.7	notbuilt
+G10.8	owned	nothing is kept, no catch	Run a step on a draft
+G10.9-G10.11	notbuilt
+G11.1-G11.3	notbuilt
+G11.4	changed	new code that dies	any new code that dies can be taken back with no input lost
+G11.5-G11.6	notbuilt
+G12.1-G12.17	notbuilt
