@@ -23,8 +23,8 @@ export const rpcs = [
   Rpc.make("redo", { payload: { key }, success: Result, error: NothingToRedo, primaryKey: (p) => p.key }),
 ] as const;
 
-export const make = (options?: { readonly skip?: ReadonlyArray<string>; readonly limit?: number }) => {
-  const stacks = state("undo/stacks", { schema: Stacks, defaultValue: () => ({ done: [], undone: [] }) });
+export const make = (options?: { readonly name?: string; readonly skip?: ReadonlyArray<string>; readonly limit?: number }) => {
+  const stacks = state(`${options?.name ?? "undo"}/stacks`, { schema: Stacks, defaultValue: () => ({ done: [], undone: [] }) });
   const skip = new Set([stacks.name, ...(options?.skip ?? [])]);
   const limit = options?.limit ?? 50;
 

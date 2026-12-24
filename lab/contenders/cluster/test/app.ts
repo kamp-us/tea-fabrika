@@ -15,7 +15,8 @@ export const SinkLive = Sink.toLayer(
   Sink.of({ heard: ({ payload }) => Effect.asVoid(heard.update((all) => [...all, payload.text])) }),
 ).pipe(inProcess);
 
-export const wiring = connections(connect({ from: [Notes, "mine"], event: saved, to: [Sink, "sink"], input: "heard" }));
+export const savedToSink = connect({ from: [Notes, "mine"], event: saved, to: [Sink, "sink"], input: "heard" });
+export const wiring = connections(savedToSink);
 
 export const app = (filename: string, shardingConfig?: Partial<ShardingConfig.ShardingConfig["Service"]>) =>
   Layer.mergeAll(NotesLive, SinkLive).pipe(

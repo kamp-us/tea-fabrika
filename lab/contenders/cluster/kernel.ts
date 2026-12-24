@@ -22,11 +22,11 @@ const Journal = Context.Reference<Array<Write> | undefined>("kalfa/Journal", { d
 const keyOf = (name: string) =>
   Effect.map(Effect.service(Entity.CurrentAddress), (a) => `${a.entityType}/${a.entityId}/${name}`);
 
-const writeRaw = Effect.fnUntraced(function* (name: string, after: string | undefined) {
+const writeRaw = Effect.fnUntraced(function* (name: string, after: string | undefined, quiet?: boolean) {
   const store = yield* Writes;
   const key = yield* keyOf(name);
   const journal = yield* Journal;
-  if (journal !== undefined) journal.push({ name, before: yield* Effect.orDie(store.get(key)), after });
+  if (journal !== undefined && quiet !== true) journal.push({ name, before: yield* Effect.orDie(store.get(key)), after });
   yield* Effect.orDie(after === undefined ? store.remove(key) : store.set(key, after));
 });
 
@@ -77,7 +77,7 @@ export const observe = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<
 export const restore: (
   name: string,
   text: string | undefined,
-) => Effect.Effect<void, never, Writes | Entity.CurrentAddress> = writeRaw;
+) => Effect.Effect<void, never, Writes | Entity.CurrentAddress> = (name, text) => writeRaw(name, text);
 
 // ---- events and connections ----
 
@@ -86,7 +86,14 @@ const Connections = Context.Reference<ReadonlyArray<{ readonly from: string; rea
   "kalfa/Connections",
   { defaultValue: () => [] },
 );
-const said = state("kalfa/said", { schema: Schema.Int, defaultValue: () => 0 });
+// The event counter is written past the journal: an undo that took it back would reuse an event key, and the
+// receiver would drop the new event as a duplicate.
+const nextSaid = Effect.gen(function* () {
+  const store = yield* Reads;
+  const n = Number((yield* Effect.orDie(store.get(yield* keyOf("kalfa/said")))) ?? "0") + 1;
+  yield* writeRaw("kalfa/said", String(n), true);
+  return n;
+});
 
 export interface Event<Name extends string, S extends Schema.Top> {
   readonly name: Name;
@@ -103,7 +110,7 @@ export const event = <const Name extends string, S extends Schema.Top>(name: Nam
     const from = `${address.entityType}/${address.entityId}`;
     const wired = (yield* Connections).filter((c) => c.from === from && c.event === name);
     if (wired.length === 0) return;
-    const n = yield* said.update((n) => n + 1);
+    const n = yield* nextSaid;
     yield* Effect.forEach(wired, (c) => c.deliver(`${from}/${name}/${n}`, value), { discard: true });
   }),
 });
