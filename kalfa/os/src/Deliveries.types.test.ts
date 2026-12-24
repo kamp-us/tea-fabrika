@@ -5,7 +5,7 @@ import type { Repository } from "@kalfa/git/Repository";
 import type { Ledger } from "@kalfa/ledger";
 import type { Effect } from "effect";
 
-import type { Deliveries, QueueHosts } from "./index.ts";
+import type { Deliveries, Look, QueueHosts } from "./index.ts";
 import type { ProjectHost, PublishingHost, QueueingHost, RootedHost } from "./node.ts";
 
 type Values<A> = A[keyof A];
@@ -55,4 +55,19 @@ it("P3a type: only the host of an installer that queues has `queue`, and it need
   expectTypeOf<Exclude<Needs<QueueingHost["queue"]>, Recipient>>().toEqualTypeOf<QueueHosts>();
   type Look = ReturnType<ReturnType<typeof Deliveries.bind>["look"]>;
   expectTypeOf<Effect.Services<Look>>().toEqualTypeOf<Ledger | QueueHosts>();
+});
+
+// Plants: let a round fail; hand it on without the Ledger it runs on.
+it("P3a type: a round over the ended jobs needs `QueueHosts` and nothing else, and never fails", () => {
+  expectTypeOf<QueueingHost["settleEnded"]>().toEqualTypeOf<
+    Effect.Effect<void, never, QueueHosts>
+  >();
+  expectTypeOf<PublishingHost>().not.toHaveProperty("settleEnded");
+});
+
+// Plant: add `stopped` and `over` to `End`.
+it("type: a look says what became of a delivery whose job goes on, and never the two ends that only the saved rows know", () => {
+  expectTypeOf<Look["_tag"]>().toEqualTypeOf<
+    "waiting" | "queued" | "landed" | "replaced" | "own" | "withdrawn" | "failed"
+  >();
 });

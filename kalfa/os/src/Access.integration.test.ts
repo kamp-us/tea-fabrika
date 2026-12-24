@@ -1,5 +1,6 @@
 // Ticket 4190 on an opened project: real SQLite, `setUp` and then `openWith`, as `kalfa project serve` joins them. F2, F6,
 // F7 and F8, and H3 of ticket 4206. F6 and H3 open the project with the host that `serve` itself uses. The expected access comes from the model in the test support.
+import { statfs } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { NodeServices } from "@effect/platform-node";
@@ -23,6 +24,7 @@ import {
   type Array as Arrays,
   Context,
   Effect,
+  FileSystem,
   Option,
   Predicate,
   Result,
@@ -64,13 +66,28 @@ import { once } from "./Up.ts";
 const draw = { id: draws.id, word: draws.word };
 const job = Program.make("job").pipe(Program.inputs(Schema.Int, () => Effect.void));
 
+/**
+ * A new file in memory, for a law that asks nothing of the disk: it saves the disk's time. Where a machine has no such folder, may not write
+ * there or has little room there, the file goes to the usual folder. One project needs less than half a megabyte.
+ */
+const inMemory = Effect.gen(function* () {
+  const directory = "/dev/shm";
+  const { bavail, bsize } = yield* Effect.tryPromise(() => statfs(directory));
+  if (bavail * bsize < 16 * 1024 * 1024) return yield* Effect.fail("no room");
+  const fs = yield* FileSystem.FileSystem;
+  return join(yield* fs.makeTempDirectoryScoped({ directory }), "history.db");
+}).pipe(Effect.catch(() => fileOf));
+
 /** A project on disk with its members, never set up. */
-const lab = Effect.fnUntraced(function* (drawn: { id: number; word: number }) {
+const lab = Effect.fnUntraced(function* (
+  drawn: { id: number; word: number },
+  place: typeof fileOf = fileOf,
+) {
   const f = yield* fixture({ ...drawn, order: true });
   const helper = yield* f.summon;
   const people = { b: f.member, helper: helper.id };
   const computer = Computer.cases.project.make({ project: f.project, place: f.computer });
-  const file = yield* fileOf;
+  const file = yield* place;
   const book = approvals();
   const open = Effect.fnUntraced(function* (
     senders: Arrays.NonEmptyReadonlyArray<Sender>,
@@ -161,7 +178,7 @@ it.effect.prop(
   { world: worlds, ...draw },
   ({ world, ...drawn }) =>
     Effect.gen(function* () {
-      const f = yield* lab(drawn);
+      const f = yield* lab(drawn, inMemory);
       // Two rooms always show an allow and a deny that count, by name and through a role. The rest is drawn.
       const [first] = world.rooms;
       const both = ["b", "helper"] as const;

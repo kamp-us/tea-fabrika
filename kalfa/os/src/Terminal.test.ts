@@ -1865,7 +1865,8 @@ it.effect.prop(
       expect(yield* tab.see("This post has more below")).not.toContain("Unread posts above");
       yield* TestClock.adjust("100 millis");
       expect(yield* check).toMatchObject({ unread: 3 });
-      for (let i = 0; i < 10 && !(yield* tab.latest).includes("tail"); i++)
+      // One press shows one more line. The most a draw needs is 13: 38 columns and 37 or 38 repeats, of 34 to 43 and 30 to 38.
+      for (let i = 0; i < 13 && !(yield* tab.latest).includes("tail"); i++)
         yield* tab.send(type("]"));
       expect(yield* tab.latest).toContain("tail");
       yield* tab.send(key("down"));
