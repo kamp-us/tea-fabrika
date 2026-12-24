@@ -18,9 +18,11 @@ export type Any = Program<{ readonly [name: string]: Input<any, any, any> }, any
 
 export type InputName<P extends Any> = keyof P["inputs"] & string;
 export type Payload<P extends Any, K extends InputName<P>> = P["inputs"][K]["schema"]["Encoded"];
-export type Error<P extends Any> = P["inputs"][keyof P["inputs"]] extends Input<any, infer E, any> ? E : never;
+type ErrorOf<I> = I extends Input<any, infer E, any> ? E : never;
+type ServicesOf<I> = I extends Input<any, any, infer R> ? R : never;
+export type Error<P extends Any> = ErrorOf<P["inputs"][keyof P["inputs"]]>;
 export type Services<P extends Any> =
-  | Exclude<P["inputs"][keyof P["inputs"]] extends Input<any, any, infer R> ? R : never, Current>
+  | Exclude<ServicesOf<P["inputs"][keyof P["inputs"]]>, Current>
   | (P extends Program<any, infer R> ? R : never);
 
 export const input = <S extends Schema.Top, E, R>(

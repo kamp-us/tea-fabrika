@@ -1,6 +1,6 @@
 /** A disk that outlives a process, and can kill the process at any storage call. Test code, not kernel. */
 import { Effect, Layer, type Scope } from "effect";
-import { KeyValueStore, makeStringOnly } from "effect/persistence/KeyValueStore";
+import { KeyValueStore, KeyValueStoreError, makeStringOnly } from "effect/persistence/KeyValueStore";
 
 export class Killed extends Error {
   override readonly name = "Killed";
@@ -12,18 +12,32 @@ export class Disk {
   calls = 0;
   dead = false;
   killAt: { readonly call: number; readonly when: "before" | "after" } | undefined;
+  /** The storage call that answers with an error. `landed` says whether its bytes were written first. */
+  failAt: { readonly call: number; readonly landed: boolean } | undefined;
   /** Runs while a `set` is in flight, after the bytes landed. */
   duringSet: Effect.Effect<void> = Effect.void;
 
+  /** The same bytes on a second disk, to try many endings from one start. */
+  copy() {
+    const disk = new Disk();
+    for (const [key, value] of this.data) disk.data.set(key, value);
+    return disk;
+  }
+
   /** A new process life on the same bytes. */
-  revive() {
+  revive(killAt?: Disk["killAt"]) {
     this.dead = false;
-    this.killAt = undefined;
+    this.killAt = killAt;
+    this.failAt = undefined;
     this.calls = 0;
     this.trace.length = 0;
   }
 
-  private call<A>(label: string, apply: () => A, after: Effect.Effect<void> = Effect.void): Effect.Effect<A> {
+  private call<A>(
+    label: string,
+    apply: () => A,
+    after: Effect.Effect<void> = Effect.void,
+  ): Effect.Effect<A, KeyValueStoreError> {
     return Effect.suspend(() => {
       if (this.dead) return Effect.die(new Killed("the process is dead"));
       const n = ++this.calls;
@@ -32,6 +46,10 @@ export class Disk {
       if (kill === "before") {
         this.dead = true;
         return Effect.die(new Killed(`before call ${n}: ${label}`));
+      }
+      if (this.failAt?.call === n) {
+        if (this.failAt.landed) apply();
+        return Effect.fail(new KeyValueStoreError({ message: `call ${n} failed`, method: label }));
       }
       const result = apply();
       if (kill === "after") {
@@ -54,9 +72,9 @@ export class Disk {
   );
 
   /** One process life: everything in `body` is memory and is dropped at the end. Only the bytes stay. */
-  life<A, E>(body: Effect.Effect<A, E, KeyValueStore | Scope.Scope>) {
+  life<A, E>(body: Effect.Effect<A, E, KeyValueStore | Scope.Scope>, killAt?: Disk["killAt"]) {
     return Effect.suspend(() => {
-      this.revive();
+      this.revive(killAt);
       return Effect.exit(Effect.provide(Effect.scoped(body), this.layer));
     });
   }
