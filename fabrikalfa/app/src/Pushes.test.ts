@@ -575,6 +575,10 @@ it.effect(
         const { edit } = good;
         const cases: readonly (readonly [string, typeof good, (() => void)?])[] = [
           ["never checked", yield* s.verified(life, h.job, line, { checked: false })],
+          [
+            "checked, and not verified",
+            yield* s.verified(life, h.job, line, { checked: "failed" }),
+          ],
           ["no such check", { ...good, check: "check-0" }],
           ["the check of another edit", { ...good, check: second.check }],
           ["no such edit", { ...good, edit: { ...edit, request: "write-0" } }],

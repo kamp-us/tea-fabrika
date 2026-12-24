@@ -48,9 +48,10 @@ export const desk = Effect.fnUntraced(function* (file: string) {
   const pack = yield* assemble("fabrika", [
     ...steps.map((step, n) => {
       const version = ProgramVersion.make(String(n + 1).repeat(64));
-      const program = standIn(real[step], (id, input, body) =>
-        calls.set(id, `${step}.${input} ${nameOf(body)}`),
-      );
+      const program = standIn(real[step], (id, input, body) => {
+        calls.set(id, `${step}.${input} ${nameOf(body)}`);
+        return undefined;
+      });
       const load = Effect.succeed({ ...program, version });
       return { path: step + ".fab.ts", version, load };
     }),
