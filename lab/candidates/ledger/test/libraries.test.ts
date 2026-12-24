@@ -1,5 +1,5 @@
 /** The author's page: the same files as the reading study's, and libraries that know nothing of each other or of the kernel. */
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 
 import { Array, Cause, Effect, Exit, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
@@ -25,6 +25,12 @@ describe("the author's page is not mine", () => {
     const read = (from: string) => readFileSync(new URL(`${from}${file}`, import.meta.url), "utf8")
     expect(read("../")).toBe(read("../../../findings/reading/"))
   })
+})
+
+it("the kernel imports Effect and the Ledger's front door, and no engine", () => {
+  const folder = new URL("../kalfa/", import.meta.url)
+  const from = readdirSync(folder).flatMap((file) => [...readFileSync(new URL(file, folder), "utf8").matchAll(/^import .*from "([^."][^"]*)"/gm)].map((found) => found[1]!))
+  expect([...new Set(from)].toSorted()).toEqual(["@kalfa/ledger", "effect", "effect/Function"])
 })
 
 describe("a program with every library", () => {

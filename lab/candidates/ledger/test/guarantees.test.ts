@@ -187,9 +187,12 @@ describe("the newest open owns the process", () => {
       })) as any
     const old = await one(dir, P, Ticking(tick))
     const next = await one(dir, P, layer(bump))
+    const before = rows(dir, "steps/p").length
     tick.open()
     expect(await old.run(old.p.ended)).toMatchObject({ _tag: "TakenOver" })
+    expect(rows(dir, "steps/p").length).toBe(before)
     expect(await next.tell("go")).toEqual([{ _tag: "did", n: 1 }])
+    expect(await Promise.race([next.run(next.p.ended), sleep(30).then(() => "still the owner")])).toBe("still the owner")
   })
 })
 import * as Step_ from "../kalfa/Step.ts"
@@ -374,6 +377,17 @@ describe("the store", () => {
     if (at === 1) expect(failure(exit)).toMatchObject({ _tag: "Unavailable" })
     expect(await p.tell("go", {}, "m")).toEqual([{ _tag: "did", n: 2 }])
     expect(said(dir).length).toBe(2)
+  })
+
+  it("a tool's answer that was kept while its confirmation was lost: the program cannot go on past it, and the outside work is done once", async () => {
+    const dir = folder()
+    let done = 0
+    const work = Tool.make("work", { parameters: Schema.Struct({}), execute: () => Effect.sync(() => void done++) })
+    const p = await one(dir, P, layer(Effect.andThen(Effect.catchCause(work({}), () => Effect.void), bump)))
+    p.disk.failAt(2, true) // Commit 1 is the message, commit 2 the answer.
+    expect(await p.tell("go")).toEqual([{ _tag: "did", n: 1 }])
+    expect(done).toBe(1)
+    expect(await Promise.race([p.run(p.p.ended), sleep(30).then(() => "still the owner")])).toBe("still the owner")
   })
 
   const Text = Program.make("text", { inputs: { add: { size: Schema.Int } }, events: { size: { size: Schema.Int } } })

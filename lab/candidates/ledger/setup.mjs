@@ -12,7 +12,12 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const kalfa = join(here, "../../../kalfa");
-const links = { "@kalfa/ledger": join(kalfa, "ledger"), effect: join(kalfa, "ledger/node_modules/effect") };
+const links = {
+  "@kalfa/ledger": join(kalfa, "ledger"),
+  effect: join(kalfa, "ledger/node_modules/effect"),
+  // Only `bench/tea-light.ts` imports the engine. Nothing in `kalfa/` does, and a test holds it to that.
+  "@demlik/tea": join(kalfa, "program/node_modules/@demlik/tea"),
+};
 if (process.argv[2] === "published") {
   const store = join(here, "node_modules/.published");
   mkdirSync(store, { recursive: true });
