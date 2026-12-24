@@ -158,7 +158,7 @@ export const applyUpdate = (session: Session, item: Update | Ended): Session =>
 export class CannotReopen extends Schema.TaggedError<CannotReopen>()("CannotReopen", {}) {}
 export class ServersDiffer extends Schema.TaggedError<ServersDiffer>()("ServersDiffer", {}) {}
 export class SignedOut extends Schema.TaggedError<SignedOut>()("SignedOut", {
-  /** Set by the Mac's check when a session did not open or reopen, so no prompt was sent. A login can also end in a turn. */
+  /** Set for a request that ended before its prompt was sent. Without it the login may have ended in the middle of a turn. */
   beforeTurn: Schema.optionalKey(Schema.Literal(true)),
 }) {}
 export class UnknownHarness extends Schema.TaggedError<UnknownHarness>()("UnknownHarness", {}) {}

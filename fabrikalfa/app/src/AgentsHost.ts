@@ -113,6 +113,15 @@ export const noHarness = (
   return { turns: turnless };
 };
 
+/**
+ * What the project does with a no of its agents process. The line under the post says that an agent is signed out. Nobody sees
+ * another no yet: the person who asked gets it as a notice of the project.
+ */
+export const refusing =
+  (mentions: Pick<ListedHost["turns"]["own"]["mentions"], "signedOut">) =>
+  ({ reference, why }: Parameters<Mac.ProjectSide["refuse"]>[0]) =>
+    why === Mac.words.signedOut ? mentions.signedOut(reference) : Effect.void;
+
 type Side = Effect.Success<ReturnType<typeof Mac.projectSide>>;
 type MayUse = Parameters<typeof Mac.projectSide>[0]["mayUse"];
 
@@ -249,10 +258,7 @@ export const agentsHost = Effect.fnUntraced(function* (
       lookup,
       allowed: (ask) => side.allowed(ask),
       summoned: (ask) => side.summoned(ask),
-      // The line under the post says that an agent is signed out. Nobody sees another no yet: the person who asked gets it as a
-      // notice of the project.
-      refuse: ({ reference, why }) =>
-        why === Mac.words.signedOut ? mentions.signedOut(reference) : Effect.void,
+      refuse: refusing(mentions),
       files: (session) => on(files.of(session)),
       ...agentTurns(host, (cause) => cause),
       words: (ask) => Effect.andThen(host.opened, ruled(mentions.words(ask))),

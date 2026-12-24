@@ -22,8 +22,7 @@ export const lines = {
   other: `The project runs another version of kalfa, so no agent gets work. Stop both, and start them again from the same one: ${serveAgents}, and kalfa project serve.`,
   stuck:
     "The project runs, and for a minute it gave no answer that its agents can use, so some of their work waits. It is asked again by itself. If agents stay quiet, stop the project and start it again with: kalfa project serve.",
-  signedOut:
-    "An agent is not signed in to Claude, so it did not answer. This question is not tried again.",
+  signedOut: "An agent is not signed in to Claude, so it did not answer.",
   failed:
     "Something failed in the agents process. A prompt that waits is tried again by itself. If this line comes back, start the agents process again.",
 } as const;

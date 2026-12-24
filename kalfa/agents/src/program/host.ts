@@ -38,6 +38,7 @@ import {
   Permissions,
   type RequestId,
   type SessionId,
+  SignedOut,
   type StopReason,
   type Tokens,
   TurnId,
@@ -142,6 +143,9 @@ interface Host<D extends Program.Declaration, S> {
   readonly send: (receipt: Reply, message: Message) => Required<boolean>;
   /** Receives failures privately, including defects in a detached worker. */
   readonly failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>;
+  /** A mention ended since its harness was signed out. It runs once the request is saved as over, so no later life starts it, and
+   * what it says stays true. It runs once at most: one that is lost says less. */
+  readonly signedOut?: (reference: string) => Effect.Effect<void>;
 }
 /** What the turns ask about a summoned agent. `R` is what the second question needs of whoever reopens a session. */
 export interface Summons<R> {
@@ -1158,9 +1162,14 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
     yield* send(state, yield* log.finish(b, result.how, reason));
     return "done" as const;
   });
-  const refuse = Effect.fnUntraced(function* (state: Group, b: Binding) {
+  const refuse = Effect.fnUntraced(function* (
+    state: Group,
+    b: Binding,
+    saved: Effect.Effect<void> = Effect.void,
+  ) {
     // A newer life may have it already. Then only that one may answer.
     if (!(yield* own.close(b))) return "older" as const;
+    yield* saved;
     return yield* conclude(state, b, { how: "refused" });
   });
   /** Settings are not paid for. A lost change is read back from the session, never sent twice. So it is claimed right before the
@@ -1298,7 +1307,9 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
       );
       if (Result.isFailure(result)) {
         yield* lost(result.failure);
-        return yield* refuse(state, b);
+        // Only a mention has a line under a post that can say it.
+        const signedOut = result.failure._tag === "SignedOut" && mentions(b);
+        return yield* refuse(state, b, signedOut ? host.signedOut?.(b.reference) : undefined);
       }
       if (result.success === "refused") return yield* refuse(state, b);
       if (result.success !== "again") return result.success;
@@ -1332,7 +1343,9 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
     error: HarnessError | Effect.Error<ReturnType<typeof resume>>,
   ) {
     if (passing(error)) return yield* error;
-    yield* host.failure(Cause.fail(error));
+    // Only what comes before a prompt gets here. A login that ends in a turn comes by the turn's own end.
+    const said = error._tag === "SignedOut" ? new SignedOut({ beforeTurn: true }) : error;
+    yield* host.failure(Cause.fail(said));
   });
   /** Whether a request that is over used its session. A prompt refused before it had one leaves the session for the next. */
   const spentOn = Effect.fnUntraced(function* (

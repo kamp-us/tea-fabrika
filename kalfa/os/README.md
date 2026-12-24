@@ -456,7 +456,7 @@ A post that names an agent asks it for a turn, as in [Summon your own agent](#su
 3. Run `kalfa project configure` again with the new file, as above.
 4. In a terminal of its own, run `kalfa project serve agents`, and expect state `ready` with the role `agents process`. It and the project may start in either order.
 
-A line with state `waiting` says what its agents wait for, once: the project does not run, runs another version of `kalfa` or has not answered for a minute, the container service is down, or the image is not there. It goes on by itself, but for two of them. For another version, stop both and start them from the same one. For a service that stays down, the line says what to type. A line that something failed holds no more than that, since the reason could hold a prompt.
+A line with state `waiting` says what its agents wait for, once: the project does not run, runs another version of `kalfa` or has not answered for a minute, the container service is down, or the image is not there. It goes on by itself, but for two of them. For another version, stop both and start them from the same one. For a service that stays down, the line says what to type. A line that something failed holds no more than that, since the reason could hold a prompt. A line that says an agent is not signed in to Claude is one that does not go on by itself: that question is over, and nothing installed signs an agent in yet.
 
 The process starts a container service that is down, as the build host does, over the folder in `containers.data` if you set one ([the data folder](#run-the-builds)). If the image seems to be gone, look at that folder before you build it again.
 
