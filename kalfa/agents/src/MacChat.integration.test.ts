@@ -11,7 +11,7 @@ import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { make, Spec } from "@kalfa/container";
 import { able, tool } from "@kalfa/container/test/image";
-import { Duration, Effect, Exit, Schedule, Scope, Stream } from "effect";
+import { Duration, Effect, Schedule, Scope, Stream } from "effect";
 
 import { ADAPTER, ASKER, REVIEW, WORK } from "./Chat.test-support.ts";
 import {
@@ -227,25 +227,31 @@ law(
   () =>
     run(
       Effect.gen(function* () {
-        const { containers, start, refused, inspected } = yield* desk;
-        const beat = "/session/beat";
-        // A process that ends with no last word, right after a script of the project's own began to work.
-        const first = yield* Scope.make();
-        const old = yield* start(tools).pipe(Scope.provide(first));
-        const reference = yield* old.send(
-          session,
-          `run (while sleep 0.2; do echo x >> ${beat}; done) &`,
+        const { containers, start, inspected } = yield* desk;
+        const [reference, { name, digest }] = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const old = yield* start(tools);
+            const reference = yield* old.send(session, "run touch /session/ran");
+            expect(yield* old.outcome(reference)).toBe("ended");
+            return [reference, old.homeName(session)] as const;
+          }),
         );
-        expect(yield* old.outcome(reference)).toBe("ended");
-        const { name } = old;
-        expect(yield* inspected(name)).toBe("running");
-        const [found] = yield* containers.find({ "kalfa.session": old.homeName(session).digest });
+        // As a process that ended with no last word leaves it: the container runs, and a program in it.
+        const inside = (script: string) =>
+          Effect.promise(() =>
+            exec(tool, ["exec", "--user", "0", name, "/usr/bin/bash", "-c", script]),
+          );
+        yield* Effect.promise(() => exec(tool, ["start", name]));
+        yield* inside("(/usr/bin/sleep 98765 </dev/null >/dev/null 2>&1 &)");
+        const { stdout } = yield* inside("cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' ' '");
+        expect(stdout).toContain("sleep 98765");
+        const found = yield* containers.find({ "kalfa.session": digest });
         const now = yield* start(tools, "by its name");
-        yield* refused(now);
+        expect((yield* Effect.exit(now.reopen(session, reference)))._tag).toBe("Failure");
+        expect(now.refusals).toEqual([ASKER]);
         expect(yield* inspected(name)).toBe("stopped");
-        const [after] = yield* containers.find({ "kalfa.session": old.homeName(session).digest });
-        expect(after, "the same container").toEqual(found);
-        yield* Scope.close(first, Exit.void);
+        expect(yield* containers.find({ "kalfa.session": digest }), "the same one").toEqual(found);
+        expect(now.starts).toEqual([]);
       }),
     ),
   120_000,
