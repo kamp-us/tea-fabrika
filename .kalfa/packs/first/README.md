@@ -13,7 +13,6 @@ Then [set up a project](../../../kalfa/os/README.md#prepare-the-members) and ope
 `kalfa program fabsh --room /public/work`:
 
 ```text
-from /packs/first use notes
 notes as mine
 @mine save --text "Buy oat milk"
 @mine save --text "README.md needs a setup part"
@@ -25,7 +24,6 @@ notes as mine
 `find` with no text lists every active note. To move them to the changed program:
 
 ```text
-from /packs/first use notes2
 notes2 as better
 @mine: found -> @better.take { notes: notes }
 @mine find --text ""
@@ -38,7 +36,6 @@ version is missing from the build takes no messages until that version is back.
 `brief` puts a changed path beside the notes about it. It hears the notes through a connection:
 
 ```text
-from /packs/first use brief
 brief as today
 @mine: found -> @today.heard { text: text, notes: notes }
 @mine find --text ""
