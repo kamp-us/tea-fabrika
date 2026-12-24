@@ -6,9 +6,9 @@ import type { installChangeReads } from "./ChangeReads.ts";
 import type { installChanges } from "./Changes.ts";
 import type { installCI } from "./CI.ts";
 import type { installDelivery } from "./Delivery.ts";
+import type { inKalfa } from "./KalfaPack.ts";
 import type { withoutReview } from "./LocalPrograms.ts";
 import type { buildPacks, Source } from "./Packs.ts";
-import type { inKalfa } from "./Programs.ts";
 
 type Mounted = Effect.Success<ReturnType<typeof buildPacks>>;
 type Installed = ReturnType<typeof inKalfa>;

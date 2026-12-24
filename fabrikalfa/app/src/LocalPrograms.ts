@@ -17,8 +17,8 @@ import { installChanges } from "./Changes.ts";
 import { installCI, whyBytes } from "./CI.ts";
 import { installDelivery } from "./Delivery.ts";
 import { acceptedEdits } from "./Edits.ts";
-import { type Place, projectHosts, reviewHosts } from "./LocalHosts.ts";
-import type { buildPacks } from "./Packs.ts";
+import { ciHosts, type Place, projectHosts, reviewHosts } from "./LocalHosts.ts";
+import type { buildPacks, Found, Source } from "./Packs.ts";
 import { installReviews } from "./Reviews.ts";
 
 const group = SettingGroup.make(
@@ -37,32 +37,50 @@ type Reviewing = Pick<
   "tracker" | "agents" | "refill" | "budget" | "briefs"
 >;
 
-/** The four programs that work without a reviewer, and a way to install `review` beside them. */
-const installing = Effect.fnUntraced(function* (
-  pack: Effect.Success<ReturnType<typeof buildPacks>>,
-  place: Place,
-  relationships: Parameters<typeof installDelivery>[1]["relationships"],
-) {
-  const file = { version: "0.0.0", repo: place.settings };
+type Mounted = Effect.Success<ReturnType<typeof buildPacks>>;
+type Relationships = Parameters<typeof installDelivery>[1]["relationships"];
+/** A place whose changes may have no one branch to go to: a project with more than one merge rule. */
+type OpenPlace = Omit<Place, "target"> & { readonly target: Place["target"] | undefined };
+const from = ({ settings }: Pick<Place, "settings">) => ({ version: "0.0.0", repo: settings });
+
+/** Reads what the project's file says of `ci`, with the one way to install it. */
+const readCI = Effect.fnUntraced(function* (place: Pick<Place, "settings" | "repository">) {
   const {
     whyBytes: why,
     pollInterval,
     ci: paths,
     ...values
-  } = yield* group.pipe(Effect.provide(SettingGroup.layer(group, file)));
-  const look = yield* queueGroup.pipe(Effect.provide(SettingGroup.layer(queueGroup, file)));
+  } = yield* group.pipe(Effect.provide(SettingGroup.layer(group, from(place))));
+  // Every repository path is such a name.
+  const repository = Build.Repository.make(place.repository);
+  const install = <F extends Found, E, R>(pack: Source<F, E, R>) =>
+    installCI(pack, repository, values, duration(pollInterval), why);
+  return { values, paths, install };
+});
+/** Installs `ci` for a project that cannot make changes yet. It asks the same build host in the same way. */
+export const ciAlone = Effect.fn("fabrikalfa.programs.install_ci")(function* <
+  F extends Found,
+  E,
+  R,
+>(pack: Source<F, E, R>, place: Omit<Place, "target">) {
+  const { install } = yield* readCI(place);
+  const hosts = yield* Layer.build(ciHosts(place));
+  return yield* install(pack).pipe(Effect.provideContext(hosts));
+});
+
+/** The four programs that work without a reviewer, and a way to install `review` beside them. */
+const installing = Effect.fnUntraced(function* <F extends Found, E, R>(
+  pack: Source<F, E, R>,
+  place: OpenPlace,
+  relationships: Relationships,
+) {
+  const { values, paths, install } = yield* readCI(place);
+  const look = yield* queueGroup.pipe(Effect.provide(SettingGroup.layer(queueGroup, from(place))));
   const { repository, target } = place;
   const changing = { repository, relationships, poll: duration(look.pollInterval) };
   const hosts = yield* Layer.build(projectHosts(place));
   const four = yield* Effect.gen(function* () {
-    const ci = yield* installCI(
-      pack,
-      // Every repository path is such a name.
-      Build.Repository.make(repository),
-      values,
-      duration(pollInterval),
-      why,
-    );
+    const ci = yield* install(pack);
     const changes = yield* installChanges(pack, { ...changing, target }).pipe(
       Effect.provideService(AcceptedEdits, acceptedEdits),
     );
@@ -84,27 +102,32 @@ const installing = Effect.fnUntraced(function* (
       }),
     };
   }).pipe(Effect.provideContext(hosts));
-  const review = (reviewing: Reviewing) =>
+  const review = (mounted: Mounted, reviewing: Reviewing) =>
     // Its hosts live as long as the runner, like those of the others.
     Effect.flatMap(Layer.build(reviewHosts(place)), (own) =>
-      installReviews(pack, { ...changing, ...reviewing, values }).pipe(
+      installReviews(mounted, { ...changing, ...reviewing, values }).pipe(
         Effect.provideContext(own),
         Effect.provideContext(hosts),
       ),
     );
   return { four, review };
 });
-const withoutReview = Effect.fn("fabrikalfa.programs.install")(function* (
-  ...on: Parameters<typeof installing>
-) {
-  return (yield* installing(...on)).four;
+/** Installs the four programs of a project that has no reviewer. */
+export const withoutReview = Effect.fn("fabrikalfa.programs.install")(function* <
+  F extends Found,
+  E,
+  R,
+>(pack: Source<F, E, R>, place: OpenPlace, relationships: Relationships) {
+  return (yield* installing(pack, place, relationships)).four;
 });
 const withReview = Effect.fn("fabrikalfa.programs.install")(function* (
   reviewing: Reviewing,
-  ...on: Parameters<typeof installing>
+  pack: Mounted,
+  place: Place,
+  relationships: Relationships,
 ) {
-  const { four, review } = yield* installing(...on);
-  const reviews = yield* review(reviewing);
+  const { four, review } = yield* installing(pack, place, relationships);
+  const reviews = yield* review(pack, reviewing);
   return {
     programs: [...four.programs, reviews.program] as const,
     versions: new Map([...four.versions, [reviews.program, reviews.version] as const]),
@@ -113,7 +136,7 @@ const withReview = Effect.fn("fabrikalfa.programs.install")(function* (
     }),
   };
 });
-type Bare = Effect.Success<ReturnType<typeof withoutReview>>;
+type Bare = Effect.Success<ReturnType<typeof withoutReview<Found, never, never>>>;
 type Whole = Effect.Success<ReturnType<typeof withReview>>;
 
 /**
@@ -123,9 +146,9 @@ type Whole = Effect.Success<ReturnType<typeof withReview>>;
  * no reviewer yet gives `undefined`, and then it has no `review`.
  */
 export const localPrograms = <R extends Reviewing | undefined>(
-  pack: Parameters<typeof installing>[0],
+  pack: Mounted,
   place: Place,
-  relationships: Parameters<typeof installing>[2],
+  relationships: Relationships,
   reviewing: R,
 ) =>
   (reviewing

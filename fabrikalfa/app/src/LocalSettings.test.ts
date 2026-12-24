@@ -482,7 +482,10 @@ it.prop(
   ({ drawn }) => {
     const names = [...new Set(drawn)].map((name) => Ref.BranchName.make(name));
     const found = targetOf(new Map(names.map((name) => [name, rule])));
-    if (names.length === 1) return expect(found).toEqual(Result.succeed(names[0]));
+    if (names.length === 1) {
+      expect(found).toEqual(Result.succeed(names[0]));
+      return;
+    }
     expect(Result.isFailure(found)).toBe(true);
     const line = Result.getOrElse(found, (why) => why);
     const [, held] = /^This project has merge rules for (.+), and takes /u.exec(line)!;

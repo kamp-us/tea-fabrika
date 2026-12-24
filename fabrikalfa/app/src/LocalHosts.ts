@@ -230,6 +230,34 @@ export const queueProcess = Effect.fn("fabrikalfa.hosts.queue")(function* (place
   }, Effect.scoped);
 });
 
+/** The project's side of its build host: a way to ask for a build, and one to read what became of it. It cancels as `account`, if it has one. */
+const buildsHost = Effect.fnUntraced(function* (
+  place: Pick<Place, "settings">,
+  database: Effect.Success<ReturnType<typeof open>>,
+  repo: Repository["Service"],
+  account?: string,
+) {
+  const { pollInterval } = yield* buildValues(place);
+  const running = yield* Layer.build(
+    Builds.layer({
+      database,
+      poll: duration(pollInterval),
+      ...(account !== undefined && { account }),
+    }).pipe(Layer.provide(Layer.succeed(Repository, repo))),
+  );
+  return Context.make(BuildHost.BuildHost, Context.get(running, BuildHost.BuildHost)).pipe(
+    Context.add(Builds.Builds, Context.get(running, Builds.Builds)),
+  );
+});
+/** The hosts of `ci` alone, for a project that makes no changes yet. Its cancels name no account. */
+export const ciHosts = (place: Pick<Place, "settings" | "git" | "builds">) =>
+  Layer.effectContext(
+    Effect.gen(function* () {
+      const repo = yield* repositoryAt(place);
+      return yield* buildsHost(place, yield* open(place.builds), repo);
+    }),
+  );
+
 /**
  * The hosts the project's programs work through, to be given to their installers. It holds no way to write a check, set a rule, add a review
  * or merge: those stay in here.
@@ -245,20 +273,12 @@ export const projectHosts = (place: HostPlace) =>
       const { commands } = yield* Builds.history({ database: builds });
       const rules = Context.get(context, Changes.RefRules);
       yield* checkHosts(rows, { repository, commands, rules });
-      const { pollInterval } = yield* buildValues(place);
-      const running = yield* Layer.build(
-        Builds.layer({
-          database: builds,
-          poll: duration(pollInterval),
-          account: rows.accounts.project.name,
-        }).pipe(Layer.provide(Layer.succeed(Repository, repo))),
-      );
+      const running = yield* buildsHost(place, builds, repo, rows.accounts.project.name);
       const host = Context.get(context, CodeHost.CodeHost);
       const patchSets = Context.get(context, Changes.PatchSets);
       const writer = <I, S>(service: Context.Service<I, S>) =>
         Effect.succeed(Context.get(context as Context.Context<I>, service));
-      return Context.make(BuildHost.BuildHost, Context.get(running, BuildHost.BuildHost)).pipe(
-        Context.add(Builds.Builds, Context.get(running, Builds.Builds)),
+      return running.pipe(
         Context.add(
           BranchHosts,
           BranchHosts.local(repository, repo, writer(CodeHost.CommitWriter)),
