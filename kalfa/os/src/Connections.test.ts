@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { InboxLedger } from "@kalfa/program/ledger";
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
 
 import {
   type Answer,
@@ -660,6 +660,39 @@ it.effect.prop(
         expect(yield* look).toContain(answer);
         expect(yield* yield* f.listen("ada", send)).toContain(answer);
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: work out the source's output when a typed line is checked, or when the room looks for a word.
+it.effect.prop(
+  "L24 a room answers a line and passes each later word on once while what the source shows never ends, and runs none of it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const t = track(f);
+      const a = [yield* f.step("mirror", "a"), "a"] as const;
+      const b = [yield* f.step("box", "b"), "b"] as const;
+      const who = draw.order ? "ada" : "noor";
+      // The source has worked out its own output by now.
+      f.output.stuck = true;
+      const wiring = yield* Effect.forkChild(t.wire(who, a, b));
+      yield* f.until(
+        "the answer to the line",
+        Effect.sync(() => wiring.pollUnsafe()),
+      );
+      yield* Fiber.join(wiring);
+      expect(f.output.begun).toBe(0);
+      yield* t.say(who, a);
+      // The source itself works out its output once after its word.
+      yield* f.until(
+        "the source's own output",
+        Effect.sync(() => f.output.begun || undefined),
+      );
+      expect((yield* t.drain()).sent).toBe(1);
+      expect((yield* t.drain()).sent).toBe(1);
+      expect(f.output.begun).toBe(1);
     }).pipe(Effect.scoped),
   depth,
 );
