@@ -699,7 +699,7 @@ it.effect.prop(
 
 // Plants: hide only the sends that a prompt made; hide only ids that begin with `edge-`; hide only a second send with one id.
 it.effect.prop(
-  "L26 one line that went well adds no row to the room, however many sends it becomes: a script's start, two connections, the same line twice",
+  "L26 the room says of no send of a line that it went well, however many sends the line becomes: a script's start, two connections, the same line twice",
   draws,
   (draw) =>
     Effect.gen(function* () {

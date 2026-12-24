@@ -520,7 +520,7 @@ const terminal = (r: Room) =>
 
 // Plants: leave out good results in the project's own prompts only; leave them out only when a prompt opens; leave out the refusal too.
 law(
-  "J12 a laptop's prompt, open or opened again, shows a job's own rows and each refusal, and nothing of an input that went well",
+  "J12 a laptop's prompt, open or opened again, shows a job's own rows and each refusal, and says nothing of how an input went that went well",
   (r) =>
     Effect.gen(function* () {
       const seen = (log: readonly string[]) => log.filter((line) => line.includes("Your input"));
