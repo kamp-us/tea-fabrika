@@ -10,7 +10,7 @@ import { jobRows } from "./JobRows.ts";
 import { membership } from "./Membership.ts";
 import { address, scopeOf } from "./MentionAccess.ts";
 import { projectMentions } from "./Mentions.ts";
-import type { MentionStates } from "./MentionTurns.ts";
+import { type MentionStates, ReadsSignedOut } from "./MentionTurns.ts";
 import { oversize } from "./MessageSize.ts";
 import { named } from "./Names.ts";
 import type { Content } from "./PostContent.ts";
@@ -300,6 +300,7 @@ export function projectPosts(
       return { _tag: "preparedPost", request: handoff(yield* prepare(op)) };
     if (op._tag === "post" || op._tag === "settle")
       return { _tag: "postResult", decision: yield* decide(op) };
+    const readsSignedOut = yield* ReadsSignedOut;
     return yield* check<RoomOutcome>((tx, gate, prefix) =>
       Result.gen(function* () {
         if (RoomOperation.isAnyOf(["changeMembership", "membership", "page"])(op)) {
@@ -323,7 +324,7 @@ export function projectPosts(
               op.request,
               gate,
               pageRows,
-              states && (() => states(tx, prefix)),
+              states && (() => states(tx, prefix, readsSignedOut)),
             );
           const { members, lastRemoval } = current;
           if ("change" in op) {

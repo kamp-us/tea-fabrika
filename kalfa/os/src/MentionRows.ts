@@ -15,6 +15,7 @@ const turns: Record<MentionTurn, string | undefined> = {
   away: " received. The agent is away. This goes on by itself once it is back.",
   held: " is waiting. This room's budget for it is used up.",
   unstarted: " could not start. Nothing was paid.",
+  signedOut: " is not signed in, so it did not start. Nothing was paid.",
   cut: " did not finish. It may have cost money. Ask again.",
   withheld:
     " cannot show its answer, because you may no longer use this agent. It may have cost money.",

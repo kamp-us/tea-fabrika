@@ -249,8 +249,10 @@ export const agentsHost = Effect.fnUntraced(function* (
       lookup,
       allowed: (ask) => side.allowed(ask),
       summoned: (ask) => side.summoned(ask),
-      // Nobody sees it yet. The person who asked gets it as a notice of the project.
-      refuse: () => Effect.void,
+      // The line under the post says that an agent is signed out. Nobody sees another no yet: the person who asked gets it as a
+      // notice of the project.
+      refuse: ({ reference, why }) =>
+        why === Mac.words.signedOut ? mentions.signedOut(reference) : Effect.void,
       files: (session) => on(files.of(session)),
       ...agentTurns(host, (cause) => cause),
       words: (ask) => Effect.andThen(host.opened, ruled(mentions.words(ask))),

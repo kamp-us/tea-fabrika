@@ -232,7 +232,8 @@ const ownTurns = (
     admit,
     changed,
     record,
-  }: Pick<ReturnType<typeof PaidTurns.make>, "admit" | "changed" | "record">,
+    signedOut,
+  }: Pick<ReturnType<typeof PaidTurns.make>, "admit" | "changed" | "record" | "signedOut">,
   on: On,
 ) => {
   const { ask, words, answer } = mentionTurns(scope, sender, place);
@@ -245,6 +246,7 @@ const ownTurns = (
       ask: (mention: unknown) => on(ask(mention)),
       words: (ask: unknown) => on(words(ask)),
       answer: (reference: string, said: unknown) => on(answer(reference, said)),
+      signedOut,
     },
   };
 };
@@ -268,7 +270,7 @@ const payments =
     };
     const turns = PaidTurns.make(scope, hosts, home && mentionRules(home.place));
     opened(turns);
-    const { ask, raise, admit, status, record, changed, facts } = turns;
+    const { ask, raise, admit, status, record, changed, facts, signedOut } = turns;
     const on = <A, E>(run: Effect.Effect<A, E, Ledger>) =>
       Effect.provideService(run, Ledger, runner);
     const asked =
@@ -297,7 +299,7 @@ const payments =
       facts: (...args: Parameters<typeof facts>) => on(facts(...args)),
       /** The project's own computer, for the agents summoned on it. Nothing when the project was not opened with one command
        * key. The installer never says who asks. */
-      own: home && ownTurns(scope, home, { admit, changed, record }, on),
+      own: home && ownTurns(scope, home, { admit, changed, record, signedOut }, on),
     };
   };
 

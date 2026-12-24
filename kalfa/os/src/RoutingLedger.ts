@@ -89,6 +89,8 @@ export const MentionTurn = Schema.Literals([
   "held",
   /** It never started, so it cost nothing. */
   "unstarted",
+  /** As `unstarted`, since the agent is not signed in. Only a prompt that says it reads this word hears it. */
+  "signedOut",
   /** It started and has no answer. */
   "cut",
   /** It started, and somebody behind the post may not use the agent now, so its answer is kept back. */

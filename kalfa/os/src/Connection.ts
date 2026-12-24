@@ -19,6 +19,7 @@ import {
 import { Socket } from "effect/socket";
 
 import { Binding, type ProjectHost, type Submission } from "./Gateway.ts";
+import { ReadsSignedOut } from "./MentionTurns.ts";
 import type { Prepared } from "./Preparation.ts";
 import { access, ConnectionFailed, failed, strict, trust } from "./ProjectFile.ts";
 import { fingerprint, Operation, Outcome, Reply } from "./RoutingLedger.ts";
@@ -33,6 +34,8 @@ const Answer = Schema.TaggedUnion({ SignedIn: { binding: Binding }, Refused: {} 
 const versions = [1];
 /** The one frame the project sends unasked. It says a room has a new post, and nothing about the post. */
 const wakes = { feature: "wakes", method: "wake", schema: Schema.Struct({ room: RoomId }) };
+/** What a prompt says when it reads this word under a post. A project that does not know it pays it no heed. */
+const signedOut = "signedOut";
 const text = (frame: string | Uint8Array) =>
   typeof frame === "string" ? frame : new TextDecoder().decode(frame);
 const Exchange = Schema.Struct({ ref: Schema.NonEmptyString, op: Operation });
@@ -144,7 +147,9 @@ export const gateway = Effect.fnUntraced(
     const respond = Effect.gen(function* () {
       for (;;) {
         const request = yield* Queue.take(requests);
-        const outcome = yield* host.exchange(answer.binding, request.op);
+        const outcome = yield* host
+          .exchange(answer.binding, request.op)
+          .pipe(Effect.provideService(ReadsSignedOut, hello.features.includes(signedOut)));
         yield* writer.write(
           yield* encode(format, "answerCall", {
             ref: request.ref,
@@ -171,7 +176,7 @@ export const connect = Effect.fnUntraced(
     const woken = yield* Woken;
     const link = yield* Transport.connect({
       versions,
-      features: woken ? [wakes.feature] : [],
+      features: woken ? [wakes.feature, signedOut] : [signedOut],
       challenge: Challenge,
       answer: Answer,
       hello: {

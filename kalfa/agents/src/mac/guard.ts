@@ -10,7 +10,7 @@ import { type AgentsUnavailable, unavailable } from "../ledger/history.ts";
 import { Work } from "../program/agent.ts";
 import type { makeTurns } from "../program/host.ts";
 import { key, type Origin, type PreparedIssue, type Requested } from "../program/work.ts";
-import { type Harness, HarnessFailed, NoSession } from "../values.ts";
+import { type Harness, HarnessFailed, NoSession, SignedOut } from "../values.ts";
 import { bind, digestOf } from "./binding.ts";
 import { folderOf, type Homes, makeHomes, type SessionHome } from "./homes.ts";
 import {
@@ -102,9 +102,9 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
     })),
   );
 });
-/** The check, with the project in another process. It is told only why this computer started no container. It knows its own no by
- * itself. A no that is made here is not told to it: a harness that is signed out or not in the settings, the host's own
- * `authorize`, a home of someone else. Its person then hears only that the step was refused. */
+/** The check, with the project in another process. It is told why this computer started no container, and that a harness was signed
+ * out before its turn. It knows its own no by itself. Another no that is made here is not told to it: a harness that is not in the
+ * settings, the host's own `authorize`, a home of someone else. Its person then hears only that the step was refused. */
 export const guardApart = <D extends Program.Declaration, S>(
   book: Ledger["Service"],
   host: Host<D, S>,
@@ -281,21 +281,23 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
   const signedOut = (folder: string) => {
     const entry = launches.get(folder);
     return () =>
-      entry
-        ? entry
-            .refuse({ _tag: "access" })
-            .pipe(Effect.catch((error) => host.failure(Cause.fail(error))))
-        : Effect.void;
+      Effect.andThen(
+        entry
+          ? entry
+              .refuse({ _tag: "separation", why: words.signedOut })
+              .pipe(Effect.catch((error) => host.failure(Cause.fail(error))))
+          : Effect.void,
+        // An open and a reopening send no prompt, so no turn was admitted.
+        Effect.fail(new SignedOut({ beforeTurn: true })),
+      );
   };
   const protect = (agents: Agents["Service"]) =>
     Agents.of({
       ...agents,
       open: (input) =>
-        agents.open(input).pipe(Effect.tapErrorTag("SignedOut", signedOut(input.folder))),
+        agents.open(input).pipe(Effect.catchTag("SignedOut", signedOut(input.folder))),
       reopen: (session, input) =>
-        agents
-          .reopen(session, input)
-          .pipe(Effect.tapErrorTag("SignedOut", signedOut(session.folder))),
+        agents.reopen(session, input).pipe(Effect.catchTag("SignedOut", signedOut(session.folder))),
     });
   const rows: Record<string, Harness> = Object.create(null);
   for (const [name, { harness, signIn }] of harnesses) {

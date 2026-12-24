@@ -29,6 +29,9 @@ it. So the image and the code change together.
   not on this computer. It tries again by itself." Build it again, or give the digest it has now.
 - **The image has no adapter at that path**, as our own image alone. The turn is refused, and only the private log says that
   the harness failed.
+- **The harness is not signed in.** Under their post a person reads "@scout is not signed in, so it did not start. Nothing
+  was paid.", and the agents process says that the question is not tried again. Nothing installed signs it in yet. A prompt
+  of an earlier build, and every prompt once `kalfa project serve` started again, reads that the agent could not start.
 
 ## Update the adapter
 

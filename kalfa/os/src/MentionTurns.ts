@@ -4,7 +4,7 @@ import { RoomId } from "@kalfa/kernel";
 import { EntryId, type Ledger, type Prefix, type Transaction } from "@kalfa/ledger";
 import { type Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
-import { Clock, Effect, Equal, Option, Result, Schema } from "effect";
+import { Clock, Context, Effect, Equal, Option, Result, Schema } from "effect";
 
 import { readersOf } from "./Access.ts";
 import { continuity } from "./Continuity.ts";
@@ -39,7 +39,14 @@ export interface Place {
 export type MentionStates = (
   tx: Transaction,
   prefix?: Prefix,
+  /** Whoever asks reads `signedOut`. Else it is told as `unstarted`. */
+  readsSignedOut?: boolean,
 ) => (send: Send, agent?: typeof ProcessLedger.Addressed.fields.to.Type) => MentionTurn | undefined;
+
+/** Whether whoever is being answered reads `signedOut`. A prompt of an earlier build reads its replies strictly. */
+export const ReadsSignedOut = Context.Reference<boolean>("@kalfa/os/ReadsSignedOut", {
+  defaultValue: () => false,
+});
 
 /** What an agent's step holds of one mention: its own id, the mail's place in its inbox, the mention's id and what the mail says. */
 const Mentioned = Schema.Struct({

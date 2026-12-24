@@ -1,4 +1,4 @@
-/** What a person reads when a container is refused, or a home stays. A refusal's own detail goes to the private log alone. */
+/** What a person reads when a container is refused, the harness is signed out, or a home stays. A refusal's own detail goes to the private log alone. */
 import type { Refused } from "@kalfa/container";
 import { Schema } from "effect";
 
@@ -24,7 +24,9 @@ export const words = {
   reachable: untested,
   failed:
     "The agent did not start: the container tool gave no usable answer. It tries again by itself.",
-} as const satisfies Readonly<Record<Refused["reason"], string>>;
+  /** No container's no: the harness said it of itself before any prompt. That question is over. */
+  signedOut: "The agent did not start: it is not signed in to Claude.",
+} as const satisfies Readonly<Record<Refused["reason"] | "signedOut", string>>;
 /** One of the sentences above, so nothing else can reach a person through it. */
 export const Sentence = Schema.Literals([...new Set(Object.values(words))]);
 export type Sentence = typeof Sentence.Type;

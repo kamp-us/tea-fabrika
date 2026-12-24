@@ -561,9 +561,11 @@ function make(scope: Scope, hosts: TurnHosts, rules?: MentionRules) {
         Effect.timeoutOption(recheck),
       );
     });
+  /** The turns that did not start since their agent is not signed in. Kept in memory alone: a later open says less of them. */
+  const signedOut = new Set<string>();
   /** How the turns of mentions stand, for the lines under their posts. The rows are read once for one use of it, and only when a mention
    * is asked about. What nobody can tell now is nothing, since a line never keeps a person from their room. */
-  const states: MentionStates = (tx, prefix) => {
+  const states: MentionStates = (tx, prefix, readsSignedOut) => {
     let read: Result.Result<Book, unknown> | undefined;
     const stateOf = (
       turn: Turn,
@@ -575,7 +577,11 @@ function make(scope: Scope, hosts: TurnHosts, rules?: MentionRules) {
         const taken = Result.isFailure(answer);
         if (!taken && answer.success) return answer.success._tag === "posted" ? "answered" : "cut";
         if (turn.no) return turn.no === "removed" ? "removed" : "unstarted";
-        if (turn.end === "refused") return "unstarted";
+        if (turn.end === "refused") {
+          // A turn that had its yes may have reached its harness, so it was not stopped by this.
+          const said = turn.computer === undefined && signedOut.has(asked.reference);
+          return said && readsSignedOut ? "signedOut" : "unstarted";
+        }
         // Only the agent's own step posts the answer, so one that was stopped before that never will. Nor will one whose id is taken.
         if (turn.end === "ended" && (taken || (yield* lifeOf(tx, asked)) === "gone")) return "cut";
         // An end says more than `unknown`: the answer of one that ended is still to come.
@@ -624,6 +630,8 @@ function make(scope: Scope, hosts: TurnHosts, rules?: MentionRules) {
   return {
     ask,
     states,
+    /** A computer says of one turn that it did not start since the agent is not signed in. */
+    signedOut: (reference: string) => Effect.sync(() => void signedOut.add(reference)),
     admit,
     status,
     record,

@@ -284,7 +284,8 @@ export function projectMentions(
     else {
       const now = result._tag === "received" ? turnOf?.(m.send, agent) : undefined;
       // The computer that got no words for a removed post only says that nothing ran.
-      const turn = now === "unstarted" && row.removed !== undefined ? "removed" : now;
+      const nothingRan = now === "unstarted" || now === "signedOut";
+      const turn = nothingRan && row.removed !== undefined ? "removed" : now;
       const said = hidden ? { send: m.send, state: result._tag } : { ...m, result };
       mentions.push({ ...said, ...(turn ? { turn } : {}) });
     }
