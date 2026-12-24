@@ -80,8 +80,10 @@ Keep what you showed apart from what you believe, say how you know each thing (a
 with what your work cannot tell us. Write in plain everyday words and short sentences, in American English, with
 commas or colons where you would reach for a dash.
 
-When you have something that changes the picture, tell Chief 2 at once, in a few lines, with the `send_message` tool of
-the `claude-code-remote` server, to session `session_015QKFcvVvYYfRSMPaXTTtkD`. When you are done, push, then send one
-last message: your branch and commit, your verdict, the findings that matter most with their file paths, what
-surprised you, and what you could not do.
+Chief 2 reads your branch while you work, so a push is how you report. When you have something that changes the
+picture, put it at the top of your report under "Latest" in a few lines and push at once. If your session has a
+`send_message` tool from the `claude-code-remote` server, also send those lines to session
+`session_015QKFcvVvYYfRSMPaXTTtkD`. Most worker sessions do not have it, and that is fine. When you are done, the top
+of your report says so: your verdict, the findings that matter most with their file paths, what surprised you, and
+what you could not do.
 </what_you_hand_in>
