@@ -324,7 +324,7 @@ it.effect.prop(
     changes: Arbitrary.array(change, { maxLength: 2 }),
     stranger: flag,
     /** A branch that an earlier job left, proven to be ours or not. */
-    left: oneOf("nothing", "leftover", "leftover", "branch"),
+    left: oneOf("nothing", "nothing", "nothing", "leftover", "leftover", "branch"),
     /** The newest change beside it, or whatever `changes` gives. */
     beside: oneOf("as drawn", ...besides),
     /** No other reason to wait. Only where a branch was left. */
@@ -388,7 +388,7 @@ it.effect.prop(
       expect(yield* w.looks(at.ticket, asker, meet)).toEqual({ _tag: "refused", reason: "denied" });
       expect(reads).toEqual(["records"]);
     }).pipe(local),
-  depth(240, 500),
+  depth(360, 640),
 );
 
 it("R2 the law above met every class of branch, change and reason", () => {
@@ -875,9 +875,13 @@ const did = ["nothing", "refused first", "asked", "opened", "pushed", "under way
 type Did = (typeof did)[number];
 /** Whether a request that got this far may have written to the branch. */
 const wrote = (what: Did) => what !== "nothing" && what !== "refused first";
+/** Whose change stood beside a branch that an earlier job of ours left, by what the rows say. */
+const whose = ["ours", "another ticket's", "both", "opened by hand", "none"] as const;
+const stood = new Set<string>();
 
 // Plants: take every change on the branch for ours; leave a foreign change out also when we wrote there; trust the job in the text; answer
-// while another ticket's request on our branch is under way.
+// while another ticket's request on our branch is under way. Of S3 in https://github.com/kamp-us/tea-fabrika/issues/4595: pass over the left branch
+// beside another ticket's change; wait for it beside one that a person opened by hand.
 it.effect.prop(
   "R5 property: a change is told only when no other ticket wrote it, and one that two tickets wrote ends the step",
   {
@@ -888,8 +892,10 @@ it.effect.prop(
     exists: flag,
     waits: flag,
     oursFirst: flag,
+    /** An earlier job of ours also left a branch with only our own commits. */
+    left: oneOf("no", "no", "yes"),
   },
-  ({ ours, theirs, proven, exists, waits, oursFirst }) =>
+  ({ ours, theirs, proven, exists, waits, oursFirst, left }) =>
     Effect.gen(function* () {
       const w = yield* world;
       const at = yield* held(w);
@@ -924,6 +930,13 @@ it.effect.prop(
       if (theirs === "under way" && (wrote(ours) || open))
         expected.push({ _tag: "publishing", writer: writers.theirs.name });
       if (!exists && !(proven && wrote(theirs))) expected.push({ _tag: "branch", branch });
+      if (left === "yes") {
+        const why = yield* leaves(w, at, "leftover");
+        // It is passed over beside a change that would answer, so not beside one that another ticket wrote, alone or with us.
+        if (!exists || foreign) expected.push(why);
+        const by = foreign ? (made(ours) ? "both" : "another ticket's") : undefined;
+        stood.add(!exists ? "none" : (by ?? (made(ours) ? "ours" : "opened by hand")));
+      }
       const found = yield* w.looks(at.ticket, at.asker);
       if (expected.length) return expect(whyOf(found)).toEqual(inOrder(expected));
       const shared = foreign || !exists;
@@ -935,8 +948,11 @@ it.effect.prop(
             : { _tag: "absent" },
       );
     }).pipe(local),
-  depth(60, 400),
+  depth(120, 600),
 );
+it("R5 the law above met every kind of change beside a branch that was left", () => {
+  expect(whose.filter((each) => !stood.has(each))).toEqual([]);
+});
 
 /** How far a request got under the repository's former name, and what that leaves for the ticket. */
 const elsewhere = {

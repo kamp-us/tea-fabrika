@@ -59,6 +59,7 @@ const people = [
   "a commit below",
   "rebased",
   "other words",
+  "more words after ours",
   "other files",
   "squashed",
   "squashed with our last words",
@@ -85,12 +86,13 @@ const classes = [
   "no answer",
   "no text",
   "host down",
+  "pushed to another branch",
   "loose host, all ours",
   "loose host, a person's commit too",
 ];
 
 // Plants: trust the last settled commit alone; pass over the parent, the tree or the words of a commit; take a commit with two parents; take a branch
-// that was taken over; take one with no commit of ours; take our commits in any order, or with one left out; take a push that does not stand on its own
+// that was taken over; compare only how a message begins; take the pushes of the ticket's other branches for this one; take one with no commit of ours; take our commits in any order, or with one left out; take a push that does not stand on its own
 // parent; stop at
 // the first of two commits that hold the same; go by the commits also on a host that cannot promise where a branch moves from.
 it.effect.prop(
@@ -105,10 +107,17 @@ it.effect.prop(
     twins: flag,
     /** Whether a person made the branch and a push of ours took it over. */
     taken: oneOf("no", "no", "no", "yes"),
+    /** The project saved our push to another branch of the ticket, and only a push of nothing to this one. */
+    elsewhere: oneOf("no", "no", "no", "no", "yes"),
     // Those that few draws of commits fit come more than once.
     person: oneOf(
       ...(["nothing", "nothing", "nothing", "nothing"] as const),
-      ...(["one left out", "one left out", "our first push left out"] as const),
+      ...([
+        "one left out",
+        "one left out",
+        "our first push left out",
+        "two in another order",
+      ] as const),
       ...people,
     ),
     answered: oneOf("yes", "yes", "no"),
@@ -117,12 +126,26 @@ it.effect.prop(
     at: from(0, 3),
     lease: oneOf("exact", "exact", "exact", "loose"),
   },
-  ({ commits, missing, settled, two, twins, taken, person, answered, fault, at, lease }) =>
+  ({
+    commits,
+    missing,
+    settled,
+    two,
+    twins,
+    taken,
+    elsewhere,
+    person,
+    answered,
+    fault,
+    at,
+    lease,
+  }) =>
     Effect.gen(function* () {
       const w = yield* world;
       const { ticket, before, now } = yield* stopped(w);
       const branch = "work/left";
       const isTaken = taken === "yes";
+      const isElsewhere = elsewhere === "yes";
       const theirs = yield* w.write({ parents: [w.root], message: "theirs" });
       const base = isTaken ? theirs.id : w.root;
       if (isTaken) yield* w.point(branch, base);
@@ -136,7 +159,13 @@ it.effect.prop(
       }
       const landed = Math.max(0, commits - { none: 0, one: 1, two: 2, all: commits }[missing]);
       const known = { none: 0, some: Math.floor(landed / 2), all: landed }[settled];
-      const writer = yield* w.writer(branch);
+      if (isElsewhere) {
+        const nothing = w.ask(yield* w.writer(branch), before.deep.id, before.owner.id);
+        yield* nothing.accepted;
+        yield* nothing.askedOn("new", base);
+        yield* nothing.refused;
+      }
+      const writer = yield* w.writer(isElsewhere ? "work/other" : branch);
       const ask = (some: typeof made) =>
         w.ask(
           writer,
@@ -198,6 +227,11 @@ it.effect.prop(
           "a commit below": again(mine.id),
           rebased: again(mine.id, false),
           "other words": w.write({ parents: [parent], tree, message: "mine" }),
+          "more words after ours": w.write({
+            parents: [parent],
+            tree,
+            message: message + ", and mine",
+          }),
           "other files": w.write({ parents: [parent], message }),
           squashed: w.write({ parents: [base], tree, message: "all of it" }),
           "squashed with our last words": w.write({ parents: [base], tree, message }),
@@ -221,7 +255,8 @@ it.effect.prop(
 
       // ---- the look, with one bad read
       const left = did === "moved it back" ? landed - 1 : landed;
-      const isWhole = !isTaken && (did === "nothing" || did === "moved it back") && left > 0;
+      const fitsOurs = !isTaken && (did === "nothing" || did === "moved it back") && left > 0;
+      const isWhole = fitsOurs && !isElsewhere;
       const isOurs = isWhole && lease === "exact";
       let reads = 0;
       let asked = 0;
@@ -248,7 +283,9 @@ it.effect.prop(
 
       if (lease === "loose") {
         if (isWhole) met.add("loose host, all ours");
-        else if (landed && !isTaken) met.add("loose host, a person's commit too");
+        else if (landed && !isTaken && !isElsewhere) met.add("loose host, a person's commit too");
+      } else if (isElsewhere) {
+        if (fitsOurs) met.add("pushed to another branch");
       } else if (isHit) met.add(fault);
       else {
         met.add("person: " + did).add("commits: " + commits);
@@ -259,7 +296,7 @@ it.effect.prop(
         met.add(!isTaken ? "made by us" : landed ? "taken over" : "taken over with no commit");
       }
     }).pipe(local),
-  depth(300, 800),
+  depth(360, 1000),
 );
 it("S2 the law above met every class of branch", () => {
   expect(classes.filter((each) => !met.has(each))).toEqual([]);
@@ -311,7 +348,8 @@ const installed = Effect.fnUntraced(function* (w: World, version: string) {
   );
 });
 
-// Plants: put the names back inside `look`; name the branches of one tag alone; log nothing when a change answers; log before the answer is through.
+// Plants: put the names back inside `look`; name the branches of one tag alone; log nothing when a change answers; log before the answer is through; log
+// also when the answer was not taken.
 it.effect.prop(
   "S4 property: the host's own log line prints the name of every branch without a change, once for each answer, also when a change answers",
   {
@@ -321,8 +359,10 @@ it.effect.prop(
     pending: flag,
     /** How often the answer does not reach the reader. */
     lost: from(0, 2),
+    /** Whether the try fails, or the project does not take the answer. */
+    how: oneOf("fails", "not taken"),
   },
-  ({ branches, state, pending, lost }) =>
+  ({ branches, state, pending, lost, how }) =>
     Effect.gen(function* () {
       const w = yield* world;
       const { about, before, now } = yield* stopped(w);
@@ -377,7 +417,10 @@ it.effect.prop(
           Effect.succeed({
             answer: (_key: string, reply: { readonly data: ReturnType<typeof Tool.succeed> }) =>
               Effect.suspend(() => {
-                if (tries++ < lost) return Effect.fail(new SendFailed({ reason: "unavailable" }));
+                if (tries++ < lost)
+                  return how === "fails"
+                    ? Effect.fail(new SendFailed({ reason: "unavailable" }))
+                    : Effect.succeed(false);
                 answers.push(
                   (reply.data as never as { result: { value: { look: reader.Look } } }).result.value
                     .look,
@@ -415,14 +458,19 @@ it.effect.prop(
           lines.join("\n"),
         ).toHaveLength(1);
 
-      told.add(`${names.length} branches`).add(`lost ${lost}`);
+      told.add(`${names.length} branches`).add(`lost ${lost}, ${how}`);
       for (const tag of new Set(branches))
         told.add(`${tag}, ${state}, ${waits ? "waits" : "answers"}`);
     }).pipe(local),
-  depth(120, 300),
+  depth(180, 360),
 );
 it("S4 the law above met every class of branch", () => {
-  const all = [0, 1, 2, 3].map((n) => n + " branches").concat([0, 1, 2].map((n) => "lost " + n));
+  const all = [0, 1, 2, 3]
+    .map((n) => n + " branches")
+    .concat(
+      [1, 2].flatMap((n) => [`lost ${n}, fails`, `lost ${n}, not taken`]),
+      "lost 0, fails",
+    );
   for (const state of states) all.push(`leftover, ${state}, waits`, `branch, ${state}, waits`);
   for (const state of ["open", "queued", "merged"]) all.push(`leftover, ${state}, answers`);
   expect(all.filter((each) => !told.has(each))).toEqual([]);
