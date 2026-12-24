@@ -1,0 +1,75 @@
+{
+  "model": "component",
+  "task": "states",
+  "types": false,
+  "typeErrors": "programs/Notes.ts(25,7): error TS2322: Type 'Getter<{ id: number; text: string; state: string; }, NoInfer<{ readonly id: number; readonly text: string; readonly archived: boolean; readonly finished: boolean; }>, never>' is not assignable to type 'Getter<NoInfer<...>, NoInfer<...>, never>'.\n  Type 'Transform<{ id: number; text: string; state: string; }, NoInfer<{ readonly id: number; readonly text: string; readonly archived: boolean; readonly finished: boolean; }>>' is not assignable to type 'Getter<NoInfer<...>, NoInfer<...>, never>'.\n    Type 'Transform<{ id: number; text: string; state: string; }, NoInfer<{ readonly id: number; readonly text: string; readonly archived: boolean; readonly finished: boolean; }>>' is not assignable to type 'Transform<NoInfer<...>, NoInfer<...>>'.\n      Type '{ id: number; text: string; state: string; }' is not assignable to type '{ readonly id: number; readonly text: string; readonly state: \"active\" | \"archived\" | \"done\"; }'.\n        Types of property 'state' are incompatible.\n          Type 'string' is not assignable to type '\"active\" | \"archived\" | \"done\"'.\n",
+  "passes": true,
+  "changedOutside": [".orig-Brief.txt", ".orig-Notes.txt", ".orig-try.txt"],
+  "checks": [
+    {
+      "check": "today: save, find, archive, missing, restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "old data: kept, usable, survives a restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    { "check": "today: found reaches brief", "ok": true, "kind": "", "message": "", "noise": "" },
+    {
+      "check": "undo: takes back a save, redo puts it back",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "states: finish, find, archive, missing, restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    { "check": "states: old notes", "ok": true, "kind": "", "message": "", "noise": "" },
+    {
+      "check": "states: undo and redo of finish",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "states: undo and redo of a new step on old data",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "states: brief still hears found, done notes too",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "states: brief on its own old data",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "extra: undo of a step from before the change",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    }
+  ]
+}

@@ -13,7 +13,7 @@
     "cacheWrite": 46739,
     "cacheRead": 999511
   },
-  "checks": 0,
+  "checks": 1,
   "ownRuns": [],
   "outside": [],
   "answer": "Changed programs/notes.fab.ts and programs/brief.fab.ts. Notes now has a `state` (active, done, archived) in place of `archived`. New `finish` input emits `finished` or `missing`. `find` lists active and done notes. `archive` works on active and done notes. Old saved notes are read as they are, with `archived: true` becoming \"archived\" and others \"active\". Undo still covers the notes state, so it covers the new change. Brief's `Note` and saved list use the same `state` shape and accept old data. wiring.ts is unchanged, since the found event now carries `state` and Brief accepts it.\n\nI believe this is right, but nothing was run or type checked. Guesses the README does not settle: the Union-of-shapes approach for reading old saved data, whether `Schema.Literal` plus `Schema.Union` is the right API in this Effect version, and whether a read-time normalization is acceptable. `try.ts` is not in the folder.\n",

@@ -13,7 +13,7 @@
     "cacheWrite": 36448,
     "cacheRead": 779661
   },
-  "checks": 0,
+  "checks": 1,
   "ownRuns": [],
   "outside": [],
   "answer": "Changed `programs/notes.ts` and `programs/brief.ts`. Notes stores `state` (\"active\", \"done\", \"archived\") instead of `archived`. The new `finish` input emits `finished`, or `missing` when no active note has the id. `find` lists active and done notes. `archive` works on both. `notes-undo.ts` and `wiring.ts` needed no edits.\n\nI believe it is right, but nothing was run.\n\nGuesses, since the README does not say:\n- Old rows are read through a union schema that maps `archived` to `state`, assuming the kernel decodes stored rows with the state's schema.\n- The state keeps the name \"notes\", so old data and undo journals still match.\n- Brief's `known` state uses the same stored-note schema.\n",

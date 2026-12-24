@@ -13,7 +13,7 @@
     "cacheWrite": 38307,
     "cacheRead": 475253
   },
-  "checks": 0,
+  "checks": 1,
   "ownRuns": [],
   "outside": [],
   "answer": "Changed: programs/notes.ts (state active/done/archived, new finish input and finished event, find and archive by state, legacy archived boolean read as state) and programs/brief.ts (its stored notes use the same legacy-tolerant schema). wiring.ts is unchanged.\n\nBelief: the design is right on paper. Legacy rows decode through a union transform, and the state name stays \"notes\" so undo history still applies. Nothing was run.\n\nGuesses: the README does not say how state() decodes and encodes, or whether Schema.decodeTo and SchemaTransformation.transform have these exact names in this effect version. It also does not say whether Brief should hear finished or archived. I left Brief unconnected to them, as it is for archived today.\n",

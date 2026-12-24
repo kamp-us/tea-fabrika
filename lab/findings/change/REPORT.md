@@ -2,11 +2,13 @@
 
 ## The answer
 
-**Usually, in every model. This experiment cannot rank the nine models, and it does show where all of them are weak.**
+**Usually, in every model. This experiment cannot rank the models, and it does show where they are weak: changing
+something that is already saved.**
 
-117 trials. 9 are not counted, because my own task text misled the subjects. Of the 81 counted trials with a normal
-folder, 67 were right first time, 6 were right after the subject read its own errors, none ended wrong with an error,
-and **8 ended wrong in silence**.
+168 trials over 13 models, in four rounds. 9 are not counted, because my own task text misled the subjects. Of the 129
+counted trials with a normal folder, 107 were right first time, 10 were right after the subject read its own errors, 4
+ended wrong with an error, and **8 ended wrong in silence**. Points 1 to 6 are about the first nine models (rounds 1 to
+3, 117 trials). Points 7 to 9 are about round 4, which added `reading`, `atlas`, `record` and `component`.
 
 1. **One task did the damage: giving a saved state a new name.** It was right first time in 16 of 27 trials. All other
    tasks together: 51 of 54. Seven of the eight silent failures are on this task.
@@ -21,13 +23,19 @@ and **8 ended wrong in silence**.
 5. **Today's product did as well as the prototypes:** 9 of 12 right first time, 12 of 12 right in the end, no silent
    end. Twice its first attempt lost the old notes in silence, and the subject found that only by testing old data.
 6. **The design choices the builders split on: the numbers settle none of them.** See below.
+7. **Keeping a new count out of undo: 24 of 24, in all 12 models with undo.** The task did not mention undo. A mark on
+   the state and a list in the program did equally well, so this is no reason to pick one.
+8. **A rename word can work.** `reading`, `atlas` and `record` have one, and were right first time in 9 of 9. So the
+   trap in point 2 is a rename that undo does not know about, not the word.
+9. **`reading` cannot open its old data once an event gains a needed field.** All 4 of its failures are this one
+   thing. It says so with an error, and only when it meets old data. All 4 subjects believed they were right.
 
 What I would do with this: make a rename one operation of the kernel that also covers what libraries stored under the
-old name, make it an error to open saved data that holds a name nobody declares, and put "to rename a saved state, do
-this" in the README. I am fairly sure of the first two for silent loss, and less sure that they are the largest risk in
-real work, since rename was one of only seven tasks.
+old name, never let an old event stop a program from opening, make it an error to open saved data that holds a name nobody declares, and put "to rename a saved state, do
+this" in the README. I am fairly sure of the rename and the refusal for silent loss, and less sure that they are the largest risk in
+real work, since rename was one of only eight counted tasks.
 
-## The counts
+## The counts of rounds 1 to 3
 
 Each cell is right first time / right after feedback / wrong and told / **wrong in silence**. The columns are defined
 in [`DESIGN.md`](./DESIGN.md). Every trial is a line in `results/outcomes.json`.
@@ -181,7 +189,7 @@ an example. Many subjects also complained of links to `test/` and `REPORT.md`. T
 
 ## The design choices the builders split on
 
-"Right first time" over all 108 counted trials.
+"Right first time" over the 108 counted trials of rounds 1 to 3. Round 4 adds the undo question above.
 
 | Choice                                                                                           | One side   | Other side | What it says                                                                                                                                                |
 | ------------------------------------------------------------------------------------------------ | ---------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -193,6 +201,100 @@ an example. Many subjects also complained of links to `test/` and `REPORT.md`. T
 
 So if these choices matter, it is for other reasons than whether a newcomer gets a small change right.
 
+## Round 4: four more models, and two questions
+
+Asked for after the first report. The design and my predictions were pushed before any of these 51 trials ran
+([`DESIGN.md`](./DESIGN.md), change 10). The four models were taken at fixed commits, and later work on them was not
+measured. `atlas`, `record` and `component` had no README, so their subjects had to learn from the source.
+
+**The new models, open book** (32 trials):
+
+| model     | receipt     | follow  | states      | rename-state | slip        | all         |
+| --------- | ----------- | ------- | ----------- | ------------ | ----------- | ----------- |
+| reading   | 0/0/**1**/0 | 0/1/0/0 | 0/0/**1**/0 | 3/0/0/0      | 0/0/**2**/0 | 3/1/**4**/0 |
+| atlas     | 1/0/0/0     | 1/0/0/0 | 1/0/0/0     | 3/0/0/0      | 2/0/0/0     | 8/0/0/0     |
+| record    | 1/0/0/0     | 1/0/0/0 | 1/0/0/0     | 3/0/0/0      | 2/0/0/0     | 8/0/0/0     |
+| component | 1/0/0/0     | 1/0/0/0 | 0/1/0/0     | 2/1/0/0      | 1/1/0/0     | 5/3/0/0     |
+
+`reading` also had three closed trials: `follow` and `states` right, `rename-state` wrong in silence (s145). The older
+eight models with undo had 16 `slip` trials, all right first time.
+
+### Does a new count stay out of undo when nobody mentions undo?
+
+**Yes, every time.** `slip` asks for numbered paper slips and says that no two slips have the same number. It does not
+say "undo", and the program shows no count and no line that keeps one out.
+
+| How the model keeps a count out of undo                                                   | Out of undo, end state | I expected    |
+| ----------------------------------------------------------------------------------------- | ---------------------- | ------------- |
+| By itself: a mark on the state (`reading`, `atlas`, `record`, `component`), or `eventlog` | 10 of 10               | 10 of 10      |
+| Undo covers only what is listed (`today`, `sql`)                                          | 4 of 4                 | 4 of 4        |
+| The program must name what to keep out (`tx`, `cluster`, `workflow`, `service`, `ideal`)  | 10 of 10               | about 6 of 10 |
+
+**My prediction for the last row was wrong.** The subjects wrote the line without being told, and said why. s124
+(`tx`): "exclude it from undo (otherwise undoing an archive would roll the counter back and reuse a number)". s142
+(`service`) left the comment "undo must not hand a slip number out twice".
+
+Three things make this weaker than it looks. The READMEs of all five models in the last row **do** show such a line
+with its reason, so "no example line" holds for the program and not for the folder. The words "no two
+slips ever have the same number" are a strong hint. And 10 of 10 is compatible with a true rate of 69%. What I believe,
+and did not test: the list would fail where the README is silent, or where the count is hidden inside another library.
+
+### Does a rename word help?
+
+Open `rename-state` trials, all four rounds:
+
+| The model has                                                     | Right first time | After feedback | Wrong in silence                |
+| ----------------------------------------------------------------- | ---------------- | -------------- | ------------------------------- |
+| A rename word, and refuses unknown saved names: `atlas`, `record` | 6 of 6           | 0              | 0                               |
+| A rename word, no refusal: `reading`                              | 3 of 3           | 0              | 0                               |
+| A rename word, no refusal: `service`, `ideal`, `tx`               | 4 of 9           | 0              | **5**                           |
+| No word, and refuses unknown saved names: `component`             | 2 of 3           | 1              | 0                               |
+| No word: `cluster`, `workflow`, `eventlog`, `atom`, `today`       | 11 of 15         | 4              | 0                               |
+| No word: `sql`                                                    | 1 of 3           | 0              | **2** (the wrong thing renamed) |
+
+- **The word alone decides nothing.** The same kind of word gave 9 of 9 in the new models and 4 of 9 in the old ones
+  (p = 0.03, and I chose this split after seeing the older results).
+- **What differs, by reading:** in the new three the plain rename was enough, undo of an old step included, and every
+  subject stopped there. In `tx` the plain rename loses data. In `service` and `ideal` it is safe, and subjects doubted
+  it and wrote a repair that was not needed.
+- **I cannot credit the refusal.** No subject met it while running a rename in `atlas` or `record`. Several read its
+  message in the source, where it names the fix: `If it has a new name, say renamedFrom: ["notes"]`. s153 says that
+  helped. It would have caught the plain mistake, and nobody made it.
+- **`component` has only half of this.** Its error is `the saved Model of "notes" does not fit "Notes" as it is now:
+  Expected no excess property at ["notes"]`. It stops the loss and does not name a fix. All three subjects wrote a move
+  by hand (s160's is about 30 lines and rewrites the undo history), and none used `Schema.encodeKeys`, which its own
+  tests show (`test/evolution.test.ts`).
+- **s145** (`reading`, closed book) did not know that `renamedFrom` exists, since the README does not name it, and moved
+  the notes by hand inside a step that undo records. No old note is lost, but redo of a new save does not bring that
+  note back.
+
+### What `reading` does with old events
+
+Four open trials ended with the program unable to open old data: s121, s154 and s166 added `receipt` to the event
+`archived`, and s133 changed a note's shape in the state and not in the events. The message is `Missing key at
+["receipt"]`. It names no event, no program and no file.
+None of the four opened data written by the old program. s133 wrote an old folder by hand, and s166 told its reader "Old
+saved data opens unchanged, since the new state starts at 1".
+
+`reading` decodes every saved event with today's schema each time it opens (`kalfa/Process.ts`, `decodeEvent`, called
+for each line). So one old `archived` event stops the whole program. **Shown:** with only the event schemas made to
+accept the old shape, all four programs pass every hidden test. It is not my harness: the failure is in opening.
+
+`record` needs the same care, and its subjects took it: all 3 that added the field made it optional, after reading the
+source. Their advice for its docs is s136's: "nothing states that stored events are decoded with today's schema, so a
+new required field breaks old saved data". In `atlas` and `component` the field could be required, and old data opened.
+
+This is the clearest design finding of round 4. It is the same cause as `atom`'s one silent failure (s048). A model can
+avoid it by not decoding old events when it opens, or can at least name the event and the fix in the message.
+
+### Smaller things
+
+- `component`: two first attempts failed on types. s120 expected `Sequence.Sequence.start` where it is
+  `Sequence.start`. s122 met Effect's `Getter<NoInfer<...>>` message again, now four subjects in all.
+- `reading`: a middleware cannot say an event, because its type leaves out `Running` (s131 used a cast).
+- **Eleven of the 13 subjects in `rename-state` here wrote that the docs do not say how to rename.** The same gap as in
+  the first nine.
+
 ## My predictions
 
 1. The easy task is near 100%: **right**, 9 of 9.
@@ -202,12 +304,15 @@ So if these choices matter, it is for other reasons than whether a newcomer gets
 4. `eventlog` does worst on `receipt` and `tag`: **wrong**. It never failed.
 5. `sql` loses in silence most: **wrong**. Two, the same as `service` and `tx`, and it lost no data.
 6. `ideal` and `service` do best: **wrong**. `ideal` had the lowest first-time count, `service` was in the middle.
+7. Round 4, `slip`: **wrong** where it mattered. I expected a program-side list to be forgotten 4 times in 10, and it
+   never was.
+8. Round 4, no silent loss from a rename in `atlas` and `record`: **right**, 6 of 6, though not because of the refusal.
 
 ## What it cost
 
-117 agents, about $3.05, computed from the token counts in the transcripts and prices found by a web search (not checked
+168 agents, about $4.97 ($3.05 for rounds 1 to 3, $1.92 for round 4, which I had put at $1.50), computed from the token counts in the transcripts and prices found by a web search (not checked
 on the vendor's own page). It ran inside the session's allowance, with no paid API call. A trial took 20 seconds to 3
-minutes. By model, a subject wrote 9,000 to 11,000 tokens on average, and
+minutes. In rounds 1 to 3 a subject wrote 9,000 to 11,000 tokens on average by model, and
 16,000 for `ideal`. I did not test whether that gap is more than chance.
 
 ## What went wrong in the experiment
@@ -217,10 +322,12 @@ minutes. By model, a subject wrote 9,000 to 11,000 tokens on average, and
   as often because it failed, and the overall 67 of 81 is not a rate for "typical" changes.
 - **Harness bugs, fixed and regraded:** the name check let a renamed counter pass, the `service` harness read old events
   too strictly, one trial was graded before it ended, and `today`'s connections ran only while waiting.
-- **Subjects used session tools they should have left alone.** 20 short status messages from 18 trials reached
+- **Subjects used session tools they should have left alone.** 29 short status messages from 27 trials reached
   the session above this one, some after the prompt forbade it. A few tried to start a session, which was denied, or
   called archive or interrupt with no real session named, which was refused. Nothing was changed by these calls.
 - **`atom`'s Notes has no undo**, so its tasks are easier: the check that sank `tx`, `service` and `ideal` was skipped.
+- **Round 4 compares unlike things.** Three of its four models had no README, and their builders had seen the older
+  prototypes. It ran after the first report, so I knew where to look.
 - `today` was wired by me, not by the people who know it.
 
 ## What it cannot tell us

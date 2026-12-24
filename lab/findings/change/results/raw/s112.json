@@ -13,7 +13,7 @@
     "cacheWrite": 47896,
     "cacheRead": 680072
   },
-  "checks": 0,
+  "checks": 1,
   "ownRuns": [],
   "outside": [],
   "answer": "Changed programs/notes.ts, programs/brief.ts and wiring.ts. Notes now says restored and removed events, and its undo and redo report which notes came back or went away. Brief gained noted and forgotten inputs, and five connections feed them. Saved data and the libraries are untouched.\n\nI believe it is right on reading, but nothing ran. Guesses the README does not settle: that a connection passes the event payload unchanged; that Notes can replay the undo log itself with sql.unsafe, because lib/undo.ts does not export its replay and its events carry only a step; and that a Brief input can be idempotent with INSERT OR REPLACE.\n",

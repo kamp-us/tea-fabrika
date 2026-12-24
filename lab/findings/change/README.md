@@ -37,6 +37,14 @@ node plan.mjs && ./prepare.sh                 # one folder for each trial in $BE
 ./round.sh <folder with the agents' .jsonl transcripts>       # collect, grade, count. Ends in $BENCH/table.txt
 ```
 
+The four models of round 4 are not in this branch. For each, put the folder from its branch in `$BENCH/src-<model>`:
+`reading` (`lab/findings/reading/`, `claude/lab-x-reading` at 759e4c8), `atlas` (`lab/findings/atlas/synthesis/`,
+`claude/lab-x-atlas` at 3c15d9e), `record` (`lab/candidates/record/`, `claude/lab-k-record` at 07537a0) and `component`
+(`lab/candidates/component/`, `claude/lab-k-component` at 55a6060). Then add them to the loop above.
+
+The task `slip` starts from another Notes, one that shows no count. For each model that has undo, also run
+`./make.sh <model> slip-base $BENCH/base/<model>-slip`. `grade.ts` makes its old data by itself.
+
 `today` also needs `$BENCH/src-today`: the sources from branch `claude/lab-x-today`, with a `node_modules` that links
 to a `pnpm install` of this repository. `collect.mjs` finds a trial by the path `changelab/ws/sNNN` in its prompt, so
 keep the folder name `changelab` or change that line.
