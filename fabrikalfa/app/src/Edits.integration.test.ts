@@ -328,7 +328,8 @@ const ended = { how: "ended", reason: "end_turn" } as const;
 /** The folder of a session, as one word that any change of a file, a mode or a time changes. */
 const SAME = `find . -printf '%p %y %m %s %T@ %l\n' | sort > ../list; find . -type f -exec sha256sum {} + | sort >> ../list; sha256sum < ../list`;
 
-// Plants: a fresh session for each fix; save only the turn's commits; look at a fix's worktree from the edit's own parent.
+// Plants: a fresh session for each fix; save only the turn's commits; look at a fix's worktree from the edit's own parent; take an older edit
+// as verified without a look at the line.
 it.live(
   "F1 a write and its fixes work in one worktree, F3 each commit of the job's line reads back from the last ref alone, and F3b any change after a fix fails its check",
   () =>
@@ -360,7 +361,15 @@ it.live(
             why === "" ? { _tag: "verified" } : failed(why),
           );
         }
-        expect(yield* check("old", first.edit)).toEqual(failed("changed"));
+        // An older edit fails once one of its own commits is another one, with the same files and the same later work on top.
+        const REWORDED = `tip=$(git rev-parse HEAD); git reset -q --hard HEAD~3
+git commit -q --amend -m other; git cherry-pick "$tip~3..$tip"; git diff --quiet "$tip"`;
+        yield* on.inside(job, "cd ..; rm -rf tree; cp -a kept tree");
+        yield* on.inside(job, REWORDED);
+        expect(yield* check("reworded", first.edit)).toEqual(failed("changed"));
+        // It holds while its commits start the line, whatever its job did on top.
+        yield* on.inside(job, "cd ..; rm -rf tree; cp -a kept tree");
+        expect(yield* check("old", first.edit)).toMatchObject({ _tag: "verified" });
 
         // The worktree is gone, the older edits' refs too, and git cleans up: the last ref keeps the whole line.
         const git = yield* on.repository;

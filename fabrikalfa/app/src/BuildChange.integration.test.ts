@@ -157,6 +157,81 @@ it.effect(
   180_000,
 );
 
+// Law V5 of ticket 4730. Plant: let the check of an edit want the worktree as that edit left it. The order of the checks is held by V3.
+it.effect(
+  "V5 two fixes sent at once are two verified requests and two right pushes, in the order they were sent",
+  () =>
+    law(
+      Effect.fnUntraced(function* (f) {
+        const life = yield* f.open;
+        yield* f.files(life);
+        const job = yield* f.start(life);
+        yield* f.told(life, job, 1);
+        const fixes = [yield* typed(f, life, "fix-41"), yield* typed(f, life, "fix-42")];
+        yield* f.told(life, job, 3);
+        yield* rests;
+
+        const { commits } = yield* f.branch(life, job);
+        expect(commits.map(({ text }) => text)).toEqual(["one", "two", "three", "four"]);
+        const [, a1, a2, a3] = commits.map(({ commit }) => commit);
+        expect(yield* life.told(job)).toEqual([a1, a2, a3].map((commit) => pushed(commit!)));
+        const edits = yield* f.rows(life, "edits");
+        const verified = edits.filter(({ _tag }) => _tag === "verified");
+        expect(verified.map(({ edit }) => edit)).toEqual([
+          expect.any(String),
+          ...fixes.map((entry) => expect.stringContaining(entry)),
+        ]);
+        // The second turn had the worktree before the first one was checked. Else this law would show nothing.
+        const at = (tag: string, entry: string) =>
+          edits.findIndex(
+            (row) =>
+              row._tag === tag &&
+              String(tag === "verified" ? row["edit"] : row["request"]).includes(entry),
+          );
+        expect(at("taken", fixes[1]!)).toBeLessThan(at("verified", fixes[0]!));
+        const given = (yield* f.rows(life, "pushes")).filter(({ _tag }) => _tag === "given");
+        expect(given.map(({ turn }) => turn)).toEqual(f.paid);
+        expect(f.paid).toHaveLength(3);
+      }),
+      pack,
+      "fits",
+      [first, again("three"), again("four")],
+    ),
+  180_000,
+);
+
+// Law V8 of ticket 4730. Plant: wait for each earlier check that this life was not handed.
+it.effect(
+  "V8 a fix after the project closed and opened again is checked and pushed, though this life never heard of the check before it",
+  () =>
+    law(
+      Effect.fnUntraced(function* (f) {
+        const job = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const life = yield* f.open;
+            yield* f.files(life);
+            const job = yield* f.start(life);
+            yield* f.told(life, job, 1);
+            yield* rests;
+            return job;
+          }),
+        );
+        const life = yield* f.open;
+        yield* typed(f, life, "fix-41");
+        yield* f.told(life, job, 2);
+        const { commits } = yield* f.branch(life, job);
+        expect(commits.map(({ text }) => text)).toEqual(["one", "two", "three"]);
+        expect(yield* life.told(job)).toEqual(
+          commits.slice(-2).map(({ commit }) => pushed(commit)),
+        );
+      }),
+      pack,
+      "fits",
+      [first, again("three")],
+    ),
+  120_000,
+);
+
 const blocked: readonly {
   readonly what: string;
   readonly planned: BuildChange.Planned;
