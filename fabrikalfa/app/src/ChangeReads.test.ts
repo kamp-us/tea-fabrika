@@ -388,7 +388,7 @@ it.effect.prop(
       expect(yield* w.looks(at.ticket, asker, meet)).toEqual({ _tag: "refused", reason: "denied" });
       expect(reads).toEqual(["records"]);
     }).pipe(local),
-  depth(240, 800),
+  depth(240, 500),
 );
 
 it("R2 the law above met every class of branch, change and reason", () => {

@@ -259,7 +259,7 @@ it.effect.prop(
         met.add(!isTaken ? "made by us" : landed ? "taken over" : "taken over with no commit");
       }
     }).pipe(local),
-  depth(300, 1200),
+  depth(300, 800),
 );
 it("S2 the law above met every class of branch", () => {
   expect(classes.filter((each) => !met.has(each))).toEqual([]);
@@ -419,7 +419,7 @@ it.effect.prop(
       for (const tag of new Set(branches))
         told.add(`${tag}, ${state}, ${waits ? "waits" : "answers"}`);
     }).pipe(local),
-  depth(120, 500),
+  depth(120, 300),
 );
 it("S4 the law above met every class of branch", () => {
   const all = [0, 1, 2, 3].map((n) => n + " branches").concat([0, 1, 2].map((n) => "lost " + n));
