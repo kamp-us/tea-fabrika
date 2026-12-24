@@ -130,6 +130,36 @@ describe("a step", () => {
   })
 })
 
+describe("a state that changed", () => {
+  const Keep = Program.make("keep", { inputs: { add: { n: Schema.Int } } })
+  const before = State.make("numbers", { schema: Schema.Array(Schema.Int), defaultValue: () => [] })
+  const layer = (state: State.State<ReadonlyArray<number>>) =>
+    Keep.toLayer({ add: ({ n }) => State.update(state, Array.append(n)) })
+  const story = (after: State.State<ReadonlyArray<number>>) =>
+    Effect.gen(function*() {
+      yield* Effect.scoped(Effect.gen(function*() {
+        yield* (yield* Process.make(Keep, { id: "k" })).send("add", { n: 1 })
+      })).pipe(Effect.provide(layer(before)))
+      return yield* Effect.scoped(Effect.gen(function*() {
+        const keep = yield* Process.make(Keep, { id: "k" })
+        yield* keep.send("add", { n: 2 })
+        return yield* keep.query(State.get(after))
+      })).pipe(Effect.provide(layer(after)))
+    }).pipe(Effect.provide(Journal.layerMemory))
+
+  it.effect("keeps its value under a new key when `renamedFrom` names the old one", () =>
+    Effect.gen(function*() {
+      const options = { schema: Schema.Array(Schema.Int), defaultValue: () => [] }
+      assert.deepStrictEqual(yield* story(State.make("cards", { ...options, renamedFrom: ["numbers"] })), [1, 2])
+    }))
+
+  it.effect("BREAKS in silence when nobody says so: the renamed state is empty", () =>
+    Effect.gen(function*() {
+      const options = { schema: Schema.Array(Schema.Int), defaultValue: () => [] }
+      assert.deepStrictEqual(yield* story(State.make("cards", options)), [2])
+    }))
+})
+
 describe("Watch by itself", () => {
   it.effect("tells each new change once, across a restart, and keeps its rhythm", () =>
     Effect.gen(function*() {
