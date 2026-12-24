@@ -363,6 +363,43 @@ it.effect.prop(
   depth,
 );
 
+// Plant: take the place of the bar from the most cells that a name can have.
+it.effect.prop(
+  "ML16 the bar stands under the sign where a terminal joins the letters of a name, and never at the left edge where it does not",
+  {
+    people: Arbitrary.array(from("प्रिया", "हिन्दी", "क्षितिज", family, "Rene\u0301", "ada"), {
+      minLength: 1,
+      maxLength: 3,
+    }),
+    words: integer(1, 40),
+    columns: integer(20, 160),
+    how: drawings,
+  },
+  ({ people, words, columns, how }) =>
+    Effect.gen(function* () {
+      const [first, ...rest] = people.map((name, i) => ({ id: "p" + i, name }));
+      const post = {
+        ...notice("only", "words ".repeat(words) + "\nnext\nlast"),
+        at,
+        _tag: "talk",
+        senders: [first!, ...rest],
+      } as const;
+      const s = yield* show([post], how, { size: { columns, rows: 20 } });
+      const [lines] = rowsOf(s.screen.log());
+      const width = cellsOf(people.join(" + "));
+      const sign = clock.length + 2 + width + Math.max(2, 9 - width);
+      const bars = lines!.slice(1).map((line) => cellsOf(line.slice(0, line.indexOf("│"))));
+      expect(bars.length).toBeGreaterThanOrEqual(2);
+      if (how === "joined" && sign + 3 <= columns / 2) {
+        expect(cellsOf(lines![0]!.slice(0, lines![0]!.indexOf("#")))).toBe(sign);
+        expect(new Set(bars)).toEqual(new Set([sign]));
+      }
+      // In a window that the head takes over half of, the bar stands in the third column.
+      for (const bar of bars) expect(bar).toBeGreaterThanOrEqual(2);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 // Plant: let a lone return through.
 it.effect.prop(
   "ML4 a line break is the only control character that is not shown as a code",
