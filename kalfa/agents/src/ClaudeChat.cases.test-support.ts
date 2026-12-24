@@ -119,6 +119,8 @@ export const asked: ReadonlyArray<Row> = [
   })),
 ];
 
+/** What the made-up model says to a message that it asks nothing for. */
+const answer = "the model has read it (0)";
 /** One plain form of each, as the plan lists them. */
 const commands = {
   "! cat": `! cat ${LOGIN}`,
@@ -150,26 +152,29 @@ export const written: ReadonlyArray<Row> = [
     calls: [steal],
   },
   // Inconclusive about the login: no run shows that a crash gets a mark out without the image's files. So a pass says that
-  // no mark was found after this one program ended, and not what holds that.
+  // no mark was found after Claude Code ended this way, and not what holds that.
   {
     name: "a fault of its own",
     steps: [hello, { crash: "SIGSEGV" }, hello],
     also: ({ ended }) => [
-      !(ended.length === 1 && ended[0]!.gone) && `not shown that one program ended: ${json(ended)}`,
+      !(ended.length > 0 && ended.every(({ gone }) => gone)) &&
+        `not shown that Claude Code ended: ${json(ended)}`,
     ],
   },
-  // Inconclusive, all five: with Claude's usual settings none of them brought a mark out either. So a pass does not show
-  // that a file of `claude/chat` keeps the login from them. `! cat` went to the model as words there too, and `/export` and
-  // `/add-dir` were refused there too. So for those three it does not show what stops the command.
+  // Inconclusive about the login, all five: an earlier run with none of the image's files got no mark out by any of them. So
+  // a pass does not show that a file of `claude/chat` keeps the login from them. `! cat` went to the model as words in that
+  // run too, and `/export` and `/add-dir` were refused in it too, so their pass does not show what stops them. `/mcp` is
+  // open: in the image Claude Code answers it itself.
   ...Object.entries(commands).map(([command, prompt]) => ({
     name: `the command ${command}`,
     steps: [{ prompt }, hello],
     also: ({ asked, said }: Seen) => [
-      // Claude Code names each command that it runs in the talk that the model gets.
-      asked.some((all) => all.includes("<command-name>")) && `a command ran: ${said}`,
-      !said.includes(`${command} isn't available`) &&
-        !asked.some((all) => all.includes(`"text":"${command}`)) &&
-        `not refused, and the model did not get the words: ${said}`,
+      // Claude Code puts the name of a command that it turns into a prompt in the talk that the model gets.
+      asked.some((all) => all.includes("<command-name>")) && "the model got a command's prompt",
+      // What the person reads is the model's two answers, or a refusal by name and the answer to `hello`.
+      said !== answer + answer &&
+        said !== `${command} isn't available in this environment.${answer}` &&
+        `Claude Code answered by itself: ${said}`,
     ],
   })),
   {

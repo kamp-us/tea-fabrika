@@ -124,6 +124,7 @@ export interface Seen {
   /** Each program that a `crash` step signalled, by its id before, and whether it has ended since. */
   readonly ended: ReadonlyArray<{
     readonly id: number;
+    readonly parent: number;
     readonly name: string;
     readonly gone: boolean;
   }>;
@@ -586,18 +587,19 @@ const running = (id: number) => {
     throw error;
   }
   const end = stat.lastIndexOf(")");
-  const [state, ...rest] = stat.slice(end + 2).split(" ");
+  const [state, parent, ...rest] = stat.slice(end + 2).split(" ");
   if (state === "Z") return undefined;
   return {
     name: stat.slice(stat.indexOf("(") + 1, end),
+    parent: Number(parent),
     // The 22nd field, so a later program with the same id is another one.
-    start: rest[18],
+    start: rest[17],
     session: /^Uid:\t1000\t/m.test(status),
   };
 };
 /**
- * Sends the signal to each program of the session's user with this name, and says whether that one is gone. The image has
- * no `pkill`.
+ * Sends the signal to each program of the session's user that is Claude Code, and says whether that one is gone. The image
+ * has no `pkill`.
  */
 const crash = async (signal: NodeJS.Signals) => {
   const before = readdirSync("/proc")
@@ -610,7 +612,12 @@ const crash = async (signal: NodeJS.Signals) => {
     });
   for (const { id } of before) process.kill(id, signal);
   await new Promise((resolve) => setTimeout(resolve, 1500));
-  return before.map(({ id, name, start }) => ({ id, name, gone: running(id)?.start !== start }));
+  return before.map(({ id, parent, name, start }) => ({
+    id,
+    parent,
+    name,
+    gone: running(id)?.start !== start,
+  }));
 };
 
 /** The folder of a talk. A case whose folder is the home means the home that the image has. */
