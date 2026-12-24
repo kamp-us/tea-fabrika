@@ -71,6 +71,14 @@ const sink = Program.make("sink", {
   events: {},
 });
 
+/** Whoever asks for its output waits for good. */
+const endless = Program.make("endless", {
+  ...common,
+  inputs: {},
+  events: { made: N },
+  outputs: { n: Schema.Int },
+});
+
 /** Says two numbers in a row, each on a timer of its own: 1 and 2 on the timers of its `init`, and two more for whoever asks it. */
 const ticker = Program.make("ticker", {
   ...common,
@@ -164,6 +172,15 @@ const scripts = {
   relay: ordinary,
   /** The same script under another name, with its own row. */
   other: ordinary,
+  /** The ordinary steps, beside one whose output never ends. */
+  beside: [
+    "from . use source, sink, endless",
+    "source as a",
+    "sink as b",
+    "endless as c",
+    "@a: made -> @b.take { n: n }",
+    "@c: made -> @b.take { n: n }",
+  ].join("\n"),
   /** Its first step speaks on its own timers. */
   ticks: [
     "from . use ticker, sink",
@@ -264,6 +281,8 @@ export const lab = Effect.fnUntraced(function* (
 ) {
   /** Which process took which number, across every open. A step that is run again is counted again, so laws read the inbox instead. */
   const taken: Array<{ id: Id | undefined; n: number }> = [];
+  /** How many times anybody began the output that never ends. */
+  const output = { begun: 0 };
   /** What the native program was told each time it asked to start its child. */
   const tried: Array<Exit.Exit<unknown, unknown>> = [];
   let step: { readonly program: Program.Any; readonly room: string } | undefined;
@@ -305,6 +324,17 @@ export const lab = Effect.fnUntraced(function* (
       },
       version(2),
     ),
+    native("endless", {
+      declaration: endless,
+      implementation: Program.implement(endless, {
+        inputs: {},
+        outputs: () =>
+          Effect.suspend(() => {
+            output.begun++;
+            return Effect.never;
+          }),
+      }),
+    }),
     native("ticker", {
       declaration: ticker,
       implementation: Program.implement(ticker, {
@@ -614,6 +644,7 @@ export const lab = Effect.fnUntraced(function* (
     denied,
     without,
     taken,
+    output,
     tried,
     open,
     life,

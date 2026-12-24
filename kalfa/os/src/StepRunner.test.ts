@@ -136,6 +136,40 @@ it.effect.each(deathsOf)(
   { timeout: 300_000 },
 );
 
+it.effect.each(deathsOf)(
+  "R3 scenario: beside a step whose output never ends, a script that a host left at $point (saved: $saved) starts each step once and passes the other step's event on once",
+  ({ point, saved }) =>
+    Effect.gen(function* () {
+      for (const gone of [false, true]) {
+        const f = yield* lab({ id: 1, word: 2, order: saved }, ["beside"]);
+        const rows = [stepRunner("beside")];
+        const file = (request: string) => f.file(request, ["summon beside as job"]);
+        const first = yield* f.life(rows, (p) => p.deploy(file("first")), crashAt(point, saved));
+        expect(first.died, "the first host reaches " + point).toBe(true);
+        if (gone) {
+          const before = doings(yield* f.history);
+          yield* f.life([], (p) => p.deploy(file("second")));
+          expect(doings(yield* f.history), "with the row gone").toEqual(before);
+        }
+        yield* f.life(rows, (p) =>
+          Effect.gen(function* () {
+            yield* p.deploy(file("third"));
+            yield* f.settle();
+            // The host is still open here, and the endless step is not over.
+            const { job } = yield* begunOnce(f, `${point}, row gone: ${gone}`);
+            const { name } = yield* f.stepOf(job.id, 2);
+            const facts = (yield* f.rowsOf(ProcessLedger.streamOf(name))).map(({ type }) => type);
+            expect(facts.filter((type) => type === "starting")).toHaveLength(1);
+            expect(facts).not.toContain("released");
+          }),
+        );
+        // No look of the script asks for that output, also none while its row was gone.
+        expect(f.output.begun).toBe(0);
+      }
+    }).pipe(Effect.scoped),
+  { timeout: 120_000 },
+);
+
 const linesOf = {
   relay: { name: "one", needs: ["relay"] },
   other: { name: "two", needs: ["other"] },

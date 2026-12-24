@@ -176,6 +176,9 @@ const saved = (plan: Plan) => {
   );
   return { args, version };
 };
+/** The version of the first script in this build. */
+const versionIn = ({ prepared: { installation } }: Opened) =>
+  installation.versions.get(installation.entries.get("/packs/story/script0")!.program)!;
 const startLines = Schema.Array(
   Schema.Literals([
     "from /packs/story use spare",
@@ -254,6 +257,27 @@ it.effect(
       expect(yield* p.startup.deploySource(source)).toMatchObject([
         { name: "one", status: "started" },
       ]);
+    }).pipe(visit, Effect.provide(NodeServices.layer)),
+  60_000,
+);
+
+// Fixed: one update of one script. The project's own tree keeps the version that the name had first (4237).
+it.effect(
+  "S3 scenario: the start file starts a script that an update changed, in its new version, and the script runs to its end",
+  () =>
+    Effect.gen(function* () {
+      const graph: Graph = [1];
+      const f = yield* lab({ id: 1, word: 1, order: false }, graph);
+      const old = yield* visit(Effect.map(f.open(), (p) => versionIn(p)));
+      f.answer(asksIn(graph));
+      const p = yield* f.open({ script0: "changed" }, { stepRunner: "script0" });
+      expect(versionIn(p)).not.toBe(old);
+      const source = "from /packs/story use script0\nsummon script0 --words hi as one";
+      expect(yield* p.startup.deploySource(source)).toMatchObject([
+        { name: "one", status: "started", actual: { version: versionIn(p) } },
+      ]);
+      yield* goOn(f, p, asksIn(graph), graph);
+      once(f, yield* p.jobs, graph);
     }).pipe(visit, Effect.provide(NodeServices.layer)),
   60_000,
 );
