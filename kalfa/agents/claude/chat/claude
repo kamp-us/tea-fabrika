@@ -8,7 +8,7 @@ mkdir -p -m 700 /session/claude /session/claude/login /session/claude/projects |
 case "$1 $2" in
 "auth login" | "auth logout")
   # These two also write who the person is, and fail where they cannot. Nothing reads that later.
-  CLAUDE_CONFIG_DIR=$(mktemp -d) && cd /opt/kalfa-chat/work && exec /opt/kalfa-chat/unchanged "$@" ;;
-"auth "*) cd /opt/kalfa-chat/work && exec /opt/kalfa-chat/unchanged "$@" ;;
+  CLAUDE_CONFIG_DIR=$(mktemp -d) && cd /opt/kalfa-chat/work && exec /opt/kalfa-chat/unchanged --setting-sources= "$@" ;;
+"auth "*) cd /opt/kalfa-chat/work && exec /opt/kalfa-chat/unchanged --setting-sources= "$@" ;;
 *) exec /opt/kalfa-chat/unchanged "$@" --disable-slash-commands --setting-sources= ;;
 esac
