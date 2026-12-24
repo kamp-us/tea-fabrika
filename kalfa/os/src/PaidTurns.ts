@@ -578,7 +578,8 @@ function make(scope: Scope, hosts: TurnHosts, rules?: MentionRules) {
         if (turn.end === "refused") return "unstarted";
         // Only the agent's own step posts the answer, so one that was stopped before that never will. Nor will one whose id is taken.
         if (turn.end === "ended" && (taken || (yield* lifeOf(tx, asked)) === "gone")) return "cut";
-        if ((turn.end && turn.end !== "ended") || turn.unknown) return "cut";
+        // An end says more than `unknown`: the answer of one that ended is still to come.
+        if (turn.end ? turn.end !== "ended" : turn.unknown) return "cut";
         if (turn.computer !== undefined) {
           // The same question that the answer waits for.
           const at = { project: scope.project, room: asked.room, agent: asked.agent.id };
