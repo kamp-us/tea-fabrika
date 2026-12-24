@@ -25,7 +25,7 @@ export const ADAPTER = "/opt/claude-agent-acp/0.109.1/node_modules/.bin/claude-a
 
 const own = (name: string) => readFileSync(new URL(`../claude/${name}`, import.meta.url));
 /** The four files that decide, by where the image has them and the file of this repo that is put there. */
-export const FILES = [
+const FILES = [
   ["/etc/claude-code/managed-settings.json", "chat/managed-settings.json"],
   ["/etc/claude-code/managed-mcp.json", "chat/managed-mcp.json"],
   ["/opt/kalfa-chat/claude", "chat/claude"],
@@ -34,7 +34,7 @@ export const FILES = [
 export const SUMS = FILES.map(
   ([path, file]) => `${createHash("sha256").update(own(file)).digest("hex")}  ${path}`,
 );
-export type Machine = "arm64" | "x64";
+type Machine = "arm64" | "x64";
 /** All that the `Containerfile` puts into the two folders. */
 export const listed = (machine: Machine) => [
   "d 755 0:0 /etc/claude-code>",

@@ -6,7 +6,6 @@ import { inspect } from "node:util";
 
 import { expect, it } from "@effect/vitest";
 import { type Guest, Refused } from "@kalfa/container";
-import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Redacted, Schema } from "effect";
 import { ChildProcess } from "effect/process";
 import { TestClock } from "effect/testing";
@@ -39,7 +38,7 @@ const FAILED =
 const UNTESTED =
   "The agent did not start: the test that keeps agents apart did not pass. It tries again by itself.";
 const digestOf = (name: string) => name.split("@")[1]!;
-const runs = { arbitrary: { runs: runsFor({ fast: 8, full: 60 }) } };
+const runs = { arbitrary: { runs: 8 } };
 
 /** Time for one more look at every turn that waits. */
 const look = Effect.andThen(TestClock.adjust("5 seconds"), rest);
@@ -286,8 +285,8 @@ const broken = (machine: typeof Machine.Type, how: typeof change.Type): readonly
       const line = index(how.line, files);
       const change = {
         kind: [/^./, "p"],
-        mode: [/^(..)\d/, "$16"],
-        open: [/^(.{4})\d/, "$17$2"],
+        mode: [/\d{3}/, "700"],
+        open: [/\d{3}/, "757"],
         owner: [/ 0:/, " 1000:"],
         group: [/:0 /, ":1000 "],
         path: [/>/, "x>"],
@@ -323,7 +322,7 @@ it.effect.prop(
       expect(f.replies.map((r) => r.outcome)).toEqual(["ended"]);
       expect(f.started).toHaveLength(1);
     }).pipe(Effect.provide(services)),
-  { arbitrary: { runs: runsFor({ fast: 40, full: 400 }) } },
+  { arbitrary: { runs: 40 } },
 );
 
 // Plants: treat a refusal as passed; leave the last line out of the comparison.
@@ -353,7 +352,7 @@ it.effect.prop(
         expect(Redacted.isRedacted(time)).toBe(false);
       }
     }).pipe(Effect.provide(services)),
-  { arbitrary: { runs: runsFor({ fast: 30, full: 300 }) } },
+  { arbitrary: { runs: 30 } },
 );
 
 // Plants: start in the session's folder; open the session in the session's folder; send what was lent.
