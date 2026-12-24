@@ -1,9 +1,10 @@
 // What the laws of a delivery whose job is over share: a job that asked for its change to be queued, the person who ends it, and one round of
 // the loop that finishes what it left.
 import { expect } from "@effect/vitest";
+import { ChangeRequest } from "@kalfa/codehost";
 import type { CommitId } from "@kalfa/git/CommitId";
 import { Ledger } from "@kalfa/ledger";
-import { Arbitrary, Effect, Schema } from "effect";
+import { Arbitrary, Effect, Option, Schema } from "effect";
 
 import { job, line } from "./Confirmation.test-support.ts";
 import { controls } from "./Control.ts";
@@ -101,4 +102,17 @@ export const questionOf = Effect.fnUntraced(function* (
   if (reply._tag === "Failure" || reply.success._tag !== "confirmationRequired") return "failed";
   const all = reply.success.question?.details ?? [];
   return all.filter((text) => /change \d|it may still merge/iu.test(text)).join(" ");
+});
+
+/** A change that is closed. The local host cannot close one yet, so its answer is changed. */
+export const closed: NonNullable<Plan["over"]> = (hosts) => ({
+  place: (change) =>
+    Effect.map(
+      hosts.place(change),
+      Option.map((place) => {
+        if (!Schema.is(ChangeRequest.Open)(place.change)) return place;
+        const { _tag, ...fields } = place.change;
+        return { ...place, change: new ChangeRequest.Closed(fields) };
+      }),
+    ),
 });

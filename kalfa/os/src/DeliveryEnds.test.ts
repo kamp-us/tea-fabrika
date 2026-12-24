@@ -1,14 +1,15 @@
 // What becomes of a delivery whose job is over: a stop takes its entry out, a kill only looks, and a merge that got there first is told.
 import { expect, it } from "@effect/vitest";
-import { ChangeRequest, Errors } from "@kalfa/codehost";
+import { Errors } from "@kalfa/codehost";
 import { EntryId, Ledger } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
-import { Arbitrary, Effect, Option, Redacted, Schema } from "effect";
+import { Arbitrary, Effect, Redacted, Schema } from "effect";
 
 import { actions } from "./Confirmation.test-support.ts";
 import { depth, draws, proof, queued, stranger, world } from "./Deliveries.test-support.ts";
 import {
   allowed,
+  closed,
   asked,
   asks,
   isMerged,
@@ -164,19 +165,6 @@ it.effect.prop(
     }),
   { ...depth, timeout: 60_000 },
 );
-/** The local host cannot close a change yet, so its answer is changed. */
-const closed: NonNullable<Plan["over"]> = (hosts) => ({
-  place: (change) =>
-    Effect.map(
-      hosts.place(change),
-      Option.map((place) => {
-        if (!Schema.is(ChangeRequest.Open)(place.change)) return place;
-        const { _tag, ...fields } = place.change;
-        return { ...place, change: new ChangeRequest.Closed(fields) };
-      }),
-    ),
-});
-
 // Plant: wait for a request that the host refused.
 it.effect.prop(
   "DW2 a job whose every request was refused ends with nothing in the queue, and its delivery is over at the first round",

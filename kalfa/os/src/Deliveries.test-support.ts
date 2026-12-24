@@ -132,7 +132,7 @@ interface Plan {
   /** The same for each withdrawal. */
   readonly loseOut?: "landed" | "never";
   /** The host answers the send with this and does nothing. */
-  readonly say?: Errors.QueueError;
+  readonly say?: Errors.QueueError | undefined;
   readonly before?: (call: Call, nth: number) => Effect.Effect<void>;
   readonly after?: (call: Call, nth: number) => Effect.Effect<void>;
   readonly repeats?: Local["repeats"];

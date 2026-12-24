@@ -51,8 +51,14 @@ const table: readonly Case[] = [
     ["unknown", 2, "own"],
   ],
   [
-    "the first with no answer, the second refused for both",
+    // The host keeps nothing of a refusal, so the first is judged anew when it arrives.
+    "the first with no answer, the second refused",
     (d) => [d.found, d.asked(), d.asked(2), d.answered(2, "NotReady", true)],
+    ["unknown", 2, "own"],
+  ],
+  [
+    "the first with no answer, the second finds that its entry is out",
+    (d) => [d.found, d.asked(), d.asked(2), d.answered(2, "EntryWithdrawn", true)],
     null,
   ],
   [
@@ -239,8 +245,8 @@ it.effect.prop(
           } else if ((next === "refuse" || next === "refuse alone") && last > 0) {
             const isAll = next === "refuse";
             yield* d.answered(last, isAll ? "NotReady" : "HostRefused", isAll);
-            if (isAll) open.clear();
-            else open.delete(last);
+            // The host keeps nothing of a refusal, so an earlier try may still arrive and be judged anew.
+            open.delete(last);
             isNews = open.size === 0 && !queued && !over;
           } else if (next === "see" && !queued && !over) {
             yield* d.saw(++seen, "x" + seen);
