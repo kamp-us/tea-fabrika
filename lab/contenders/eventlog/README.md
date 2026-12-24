@@ -85,7 +85,7 @@ Effect does the rest.
 | `fold(name, initial).on(event, f)`  | State. Never stored. `{ whole: true }` makes it read retracted commits too.                          |
 | `step(input, decide)`               | Reads folds, emits events. `{ gather, decide }` asks the host first, outside the process's turn.     |
 | `read(fold)`, `emit(event(...))`    | What a step does. `read` needs a `Reader`, `emit` needs a `Tx`.                                      |
-| `program(name, steps)`              | A record of steps.                                                                                   |
+| `program(name, steps)`              | A record of steps. `{ version }` makes older code refuse a newer log.                                |
 | `spawn(program, id)`                | One process: one log, one writer. `send`, `transact`, `query`, `stateAt`.                            |
 | `Journal`                           | Two calls: read lines from a position, append a line at a position.                                  |
 | `Retracted`, `Restored`             | The two events the kernel reads itself: take a commit out of the folds, put it back. Undo uses them. |
@@ -93,7 +93,7 @@ Effect does the rest.
 
 ## Who owns what
 
-Kalfa owns `kernel.ts` (269 lines): the commit format, the fold with retraction, the one-writer turn, input ids, the
+Kalfa owns `kernel.ts` (374 lines): the commit format, the fold with retraction, the one-writer turn, input ids, the
 connection reader. Effect owns types and upcasting (`Schema`), requirements and host capabilities (`Context`, `Layer`),
 failure, interruption and fibers, time (`Clock`, `Effect.sleep`, `TestClock`), and the durable store (`effect/sql`).
 Nothing from `effect/eventlog` is used: [`probe/upstream.test.ts`](./probe/upstream.test.ts) shows why.
