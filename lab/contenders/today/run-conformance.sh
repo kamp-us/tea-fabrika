@@ -8,9 +8,9 @@ run conformance "C2" c2 &
 run conformance "C4" c4 &
 (run conformance "C1" c1; run conformance "C[356]" c356) &
 wait
-run kills "committed write (1|2|3|4|5)$" k1 &
-run kills "committed write (6|7|8|9|10|11|12|13|14)$" k2 &
-run kills "statement (1|5|9|13|17|21|25|29|33|37)$" k3 &
-run kills "statement (41|45|49|53|57|61|65|69|73|77)$" k4 &
+run kills "committed write (1|2|3|4|5|6|7|15|16|17|18|19|20)$" k1 &
+run kills "committed write (8|9|10|11|12|13|14|40|2[1-9]|3[0-4])$" k2 &
+run kills "statement (1|5|9|13|17|21|25|29|33|37|100|150)$" k3 &
+run kills "statement (41|45|49|53|57|61|65|69|73|77|200|300)$" k4 &
 wait
 grep -hE "Tests  |Duration|seed [0-9]+," "$out"/c*.log "$out"/k*.log

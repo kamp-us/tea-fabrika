@@ -1,13 +1,25 @@
-/** Times and sizes on this machine. Run from `lab/`: node contenders/today/measure.ts <plain|undo> <saves> */
+/** Times and sizes on this machine. Run from `lab/`: node contenders/today/measure.ts <plain|undo|stream> <saves> */
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+import { Journal, Program } from "@kalfa/program";
+import { Effect, Result, Stream } from "effect";
 
 import * as App from "./host/app.ts";
 import * as Disk from "./host/disk.ts";
 import * as Plain from "./programs/notes.fab.ts";
 import * as WithUndo from "./programs/notes-undo.fab.ts";
 
+if (process.argv[2] === "stream") {
+  // The quickest an author can drive a step today: the documented test, a stream over the memory journal.
+  const inputs = Array.from({ length: 1000 }, () => ({ _tag: "find", data: { text: "" } }) as const);
+  const program = Result.getOrThrow(Program.bind({ declaration: Plain.declaration, implementation: Plain.implementation }));
+  const from = performance.now();
+  await Effect.runPromise(Stream.fromIterable(inputs).pipe(program(), Stream.runDrain, Effect.provide(Journal.layerMemory)));
+  console.log(`1000 steps on a stream with Journal.layerMemory: ${Math.round(performance.now() - from)} ms`);
+  process.exit(0);
+}
 const dir = mkdtempSync(join(tmpdir(), "today-measure-"));
 const file = join(dir, "ledger.db");
 const open = async (pair: any) => {

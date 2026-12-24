@@ -62,6 +62,21 @@ describe("T1 all or nothing", () => {
   });
 });
 
+describe("T2 the input", () => {
+  it("an input the inbox took needs no sender any more: the copy dies before the step, and the next one does it by itself", async () => {
+    const dir = folder();
+    for (const at of [2, 3, 4, 5, 6]) {
+      const name = `n${at}`;
+      const p = await one(dir, NotesFull, { names: [name] });
+      p.disk.killAt(at);
+      await p.send(name, `m${at}`, { _tag: "save", data: { text: "kept" } }).catch(() => undefined);
+      await p.kill();
+      await one(dir, NotesFull, { names: [name] });
+      await until(() => (saved(dir, name).notes ?? []).length === 1);
+    }
+  });
+});
+
 describe("T3 interruption", () => {
   it.each(["before", "between", "after", "during the host call"] as const)(
     "the copy is closed %s: nothing of the step is kept, and the next copy does it once",

@@ -22,7 +22,7 @@ it("BREAKS: a state that outgrows half an entry ends the job for good. Nothing w
   await expect(again.post("find", { text: "" })).rejects.toMatchObject({ _tag: "NoProcess" });
 });
 
-it("every step writes every state, touched or not: a small step beside a large state costs five copies of the large one", async () => {
+it("every step writes every state, touched or not: a small step beside a large state costs four copies of the large one", async () => {
   const dir = folder();
   const large = State.make("large", { schema: Schema.String, defaultValue: () => "" });
   const small = State.make("small", { schema: Schema.Int, defaultValue: () => 0 });

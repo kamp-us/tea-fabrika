@@ -17,6 +17,9 @@ export class Killed extends Error {}
  */
 export type Grain = "commit" | "statement";
 
+/** How many armed kills went off, so that a sweep can tell a kill survived from a kill that never came. */
+export const stats = { fired: 0 };
+
 export interface Disk {
   readonly layer: Layer.Layer<Ledger | RemoteLedger, StorageFailed>;
   /** Dies just before the nth storage call from now. */
@@ -27,10 +30,12 @@ export interface Disk {
   readonly calls: () => number;
 }
 
-export const open = (file: string, grain: Grain = "commit", bytes = defaults.limits.bytes): Disk => {
+export const open = (file: string, grain: Grain = "commit", bytes = defaults.limits.bytes, busy = 0): Disk => {
   const db = new DatabaseSync(file);
   // A process death keeps what the operating system was given. Only a power cut needs a full sync, and no test here has one.
   db.exec("PRAGMA synchronous = OFF");
+  // Two copies on one file wait for each other instead of failing at once.
+  db.exec(`PRAGMA busy_timeout = ${busy}`);
   let dead = false;
   let armed = Number.POSITIVE_INFINITY;
   let calls = 0;
@@ -44,6 +49,7 @@ export const open = (file: string, grain: Grain = "commit", bytes = defaults.lim
     calls += 1;
     armed -= 1;
     if (armed <= 0) {
+      stats.fired += 1;
       kill();
       throw new Killed("killed at a storage call");
     }
