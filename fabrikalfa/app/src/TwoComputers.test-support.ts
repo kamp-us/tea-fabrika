@@ -135,17 +135,24 @@ export const run = async (
 export const quoted = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
 const FOLDER = ".local/share/kalfa-check";
 /** The home of the person who started the check. Only their run's folder is used in it. */
-const homeHere = () => process.env["HOME"] ?? homedir();
+const homeHere = () => process.env["HOME"] || homedir();
 /** Where a run's folder is here, whoever made what is there. */
 export const pathHere = (run: string) => join(homeHere(), FOLDER, run);
 /** A folder of a run, on one computer. The word in its mark was made for this run alone. */
 export const Made = Schema.Struct({
   run: Schema.String.check(Schema.isPattern(/^run-[0-9a-f]{8}$/u)),
-  mark: Schema.String,
+  // Never empty: to the shell a folder without a mark says nothing, and that would be the same.
+  mark: Schema.String.check(Schema.isUUID()),
   /** Its real path when it was made. */
   real: Schema.String,
 });
 export type Made = typeof Made.Type;
+/** The name and the mark of a run, or nothing is done. Each path that the check changes ends in this name, so it can never be a folder above it. */
+const sure = <A extends Omit<Made, "real">>(made: A): A => {
+  if (!Schema.is(Made.fields.run)(made.run) || !Schema.is(Made.fields.mark)(made.mark))
+    throw new CheckStopped("Refused: that is no folder of a run.");
+  return made;
+};
 /** What is at a path now. */
 export type There =
   | { readonly kind: "nothing" | "link" | "file" }
@@ -162,12 +169,14 @@ const lookAt = async (path: string): Promise<There> => {
   return { kind: "folder", real: await realpath(path), ...(mark !== undefined && { mark }) };
 };
 /** The shell's own form of `isOurs`. It leaves the shell in the folder. */
-const guard = ({ run, mark, real }: Made) =>
-  [
+const guard = (made: Made) => {
+  const { run, mark, real } = sure(made);
+  return [
     `d="$HOME/${FOLDER}/${run}"`,
     `[ -d "$d" ] && [ ! -L "$d" ] && [ "$(cat "$d/mark" 2>/dev/null)" = ${quoted(mark)} ] && [ "$(cd "$d" && pwd -P)" = ${quoted(real)} ] || exit ${REFUSED}`,
     `cd "$d" || exit ${REFUSED}`,
   ].join("\n");
+};
 
 export const here = {
   /** Makes the folder of a run. One that exists is refused, whatever it is. */
@@ -184,7 +193,7 @@ export const here = {
   },
   /** The real path of a run's folder, once it is sure that the run made what is there. One spelling, so a search for its programs finds them. */
   folder: async (made: Made) => {
-    const path = pathHere(made.run);
+    const path = pathHere(sure(made).run);
     if (!isOurs(await lookAt(path), made))
       throw new CheckStopped(`Refused: this run did not make ${path}.`);
     return made.real;
@@ -253,7 +262,7 @@ export const there = (reach: Reach) => {
       throw fault(what, { code, far: true, kalfa, said: `${errors}\n${out.toString("utf8")}` });
     return out;
   };
-  const inside = (
+  const inside = async (
     made: Made,
     what: string,
     script: string,
@@ -261,7 +270,8 @@ export const there = (reach: Reach) => {
   ) => bare(what, `${guard(made)}\n${script}`, kalfa, input);
   return {
     look: async () => facts((await bare("The first look", LOOK)).toString("utf8")),
-    make: async ({ run, mark }: Made): Promise<Made> => {
+    make: async (made: Made): Promise<Made> => {
+      const { run, mark } = sure(made);
       const script = [
         "umask 077",
         `mkdir -p "$HOME/${FOLDER}" && cd "$HOME/${FOLDER}" && mkdir ${run} && cd ${run} || exit 1`,
@@ -272,7 +282,8 @@ export const there = (reach: Reach) => {
     },
     inside,
     /** What is under the name of this run there. The clean-up asks, since a run can be cut between any two words of `ssh`. */
-    find: async ({ run, mark }: Made) => {
+    find: async (made: Made) => {
+      const { run, mark } = sure(made);
       const script = [
         `d="$HOME/${FOLDER}/${run}"`,
         `if [ -L "$d" ]; then echo other; elif [ ! -e "$d" ]; then echo nothing`,
