@@ -1,0 +1,538 @@
+{
+  "V good": {
+    "today": "compiles",
+    "of": "compiles",
+    "names": "compiles",
+    "table": "compiles",
+    "given": "compiles",
+    "each": "compiles",
+    "yield": "compiles"
+  },
+  "V good, two paths": {
+    "today": "compiles",
+    "of": "compiles",
+    "names": "compiles",
+    "table": "compiles",
+    "given": "compiles",
+    "each": "compiles",
+    "yield": "compiles"
+  },
+  "V good, spread and computed": {
+    "today": "compiles",
+    "of": "compiles",
+    "names": "compiles",
+    "table": "compiles",
+    "given": "compiles",
+    "each": "compiles",
+    "yield": "compiles"
+  },
+  "N1 missing": {
+    "today": {
+      "errors": 1,
+      "code": "TS2741",
+      "at": "inputs: { first: share },",
+      "lines": 1,
+      "characters": 434,
+      "text": "Property 'second' is missing in type '{ first: () => Program.Effect<void, never, Box>; }' but required in type '{ readonly first: (data: { readonly n: number; }, given: Record<never, never>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly nee...'."
+    },
+    "of": {
+      "errors": 1,
+      "code": "TS2322",
+      "at": "inputs: { first: share } });",
+      "lines": 2,
+      "characters": 848,
+      "text": "Type '{ first: () => Program.Effect<void, never, never>; }' is not assignable to type '({ readonly first: (data: { readonly n: number; }, given: Record<never, never>) => Work<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: rea...'.\n  Property 'second' is missing in type '{ first: () => Program.Effect<void, never, never>; }' but required in type '{ readonly first: (data: { readonly n: number; }, given: Record<never, never>) => Work<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: read...'."
+    },
+    "names": {
+      "errors": 1,
+      "code": "TS2322",
+      "at": "inputs: { first: share } });",
+      "lines": 2,
+      "characters": 848,
+      "text": "Type '{ first: () => Program.Effect<void, never, never>; }' is not assignable to type '({ readonly first: (data: { readonly n: number; }, given: Record<never, never>) => Work<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: rea...'.\n  Property 'second' is missing in type '{ first: () => Program.Effect<void, never, never>; }' but required in type '{ readonly first: (data: { readonly n: number; }, given: Record<never, never>) => Work<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: read...'."
+    },
+    "table": {
+      "errors": 1,
+      "code": "TS2322",
+      "at": "inputs: { first: share } }));",
+      "lines": 2,
+      "characters": 848,
+      "text": "Type '{ first: () => Program.Effect<void, never, never>; }' is not assignable to type '({ readonly first: (data: { readonly n: number; }, given: Record<never, never>) => Work<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: rea...'.\n  Property 'second' is missing in type '{ first: () => Program.Effect<void, never, never>; }' but required in type '{ readonly first: (data: { readonly n: number; }, given: Record<never, never>) => Work<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: read...'."
+    },
+    "given": {
+      "errors": 1,
+      "code": "TS2322",
+      "at": "inputs: { first: (_data, _given, { share }) => share() },",
+      "lines": 2,
+      "characters": 1084,
+      "text": "Type '{ first: (_data: { readonly n: number; }, _given: Record<never, never>, { share }: NoInfer<{ share: () => Effect<void, never, never>; }>) => Effect<void, never, never>; }' is not assignable to type '{ readonly first: (data: { readonly n: number; }, given: Record<never, never>, use: NoInfer<{ share: () => Effect<void, never, never>; }>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; ... 4 more ...; readonly needs: readonly [...]; }>>, Step>; readonly second: (data: { ...; }, given: Record<...>, use: No...'.\n  Property 'second' is missing in type '{ first: (_data: { readonly n: number; }, _given: Record<never, never>, { share }: NoInfer<{ share: () => Effect<void, never, never>; }>) => Effect<void, never, never>; }' but required in type '{ readonly first: (data: { readonly n: number; }, given: Record<never, never>, use: NoInfer<{ share: () => Effect<void, never, never>; }>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; ... 4 more ...; readonly needs: readonly [...]; }>>, Listed<...> | Step>; readonly second: (data: { ...; }, given: Record...'."
+    },
+    "each": {
+      "errors": 1,
+      "code": "TS2322",
+      "at": "inputs: { first: ({ share }) => share },",
+      "lines": 2,
+      "characters": 972,
+      "text": "Type '{ first: ({ share }: NoInfer<{ share: () => Effect<void, never, never>; }>) => () => Effect<void, never, never>; }' is not assignable to type '{ readonly first: (use: NoInfer<{ share: () => Effect<void, never, never>; }>) => (data: { readonly n: number; }, given: Record<never, never>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; ... 4 more ...; readonly needs: readonly [...]; }>>, Step>; readonly second: (use: NoInfer<{ ...; }>) => (data: { ......'.\n  Property 'second' is missing in type '{ first: ({ share }: NoInfer<{ share: () => Effect<void, never, never>; }>) => () => Effect<void, never, never>; }' but required in type '{ readonly first: (use: NoInfer<{ share: () => Effect<void, never, never>; }>) => (data: { readonly n: number; }, given: Record<never, never>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; ... 4 more ...; readonly needs: readonly [...]; }>>, Listed<...> | Step>; readonly second: (use: NoInfer<{ ...; }>) =...'."
+    },
+    "yield": {
+      "errors": 1,
+      "code": "TS2741",
+      "at": "inputs: { first: () => Effect.flatMap(mine, ({ share }) => s",
+      "lines": 1,
+      "characters": 449,
+      "text": "Property 'second' is missing in type '{ first: () => Program.Effect<void, never, Box | Program.Step>; }' but required in type '{ readonly first: (data: { readonly n: number; }, given: Record<never, never>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly nee...'."
+    }
+  },
+  "N2 one too many": {
+    "today": "compiles",
+    "of": {
+      "errors": 1,
+      "code": "TS2322",
+      "at": "extra: share } });",
+      "lines": 1,
+      "characters": 82,
+      "text": "Type '() => Program.Effect<void, never, never>' is not assignable to type 'never'."
+    },
+    "names": {
+      "errors": 1,
+      "code": "TS2322",
+      "at": "extra: share } });",
+      "lines": 1,
+      "characters": 82,
+      "text": "Type '() => Program.Effect<void, never, never>' is not assignable to type 'never'."
+    },
+    "table": {
+      "errors": 1,
+      "code": "TS2322",
+      "at": "extra: share } }));",
+      "lines": 1,
+      "characters": 82,
+      "text": "Type '() => Program.Effect<void, never, never>' is not assignable to type 'never'."
+    },
+    "given": {
+      "errors": 3,
+      "code": "TS7006",
+      "at": "_data, _given, { share }) => share() },",
+      "lines": 1,
+      "characters": 47,
+      "text": "Parameter '_data' implicitly has an 'any' type."
+    },
+    "each": {
+      "errors": 1,
+      "code": "TS7031",
+      "at": "share }) => share },",
+      "lines": 1,
+      "characters": 53,
+      "text": "Binding element 'share' implicitly has an 'any' type."
+    },
+    "yield": "compiles"
+  },
+  "N3 not a function": {
+    "today": {
+      "errors": 1,
+      "code": "TS2322",
+      "at": "second: 42 },",
+      "lines": 1,
+      "characters": 363,
+      "text": "Type 'number' is not assignable to type '((data: { readonly n: number; }, given: Record<never, never>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [......'."
+    },
+    "of": {
+      "errors": 1,
+      "code": "TS2322",
+      "at": "second: 42 } });",
+      "lines": 1,
+      "characters": 363,
+      "text": "Type 'number' is not assignable to type '((data: { readonly n: number; }, given: Record<never, never>) => Work<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>, S...'."
+    },
+    "names": {
+      "errors": 1,
+      "code": "TS2322",
+      "at": "second: 42 } });",
+      "lines": 1,
+      "characters": 363,
+      "text": "Type 'number' is not assignable to type '((data: { readonly n: number; }, given: Record<never, never>) => Work<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>, S...'."
+    },
+    "table": {
+      "errors": 1,
+      "code": "TS2322",
+      "at": "second: 42 } }));",
+      "lines": 1,
+      "characters": 363,
+      "text": "Type 'number' is not assignable to type '((data: { readonly n: number; }, given: Record<never, never>) => Work<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>, S...'."
+    },
+    "given": {
+      "errors": 1,
+      "code": "TS2322",
+      "at": "second: 42 },",
+      "lines": 1,
+      "characters": 359,
+      "text": "Type 'number' is not assignable to type '((data: { readonly n: number; }, given: Record<never, never>, use: NoInfer<{ share: () => Effect<void, never, never>; }>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; ... 4 more ...; readonly needs: readonly [...]; }>>, Step>) | ((data: { ...; }, given: Record<...>, use: NoInfer<{ ...; }>) => Work<...>)'."
+    },
+    "each": {
+      "errors": 1,
+      "code": "TS2322",
+      "at": "second: 42 },",
+      "lines": 1,
+      "characters": 363,
+      "text": "Type 'number' is not assignable to type '((use: NoInfer<{ share: () => Effect<void, never, never>; }>) => (data: { readonly n: number; }, given: Record<never, never>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; ... 4 more ...; readonly needs: readonly [...]; }>>, Step>) | ((use: NoInfer<{ ...; }>) => (data: { ...; }, given: Record<...>) => Wor...'."
+    },
+    "yield": {
+      "errors": 1,
+      "code": "TS2322",
+      "at": "second: 42 },",
+      "lines": 1,
+      "characters": 363,
+      "text": "Type 'number' is not assignable to type '((data: { readonly n: number; }, given: Record<never, never>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [......'."
+    }
+  },
+  "N4 second path misses one": {
+    "today": {
+      "errors": 1,
+      "code": "TS2322",
+      "at": "inputs: flag ? { first: share, second: share } : { first: sh",
+      "lines": 2,
+      "characters": 921,
+      "text": "Type '{ first: () => Effect<void, never, Box>; second: () => Effect<void, never, Box>; } | { first: () => Effect<void, never, Box>; }' is not assignable to type '{ readonly first: (data: { readonly n: number; }, given: Record<never, never>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly nee...'.\n  Property 'second' is missing in type '{ first: () => Program.Effect<void, never, Box>; }' but required in type '{ readonly first: (data: { readonly n: number; }, given: Record<never, never>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly nee...'."
+    },
+    "of": {
+      "errors": 2,
+      "code": "TS2379",
+      "at": "Program.gen(function* () {",
+      "lines": 9,
+      "characters": 3587,
+      "text": "Argument of type 'Effect<Table<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>, { ...; }> | Table<...>, never, Box>' is not assignable to parameter of type 'Effect<Table<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>, { ...; }>, never, Box>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n  Type 'Table<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>, { ...; }> | Table<...>' is not assignable to type 'Table<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>, { ...; }>'.\n    Type 'Table<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>, Setup<...>>' is not assignable to type 'Table<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>, { ...; }>'.\n      The types of '[TableTypeId].setup' are incompatible between these types.\n        Type 'Setup<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>' is not assignable to type '{ readonly inputs: { first: () => Program.Effect<void, never, never>; second: () => Program.Effect<void, never, never>; }; }'.\n          Type 'Handlers<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>, never> & { ...; } & { ...; }' is not assignable to type '{ readonly inputs: { first: () => Program.Effect<void, never, never>; second: () => Program.Effect<void, never, never>; }; }'.\n            The types of 'inputs.first' are incompatible between these types.\n              Type '(data: { readonly n: number; }, given: Record<never, never>) => Work<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ ...; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }...' is not assignable to type '() => Program.Effect<void, never, never>'.\n                Target signature provides too few arguments. Expected 2 or more, but got 0."
+    },
+    "names": {
+      "errors": 2,
+      "code": "TS2379",
+      "at": "Program.gen(function* () {",
+      "lines": 9,
+      "characters": 3587,
+      "text": "Argument of type 'Effect<Table<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>, { ...; }> | Table<...>, never, Box>' is not assignable to parameter of type 'Effect<Table<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>, { ...; }>, never, Box>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n  Type 'Table<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>, { ...; }> | Table<...>' is not assignable to type 'Table<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>, { ...; }>'.\n    Type 'Table<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>, Setup<...>>' is not assignable to type 'Table<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>, { ...; }>'.\n      The types of '[TableTypeId].setup' are incompatible between these types.\n        Type 'Setup<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>' is not assignable to type '{ readonly inputs: { first: () => Program.Effect<void, never, never>; second: () => Program.Effect<void, never, never>; }; }'.\n          Type 'Handlers<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>, never> & { ...; } & { ...; }' is not assignable to type '{ readonly inputs: { first: () => Program.Effect<void, never, never>; second: () => Program.Effect<void, never, never>; }; }'.\n            The types of 'inputs.first' are incompatible between these types.\n              Type '(data: { readonly n: number; }, given: Record<never, never>) => Work<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ ...; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }...' is not assignable to type '() => Program.Effect<void, never, never>'.\n                Target signature provides too few arguments. Expected 2 or more, but got 0."
+    },
+    "table": {
+      "errors": 2,
+      "code": "TS2322",
+      "at": "flag ? Pair.of({ inputs: { first: share, second: share } }) ",
+      "lines": 8,
+      "characters": 2781,
+      "text": "Type 'Table<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>, { ...; }> | Table<...>' is not assignable to type 'Table<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>, { ...; }>'.\n  Type 'Table<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>, Setup<...>>' is not assignable to type 'Table<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>, { ...; }>'.\n    The types of '[TableTypeId].setup' are incompatible between these types.\n      Type 'Setup<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>' is not assignable to type '{ readonly inputs: { first: () => Program.Effect<void, never, never>; second: () => Program.Effect<void, never, never>; }; }'.\n        Type 'Handlers<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>, never> & { ...; } & { ...; }' is not assignable to type '{ readonly inputs: { first: () => Program.Effect<void, never, never>; second: () => Program.Effect<void, never, never>; }; }'.\n          The types of 'inputs.first' are incompatible between these types.\n            Type '(data: { readonly n: number; }, given: Record<never, never>) => Work<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ ...; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }...' is not assignable to type '() => Program.Effect<void, never, never>'.\n              Target signature provides too few arguments. Expected 2 or more, but got 0."
+    },
+    "given": {
+      "errors": 1,
+      "code": "TS2322",
+      "at": "inputs: flag ? { first: (_data, _given, { share }) => share(",
+      "lines": 3,
+      "characters": 1720,
+      "text": "Type '{ first: (_data: { readonly n: number; }, _given: Record<never, never>, { share }: NoInfer<{ share: () => Effect<void, never, never>; }>) => Effect<void, never, never>; second: (_data: { ...; }, _given: Record<...>, { share }: NoInfer<{ ...; }>) => Effect<...>; } | { ...; }' is not assignable to type '{ readonly first: (data: { readonly n: number; }, given: Record<never, never>, use: NoInfer<{ share: () => Effect<void, never, never>; }>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; ... 4 more ...; readonly needs: readonly [...]; }>>, Step>; readonly second: (data: { ...; }, given: Record<...>, use: No...'.\n  Type '{ first: (_data: { readonly n: number; }, _given: Record<never, never>, { share }: NoInfer<{ share: () => Effect<void, never, never>; }>) => Effect<void, never, never>; }' is not assignable to type '{ readonly first: (data: { readonly n: number; }, given: Record<never, never>, use: NoInfer<{ share: () => Effect<void, never, never>; }>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; ... 4 more ...; readonly needs: readonly [...]; }>>, Step>; readonly second: (data: { ...; }, given: Record<...>, use: No...'.\n    Property 'second' is missing in type '{ first: (_data: { readonly n: number; }, _given: Record<never, never>, { share }: NoInfer<{ share: () => Effect<void, never, never>; }>) => Effect<void, never, never>; }' but required in type '{ readonly first: (data: { readonly n: number; }, given: Record<never, never>, use: NoInfer<{ share: () => Effect<void, never, never>; }>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; ... 4 more ...; readonly needs: readonly [...]; }>>, Listed<...> | Step>; readonly second: (data: { ...; }, given: Record...'."
+    },
+    "each": {
+      "errors": 1,
+      "code": "TS2322",
+      "at": "inputs: flag ? { first: ({ share }) => share, second: ({ sha",
+      "lines": 3,
+      "characters": 1556,
+      "text": "Type '{ first: ({ share }: NoInfer<{ share: () => Effect<void, never, never>; }>) => () => Effect<void, never, never>; second: ({ share }: NoInfer<{ share: () => Effect<void, never, never>; }>) => () => Effect<...>; } | { ...; }' is not assignable to type '{ readonly first: (use: NoInfer<{ share: () => Effect<void, never, never>; }>) => (data: { readonly n: number; }, given: Record<never, never>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; ... 4 more ...; readonly needs: readonly [...]; }>>, Step>; readonly second: (use: NoInfer<{ ...; }>) => (data: { ......'.\n  Type '{ first: ({ share }: NoInfer<{ share: () => Effect<void, never, never>; }>) => () => Effect<void, never, never>; }' is not assignable to type '{ readonly first: (use: NoInfer<{ share: () => Effect<void, never, never>; }>) => (data: { readonly n: number; }, given: Record<never, never>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; ... 4 more ...; readonly needs: readonly [...]; }>>, Step>; readonly second: (use: NoInfer<{ ...; }>) => (data: { ......'.\n    Property 'second' is missing in type '{ first: ({ share }: NoInfer<{ share: () => Effect<void, never, never>; }>) => () => Effect<void, never, never>; }' but required in type '{ readonly first: (use: NoInfer<{ share: () => Effect<void, never, never>; }>) => (data: { readonly n: number; }, given: Record<never, never>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; ... 4 more ...; readonly needs: readonly [...]; }>>, Listed<...> | Step>; readonly second: (use: NoInfer<{ ...; }>) =...'."
+    },
+    "yield": {
+      "errors": 1,
+      "code": "TS2322",
+      "at": "inputs: flag ? { first: () => Effect.flatMap(mine, ({ share ",
+      "lines": 2,
+      "characters": 957,
+      "text": "Type '{ first: () => Effect<void, never, Box | Step>; second: () => Effect<void, never, Box | Step>; } | { first: () => Effect<void, never, Box | Step>; }' is not assignable to type '{ readonly first: (data: { readonly n: number; }, given: Record<never, never>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly nee...'.\n  Property 'second' is missing in type '{ first: () => Program.Effect<void, never, Box | Program.Step>; }' but required in type '{ readonly first: (data: { readonly n: number; }, given: Record<never, never>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly nee...'."
+    }
+  },
+  "N5 computed name, wrong": {
+    "today": {
+      "errors": 1,
+      "code": "TS2353",
+      "at": "[typo]: share },",
+      "lines": 1,
+      "characters": 409,
+      "text": "Object literal may only specify known properties, and '[typo]' does not exist in type '{ readonly first: (data: { readonly n: number; }, given: Record<never, never>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly nee...'."
+    },
+    "of": {
+      "errors": 1,
+      "code": "TS2353",
+      "at": "[typo]: share } });",
+      "lines": 1,
+      "characters": 409,
+      "text": "Object literal may only specify known properties, and '[typo]' does not exist in type '({ readonly first: (data: { readonly n: number; }, given: Record<never, never>) => Work<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: rea...'."
+    },
+    "names": {
+      "errors": 1,
+      "code": "TS2353",
+      "at": "[typo]: share } });",
+      "lines": 1,
+      "characters": 409,
+      "text": "Object literal may only specify known properties, and '[typo]' does not exist in type '({ readonly first: (data: { readonly n: number; }, given: Record<never, never>) => Work<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: rea...'."
+    },
+    "table": {
+      "errors": 1,
+      "code": "TS2353",
+      "at": "[typo]: share } }));",
+      "lines": 1,
+      "characters": 409,
+      "text": "Object literal may only specify known properties, and '[typo]' does not exist in type '({ readonly first: (data: { readonly n: number; }, given: Record<never, never>) => Work<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: rea...'."
+    },
+    "given": {
+      "errors": 4,
+      "code": "TS2353",
+      "at": "[typo]: (_data, _given, { share }) => share() },",
+      "lines": 1,
+      "characters": 409,
+      "text": "Object literal may only specify known properties, and '[typo]' does not exist in type '{ readonly first: (data: { readonly n: number; }, given: Record<never, never>, use: NoInfer<{ share: () => Effect<void, never, never>; }>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; ... 4 more ...; readonly needs: readonly [...]; }>>, Step>; readonly second: (data: { ...; }, given: Record<...>, use: No...'."
+    },
+    "each": {
+      "errors": 2,
+      "code": "TS2353",
+      "at": "[typo]: ({ share }) => share },",
+      "lines": 1,
+      "characters": 409,
+      "text": "Object literal may only specify known properties, and '[typo]' does not exist in type '{ readonly first: (use: NoInfer<{ share: () => Effect<void, never, never>; }>) => (data: { readonly n: number; }, given: Record<never, never>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; ... 4 more ...; readonly needs: readonly [...]; }>>, Step>; readonly second: (use: NoInfer<{ ...; }>) => (data: { ......'."
+    },
+    "yield": {
+      "errors": 1,
+      "code": "TS2353",
+      "at": "[typo]: () => Effect.flatMap(mine, ({ share }) => share()) }",
+      "lines": 1,
+      "characters": 409,
+      "text": "Object literal may only specify known properties, and '[typo]' does not exist in type '{ readonly first: (data: { readonly n: number; }, given: Record<never, never>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly nee...'."
+    }
+  },
+  "N5 computed name, any text": {
+    "today": {
+      "errors": 1,
+      "code": "TS2741",
+      "at": "inputs: { first: share, [text]: share },",
+      "lines": 1,
+      "characters": 482,
+      "text": "Property 'second' is missing in type '{ [text]: () => Program.Effect<void, never, Box>; first: () => Program.Effect<void, never, Box>; }' but required in type '{ readonly first: (data: { readonly n: number; }, given: Record<never, never>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly nee...'."
+    },
+    "of": {
+      "errors": 1,
+      "code": "TS2322",
+      "at": "inputs: { first: share, [text]: share } });",
+      "lines": 2,
+      "characters": 948,
+      "text": "Type '{ [text]: () => Program.Effect<void, never, never>; first: () => Program.Effect<void, never, never>; }' is not assignable to type '({ readonly first: (data: { readonly n: number; }, given: Record<never, never>) => Work<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: rea...'.\n  Property 'second' is missing in type '{ [text]: () => Program.Effect<void, never, never>; first: () => Program.Effect<void, never, never>; }' but required in type '{ readonly first: (data: { readonly n: number; }, given: Record<never, never>) => Work<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: read...'."
+    },
+    "names": {
+      "errors": 1,
+      "code": "TS2322",
+      "at": "inputs: { first: share, [text]: share } });",
+      "lines": 2,
+      "characters": 948,
+      "text": "Type '{ [text]: () => Program.Effect<void, never, never>; first: () => Program.Effect<void, never, never>; }' is not assignable to type '({ readonly first: (data: { readonly n: number; }, given: Record<never, never>) => Work<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: rea...'.\n  Property 'second' is missing in type '{ [text]: () => Program.Effect<void, never, never>; first: () => Program.Effect<void, never, never>; }' but required in type '{ readonly first: (data: { readonly n: number; }, given: Record<never, never>) => Work<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: read...'."
+    },
+    "table": {
+      "errors": 1,
+      "code": "TS2322",
+      "at": "inputs: { first: share, [text]: share } }));",
+      "lines": 2,
+      "characters": 948,
+      "text": "Type '{ [text]: () => Program.Effect<void, never, never>; first: () => Program.Effect<void, never, never>; }' is not assignable to type '({ readonly first: (data: { readonly n: number; }, given: Record<never, never>) => Work<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: rea...'.\n  Property 'second' is missing in type '{ [text]: () => Program.Effect<void, never, never>; first: () => Program.Effect<void, never, never>; }' but required in type '{ readonly first: (data: { readonly n: number; }, given: Record<never, never>) => Work<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: read...'."
+    },
+    "given": {
+      "errors": 4,
+      "code": "TS2322",
+      "at": "inputs: { first: (_data, _given, { share }) => share(), [tex",
+      "lines": 2,
+      "characters": 1384,
+      "text": "Type '{ [x: string]: ((_data: { readonly n: number; }, _given: Record<never, never>, { share }: NoInfer<{ share: () => Effect<void, never, never>; }>) => Effect<void, never, never>) | ((_data: any, _given: any, { share }: { ...; }) => any); first: (_data: { ...; }, _given: Record<...>, { share }: NoInfer<{ ...; }>) => Eff...' is not assignable to type '{ readonly first: (data: { readonly n: number; }, given: Record<never, never>, use: NoInfer<{ share: () => Effect<void, never, never>; }>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; ... 4 more ...; readonly needs: readonly [...]; }>>, Step>; readonly second: (data: { ...; }, given: Record<...>, use: No...'.\n  Property 'second' is missing in type '{ [x: string]: ((_data: { readonly n: number; }, _given: Record<never, never>, { share }: NoInfer<{ share: () => Effect<void, never, never>; }>) => Effect<void, never, never>) | ((_data: any, _given: any, { share }: { ...; }) => any); first: (_data: { ...; }, _given: Record<...>, { share }: NoInfer<{ ...; }>) => Eff...' but required in type '{ readonly first: (data: { readonly n: number; }, given: Record<never, never>, use: NoInfer<{ share: () => Effect<void, never, never>; }>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; ... 4 more ...; readonly needs: readonly [...]; }>>, Listed<...> | Step>; readonly second: (data: { ...; }, given: Record...'."
+    },
+    "each": {
+      "errors": 2,
+      "code": "TS2322",
+      "at": "inputs: { first: ({ share }) => share, [text]: ({ share }) =",
+      "lines": 2,
+      "characters": 1230,
+      "text": "Type '{ [x: string]: (({ share }: NoInfer<{ share: () => Effect<void, never, never>; }>) => () => Effect<void, never, never>) | (({ share }: { share: any; }) => any); first: ({ share }: NoInfer<{ share: () => Effect<...>; }>) => () => Effect<...>; }' is not assignable to type '{ readonly first: (use: NoInfer<{ share: () => Effect<void, never, never>; }>) => (data: { readonly n: number; }, given: Record<never, never>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; ... 4 more ...; readonly needs: readonly [...]; }>>, Step>; readonly second: (use: NoInfer<{ ...; }>) => (data: { ......'.\n  Property 'second' is missing in type '{ [x: string]: (({ share }: NoInfer<{ share: () => Effect<void, never, never>; }>) => () => Effect<void, never, never>) | (({ share }: { share: any; }) => any); first: ({ share }: NoInfer<{ share: () => Effect<...>; }>) => () => Effect<...>; }' but required in type '{ readonly first: (use: NoInfer<{ share: () => Effect<void, never, never>; }>) => (data: { readonly n: number; }, given: Record<never, never>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; ... 4 more ...; readonly needs: readonly [...]; }>>, Listed<...> | Step>; readonly second: (use: NoInfer<{ ...; }>) =...'."
+    },
+    "yield": {
+      "errors": 1,
+      "code": "TS2741",
+      "at": "inputs: { first: () => Effect.flatMap(mine, ({ share }) => s",
+      "lines": 1,
+      "characters": 512,
+      "text": "Property 'second' is missing in type '{ [text]: () => Program.Effect<void, never, Box | Program.Step>; first: () => Program.Effect<void, never, Box | Program.Step>; }' but required in type '{ readonly first: (data: { readonly n: number; }, given: Record<never, never>) => Work<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<...>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly nee...'."
+    }
+  },
+  "N6 another name, same fields": {
+    "today": {
+      "errors": 1,
+      "code": "TS2322",
+      "at": "implementation });",
+      "lines": 5,
+      "characters": 1882,
+      "text": "Type 'Implementation<Declaration<\"cousin\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>, { ...; }>' is not assignable to type 'Implementation<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>, { ...; }>'.\n  Type 'Declaration<\"cousin\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>' is not assignable to type 'Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n    Type 'Declaration<\"cousin\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>' is not assignable to type '{ readonly name: \"pair\"; readonly provides?: readonly Offer[]; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n      Types of property 'name' are incompatible.\n        Type '\"cousin\"' is not assignable to type '\"pair\"'."
+    },
+    "of": {
+      "errors": 1,
+      "code": "TS2379",
+      "at": "Program.gen(function* () {",
+      "lines": 9,
+      "characters": 3417,
+      "text": "Argument of type 'Effect<Table<Declaration<\"cousin\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>, { ...; }>, never, Box>' is not assignable to parameter of type 'Effect<Table<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>, { ...; }>, never, Box>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n  Type 'Table<Declaration<\"cousin\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>, { ...; }>' is not assignable to type 'Table<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>, { ...; }>'.\n    The types of '[TableTypeId].declaration' are incompatible between these types.\n      Type 'Invariant<Declaration<\"cousin\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>' is not assignable to type 'Invariant<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>>'.\n        Types of parameters '_' and '_' are incompatible.\n          Type 'Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>' is not assignable to type 'Declaration<\"cousin\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n            Type 'Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>' is not assignable to type '{ readonly name: \"cousin\"; readonly provides?: readonly Offer[]; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n              Types of property 'name' are incompatible.\n                Type '\"pair\"' is not assignable to type '\"cousin\"'."
+    },
+    "names": {
+      "errors": 1,
+      "code": "TS2379",
+      "at": "Program.gen(function* () {",
+      "lines": 9,
+      "characters": 3417,
+      "text": "Argument of type 'Effect<Table<Declaration<\"cousin\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>, { ...; }>, never, Box>' is not assignable to parameter of type 'Effect<Table<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>, { ...; }>, never, Box>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n  Type 'Table<Declaration<\"cousin\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>, { ...; }>' is not assignable to type 'Table<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>, { ...; }>'.\n    The types of '[TableTypeId].declaration' are incompatible between these types.\n      Type 'Invariant<Declaration<\"cousin\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>' is not assignable to type 'Invariant<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>>'.\n        Types of parameters '_' and '_' are incompatible.\n          Type 'Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>' is not assignable to type 'Declaration<\"cousin\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n            Type 'Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>' is not assignable to type '{ readonly name: \"cousin\"; readonly provides?: readonly Offer[]; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n              Types of property 'name' are incompatible.\n                Type '\"pair\"' is not assignable to type '\"cousin\"'."
+    },
+    "table": {
+      "errors": 1,
+      "code": "TS2322",
+      "at": "Cousin.of({ inputs: { first: share, second: share } }));",
+      "lines": 8,
+      "characters": 2622,
+      "text": "Type 'Table<Declaration<\"cousin\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>, { ...; }>' is not assignable to type 'Table<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>, { ...; }>'.\n  The types of '[TableTypeId].declaration' are incompatible between these types.\n    Type 'Invariant<Declaration<\"cousin\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>' is not assignable to type 'Invariant<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>>'.\n      Types of parameters '_' and '_' are incompatible.\n        Type 'Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>' is not assignable to type 'Declaration<\"cousin\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n          Type 'Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>' is not assignable to type '{ readonly name: \"cousin\"; readonly provides?: readonly Offer[]; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n            Types of property 'name' are incompatible.\n              Type '\"pair\"' is not assignable to type '\"cousin\"'."
+    },
+    "given": {
+      "errors": 1,
+      "code": "TS2322",
+      "at": "implementation });",
+      "lines": 5,
+      "characters": 1890,
+      "text": "Type 'Implementation<Declaration<\"cousin\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>, Ungiven<...>>' is not assignable to type 'Implementation<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>, Ungiven<...>>'.\n  Type 'Declaration<\"cousin\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>' is not assignable to type 'Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n    Type 'Declaration<\"cousin\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>' is not assignable to type '{ readonly name: \"pair\"; readonly provides?: readonly Offer[]; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n      Types of property 'name' are incompatible.\n        Type '\"cousin\"' is not assignable to type '\"pair\"'."
+    },
+    "each": {
+      "errors": 1,
+      "code": "TS2322",
+      "at": "implementation });",
+      "lines": 5,
+      "characters": 1888,
+      "text": "Type 'Implementation<Declaration<\"cousin\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>, Uneach<...>>' is not assignable to type 'Implementation<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>, Uneach<...>>'.\n  Type 'Declaration<\"cousin\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>' is not assignable to type 'Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n    Type 'Declaration<\"cousin\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>' is not assignable to type '{ readonly name: \"pair\"; readonly provides?: readonly Offer[]; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n      Types of property 'name' are incompatible.\n        Type '\"cousin\"' is not assignable to type '\"pair\"'."
+    },
+    "yield": {
+      "errors": 1,
+      "code": "TS2322",
+      "at": "implementation });",
+      "lines": 5,
+      "characters": 1882,
+      "text": "Type 'Implementation<Declaration<\"cousin\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>, { ...; }>' is not assignable to type 'Implementation<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>, { ...; }>'.\n  Type 'Declaration<\"cousin\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>' is not assignable to type 'Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n    Type 'Declaration<\"cousin\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>' is not assignable to type '{ readonly name: \"pair\"; readonly provides?: readonly Offer[]; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n      Types of property 'name' are incompatible.\n        Type '\"cousin\"' is not assignable to type '\"pair\"'."
+    }
+  },
+  "N6 a twin": {
+    "today": "compiles",
+    "of": "compiles",
+    "names": "compiles",
+    "table": "compiles",
+    "given": "compiles",
+    "each": "compiles",
+    "yield": "compiles"
+  },
+  "N7 in a handler": {
+    "today": {
+      "errors": 1,
+      "code": "TS2375",
+      "at": "Effect.flatMap(Hidden, (one) => one.go()) },",
+      "lines": 5,
+      "characters": 1087,
+      "text": "Type 'Effect<void, never, Hidden>' is not assignable to type 'Work<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>, Listed<...> | Step>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n  Type 'Hidden' is not assignable to type 'Listed<{ readonly _tag: \"timeout\"; readonly ref: string & Brand<\"@kalfa/program/Ref\">; readonly at: Utc; }> | Step | ForWork<NoInfer<Declaration<\"pair\", { readonly args: {}; ... 4 more ...; readonly needs: readonly [...]; }>>>'.\n    Type 'Hidden' is not assignable to type 'Step'.\n      Types of property 'Service' are incompatible.\n        Type '{ readonly go: () => Effect<void, never, never>; }' is missing the following properties from type '{ readonly id: string & Brand<\"@kalfa/program/DeliveryId\">; readonly metadata: { readonly [x: string]: Json; }; }': id, metadata"
+    },
+    "of": {
+      "errors": 1,
+      "code": "TS2375",
+      "at": "Effect.flatMap(Hidden, (one) => one.go()) } });",
+      "lines": 5,
+      "characters": 1069,
+      "text": "Type 'Effect<void, never, Hidden>' is not assignable to type 'Work<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>, Listed<...> | Step>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n  Type 'Hidden' is not assignable to type 'Listed<{ readonly _tag: \"timeout\"; readonly ref: string & Brand<\"@kalfa/program/Ref\">; readonly at: Utc; }> | Step | ForWork<Declaration<\"pair\", { readonly args: {}; ... 4 more ...; readonly needs: readonly [...]; }>>'.\n    Type 'Hidden' is not assignable to type 'Step'.\n      Types of property 'Service' are incompatible.\n        Type '{ readonly go: () => Effect<void, never, never>; }' is missing the following properties from type '{ readonly id: string & Brand<\"@kalfa/program/DeliveryId\">; readonly metadata: { readonly [x: string]: Json; }; }': id, metadata"
+    },
+    "names": {
+      "errors": 1,
+      "code": "TS2375",
+      "at": "Effect.flatMap(Hidden, (one) => one.go()) } });",
+      "lines": 5,
+      "characters": 1069,
+      "text": "Type 'Effect<void, never, Hidden>' is not assignable to type 'Work<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>, Listed<...> | Step>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n  Type 'Hidden' is not assignable to type 'Listed<{ readonly _tag: \"timeout\"; readonly ref: string & Brand<\"@kalfa/program/Ref\">; readonly at: Utc; }> | Step | ForWork<Declaration<\"pair\", { readonly args: {}; ... 4 more ...; readonly needs: readonly [...]; }>>'.\n    Type 'Hidden' is not assignable to type 'Step'.\n      Types of property 'Service' are incompatible.\n        Type '{ readonly go: () => Effect<void, never, never>; }' is missing the following properties from type '{ readonly id: string & Brand<\"@kalfa/program/DeliveryId\">; readonly metadata: { readonly [x: string]: Json; }; }': id, metadata"
+    },
+    "table": {
+      "errors": 1,
+      "code": "TS2375",
+      "at": "Effect.flatMap(Hidden, (one) => one.go()) } }));",
+      "lines": 5,
+      "characters": 1069,
+      "text": "Type 'Effect<void, never, Hidden>' is not assignable to type 'Work<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>, Listed<...> | Step>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n  Type 'Hidden' is not assignable to type 'Listed<{ readonly _tag: \"timeout\"; readonly ref: string & Brand<\"@kalfa/program/Ref\">; readonly at: Utc; }> | Step | ForWork<Declaration<\"pair\", { readonly args: {}; ... 4 more ...; readonly needs: readonly [...]; }>>'.\n    Type 'Hidden' is not assignable to type 'Step'.\n      Types of property 'Service' are incompatible.\n        Type '{ readonly go: () => Effect<void, never, never>; }' is missing the following properties from type '{ readonly id: string & Brand<\"@kalfa/program/DeliveryId\">; readonly metadata: { readonly [x: string]: Json; }; }': id, metadata"
+    },
+    "given": {
+      "errors": 1,
+      "code": "TS2375",
+      "at": "Effect.flatMap(Hidden, (one) => one.go()) },",
+      "lines": 5,
+      "characters": 1087,
+      "text": "Type 'Effect<void, never, Hidden>' is not assignable to type 'Work<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>, Listed<...> | Step>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n  Type 'Hidden' is not assignable to type 'Listed<{ readonly _tag: \"timeout\"; readonly ref: string & Brand<\"@kalfa/program/Ref\">; readonly at: Utc; }> | Step | ForWork<NoInfer<Declaration<\"pair\", { readonly args: {}; ... 4 more ...; readonly needs: readonly [...]; }>>>'.\n    Type 'Hidden' is not assignable to type 'Step'.\n      Types of property 'Service' are incompatible.\n        Type '{ readonly go: () => Effect<void, never, never>; }' is missing the following properties from type '{ readonly id: string & Brand<\"@kalfa/program/DeliveryId\">; readonly metadata: { readonly [x: string]: Json; }; }': id, metadata"
+    },
+    "each": {
+      "errors": 1,
+      "code": "TS2375",
+      "at": "Effect.flatMap(Hidden, (one) => one.go()) },",
+      "lines": 5,
+      "characters": 1087,
+      "text": "Type 'Effect<void, never, Hidden>' is not assignable to type 'Work<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>, Listed<...> | Step>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n  Type 'Hidden' is not assignable to type 'Listed<{ readonly _tag: \"timeout\"; readonly ref: string & Brand<\"@kalfa/program/Ref\">; readonly at: Utc; }> | Step | ForWork<NoInfer<Declaration<\"pair\", { readonly args: {}; ... 4 more ...; readonly needs: readonly [...]; }>>>'.\n    Type 'Hidden' is not assignable to type 'Step'.\n      Types of property 'Service' are incompatible.\n        Type '{ readonly go: () => Effect<void, never, never>; }' is missing the following properties from type '{ readonly id: string & Brand<\"@kalfa/program/DeliveryId\">; readonly metadata: { readonly [x: string]: Json; }; }': id, metadata"
+    },
+    "yield": {
+      "errors": 1,
+      "code": "TS2375",
+      "at": "Effect.flatMap(Hidden, (one) => one.go()) },",
+      "lines": 5,
+      "characters": 1087,
+      "text": "Type 'Effect<void, never, Hidden>' is not assignable to type 'Work<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>, Listed<...> | Step>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n  Type 'Hidden' is not assignable to type 'Listed<{ readonly _tag: \"timeout\"; readonly ref: string & Brand<\"@kalfa/program/Ref\">; readonly at: Utc; }> | Step | ForWork<NoInfer<Declaration<\"pair\", { readonly args: {}; ... 4 more ...; readonly needs: readonly [...]; }>>>'.\n    Type 'Hidden' is not assignable to type 'Step'.\n      Types of property 'Service' are incompatible.\n        Type '{ readonly go: () => Effect<void, never, never>; }' is missing the following properties from type '{ readonly id: string & Brand<\"@kalfa/program/DeliveryId\">; readonly metadata: { readonly [x: string]: Json; }; }': id, metadata"
+    }
+  },
+  "N7 in setup": {
+    "of": {
+      "errors": 1,
+      "code": "TS2379",
+      "at": "Program.gen(function* () {",
+      "lines": 5,
+      "characters": 1258,
+      "text": "Argument of type 'Effect<Table<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>, { ...; }>, never, Box | Hidden>' is not assignable to parameter of type 'Effect<Table<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>, { ...; }>, never, Box>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n  Type 'Box | Hidden' is not assignable to type 'Box'.\n    Type 'Hidden' is not assignable to type 'Box'.\n      Types of property 'Service' are incompatible.\n        Type '{ readonly go: () => Effect<void, never, never>; }' is missing the following properties from type 'Provider<{ readonly role: \"box\"; readonly path: readonly []; readonly operation: \"get\"; readonly version: \"1\"; readonly input: Struct<{}>; readonly answer: Int; readonly events: {}; }>': contract, call"
+    },
+    "names": {
+      "errors": 1,
+      "code": "TS2379",
+      "at": "Program.gen(function* () {",
+      "lines": 5,
+      "characters": 1258,
+      "text": "Argument of type 'Effect<Table<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>, { ...; }>, never, Box | Hidden>' is not assignable to parameter of type 'Effect<Table<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>, { ...; }>, never, Box>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n  Type 'Box | Hidden' is not assignable to type 'Box'.\n    Type 'Hidden' is not assignable to type 'Box'.\n      Types of property 'Service' are incompatible.\n        Type '{ readonly go: () => Effect<void, never, never>; }' is missing the following properties from type 'Provider<{ readonly role: \"box\"; readonly path: readonly []; readonly operation: \"get\"; readonly version: \"1\"; readonly input: Struct<{}>; readonly answer: Int; readonly events: {}; }>': contract, call"
+    },
+    "table": {
+      "errors": 1,
+      "code": "TS2379",
+      "at": "Program.gen(function* () {",
+      "lines": 5,
+      "characters": 781,
+      "text": "Argument of type 'Effect<{ share: () => Effect<void, never, never>; }, never, Box | Hidden>' is not assignable to parameter of type 'Effect<{ share: () => Effect<void, never, never>; }, never, Box>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n  Type 'Box | Hidden' is not assignable to type 'Box'.\n    Type 'Hidden' is not assignable to type 'Box'.\n      Types of property 'Service' are incompatible.\n        Type '{ readonly go: () => Effect<void, never, never>; }' is missing the following properties from type 'Provider<{ readonly role: \"box\"; readonly path: readonly []; readonly operation: \"get\"; readonly version: \"1\"; readonly input: Struct<{}>; readonly answer: Int; readonly events: {}; }>': contract, call"
+    },
+    "given": {
+      "errors": 1,
+      "code": "TS2379",
+      "at": "Program.gen(function* () {",
+      "lines": 5,
+      "characters": 781,
+      "text": "Argument of type 'Effect<{ share: () => Effect<void, never, never>; }, never, Box | Hidden>' is not assignable to parameter of type 'Effect<{ share: () => Effect<void, never, never>; }, never, Box>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n  Type 'Box | Hidden' is not assignable to type 'Box'.\n    Type 'Hidden' is not assignable to type 'Box'.\n      Types of property 'Service' are incompatible.\n        Type '{ readonly go: () => Effect<void, never, never>; }' is missing the following properties from type 'Provider<{ readonly role: \"box\"; readonly path: readonly []; readonly operation: \"get\"; readonly version: \"1\"; readonly input: Struct<{}>; readonly answer: Int; readonly events: {}; }>': contract, call"
+    },
+    "each": {
+      "errors": 1,
+      "code": "TS2379",
+      "at": "Program.gen(function* () {",
+      "lines": 5,
+      "characters": 781,
+      "text": "Argument of type 'Effect<{ share: () => Effect<void, never, never>; }, never, Box | Hidden>' is not assignable to parameter of type 'Effect<{ share: () => Effect<void, never, never>; }, never, Box>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n  Type 'Box | Hidden' is not assignable to type 'Box'.\n    Type 'Hidden' is not assignable to type 'Box'.\n      Types of property 'Service' are incompatible.\n        Type '{ readonly go: () => Effect<void, never, never>; }' is missing the following properties from type 'Provider<{ readonly role: \"box\"; readonly path: readonly []; readonly operation: \"get\"; readonly version: \"1\"; readonly input: Struct<{}>; readonly answer: Int; readonly events: {}; }>': contract, call"
+    },
+    "yield": {
+      "errors": 2,
+      "code": "TS2375",
+      "at": "Effect.flatMap(mine, ({ share }) => share()), second: () => ",
+      "lines": 6,
+      "characters": 1393,
+      "text": "Type 'Effect<void, never, Box | Hidden | Step>' is not assignable to type 'Work<NoInfer<Declaration<\"pair\", { readonly args: {}; readonly inputs: { readonly first: Struct<{ readonly n: Int; }>; readonly second: Struct<{ readonly n: Int; }>; }; readonly events: {}; readonly outputs: {}; readonly startup: { ...; }; readonly needs: readonly [...]; }>>, Listed<...> | Step>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n  Type 'Box | Hidden | Step' is not assignable to type 'Listed<{ readonly _tag: \"timeout\"; readonly ref: string & Brand<\"@kalfa/program/Ref\">; readonly at: Utc; }> | Step | ForWork<NoInfer<Declaration<\"pair\", { readonly args: {}; ... 4 more ...; readonly needs: readonly [...]; }>>>'.\n    Type 'Hidden' is not assignable to type 'Listed<{ readonly _tag: \"timeout\"; readonly ref: string & Brand<\"@kalfa/program/Ref\">; readonly at: Utc; }> | Step | ForWork<NoInfer<Declaration<\"pair\", { readonly args: {}; ... 4 more ...; readonly needs: readonly [...]; }>>>'.\n      Type 'Hidden' is not assignable to type 'Step'.\n        Types of property 'Service' are incompatible.\n          Type '{ readonly go: () => Effect<void, never, never>; }' is missing the following properties from type '{ readonly id: string & Brand<\"@kalfa/program/DeliveryId\">; readonly metadata: { readonly [x: string]: Json; }; }': id, metadata"
+    }
+  }
+}

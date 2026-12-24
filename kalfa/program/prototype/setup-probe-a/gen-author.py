@@ -60,13 +60,22 @@ forms = {
   "each": ("implementEach", False, lambda k: f"implementEach({raw[k]}, {setup(k, '{ ' + uses[k] + ' }')}, {each(k)})"),
   "yield": ("privately", False, lambda k: f"Program.implement({raw[k]}, {yielded(k)})"),
 }
+apart = here / "apart"
+apart.mkdir(exist_ok=True)
 for form, (fn, named, make) in forms.items():
-    head = f'import {{ Program }} from "@kalfa/program";\n\nimport {{ {fn} }} from "../lib.ts";\n'
-    imp = "ci as c, cr, Event, ended, Found, Kept, latest, look, Observation, type Ports, type Report, rt, Saved, ToldTo"
-    if named: imp = "ChangeRequest, Ci, ReadTicket, " + imp
-    out = head + f'import {{ {imp} }} from "./shared.ts";\n'
-    for k in ("ci", "rt", "cr"):
-        out += f"\n// --- {D[k][1]}\n"
-        if form == "yield": out += f"const {k}Private = privately({setup(k, '{ ' + uses[k] + ' }')});\n"
-        out += f"export const {D[k][1]} = {make(k)};\n"
-    (here / f"{form}.ts").write_text(out)
+    for split in (False, True):
+        up = "../" if split else ""
+        head = f'import {{ Program }} from "@kalfa/program";\n\nimport {{ {fn} }} from "{up}../lib.ts";\n'
+        imp = "ci as c, cr, Event, ended, Found, Kept, latest, look, Observation, type Ports, type Report, rt, Saved, ToldTo"
+        if named: imp = "ChangeRequest, Ci, ReadTicket, " + imp
+        out = head + f'import {{ {imp} }} from "{up}./shared.ts";\n'.replace(".././", "../")
+        for k in ("ci", "rt", "cr"):
+            out += f"\n// --- {D[k][1]}\n"
+            inner = setup(k, D[k][0] + ".of(" + recs[k] + ")" if form in ("of", "names") else "{ " + uses[k] + " }")
+            code = f"const {k}Private = privately({inner});\n" if form == "yield" else ""
+            code += f"export const {D[k][1]} = {make(k)};\n"
+            if split:
+                assert inner in code
+                code = f"const {k}Setup = {inner};\n" + code.replace(inner, k + "Setup")
+            out += code
+        ((apart if split else here) / f"{form}.ts").write_text(out)

@@ -2,6 +2,12 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import { Program } from "@kalfa/program";
 
+import * as eachA from "./author/apart/each.ts";
+import * as givenA from "./author/apart/given.ts";
+import * as namesA from "./author/apart/names.ts";
+import * as ofA from "./author/apart/of.ts";
+import * as tableA from "./author/apart/table.ts";
+import * as yieldA from "./author/apart/yield.ts";
 import * as each from "./author/each.ts";
 import * as given from "./author/given.ts";
 import * as names from "./author/names.ts";
@@ -75,6 +81,61 @@ it("V1 type: a bound program has the type it has today, in every form", () => {
       ReturnType<typeof bindCr>
     >();
     expectTypeOf(Program.bind({ ...w, implementation: yielded.changerequest })).toEqualTypeOf<
+      ReturnType<typeof bindCr>
+    >();
+    // V2: setup written apart.
+    expectTypeOf(Program.bind({ ...c, implementation: ofA.ci })).toEqualTypeOf<
+      ReturnType<typeof bindCi>
+    >();
+    expectTypeOf(Program.bind({ ...c, implementation: namesA.ci })).toEqualTypeOf<
+      ReturnType<typeof bindCi>
+    >();
+    expectTypeOf(Program.bind({ ...c, implementation: tableA.ci })).toEqualTypeOf<
+      ReturnType<typeof bindCi>
+    >();
+    expectTypeOf(Program.bind({ ...c, implementation: givenA.ci })).toEqualTypeOf<
+      ReturnType<typeof bindCi>
+    >();
+    expectTypeOf(Program.bind({ ...c, implementation: eachA.ci })).toEqualTypeOf<
+      ReturnType<typeof bindCi>
+    >();
+    expectTypeOf(Program.bind({ ...c, implementation: yieldA.ci })).toEqualTypeOf<
+      ReturnType<typeof bindCi>
+    >();
+    expectTypeOf(Program.bind({ ...r, implementation: ofA.read_ticket })).toEqualTypeOf<
+      ReturnType<typeof bindRt>
+    >();
+    expectTypeOf(Program.bind({ ...r, implementation: namesA.read_ticket })).toEqualTypeOf<
+      ReturnType<typeof bindRt>
+    >();
+    expectTypeOf(Program.bind({ ...r, implementation: tableA.read_ticket })).toEqualTypeOf<
+      ReturnType<typeof bindRt>
+    >();
+    expectTypeOf(Program.bind({ ...r, implementation: givenA.read_ticket })).toEqualTypeOf<
+      ReturnType<typeof bindRt>
+    >();
+    expectTypeOf(Program.bind({ ...r, implementation: eachA.read_ticket })).toEqualTypeOf<
+      ReturnType<typeof bindRt>
+    >();
+    expectTypeOf(Program.bind({ ...r, implementation: yieldA.read_ticket })).toEqualTypeOf<
+      ReturnType<typeof bindRt>
+    >();
+    expectTypeOf(Program.bind({ ...w, implementation: ofA.changerequest })).toEqualTypeOf<
+      ReturnType<typeof bindCr>
+    >();
+    expectTypeOf(Program.bind({ ...w, implementation: namesA.changerequest })).toEqualTypeOf<
+      ReturnType<typeof bindCr>
+    >();
+    expectTypeOf(Program.bind({ ...w, implementation: tableA.changerequest })).toEqualTypeOf<
+      ReturnType<typeof bindCr>
+    >();
+    expectTypeOf(Program.bind({ ...w, implementation: givenA.changerequest })).toEqualTypeOf<
+      ReturnType<typeof bindCr>
+    >();
+    expectTypeOf(Program.bind({ ...w, implementation: eachA.changerequest })).toEqualTypeOf<
+      ReturnType<typeof bindCr>
+    >();
+    expectTypeOf(Program.bind({ ...w, implementation: yieldA.changerequest })).toEqualTypeOf<
       ReturnType<typeof bindCr>
     >();
     // The check itself can fail.

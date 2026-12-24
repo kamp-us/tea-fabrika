@@ -1,743 +1,704 @@
 {
- "ci": {
-  "exits": [
-   "ok",
-   "ok",
-   "die the host fell over",
-   "ok",
-   "ok",
-   "ok"
-  ],
-  "shown": [],
-  "reported": [],
-  "calls": [
-   [
-    "check",
-    {
-     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-     "id": "c1",
-     "token": {
-      "tool": "ci.check",
-      "id": "id1"
-     }
-    }
-   ],
-   [
-    "observe",
-    {
-     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-     "id": "o1",
-     "token": {
-      "tool": "ci.observe",
-      "id": "id2"
-     }
-    }
-   ],
-   [
-    "observe",
-    {
-     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-     "id": "o1",
-     "token": {
-      "tool": "ci.observe",
-      "id": "id3"
-     }
-    }
-   ],
-   [
-    "check",
-    {
-     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-     "id": "c1",
-     "token": {
-      "tool": "ci.check",
-      "id": "id1"
-     }
-    }
-   ],
-   [
-    "observe",
-    {
-     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-     "id": "o1",
-     "token": {
-      "tool": "ci.observe",
-      "id": "id2"
-     }
-    }
-   ],
-   [
-    "observe",
-    {
-     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-     "id": "o1",
-     "token": {
-      "tool": "ci.observe",
-      "id": "id3"
-     }
-    }
-   ],
-   [
-    "observe",
-    {
-     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-     "id": "o1",
-     "token": {
-      "tool": "ci.observe",
-      "id": "id2"
-     }
-    }
-   ],
-   [
-    "check",
-    {
-     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-     "id": "crash",
-     "token": {
-      "tool": "ci.check",
-      "id": "id4"
-     }
-    }
-   ],
-   [
-    "check",
-    {
-     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-     "id": "crash",
-     "token": {
-      "tool": "ci.check",
-      "id": "id4"
-     }
-    }
-   ],
-   [
-    "observe",
-    {
-     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-     "id": "o1",
-     "token": {
-      "tool": "ci.observe",
-      "id": "id2"
-     }
-    }
-   ],
-   [
-    "observe",
-    {
-     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-     "id": "o1",
-     "token": {
-      "tool": "ci.observe",
-      "id": "id2"
-     }
-    }
-   ],
-   [
-    "check",
-    {
-     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-     "id": "crash",
-     "token": {
-      "tool": "ci.check",
-      "id": "id4"
-     }
-    }
-   ],
-   [
-    "observe",
-    {
-     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-     "id": "o2",
-     "token": {
-      "tool": "ci.observe",
-      "id": "id5"
-     }
-    }
-   ],
-   [
-    "observe",
-    {
-     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-     "id": "o1",
-     "token": {
-      "tool": "ci.observe",
-      "id": "id2"
-     }
-    }
-   ],
-   [
-    "observe",
-    {
-     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-     "id": "o2",
-     "token": {
-      "tool": "ci.observe",
-      "id": "id5"
-     }
-    }
-   ]
-  ],
-  "saved": [
-   "{\"record\":{\"_tag\":\"opened\",\"count\":1,\"id\":\"id6\"}}",
-   "{\"protocol\":2,\"seq\":1,\"record\":{\"_tag\":\"birth\",\"at\":0,\"state\":{\"states\":{},\"answers\":{}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":2,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"generated\\\",\\\"id7\\\"]\",\"at\":0,\"msg\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"check\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"c1\",\"metadata\":{\"by\":\"probe\"}}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":3,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"generated\\\",\\\"id7\\\"]\",\"state\":{\"states\":{},\"answers\":{}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":1,\"effect\":{\"message\":{\"_tag\":\"check\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"c1\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":4,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",1,\\\"part\\\",1]\",\"at\":0,\"msg\":{\"_tag\":\"requested\",\"id\":\"c1\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id1\"},\"key\":\"tool-1:c1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"c1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id9\"}}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":5,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",1,\\\"part\\\",2]\",\"at\":0,\"msg\":{\"_tag\":\"returned\",\"id\":\"c1\",\"use\":1}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":6,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",1,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"check\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"c1\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"},\"value\":{\"writes\":{}},\"at\":0}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":7,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",1,\\\"part\\\",1]\",\"state\":{\"states\":{},\"answers\":{\"c1\":[{\"_tag\":\"requested\",\"id\":\"c1\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id1\"},\"key\":\"tool-1:c1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"c1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id9\"}}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":8,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":1}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":9,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",1,\\\"part\\\",2]\",\"state\":{\"states\":{},\"answers\":{\"c1\":[{\"_tag\":\"requested\",\"id\":\"c1\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id1\"},\"key\":\"tool-1:c1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"c1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id9\"}},{\"_tag\":\"returned\",\"id\":\"c1\",\"use\":1}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":2,\"effect\":{\"request\":{\"_tag\":\"requested\",\"id\":\"c1\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id1\"},\"key\":\"tool-1:c1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"c1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id9\"}},\"_tag\":\"handoff\"}}],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":10,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",1,0]\",\"state\":{\"states\":{},\"answers\":{\"c1\":[{\"_tag\":\"requested\",\"id\":\"c1\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id1\"},\"key\":\"tool-1:c1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"c1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id9\"}},{\"_tag\":\"returned\",\"id\":\"c1\",\"use\":1}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":11,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"generated\\\",\\\"id10\\\"]\",\"at\":0,\"msg\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"observe\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"o1\",\"metadata\":{\"by\":\"probe\"}}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":12,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"generated\\\",\\\"id10\\\"]\",\"state\":{\"states\":{},\"answers\":{\"c1\":[{\"_tag\":\"requested\",\"id\":\"c1\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id1\"},\"key\":\"tool-1:c1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"c1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id9\"}},{\"_tag\":\"returned\",\"id\":\"c1\",\"use\":1}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":3,\"effect\":{\"message\":{\"_tag\":\"observe\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"o1\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":13,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",3,\\\"part\\\",1]\",\"at\":0,\"msg\":{\"_tag\":\"requested\",\"id\":\"o1\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id2\"},\"key\":\"tool-1:o1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id11\"}}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":14,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",3,\\\"part\\\",2]\",\"at\":0,\"msg\":{\"_tag\":\"returned\",\"id\":\"o1\",\"use\":1}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":15,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",3,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"observe\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"o1\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"},\"value\":{\"writes\":{}},\"at\":0}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":16,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",3,\\\"part\\\",1]\",\"state\":{\"states\":{},\"answers\":{\"c1\":[{\"_tag\":\"requested\",\"id\":\"c1\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id1\"},\"key\":\"tool-1:c1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"c1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id9\"}},{\"_tag\":\"returned\",\"id\":\"c1\",\"use\":1}],\"o1\":[{\"_tag\":\"requested\",\"id\":\"o1\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id2\"},\"key\":\"tool-1:o1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id11\"}}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":17,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":3}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":18,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",3,\\\"part\\\",2]\",\"state\":{\"states\":{},\"answers\":{\"c1\":[{\"_tag\":\"requested\",\"id\":\"c1\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id1\"},\"key\":\"tool-1:c1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"c1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id9\"}},{\"_tag\":\"returned\",\"id\":\"c1\",\"use\":1}],\"o1\":[{\"_tag\":\"requested\",\"id\":\"o1\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id2\"},\"key\":\"tool-1:o1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id11\"}},{\"_tag\":\"returned\",\"id\":\"o1\",\"use\":1}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":4,\"effect\":{\"request\":{\"_tag\":\"requested\",\"id\":\"o1\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id2\"},\"key\":\"tool-1:o1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id11\"}},\"_tag\":\"handoff\"}}],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":19,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",3,0]\",\"state\":{\"states\":{},\"answers\":{\"o1\":[{\"_tag\":\"requested\",\"id\":\"o1\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id2\"},\"key\":\"tool-1:o1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id11\"}},{\"_tag\":\"returned\",\"id\":\"o1\",\"use\":1}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":20,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"generated\\\",\\\"id12\\\"]\",\"at\":0,\"msg\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"observe\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"o1\",\"metadata\":{\"by\":\"probe\"}}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":21,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"generated\\\",\\\"id12\\\"]\",\"state\":{\"states\":{},\"answers\":{\"o1\":[{\"_tag\":\"requested\",\"id\":\"o1\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id2\"},\"key\":\"tool-1:o1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id11\"}},{\"_tag\":\"returned\",\"id\":\"o1\",\"use\":1}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":5,\"effect\":{\"message\":{\"_tag\":\"observe\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"o1\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":22,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",5,\\\"part\\\",1]\",\"at\":0,\"msg\":{\"_tag\":\"requested\",\"id\":\"o1\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id3\"},\"key\":\"tool-1:o1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id13\"}}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":23,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",5,\\\"part\\\",2]\",\"at\":0,\"msg\":{\"_tag\":\"returned\",\"id\":\"o1\",\"use\":1}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":24,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",5,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"observe\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"o1\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"},\"value\":{\"writes\":{}},\"at\":0}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":25,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",5,\\\"part\\\",1]\",\"state\":{\"states\":{},\"answers\":{\"o1\":[{\"_tag\":\"returned\",\"id\":\"o1\",\"use\":1},{\"_tag\":\"requested\",\"id\":\"o1\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id3\"},\"key\":\"tool-1:o1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id13\"}}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":26,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":5}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":27,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",5,\\\"part\\\",2]\",\"state\":{\"states\":{},\"answers\":{\"o1\":[{\"_tag\":\"requested\",\"id\":\"o1\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id3\"},\"key\":\"tool-1:o1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id13\"}},{\"_tag\":\"returned\",\"id\":\"o1\",\"use\":1}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":6,\"effect\":{\"request\":{\"_tag\":\"requested\",\"id\":\"o1\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id3\"},\"key\":\"tool-1:o1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id13\"}},\"_tag\":\"handoff\"}}],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":28,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",5,0]\",\"state\":{\"states\":{},\"answers\":{\"o1\":[{\"_tag\":\"requested\",\"id\":\"o1\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id3\"},\"key\":\"tool-1:o1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id13\"}},{\"_tag\":\"returned\",\"id\":\"o1\",\"use\":1}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":3,\"seq\":29,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",2,0]\",\"at\":0,\"msg\":{\"_tag\":\"handoff_ok\",\"cmd\":{\"request\":{\"_tag\":\"requested\",\"id\":\"c1\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id1\"},\"key\":\"tool-1:c1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"c1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id9\"}},\"_tag\":\"handoff\"},\"value\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"@checked\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id1\"},\"result\":{\"_tag\":\"success\",\"value\":{\"_tag\":\"passed\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}}},\"id\":\"a1\",\"metadata\":{\"by\":\"probe\"}},\"at\":0},\"answerTo\":2},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":30,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",2,0]\",\"state\":{\"states\":{},\"answers\":{\"o1\":[{\"_tag\":\"requested\",\"id\":\"o1\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id3\"},\"key\":\"tool-1:o1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id13\"}},{\"_tag\":\"returned\",\"id\":\"o1\",\"use\":1}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":7,\"effect\":{\"message\":{\"_tag\":\"@checked\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id1\"},\"result\":{\"_tag\":\"success\",\"value\":{\"_tag\":\"passed\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}}},\"id\":\"a1\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"request\":{\"traceId\":\"id8\",\"spanId\":\"id9\"},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":31,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",7,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"@checked\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id1\"},\"result\":{\"_tag\":\"success\",\"value\":{\"_tag\":\"passed\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}}},\"id\":\"a1\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"request\":{\"traceId\":\"id8\",\"spanId\":\"id9\"},\"_tag\":\"step\"},\"value\":{\"writes\":{},\"events\":[{\"_tag\":\"event\",\"name\":\"passed\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}]},\"at\":0}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":32,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",7,0]\",\"state\":{\"states\":{},\"answers\":{}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":33,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":7}},\"snapshot\":null}",
-   "{\"protocol\":3,\"seq\":34,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",6,0]\",\"at\":0,\"msg\":{\"_tag\":\"handoff_ok\",\"cmd\":{\"request\":{\"_tag\":\"requested\",\"id\":\"o1\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id3\"},\"key\":\"tool-1:o1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id13\"}},\"_tag\":\"handoff\"},\"value\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"@observed\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id3\"},\"result\":{\"_tag\":\"success\",\"value\":{\"_tag\":\"unchecked\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}}},\"id\":\"a2\",\"metadata\":{\"by\":\"probe\"}},\"at\":0},\"answerTo\":6},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":35,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",6,0]\",\"state\":{\"states\":{},\"answers\":{}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":8,\"effect\":{\"message\":{\"_tag\":\"@observed\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id3\"},\"result\":{\"_tag\":\"success\",\"value\":{\"_tag\":\"unchecked\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}}},\"id\":\"a2\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"request\":{\"traceId\":\"id8\",\"spanId\":\"id13\"},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":36,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",8,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"@observed\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id3\"},\"result\":{\"_tag\":\"success\",\"value\":{\"_tag\":\"unchecked\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}}},\"id\":\"a2\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"request\":{\"traceId\":\"id8\",\"spanId\":\"id13\"},\"_tag\":\"step\"},\"value\":{\"writes\":{},\"events\":[{\"_tag\":\"event\",\"name\":\"unchecked\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}]},\"at\":0}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":37,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",8,0]\",\"state\":{\"states\":{},\"answers\":{}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":38,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":8}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":39,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"generated\\\",\\\"id14\\\"]\",\"at\":0,\"msg\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"check\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"crash\",\"metadata\":{\"by\":\"probe\"}}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":40,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"generated\\\",\\\"id14\\\"]\",\"state\":{\"states\":{},\"answers\":{}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":9,\"effect\":{\"message\":{\"_tag\":\"check\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"crash\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":41,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",9,\\\"part\\\",1]\",\"at\":0,\"msg\":{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id4\"},\"key\":\"tool-1:crash\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"crash\"},\"link\":{\"traceId\":\"id15\",\"spanId\":\"id16\"}}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":42,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",9,\\\"part\\\",1]\",\"state\":{\"states\":{},\"answers\":{\"crash\":[{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id4\"},\"key\":\"tool-1:crash\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"crash\"},\"link\":{\"traceId\":\"id15\",\"spanId\":\"id16\"}}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":43,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",9,\\\"part\\\",2]\",\"at\":0,\"msg\":{\"_tag\":\"returned\",\"id\":\"crash\",\"use\":1}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":44,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",9,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"check\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"crash\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"},\"value\":{\"writes\":{}},\"at\":0}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":45,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":9}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":46,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",9,\\\"part\\\",2]\",\"state\":{\"states\":{},\"answers\":{\"crash\":[{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id4\"},\"key\":\"tool-1:crash\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"crash\"},\"link\":{\"traceId\":\"id15\",\"spanId\":\"id16\"}},{\"_tag\":\"returned\",\"id\":\"crash\",\"use\":1}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":10,\"effect\":{\"request\":{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id4\"},\"key\":\"tool-1:crash\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"crash\"},\"link\":{\"traceId\":\"id15\",\"spanId\":\"id16\"}},\"_tag\":\"handoff\"}}],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":47,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",9,0]\",\"state\":{\"states\":{},\"answers\":{\"crash\":[{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id4\"},\"key\":\"tool-1:crash\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"crash\"},\"link\":{\"traceId\":\"id15\",\"spanId\":\"id16\"}},{\"_tag\":\"returned\",\"id\":\"crash\",\"use\":1}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":3,\"seq\":48,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",10,0]\",\"at\":0,\"msg\":{\"_tag\":\"handoff_ok\",\"cmd\":{\"request\":{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id4\"},\"key\":\"tool-1:crash\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"crash\"},\"link\":{\"traceId\":\"id15\",\"spanId\":\"id16\"}},\"_tag\":\"handoff\"},\"value\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"@checked\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id4\"},\"result\":{\"_tag\":\"success\",\"value\":{\"_tag\":\"failed\",\"why\":\"lint exit 1\"}}}},\"id\":\"a3\",\"metadata\":{\"by\":\"probe\"}},\"at\":0},\"answerTo\":10},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":49,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",10,0]\",\"state\":{\"states\":{},\"answers\":{\"crash\":[{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id4\"},\"key\":\"tool-1:crash\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"crash\"},\"link\":{\"traceId\":\"id15\",\"spanId\":\"id16\"}},{\"_tag\":\"returned\",\"id\":\"crash\",\"use\":1}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":11,\"effect\":{\"message\":{\"_tag\":\"@checked\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id4\"},\"result\":{\"_tag\":\"success\",\"value\":{\"_tag\":\"failed\",\"why\":\"lint exit 1\"}}}},\"id\":\"a3\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"request\":{\"traceId\":\"id15\",\"spanId\":\"id16\"},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":50,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",11,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"@checked\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id4\"},\"result\":{\"_tag\":\"success\",\"value\":{\"_tag\":\"failed\",\"why\":\"lint exit 1\"}}}},\"id\":\"a3\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"request\":{\"traceId\":\"id15\",\"spanId\":\"id16\"},\"_tag\":\"step\"},\"value\":{\"writes\":{},\"events\":[{\"_tag\":\"event\",\"name\":\"failed\",\"data\":{\"why\":\"lint exit 1\"}}]},\"at\":0}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":51,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",11,0]\",\"state\":{\"states\":{},\"answers\":{}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":52,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":11}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":53,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"generated\\\",\\\"id17\\\"]\",\"at\":0,\"msg\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"observe\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"o2\",\"metadata\":{\"by\":\"probe\"}}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":54,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"generated\\\",\\\"id17\\\"]\",\"state\":{\"states\":{},\"answers\":{}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":12,\"effect\":{\"message\":{\"_tag\":\"observe\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"o2\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":55,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",12,\\\"part\\\",1]\",\"at\":0,\"msg\":{\"_tag\":\"requested\",\"id\":\"o2\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id5\"},\"key\":\"tool-1:o2\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o2\"},\"link\":{\"traceId\":\"id18\",\"spanId\":\"id19\"}}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":56,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",12,\\\"part\\\",2]\",\"at\":0,\"msg\":{\"_tag\":\"returned\",\"id\":\"o2\",\"use\":1}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":57,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",12,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"observe\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"o2\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"},\"value\":{\"writes\":{}},\"at\":0}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":58,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",12,\\\"part\\\",1]\",\"state\":{\"states\":{},\"answers\":{\"o2\":[{\"_tag\":\"requested\",\"id\":\"o2\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id5\"},\"key\":\"tool-1:o2\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o2\"},\"link\":{\"traceId\":\"id18\",\"spanId\":\"id19\"}}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":59,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":12}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":60,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",12,\\\"part\\\",2]\",\"state\":{\"states\":{},\"answers\":{\"o2\":[{\"_tag\":\"requested\",\"id\":\"o2\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id5\"},\"key\":\"tool-1:o2\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o2\"},\"link\":{\"traceId\":\"id18\",\"spanId\":\"id19\"}},{\"_tag\":\"returned\",\"id\":\"o2\",\"use\":1}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":13,\"effect\":{\"request\":{\"_tag\":\"requested\",\"id\":\"o2\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id5\"},\"key\":\"tool-1:o2\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o2\"},\"link\":{\"traceId\":\"id18\",\"spanId\":\"id19\"}},\"_tag\":\"handoff\"}}],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":61,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",12,0]\",\"state\":{\"states\":{},\"answers\":{\"o2\":[{\"_tag\":\"requested\",\"id\":\"o2\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id5\"},\"key\":\"tool-1:o2\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o2\"},\"link\":{\"traceId\":\"id18\",\"spanId\":\"id19\"}},{\"_tag\":\"returned\",\"id\":\"o2\",\"use\":1}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":3,\"seq\":62,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",13,0]\",\"at\":0,\"msg\":{\"_tag\":\"handoff_ok\",\"cmd\":{\"request\":{\"_tag\":\"requested\",\"id\":\"o2\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id5\"},\"key\":\"tool-1:o2\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o2\"},\"link\":{\"traceId\":\"id18\",\"spanId\":\"id19\"}},\"_tag\":\"handoff\"},\"value\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"@observed\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id5\"},\"result\":{\"_tag\":\"success\",\"value\":{\"_tag\":\"canceled\",\"account\":null}}}},\"id\":\"a4\",\"metadata\":{\"by\":\"probe\"}},\"at\":0},\"answerTo\":13},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":63,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",13,0]\",\"state\":{\"states\":{},\"answers\":{\"o2\":[{\"_tag\":\"requested\",\"id\":\"o2\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id5\"},\"key\":\"tool-1:o2\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o2\"},\"link\":{\"traceId\":\"id18\",\"spanId\":\"id19\"}},{\"_tag\":\"returned\",\"id\":\"o2\",\"use\":1}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":14,\"effect\":{\"message\":{\"_tag\":\"@observed\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id5\"},\"result\":{\"_tag\":\"success\",\"value\":{\"_tag\":\"canceled\",\"account\":null}}}},\"id\":\"a4\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"request\":{\"traceId\":\"id18\",\"spanId\":\"id19\"},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":64,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",14,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"@observed\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id5\"},\"result\":{\"_tag\":\"success\",\"value\":{\"_tag\":\"canceled\",\"account\":null}}}},\"id\":\"a4\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"request\":{\"traceId\":\"id18\",\"spanId\":\"id19\"},\"_tag\":\"step\"},\"value\":{\"writes\":{},\"events\":[{\"_tag\":\"event\",\"name\":\"canceled\",\"data\":{\"account\":null}}]},\"at\":0}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":65,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",14,0]\",\"state\":{\"states\":{},\"answers\":{}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":66,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":14}},\"snapshot\":null}"
-  ]
- },
- "read_ticket found": {
-  "exits": [
-   "die the host fell over",
-   "ok",
-   "ok"
-  ],
-  "shown": [
-   {
-    "answer": {
-     "_tag": "found",
-     "brief": {
-      "ticket": 7,
-      "revision": 1,
-      "author": {
-       "_tag": "human",
-       "id": "u"
+  "ci": {
+    "exits": ["ok", "ok", "die the host fell over", "ok", "ok", "ok"],
+    "shown": [],
+    "reported": [],
+    "calls": [
+      [
+        "check",
+        {
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "id": "c1",
+          "token": {
+            "tool": "ci.check",
+            "id": "id1"
+          }
+        }
+      ],
+      [
+        "observe",
+        {
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "id": "o1",
+          "token": {
+            "tool": "ci.observe",
+            "id": "id2"
+          }
+        }
+      ],
+      [
+        "observe",
+        {
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "id": "o1",
+          "token": {
+            "tool": "ci.observe",
+            "id": "id3"
+          }
+        }
+      ],
+      [
+        "check",
+        {
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "id": "c1",
+          "token": {
+            "tool": "ci.check",
+            "id": "id1"
+          }
+        }
+      ],
+      [
+        "observe",
+        {
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "id": "o1",
+          "token": {
+            "tool": "ci.observe",
+            "id": "id2"
+          }
+        }
+      ],
+      [
+        "observe",
+        {
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "id": "o1",
+          "token": {
+            "tool": "ci.observe",
+            "id": "id3"
+          }
+        }
+      ],
+      [
+        "observe",
+        {
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "id": "o1",
+          "token": {
+            "tool": "ci.observe",
+            "id": "id2"
+          }
+        }
+      ],
+      [
+        "check",
+        {
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "id": "crash",
+          "token": {
+            "tool": "ci.check",
+            "id": "id4"
+          }
+        }
+      ],
+      [
+        "check",
+        {
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "id": "crash",
+          "token": {
+            "tool": "ci.check",
+            "id": "id4"
+          }
+        }
+      ],
+      [
+        "observe",
+        {
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "id": "o1",
+          "token": {
+            "tool": "ci.observe",
+            "id": "id2"
+          }
+        }
+      ],
+      [
+        "observe",
+        {
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "id": "o1",
+          "token": {
+            "tool": "ci.observe",
+            "id": "id2"
+          }
+        }
+      ],
+      [
+        "check",
+        {
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "id": "crash",
+          "token": {
+            "tool": "ci.check",
+            "id": "id4"
+          }
+        }
+      ],
+      [
+        "observe",
+        {
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "id": "o2",
+          "token": {
+            "tool": "ci.observe",
+            "id": "id5"
+          }
+        }
+      ],
+      [
+        "observe",
+        {
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "id": "o1",
+          "token": {
+            "tool": "ci.observe",
+            "id": "id2"
+          }
+        }
+      ],
+      [
+        "observe",
+        {
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "id": "o2",
+          "token": {
+            "tool": "ci.observe",
+            "id": "id5"
+          }
+        }
+      ]
+    ],
+    "saved": [
+      "{\"record\":{\"_tag\":\"opened\",\"count\":1,\"id\":\"id6\"}}",
+      "{\"protocol\":2,\"seq\":1,\"record\":{\"_tag\":\"birth\",\"at\":0,\"state\":{\"states\":{},\"answers\":{}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":2,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"generated\\\",\\\"id7\\\"]\",\"at\":0,\"msg\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"check\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"c1\",\"metadata\":{\"by\":\"probe\"}}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":3,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"generated\\\",\\\"id7\\\"]\",\"state\":{\"states\":{},\"answers\":{}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":1,\"effect\":{\"message\":{\"_tag\":\"check\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"c1\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":4,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",1,\\\"part\\\",1]\",\"at\":0,\"msg\":{\"_tag\":\"requested\",\"id\":\"c1\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id1\"},\"key\":\"tool-1:c1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"c1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id9\"}}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":5,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",1,\\\"part\\\",2]\",\"at\":0,\"msg\":{\"_tag\":\"returned\",\"id\":\"c1\",\"use\":1}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":6,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",1,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"check\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"c1\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"},\"value\":{\"writes\":{}},\"at\":0}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":7,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",1,\\\"part\\\",1]\",\"state\":{\"states\":{},\"answers\":{\"c1\":[{\"_tag\":\"requested\",\"id\":\"c1\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id1\"},\"key\":\"tool-1:c1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"c1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id9\"}}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":8,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":1}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":9,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",1,\\\"part\\\",2]\",\"state\":{\"states\":{},\"answers\":{\"c1\":[{\"_tag\":\"requested\",\"id\":\"c1\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id1\"},\"key\":\"tool-1:c1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"c1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id9\"}},{\"_tag\":\"returned\",\"id\":\"c1\",\"use\":1}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":2,\"effect\":{\"request\":{\"_tag\":\"requested\",\"id\":\"c1\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id1\"},\"key\":\"tool-1:c1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"c1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id9\"}},\"_tag\":\"handoff\"}}],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":10,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",1,0]\",\"state\":{\"states\":{},\"answers\":{\"c1\":[{\"_tag\":\"requested\",\"id\":\"c1\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id1\"},\"key\":\"tool-1:c1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"c1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id9\"}},{\"_tag\":\"returned\",\"id\":\"c1\",\"use\":1}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":11,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"generated\\\",\\\"id10\\\"]\",\"at\":0,\"msg\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"observe\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"o1\",\"metadata\":{\"by\":\"probe\"}}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":12,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"generated\\\",\\\"id10\\\"]\",\"state\":{\"states\":{},\"answers\":{\"c1\":[{\"_tag\":\"requested\",\"id\":\"c1\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id1\"},\"key\":\"tool-1:c1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"c1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id9\"}},{\"_tag\":\"returned\",\"id\":\"c1\",\"use\":1}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":3,\"effect\":{\"message\":{\"_tag\":\"observe\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"o1\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":13,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",3,\\\"part\\\",1]\",\"at\":0,\"msg\":{\"_tag\":\"requested\",\"id\":\"o1\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id2\"},\"key\":\"tool-1:o1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id11\"}}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":14,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",3,\\\"part\\\",2]\",\"at\":0,\"msg\":{\"_tag\":\"returned\",\"id\":\"o1\",\"use\":1}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":15,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",3,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"observe\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"o1\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"},\"value\":{\"writes\":{}},\"at\":0}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":16,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",3,\\\"part\\\",1]\",\"state\":{\"states\":{},\"answers\":{\"c1\":[{\"_tag\":\"requested\",\"id\":\"c1\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id1\"},\"key\":\"tool-1:c1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"c1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id9\"}},{\"_tag\":\"returned\",\"id\":\"c1\",\"use\":1}],\"o1\":[{\"_tag\":\"requested\",\"id\":\"o1\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id2\"},\"key\":\"tool-1:o1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id11\"}}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":17,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":3}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":18,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",3,\\\"part\\\",2]\",\"state\":{\"states\":{},\"answers\":{\"c1\":[{\"_tag\":\"requested\",\"id\":\"c1\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id1\"},\"key\":\"tool-1:c1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"c1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id9\"}},{\"_tag\":\"returned\",\"id\":\"c1\",\"use\":1}],\"o1\":[{\"_tag\":\"requested\",\"id\":\"o1\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id2\"},\"key\":\"tool-1:o1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id11\"}},{\"_tag\":\"returned\",\"id\":\"o1\",\"use\":1}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":4,\"effect\":{\"request\":{\"_tag\":\"requested\",\"id\":\"o1\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id2\"},\"key\":\"tool-1:o1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id11\"}},\"_tag\":\"handoff\"}}],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":19,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",3,0]\",\"state\":{\"states\":{},\"answers\":{\"o1\":[{\"_tag\":\"requested\",\"id\":\"o1\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id2\"},\"key\":\"tool-1:o1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id11\"}},{\"_tag\":\"returned\",\"id\":\"o1\",\"use\":1}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":20,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"generated\\\",\\\"id12\\\"]\",\"at\":0,\"msg\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"observe\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"o1\",\"metadata\":{\"by\":\"probe\"}}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":21,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"generated\\\",\\\"id12\\\"]\",\"state\":{\"states\":{},\"answers\":{\"o1\":[{\"_tag\":\"requested\",\"id\":\"o1\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id2\"},\"key\":\"tool-1:o1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id11\"}},{\"_tag\":\"returned\",\"id\":\"o1\",\"use\":1}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":5,\"effect\":{\"message\":{\"_tag\":\"observe\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"o1\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":22,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",5,\\\"part\\\",1]\",\"at\":0,\"msg\":{\"_tag\":\"requested\",\"id\":\"o1\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id3\"},\"key\":\"tool-1:o1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id13\"}}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":23,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",5,\\\"part\\\",2]\",\"at\":0,\"msg\":{\"_tag\":\"returned\",\"id\":\"o1\",\"use\":1}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":24,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",5,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"observe\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"o1\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"},\"value\":{\"writes\":{}},\"at\":0}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":25,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",5,\\\"part\\\",1]\",\"state\":{\"states\":{},\"answers\":{\"o1\":[{\"_tag\":\"returned\",\"id\":\"o1\",\"use\":1},{\"_tag\":\"requested\",\"id\":\"o1\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id3\"},\"key\":\"tool-1:o1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id13\"}}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":26,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":5}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":27,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",5,\\\"part\\\",2]\",\"state\":{\"states\":{},\"answers\":{\"o1\":[{\"_tag\":\"requested\",\"id\":\"o1\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id3\"},\"key\":\"tool-1:o1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id13\"}},{\"_tag\":\"returned\",\"id\":\"o1\",\"use\":1}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":6,\"effect\":{\"request\":{\"_tag\":\"requested\",\"id\":\"o1\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id3\"},\"key\":\"tool-1:o1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id13\"}},\"_tag\":\"handoff\"}}],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":28,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",5,0]\",\"state\":{\"states\":{},\"answers\":{\"o1\":[{\"_tag\":\"requested\",\"id\":\"o1\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id3\"},\"key\":\"tool-1:o1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id13\"}},{\"_tag\":\"returned\",\"id\":\"o1\",\"use\":1}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":3,\"seq\":29,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",2,0]\",\"at\":0,\"msg\":{\"_tag\":\"handoff_ok\",\"cmd\":{\"request\":{\"_tag\":\"requested\",\"id\":\"c1\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id1\"},\"key\":\"tool-1:c1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"c1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id9\"}},\"_tag\":\"handoff\"},\"value\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"@checked\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id1\"},\"result\":{\"_tag\":\"success\",\"value\":{\"_tag\":\"passed\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}}},\"id\":\"a1\",\"metadata\":{\"by\":\"probe\"}},\"at\":0},\"answerTo\":2},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":30,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",2,0]\",\"state\":{\"states\":{},\"answers\":{\"o1\":[{\"_tag\":\"requested\",\"id\":\"o1\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id3\"},\"key\":\"tool-1:o1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id13\"}},{\"_tag\":\"returned\",\"id\":\"o1\",\"use\":1}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":7,\"effect\":{\"message\":{\"_tag\":\"@checked\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id1\"},\"result\":{\"_tag\":\"success\",\"value\":{\"_tag\":\"passed\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}}},\"id\":\"a1\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"request\":{\"traceId\":\"id8\",\"spanId\":\"id9\"},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":31,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",7,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"@checked\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id1\"},\"result\":{\"_tag\":\"success\",\"value\":{\"_tag\":\"passed\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}}},\"id\":\"a1\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"request\":{\"traceId\":\"id8\",\"spanId\":\"id9\"},\"_tag\":\"step\"},\"value\":{\"writes\":{},\"events\":[{\"_tag\":\"event\",\"name\":\"passed\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}]},\"at\":0}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":32,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",7,0]\",\"state\":{\"states\":{},\"answers\":{}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":33,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":7}},\"snapshot\":null}",
+      "{\"protocol\":3,\"seq\":34,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",6,0]\",\"at\":0,\"msg\":{\"_tag\":\"handoff_ok\",\"cmd\":{\"request\":{\"_tag\":\"requested\",\"id\":\"o1\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id3\"},\"key\":\"tool-1:o1\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o1\"},\"link\":{\"traceId\":\"id8\",\"spanId\":\"id13\"}},\"_tag\":\"handoff\"},\"value\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"@observed\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id3\"},\"result\":{\"_tag\":\"success\",\"value\":{\"_tag\":\"unchecked\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}}},\"id\":\"a2\",\"metadata\":{\"by\":\"probe\"}},\"at\":0},\"answerTo\":6},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":35,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",6,0]\",\"state\":{\"states\":{},\"answers\":{}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":8,\"effect\":{\"message\":{\"_tag\":\"@observed\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id3\"},\"result\":{\"_tag\":\"success\",\"value\":{\"_tag\":\"unchecked\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}}},\"id\":\"a2\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"request\":{\"traceId\":\"id8\",\"spanId\":\"id13\"},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":36,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",8,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"@observed\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id3\"},\"result\":{\"_tag\":\"success\",\"value\":{\"_tag\":\"unchecked\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}}},\"id\":\"a2\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"request\":{\"traceId\":\"id8\",\"spanId\":\"id13\"},\"_tag\":\"step\"},\"value\":{\"writes\":{},\"events\":[{\"_tag\":\"event\",\"name\":\"unchecked\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}]},\"at\":0}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":37,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",8,0]\",\"state\":{\"states\":{},\"answers\":{}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":38,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":8}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":39,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"generated\\\",\\\"id14\\\"]\",\"at\":0,\"msg\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"check\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"crash\",\"metadata\":{\"by\":\"probe\"}}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":40,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"generated\\\",\\\"id14\\\"]\",\"state\":{\"states\":{},\"answers\":{}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":9,\"effect\":{\"message\":{\"_tag\":\"check\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"crash\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":41,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",9,\\\"part\\\",1]\",\"at\":0,\"msg\":{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id4\"},\"key\":\"tool-1:crash\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"crash\"},\"link\":{\"traceId\":\"id15\",\"spanId\":\"id16\"}}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":42,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",9,\\\"part\\\",1]\",\"state\":{\"states\":{},\"answers\":{\"crash\":[{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id4\"},\"key\":\"tool-1:crash\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"crash\"},\"link\":{\"traceId\":\"id15\",\"spanId\":\"id16\"}}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":43,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",9,\\\"part\\\",2]\",\"at\":0,\"msg\":{\"_tag\":\"returned\",\"id\":\"crash\",\"use\":1}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":44,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",9,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"check\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"crash\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"},\"value\":{\"writes\":{}},\"at\":0}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":45,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":9}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":46,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",9,\\\"part\\\",2]\",\"state\":{\"states\":{},\"answers\":{\"crash\":[{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id4\"},\"key\":\"tool-1:crash\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"crash\"},\"link\":{\"traceId\":\"id15\",\"spanId\":\"id16\"}},{\"_tag\":\"returned\",\"id\":\"crash\",\"use\":1}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":10,\"effect\":{\"request\":{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id4\"},\"key\":\"tool-1:crash\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"crash\"},\"link\":{\"traceId\":\"id15\",\"spanId\":\"id16\"}},\"_tag\":\"handoff\"}}],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":47,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",9,0]\",\"state\":{\"states\":{},\"answers\":{\"crash\":[{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id4\"},\"key\":\"tool-1:crash\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"crash\"},\"link\":{\"traceId\":\"id15\",\"spanId\":\"id16\"}},{\"_tag\":\"returned\",\"id\":\"crash\",\"use\":1}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":3,\"seq\":48,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",10,0]\",\"at\":0,\"msg\":{\"_tag\":\"handoff_ok\",\"cmd\":{\"request\":{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id4\"},\"key\":\"tool-1:crash\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"crash\"},\"link\":{\"traceId\":\"id15\",\"spanId\":\"id16\"}},\"_tag\":\"handoff\"},\"value\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"@checked\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id4\"},\"result\":{\"_tag\":\"success\",\"value\":{\"_tag\":\"failed\",\"why\":\"lint exit 1\"}}}},\"id\":\"a3\",\"metadata\":{\"by\":\"probe\"}},\"at\":0},\"answerTo\":10},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":49,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",10,0]\",\"state\":{\"states\":{},\"answers\":{\"crash\":[{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"ci.check\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id4\"},\"key\":\"tool-1:crash\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"crash\"},\"link\":{\"traceId\":\"id15\",\"spanId\":\"id16\"}},{\"_tag\":\"returned\",\"id\":\"crash\",\"use\":1}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":11,\"effect\":{\"message\":{\"_tag\":\"@checked\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id4\"},\"result\":{\"_tag\":\"success\",\"value\":{\"_tag\":\"failed\",\"why\":\"lint exit 1\"}}}},\"id\":\"a3\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"request\":{\"traceId\":\"id15\",\"spanId\":\"id16\"},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":50,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",11,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"@checked\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"ci.check\",\"id\":\"id4\"},\"result\":{\"_tag\":\"success\",\"value\":{\"_tag\":\"failed\",\"why\":\"lint exit 1\"}}}},\"id\":\"a3\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"request\":{\"traceId\":\"id15\",\"spanId\":\"id16\"},\"_tag\":\"step\"},\"value\":{\"writes\":{},\"events\":[{\"_tag\":\"event\",\"name\":\"failed\",\"data\":{\"why\":\"lint exit 1\"}}]},\"at\":0}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":51,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",11,0]\",\"state\":{\"states\":{},\"answers\":{}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":52,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":11}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":53,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"generated\\\",\\\"id17\\\"]\",\"at\":0,\"msg\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"observe\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"o2\",\"metadata\":{\"by\":\"probe\"}}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":54,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"generated\\\",\\\"id17\\\"]\",\"state\":{\"states\":{},\"answers\":{}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":12,\"effect\":{\"message\":{\"_tag\":\"observe\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"o2\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":55,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",12,\\\"part\\\",1]\",\"at\":0,\"msg\":{\"_tag\":\"requested\",\"id\":\"o2\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id5\"},\"key\":\"tool-1:o2\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o2\"},\"link\":{\"traceId\":\"id18\",\"spanId\":\"id19\"}}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":56,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",12,\\\"part\\\",2]\",\"at\":0,\"msg\":{\"_tag\":\"returned\",\"id\":\"o2\",\"use\":1}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":57,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",12,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"observe\",\"data\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"id\":\"o2\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"},\"value\":{\"writes\":{}},\"at\":0}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":58,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",12,\\\"part\\\",1]\",\"state\":{\"states\":{},\"answers\":{\"o2\":[{\"_tag\":\"requested\",\"id\":\"o2\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id5\"},\"key\":\"tool-1:o2\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o2\"},\"link\":{\"traceId\":\"id18\",\"spanId\":\"id19\"}}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":59,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":12}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":60,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",12,\\\"part\\\",2]\",\"state\":{\"states\":{},\"answers\":{\"o2\":[{\"_tag\":\"requested\",\"id\":\"o2\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id5\"},\"key\":\"tool-1:o2\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o2\"},\"link\":{\"traceId\":\"id18\",\"spanId\":\"id19\"}},{\"_tag\":\"returned\",\"id\":\"o2\",\"use\":1}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":13,\"effect\":{\"request\":{\"_tag\":\"requested\",\"id\":\"o2\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id5\"},\"key\":\"tool-1:o2\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o2\"},\"link\":{\"traceId\":\"id18\",\"spanId\":\"id19\"}},\"_tag\":\"handoff\"}}],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":61,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",12,0]\",\"state\":{\"states\":{},\"answers\":{\"o2\":[{\"_tag\":\"requested\",\"id\":\"o2\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id5\"},\"key\":\"tool-1:o2\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o2\"},\"link\":{\"traceId\":\"id18\",\"spanId\":\"id19\"}},{\"_tag\":\"returned\",\"id\":\"o2\",\"use\":1}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":3,\"seq\":62,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",13,0]\",\"at\":0,\"msg\":{\"_tag\":\"handoff_ok\",\"cmd\":{\"request\":{\"_tag\":\"requested\",\"id\":\"o2\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id5\"},\"key\":\"tool-1:o2\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o2\"},\"link\":{\"traceId\":\"id18\",\"spanId\":\"id19\"}},\"_tag\":\"handoff\"},\"value\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"@observed\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id5\"},\"result\":{\"_tag\":\"success\",\"value\":{\"_tag\":\"canceled\",\"account\":null}}}},\"id\":\"a4\",\"metadata\":{\"by\":\"probe\"}},\"at\":0},\"answerTo\":13},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":63,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",13,0]\",\"state\":{\"states\":{},\"answers\":{\"o2\":[{\"_tag\":\"requested\",\"id\":\"o2\",\"use\":1,\"tool\":\"ci.observe\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id5\"},\"key\":\"tool-1:o2\",\"params\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"o2\"},\"link\":{\"traceId\":\"id18\",\"spanId\":\"id19\"}},{\"_tag\":\"returned\",\"id\":\"o2\",\"use\":1}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":14,\"effect\":{\"message\":{\"_tag\":\"@observed\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id5\"},\"result\":{\"_tag\":\"success\",\"value\":{\"_tag\":\"canceled\",\"account\":null}}}},\"id\":\"a4\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"request\":{\"traceId\":\"id18\",\"spanId\":\"id19\"},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":64,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",14,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"@observed\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"ci.observe\",\"id\":\"id5\"},\"result\":{\"_tag\":\"success\",\"value\":{\"_tag\":\"canceled\",\"account\":null}}}},\"id\":\"a4\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"request\":{\"traceId\":\"id18\",\"spanId\":\"id19\"},\"_tag\":\"step\"},\"value\":{\"writes\":{},\"events\":[{\"_tag\":\"event\",\"name\":\"canceled\",\"data\":{\"account\":null}}]},\"at\":0}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":65,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",14,0]\",\"state\":{\"states\":{},\"answers\":{}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":66,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":14}},\"snapshot\":null}"
+    ]
+  },
+  "read_ticket found": {
+    "exits": ["die the host fell over", "ok", "ok"],
+    "shown": [
+      {
+        "answer": {
+          "_tag": "found",
+          "brief": {
+            "ticket": 7,
+            "revision": 1,
+            "author": {
+              "_tag": "human",
+              "id": "u"
+            },
+            "title": "t",
+            "titleVersion": 1,
+            "body": "",
+            "bodyVersion": 1,
+            "criteria": [],
+            "status": "triage",
+            "assignmentVersion": 1,
+            "links": []
+          }
+        }
+      }
+    ],
+    "reported": [],
+    "calls": [
+      {
+        "args": {
+          "ticket": 7
+        },
+        "id": "w1",
+        "metadata": {
+          "by": "probe"
+        }
       },
-      "title": "t",
-      "titleVersion": 1,
-      "body": "",
-      "bodyVersion": 1,
-      "criteria": [],
-      "status": "triage",
-      "assignmentVersion": 1,
-      "links": []
-     }
-    }
-   }
-  ],
-  "reported": [],
-  "calls": [
-   {
-    "args": {
-     "ticket": 7
-    },
-    "id": "w1",
-    "metadata": {
-     "by": "probe"
-    }
-   },
-   {
-    "args": {
-     "ticket": 7
-    },
-    "id": "w1",
-    "metadata": {
-     "by": "probe"
-    }
-   }
-  ],
-  "saved": [
-   "{\"record\":{\"_tag\":\"opened\",\"count\":1,\"id\":\"id1\"}}",
-   "{\"protocol\":2,\"seq\":1,\"record\":{\"_tag\":\"birth\",\"at\":0,\"state\":{\"states\":{},\"answers\":{}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":2,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"generated\\\",\\\"id2\\\"]\",\"at\":0,\"msg\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"@wake\",\"data\":{}},\"id\":\"w1\",\"metadata\":{\"by\":\"probe\"}}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":3,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"generated\\\",\\\"id2\\\"]\",\"state\":{\"states\":{},\"answers\":{}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":1,\"effect\":{\"message\":{\"_tag\":\"@wake\",\"data\":{}},\"id\":\"w1\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":4,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",1,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"@wake\",\"data\":{}},\"id\":\"w1\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"},\"value\":{\"writes\":{\"latest\":{\"_tag\":\"found\",\"brief\":{\"ticket\":7,\"revision\":1,\"author\":{\"_tag\":\"human\",\"id\":\"u\"},\"title\":\"t\",\"titleVersion\":1,\"body\":\"\",\"bodyVersion\":1,\"criteria\":[],\"status\":\"triage\",\"assignmentVersion\":1,\"links\":[]}}},\"events\":[{\"_tag\":\"ending\",\"name\":\"found\",\"data\":{\"brief\":{\"ticket\":7,\"revision\":1,\"author\":{\"_tag\":\"human\",\"id\":\"u\"},\"title\":\"t\",\"titleVersion\":1,\"body\":\"\",\"bodyVersion\":1,\"criteria\":[],\"status\":\"triage\",\"assignmentVersion\":1,\"links\":[]}}}],\"finish\":true},\"at\":0}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":5,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",1,0]\",\"state\":{\"states\":{\"latest\":{\"_tag\":\"found\",\"brief\":{\"ticket\":7,\"revision\":1,\"author\":{\"_tag\":\"human\",\"id\":\"u\"},\"title\":\"t\",\"titleVersion\":1,\"body\":\"\",\"bodyVersion\":1,\"criteria\":[],\"status\":\"triage\",\"assignmentVersion\":1,\"links\":[]}}},\"answers\":{},\"finished\":\"w1\"},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":6,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":1}},\"snapshot\":null}"
-  ]
- },
- "read_ticket missing": {
-  "exits": [
-   "die the host fell over",
-   "ok",
-   "ok"
-  ],
-  "shown": [
-   {
-    "answer": {
-     "_tag": "missing",
-     "why": "No local ticket"
-    }
-   }
-  ],
-  "reported": [],
-  "calls": [
-   {
-    "args": {
-     "ticket": 7
-    },
-    "id": "w1",
-    "metadata": {
-     "by": "probe"
-    }
-   },
-   {
-    "args": {
-     "ticket": 7
-    },
-    "id": "w1",
-    "metadata": {
-     "by": "probe"
-    }
-   }
-  ],
-  "saved": [
-   "{\"record\":{\"_tag\":\"opened\",\"count\":1,\"id\":\"id1\"}}",
-   "{\"protocol\":2,\"seq\":1,\"record\":{\"_tag\":\"birth\",\"at\":0,\"state\":{\"states\":{},\"answers\":{}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":2,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"generated\\\",\\\"id2\\\"]\",\"at\":0,\"msg\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"@wake\",\"data\":{}},\"id\":\"w1\",\"metadata\":{\"by\":\"probe\"}}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":3,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"generated\\\",\\\"id2\\\"]\",\"state\":{\"states\":{},\"answers\":{}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":1,\"effect\":{\"message\":{\"_tag\":\"@wake\",\"data\":{}},\"id\":\"w1\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":4,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",1,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"@wake\",\"data\":{}},\"id\":\"w1\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"},\"value\":{\"writes\":{\"latest\":{\"_tag\":\"missing\",\"why\":\"No local ticket\"}},\"events\":[{\"_tag\":\"ending\",\"name\":\"missing\",\"data\":{\"why\":\"No local ticket\"}}],\"finish\":true},\"at\":0}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":5,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",1,0]\",\"state\":{\"states\":{\"latest\":{\"_tag\":\"missing\",\"why\":\"No local ticket\"}},\"answers\":{},\"finished\":\"w1\"},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":6,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":1}},\"snapshot\":null}"
-  ]
- },
- "read_ticket failed": {
-  "exits": [
-   "die the host fell over",
-   "ok",
-   "ok"
-  ],
-  "shown": [],
-  "reported": [
-   "fail "
-  ],
-  "calls": [
-   {
-    "args": {
-     "ticket": 7
-    },
-    "id": "w1",
-    "metadata": {
-     "by": "probe"
-    }
-   },
-   {
-    "args": {
-     "ticket": 7
-    },
-    "id": "w1",
-    "metadata": {
-     "by": "probe"
-    }
-   }
-  ],
-  "saved": [
-   "{\"record\":{\"_tag\":\"opened\",\"count\":1,\"id\":\"id1\"}}",
-   "{\"protocol\":2,\"seq\":1,\"record\":{\"_tag\":\"birth\",\"at\":0,\"state\":{\"states\":{},\"answers\":{}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":2,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"generated\\\",\\\"id2\\\"]\",\"at\":0,\"msg\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"@wake\",\"data\":{}},\"id\":\"w1\",\"metadata\":{\"by\":\"probe\"}}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":3,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"generated\\\",\\\"id2\\\"]\",\"state\":{\"states\":{},\"answers\":{}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":1,\"effect\":{\"message\":{\"_tag\":\"@wake\",\"data\":{}},\"id\":\"w1\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":4,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",1,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"@wake\",\"data\":{}},\"id\":\"w1\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"},\"value\":{\"writes\":{},\"events\":[{\"_tag\":\"ended\",\"reason\":{\"_tag\":\"defect\",\"class\":\"Refused\"}}],\"finish\":true,\"refused\":{\"reason\":\"denied\"}},\"at\":0}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":5,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",1,0]\",\"state\":{\"states\":{},\"answers\":{},\"finished\":\"w1\",\"refused\":\"Refused\"},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":6,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":1}},\"snapshot\":null}"
-  ]
- },
- "changerequest": {
-  "exits": [
-   "ok",
-   "ok",
-   "die the host fell over",
-   "ok",
-   "ok"
-  ],
-  "shown": [
-   {
-    "change": null,
-    "head": null,
-    "patchSets": [],
-    "unsettled": null,
-    "moved": null
-   },
-   {
-    "change": null,
-    "head": null,
-    "patchSets": [],
-    "unsettled": {
-     "job": "j",
-     "turn": "t",
-     "request": "p1",
-     "parent": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-    },
-    "moved": null
-   },
-   {
-    "change": 3,
-    "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-    "patchSets": [
-     {
-      "patchSet": 1,
-      "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-      "parent": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "job": "j",
-      "turn": "t",
-      "request": "p1"
-     }
-    ],
-    "unsettled": null,
-    "moved": null
-   },
-   {
-    "change": 3,
-    "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-    "patchSets": [
-     {
-      "patchSet": 1,
-      "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-      "parent": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "job": "j",
-      "turn": "t",
-      "request": "p1"
-     }
-    ],
-    "unsettled": null,
-    "moved": null
-   },
-   {
-    "change": 3,
-    "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-    "patchSets": [
-     {
-      "patchSet": 1,
-      "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-      "parent": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "job": "j",
-      "turn": "t",
-      "request": "p1"
-     }
-    ],
-    "unsettled": {
-     "job": "j",
-     "turn": "t",
-     "request": "crash",
-     "parent": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-    },
-    "moved": null
-   },
-   {
-    "change": 3,
-    "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-    "patchSets": [
-     {
-      "patchSet": 1,
-      "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-      "parent": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "job": "j",
-      "turn": "t",
-      "request": "p1"
-     }
-    ],
-    "unsettled": {
-     "job": "j",
-     "turn": "t",
-     "request": "crash",
-     "parent": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-    },
-    "moved": null
-   },
-   {
-    "change": 3,
-    "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-    "patchSets": [
-     {
-      "patchSet": 1,
-      "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-      "parent": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "job": "j",
-      "turn": "t",
-      "request": "p1"
-     }
-    ],
-    "unsettled": null,
-    "moved": {
-     "job": "j",
-     "turn": "t",
-     "request": "crash",
-     "expected": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-     "found": "dddddddddddddddddddddddddddddddddddddddd"
-    }
-   },
-   {
-    "change": 3,
-    "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-    "patchSets": [
-     {
-      "patchSet": 1,
-      "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-      "parent": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "job": "j",
-      "turn": "t",
-      "request": "p1"
-     }
-    ],
-    "unsettled": null,
-    "moved": {
-     "job": "j",
-     "turn": "t",
-     "request": "crash",
-     "expected": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-     "found": "dddddddddddddddddddddddddddddddddddddddd"
-    }
-   }
-  ],
-  "reported": [],
-  "calls": [
-   [
-    "publish",
-    {
-     "args": {
-      "branch": "b",
-      "target": "main"
-     },
-     "id": "p1",
-     "change": null,
-     "message": {
-      "_tag": "propose",
-      "data": {
-       "job": "j",
-       "turn": "t",
-       "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-       "title": "x",
-       "commits": [
-        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-       ]
+      {
+        "args": {
+          "ticket": 7
+        },
+        "id": "w1",
+        "metadata": {
+          "by": "probe"
+        }
       }
-     },
-     "token": {
-      "tool": "changerequest.publish",
-      "id": "id1"
-     }
-    }
-   ],
-   [
-    "publish",
-    {
-     "args": {
-      "branch": "b",
-      "target": "main"
-     },
-     "id": "p1",
-     "change": null,
-     "message": {
-      "_tag": "propose",
-      "data": {
-       "job": "j",
-       "turn": "t",
-       "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-       "title": "x",
-       "commits": [
-        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-       ]
+    ],
+    "saved": [
+      "{\"record\":{\"_tag\":\"opened\",\"count\":1,\"id\":\"id1\"}}",
+      "{\"protocol\":2,\"seq\":1,\"record\":{\"_tag\":\"birth\",\"at\":0,\"state\":{\"states\":{},\"answers\":{}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":2,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"generated\\\",\\\"id2\\\"]\",\"at\":0,\"msg\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"@wake\",\"data\":{}},\"id\":\"w1\",\"metadata\":{\"by\":\"probe\"}}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":3,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"generated\\\",\\\"id2\\\"]\",\"state\":{\"states\":{},\"answers\":{}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":1,\"effect\":{\"message\":{\"_tag\":\"@wake\",\"data\":{}},\"id\":\"w1\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":4,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",1,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"@wake\",\"data\":{}},\"id\":\"w1\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"},\"value\":{\"writes\":{\"latest\":{\"_tag\":\"found\",\"brief\":{\"ticket\":7,\"revision\":1,\"author\":{\"_tag\":\"human\",\"id\":\"u\"},\"title\":\"t\",\"titleVersion\":1,\"body\":\"\",\"bodyVersion\":1,\"criteria\":[],\"status\":\"triage\",\"assignmentVersion\":1,\"links\":[]}}},\"events\":[{\"_tag\":\"ending\",\"name\":\"found\",\"data\":{\"brief\":{\"ticket\":7,\"revision\":1,\"author\":{\"_tag\":\"human\",\"id\":\"u\"},\"title\":\"t\",\"titleVersion\":1,\"body\":\"\",\"bodyVersion\":1,\"criteria\":[],\"status\":\"triage\",\"assignmentVersion\":1,\"links\":[]}}}],\"finish\":true},\"at\":0}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":5,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",1,0]\",\"state\":{\"states\":{\"latest\":{\"_tag\":\"found\",\"brief\":{\"ticket\":7,\"revision\":1,\"author\":{\"_tag\":\"human\",\"id\":\"u\"},\"title\":\"t\",\"titleVersion\":1,\"body\":\"\",\"bodyVersion\":1,\"criteria\":[],\"status\":\"triage\",\"assignmentVersion\":1,\"links\":[]}}},\"answers\":{},\"finished\":\"w1\"},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":6,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":1}},\"snapshot\":null}"
+    ]
+  },
+  "read_ticket missing": {
+    "exits": ["die the host fell over", "ok", "ok"],
+    "shown": [
+      {
+        "answer": {
+          "_tag": "missing",
+          "why": "No local ticket"
+        }
       }
-     },
-     "token": {
-      "tool": "changerequest.publish",
-      "id": "id1"
-     }
-    }
-   ],
-   [
-    "publish",
-    {
-     "args": {
-      "branch": "b",
-      "target": "main"
-     },
-     "id": "crash",
-     "change": 3,
-     "message": {
-      "_tag": "push",
-      "data": {
-       "job": "j",
-       "turn": "t",
-       "parent": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-       "commits": [
-        "cccccccccccccccccccccccccccccccccccccccc"
-       ]
+    ],
+    "reported": [],
+    "calls": [
+      {
+        "args": {
+          "ticket": 7
+        },
+        "id": "w1",
+        "metadata": {
+          "by": "probe"
+        }
+      },
+      {
+        "args": {
+          "ticket": 7
+        },
+        "id": "w1",
+        "metadata": {
+          "by": "probe"
+        }
       }
-     },
-     "token": {
-      "tool": "changerequest.publish",
-      "id": "id2"
-     }
-    }
-   ],
-   [
-    "publish",
-    {
-     "args": {
-      "branch": "b",
-      "target": "main"
-     },
-     "id": "crash",
-     "change": 3,
-     "message": {
-      "_tag": "push",
-      "data": {
-       "job": "j",
-       "turn": "t",
-       "parent": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-       "commits": [
-        "cccccccccccccccccccccccccccccccccccccccc"
-       ]
+    ],
+    "saved": [
+      "{\"record\":{\"_tag\":\"opened\",\"count\":1,\"id\":\"id1\"}}",
+      "{\"protocol\":2,\"seq\":1,\"record\":{\"_tag\":\"birth\",\"at\":0,\"state\":{\"states\":{},\"answers\":{}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":2,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"generated\\\",\\\"id2\\\"]\",\"at\":0,\"msg\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"@wake\",\"data\":{}},\"id\":\"w1\",\"metadata\":{\"by\":\"probe\"}}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":3,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"generated\\\",\\\"id2\\\"]\",\"state\":{\"states\":{},\"answers\":{}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":1,\"effect\":{\"message\":{\"_tag\":\"@wake\",\"data\":{}},\"id\":\"w1\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":4,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",1,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"@wake\",\"data\":{}},\"id\":\"w1\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"},\"value\":{\"writes\":{\"latest\":{\"_tag\":\"missing\",\"why\":\"No local ticket\"}},\"events\":[{\"_tag\":\"ending\",\"name\":\"missing\",\"data\":{\"why\":\"No local ticket\"}}],\"finish\":true},\"at\":0}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":5,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",1,0]\",\"state\":{\"states\":{\"latest\":{\"_tag\":\"missing\",\"why\":\"No local ticket\"}},\"answers\":{},\"finished\":\"w1\"},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":6,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":1}},\"snapshot\":null}"
+    ]
+  },
+  "read_ticket failed": {
+    "exits": ["die the host fell over", "ok", "ok"],
+    "shown": [],
+    "reported": ["fail "],
+    "calls": [
+      {
+        "args": {
+          "ticket": 7
+        },
+        "id": "w1",
+        "metadata": {
+          "by": "probe"
+        }
+      },
+      {
+        "args": {
+          "ticket": 7
+        },
+        "id": "w1",
+        "metadata": {
+          "by": "probe"
+        }
       }
-     },
-     "token": {
-      "tool": "changerequest.publish",
-      "id": "id2"
-     }
-    }
-   ],
-   [
-    "outcome",
-    {
-     "request": "crash"
-    }
-   ],
-   [
-    "publish",
-    {
-     "args": {
-      "branch": "b",
-      "target": "main"
-     },
-     "id": "crash",
-     "change": 3,
-     "message": {
-      "_tag": "push",
-      "data": {
-       "job": "j",
-       "turn": "t",
-       "parent": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-       "commits": [
-        "cccccccccccccccccccccccccccccccccccccccc"
-       ]
+    ],
+    "saved": [
+      "{\"record\":{\"_tag\":\"opened\",\"count\":1,\"id\":\"id1\"}}",
+      "{\"protocol\":2,\"seq\":1,\"record\":{\"_tag\":\"birth\",\"at\":0,\"state\":{\"states\":{},\"answers\":{}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":2,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"generated\\\",\\\"id2\\\"]\",\"at\":0,\"msg\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"@wake\",\"data\":{}},\"id\":\"w1\",\"metadata\":{\"by\":\"probe\"}}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":3,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"generated\\\",\\\"id2\\\"]\",\"state\":{\"states\":{},\"answers\":{}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":1,\"effect\":{\"message\":{\"_tag\":\"@wake\",\"data\":{}},\"id\":\"w1\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":4,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",1,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"@wake\",\"data\":{}},\"id\":\"w1\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"},\"value\":{\"writes\":{},\"events\":[{\"_tag\":\"ended\",\"reason\":{\"_tag\":\"defect\",\"class\":\"Refused\"}}],\"finish\":true,\"refused\":{\"reason\":\"denied\"}},\"at\":0}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":5,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",1,0]\",\"state\":{\"states\":{},\"answers\":{},\"finished\":\"w1\",\"refused\":\"Refused\"},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":6,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":1}},\"snapshot\":null}"
+    ]
+  },
+  "changerequest": {
+    "exits": ["ok", "ok", "die the host fell over", "ok", "ok"],
+    "shown": [
+      {
+        "change": null,
+        "head": null,
+        "patchSets": [],
+        "unsettled": null,
+        "moved": null
+      },
+      {
+        "change": null,
+        "head": null,
+        "patchSets": [],
+        "unsettled": {
+          "job": "j",
+          "turn": "t",
+          "request": "p1",
+          "parent": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "moved": null
+      },
+      {
+        "change": 3,
+        "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "patchSets": [
+          {
+            "patchSet": 1,
+            "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "parent": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "job": "j",
+            "turn": "t",
+            "request": "p1"
+          }
+        ],
+        "unsettled": null,
+        "moved": null
+      },
+      {
+        "change": 3,
+        "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "patchSets": [
+          {
+            "patchSet": 1,
+            "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "parent": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "job": "j",
+            "turn": "t",
+            "request": "p1"
+          }
+        ],
+        "unsettled": null,
+        "moved": null
+      },
+      {
+        "change": 3,
+        "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "patchSets": [
+          {
+            "patchSet": 1,
+            "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "parent": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "job": "j",
+            "turn": "t",
+            "request": "p1"
+          }
+        ],
+        "unsettled": {
+          "job": "j",
+          "turn": "t",
+          "request": "crash",
+          "parent": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "moved": null
+      },
+      {
+        "change": 3,
+        "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "patchSets": [
+          {
+            "patchSet": 1,
+            "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "parent": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "job": "j",
+            "turn": "t",
+            "request": "p1"
+          }
+        ],
+        "unsettled": {
+          "job": "j",
+          "turn": "t",
+          "request": "crash",
+          "parent": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "moved": null
+      },
+      {
+        "change": 3,
+        "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "patchSets": [
+          {
+            "patchSet": 1,
+            "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "parent": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "job": "j",
+            "turn": "t",
+            "request": "p1"
+          }
+        ],
+        "unsettled": null,
+        "moved": {
+          "job": "j",
+          "turn": "t",
+          "request": "crash",
+          "expected": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "found": "dddddddddddddddddddddddddddddddddddddddd"
+        }
+      },
+      {
+        "change": 3,
+        "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "patchSets": [
+          {
+            "patchSet": 1,
+            "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "parent": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "job": "j",
+            "turn": "t",
+            "request": "p1"
+          }
+        ],
+        "unsettled": null,
+        "moved": {
+          "job": "j",
+          "turn": "t",
+          "request": "crash",
+          "expected": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "found": "dddddddddddddddddddddddddddddddddddddddd"
+        }
       }
-     },
-     "token": {
-      "tool": "changerequest.publish",
-      "id": "id2"
-     }
-    }
-   ],
-   [
-    "outside"
-   ]
-  ],
-  "saved": [
-   "{\"record\":{\"_tag\":\"opened\",\"count\":1,\"id\":\"id3\"}}",
-   "{\"protocol\":2,\"seq\":1,\"record\":{\"_tag\":\"birth\",\"at\":0,\"state\":{\"states\":{},\"answers\":{}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":2,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"generated\\\",\\\"id4\\\"]\",\"at\":0,\"msg\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}},\"id\":\"early\",\"metadata\":{\"by\":\"probe\"}}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":3,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"generated\\\",\\\"id4\\\"]\",\"state\":{\"states\":{},\"answers\":{}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":1,\"effect\":{\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}},\"id\":\"early\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":4,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",1,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}},\"id\":\"early\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"},\"value\":{\"writes\":{\"writer\":{\"change\":null,\"head\":null,\"patchSets\":[],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"events\":[{\"_tag\":\"event\",\"name\":\"refused\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"early\",\"why\":\"none\",\"head\":null}}]},\"at\":0}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":5,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",1,0]\",\"state\":{\"states\":{\"writer\":{\"change\":null,\"head\":null,\"patchSets\":[],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":6,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":1}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":7,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"generated\\\",\\\"id5\\\"]\",\"at\":0,\"msg\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"propose\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"base\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"title\":\"x\",\"commits\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]}},\"id\":\"p1\",\"metadata\":{\"by\":\"probe\"}}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":8,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"generated\\\",\\\"id5\\\"]\",\"state\":{\"states\":{\"writer\":{\"change\":null,\"head\":null,\"patchSets\":[],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":2,\"effect\":{\"message\":{\"_tag\":\"propose\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"base\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"title\":\"x\",\"commits\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]}},\"id\":\"p1\",\"metadata\":{\"by\":\"probe\"},\"states\":{\"writer\":{\"change\":null,\"head\":null,\"patchSets\":[],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":9,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",2,\\\"part\\\",1]\",\"at\":0,\"msg\":{\"_tag\":\"requested\",\"id\":\"p1\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id1\"},\"key\":\"tool-1:p1\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"p1\",\"change\":null,\"message\":{\"_tag\":\"propose\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"base\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"title\":\"x\",\"commits\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]}}},\"link\":{\"traceId\":\"id6\",\"spanId\":\"id7\"}}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":10,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",2,\\\"part\\\",2]\",\"at\":0,\"msg\":{\"_tag\":\"returned\",\"id\":\"p1\",\"use\":1}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":11,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",2,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"propose\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"base\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"title\":\"x\",\"commits\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]}},\"id\":\"p1\",\"metadata\":{\"by\":\"probe\"},\"states\":{\"writer\":{\"change\":null,\"head\":null,\"patchSets\":[],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"_tag\":\"step\"},\"value\":{\"writes\":{\"writer\":{\"change\":null,\"head\":null,\"patchSets\":[],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"moved\":null},\"kept\":[],\"told\":0}},\"at\":0}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":12,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",2,\\\"part\\\",1]\",\"state\":{\"states\":{\"writer\":{\"change\":null,\"head\":null,\"patchSets\":[],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{\"p1\":[{\"_tag\":\"requested\",\"id\":\"p1\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id1\"},\"key\":\"tool-1:p1\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"p1\",\"change\":null,\"message\":{\"_tag\":\"propose\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"base\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"title\":\"x\",\"commits\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]}}},\"link\":{\"traceId\":\"id6\",\"spanId\":\"id7\"}}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":13,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":2}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":14,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",2,\\\"part\\\",2]\",\"state\":{\"states\":{\"writer\":{\"change\":null,\"head\":null,\"patchSets\":[],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{\"p1\":[{\"_tag\":\"requested\",\"id\":\"p1\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id1\"},\"key\":\"tool-1:p1\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"p1\",\"change\":null,\"message\":{\"_tag\":\"propose\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"base\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"title\":\"x\",\"commits\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]}}},\"link\":{\"traceId\":\"id6\",\"spanId\":\"id7\"}},{\"_tag\":\"returned\",\"id\":\"p1\",\"use\":1}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":3,\"effect\":{\"request\":{\"_tag\":\"requested\",\"id\":\"p1\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id1\"},\"key\":\"tool-1:p1\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"p1\",\"change\":null,\"message\":{\"_tag\":\"propose\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"base\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"title\":\"x\",\"commits\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]}}},\"link\":{\"traceId\":\"id6\",\"spanId\":\"id7\"}},\"_tag\":\"handoff\"}}],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":15,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",2,0]\",\"state\":{\"states\":{\"writer\":{\"change\":null,\"head\":null,\"patchSets\":[],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{\"p1\":[{\"_tag\":\"requested\",\"id\":\"p1\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id1\"},\"key\":\"tool-1:p1\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"p1\",\"change\":null,\"message\":{\"_tag\":\"propose\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"base\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"title\":\"x\",\"commits\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]}}},\"link\":{\"traceId\":\"id6\",\"spanId\":\"id7\"}},{\"_tag\":\"returned\",\"id\":\"p1\",\"use\":1}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":3,\"seq\":16,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",3,0]\",\"at\":0,\"msg\":{\"_tag\":\"handoff_ok\",\"cmd\":{\"request\":{\"_tag\":\"requested\",\"id\":\"p1\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id1\"},\"key\":\"tool-1:p1\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"p1\",\"change\":null,\"message\":{\"_tag\":\"propose\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"base\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"title\":\"x\",\"commits\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]}}},\"link\":{\"traceId\":\"id6\",\"spanId\":\"id7\"}},\"_tag\":\"handoff\"},\"value\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"@published\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id1\"},\"result\":{\"_tag\":\"success\",\"value\":{\"request\":\"p1\",\"answer\":{\"_tag\":\"pushed\",\"repository\":\"r\",\"change\":3,\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"account\":\"bot\"}}}}},\"id\":\"a1\",\"metadata\":{\"by\":\"probe\"}},\"at\":0},\"answerTo\":3},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":17,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",3,0]\",\"state\":{\"states\":{\"writer\":{\"change\":null,\"head\":null,\"patchSets\":[],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{\"p1\":[{\"_tag\":\"requested\",\"id\":\"p1\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id1\"},\"key\":\"tool-1:p1\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"p1\",\"change\":null,\"message\":{\"_tag\":\"propose\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"base\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"title\":\"x\",\"commits\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]}}},\"link\":{\"traceId\":\"id6\",\"spanId\":\"id7\"}},{\"_tag\":\"returned\",\"id\":\"p1\",\"use\":1}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":4,\"effect\":{\"message\":{\"_tag\":\"@published\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id1\"},\"result\":{\"_tag\":\"success\",\"value\":{\"request\":\"p1\",\"answer\":{\"_tag\":\"pushed\",\"repository\":\"r\",\"change\":3,\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"account\":\"bot\"}}}}},\"id\":\"a1\",\"metadata\":{\"by\":\"probe\"},\"states\":{\"writer\":{\"change\":null,\"head\":null,\"patchSets\":[],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"moved\":null},\"kept\":[],\"told\":0},\"request\":{\"traceId\":\"id6\",\"spanId\":\"id7\"},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":18,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",4,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"@published\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id1\"},\"result\":{\"_tag\":\"success\",\"value\":{\"request\":\"p1\",\"answer\":{\"_tag\":\"pushed\",\"repository\":\"r\",\"change\":3,\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"account\":\"bot\"}}}}},\"id\":\"a1\",\"metadata\":{\"by\":\"probe\"},\"states\":{\"writer\":{\"change\":null,\"head\":null,\"patchSets\":[],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"moved\":null},\"kept\":[],\"told\":0},\"request\":{\"traceId\":\"id6\",\"spanId\":\"id7\"},\"_tag\":\"step\"},\"value\":{\"writes\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"events\":[{\"_tag\":\"event\",\"name\":\"pushed\",\"data\":{\"repository\":\"r\",\"change\":3,\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"asker\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"},\"account\":\"bot\"}}]},\"at\":0}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":19,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",4,0]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":20,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":4}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":21,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"generated\\\",\\\"id8\\\"]\",\"at\":0,\"msg\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}},\"id\":\"stale\",\"metadata\":{\"by\":\"probe\"}}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":22,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"generated\\\",\\\"id8\\\"]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":5,\"effect\":{\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}},\"id\":\"stale\",\"metadata\":{\"by\":\"probe\"},\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":23,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",5,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}},\"id\":\"stale\",\"metadata\":{\"by\":\"probe\"},\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"_tag\":\"step\"},\"value\":{\"writes\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"events\":[{\"_tag\":\"event\",\"name\":\"refused\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"stale\",\"why\":\"stale\",\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}}]},\"at\":0}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":24,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",5,0]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":25,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":5}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":26,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"generated\\\",\\\"id9\\\"]\",\"at\":0,\"msg\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}},\"id\":\"crash\",\"metadata\":{\"by\":\"probe\"}}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":27,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"generated\\\",\\\"id9\\\"]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":6,\"effect\":{\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}},\"id\":\"crash\",\"metadata\":{\"by\":\"probe\"},\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":28,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",6,\\\"part\\\",1]\",\"at\":0,\"msg\":{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id2\"},\"key\":\"tool-1:crash\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"crash\",\"change\":3,\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}}},\"link\":{\"traceId\":\"id10\",\"spanId\":\"id11\"}}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":29,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",6,\\\"part\\\",1]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{\"crash\":[{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id2\"},\"key\":\"tool-1:crash\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"crash\",\"change\":3,\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}}},\"link\":{\"traceId\":\"id10\",\"spanId\":\"id11\"}}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":30,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",6,\\\"part\\\",2]\",\"at\":0,\"msg\":{\"_tag\":\"returned\",\"id\":\"crash\",\"use\":1}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":31,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",6,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}},\"id\":\"crash\",\"metadata\":{\"by\":\"probe\"},\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"_tag\":\"step\"},\"value\":{\"writes\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"moved\":null},\"kept\":[],\"told\":0}},\"at\":0}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":32,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":6}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":33,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",6,\\\"part\\\",2]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{\"crash\":[{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id2\"},\"key\":\"tool-1:crash\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"crash\",\"change\":3,\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}}},\"link\":{\"traceId\":\"id10\",\"spanId\":\"id11\"}},{\"_tag\":\"returned\",\"id\":\"crash\",\"use\":1}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":7,\"effect\":{\"request\":{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id2\"},\"key\":\"tool-1:crash\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"crash\",\"change\":3,\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}}},\"link\":{\"traceId\":\"id10\",\"spanId\":\"id11\"}},\"_tag\":\"handoff\"}}],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":34,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",6,0]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{\"crash\":[{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id2\"},\"key\":\"tool-1:crash\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"crash\",\"change\":3,\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}}},\"link\":{\"traceId\":\"id10\",\"spanId\":\"id11\"}},{\"_tag\":\"returned\",\"id\":\"crash\",\"use\":1}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":35,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"generated\\\",\\\"id12\\\"]\",\"at\":0,\"msg\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}},\"id\":\"busy\",\"metadata\":{\"by\":\"probe\"}}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":36,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"generated\\\",\\\"id12\\\"]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{\"crash\":[{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id2\"},\"key\":\"tool-1:crash\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"crash\",\"change\":3,\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}}},\"link\":{\"traceId\":\"id10\",\"spanId\":\"id11\"}},{\"_tag\":\"returned\",\"id\":\"crash\",\"use\":1}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":8,\"effect\":{\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}},\"id\":\"busy\",\"metadata\":{\"by\":\"probe\"},\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"moved\":null},\"kept\":[],\"told\":0},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":37,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",8,\\\"part\\\",1]\",\"at\":0,\"msg\":{\"_tag\":\"answered\",\"id\":\"busy\",\"use\":1,\"tool\":\"changerequest.outcome\",\"params\":{\"request\":\"crash\"},\"answer\":{\"_tag\":\"success\",\"value\":null}}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":38,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",8,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}},\"id\":\"busy\",\"metadata\":{\"by\":\"probe\"},\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"moved\":null},\"kept\":[],\"told\":0},\"_tag\":\"step\"},\"value\":{\"writes\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"moved\":null},\"kept\":[],\"told\":0},\"events\":[{\"_tag\":\"event\",\"name\":\"refused\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"busy\",\"why\":\"busy\",\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}}]},\"at\":0}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":39,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",8,\\\"part\\\",1]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{\"crash\":[{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id2\"},\"key\":\"tool-1:crash\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"crash\",\"change\":3,\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}}},\"link\":{\"traceId\":\"id10\",\"spanId\":\"id11\"}},{\"_tag\":\"returned\",\"id\":\"crash\",\"use\":1}],\"busy\":[{\"_tag\":\"answered\",\"id\":\"busy\",\"use\":1,\"tool\":\"changerequest.outcome\",\"params\":{\"request\":\"crash\"},\"answer\":{\"_tag\":\"success\",\"value\":null}}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":40,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":8}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":41,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",8,0]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{\"busy\":[{\"_tag\":\"answered\",\"id\":\"busy\",\"use\":1,\"tool\":\"changerequest.outcome\",\"params\":{\"request\":\"crash\"},\"answer\":{\"_tag\":\"success\",\"value\":null}}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":3,\"seq\":42,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",7,0]\",\"at\":0,\"msg\":{\"_tag\":\"handoff_ok\",\"cmd\":{\"request\":{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id2\"},\"key\":\"tool-1:crash\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"crash\",\"change\":3,\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}}},\"link\":{\"traceId\":\"id10\",\"spanId\":\"id11\"}},\"_tag\":\"handoff\"},\"value\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"@published\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id2\"},\"result\":{\"_tag\":\"success\",\"value\":{\"request\":\"crash\",\"answer\":{\"_tag\":\"moved\",\"expected\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"found\":\"dddddddddddddddddddddddddddddddddddddddd\",\"head\":null}}}}},\"id\":\"a2\",\"metadata\":{\"by\":\"probe\"}},\"at\":0},\"answerTo\":7},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":43,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",7,0]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{\"busy\":[{\"_tag\":\"answered\",\"id\":\"busy\",\"use\":1,\"tool\":\"changerequest.outcome\",\"params\":{\"request\":\"crash\"},\"answer\":{\"_tag\":\"success\",\"value\":null}}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":9,\"effect\":{\"message\":{\"_tag\":\"@published\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id2\"},\"result\":{\"_tag\":\"success\",\"value\":{\"request\":\"crash\",\"answer\":{\"_tag\":\"moved\",\"expected\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"found\":\"dddddddddddddddddddddddddddddddddddddddd\",\"head\":null}}}}},\"id\":\"a2\",\"metadata\":{\"by\":\"probe\"},\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"moved\":null},\"kept\":[],\"told\":0},\"request\":{\"traceId\":\"id10\",\"spanId\":\"id11\"},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":44,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",9,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"@published\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id2\"},\"result\":{\"_tag\":\"success\",\"value\":{\"request\":\"crash\",\"answer\":{\"_tag\":\"moved\",\"expected\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"found\":\"dddddddddddddddddddddddddddddddddddddddd\",\"head\":null}}}}},\"id\":\"a2\",\"metadata\":{\"by\":\"probe\"},\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"moved\":null},\"kept\":[],\"told\":0},\"request\":{\"traceId\":\"id10\",\"spanId\":\"id11\"},\"_tag\":\"step\"},\"value\":{\"writes\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"expected\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"found\":\"dddddddddddddddddddddddddddddddddddddddd\"}},\"kept\":[],\"told\":0},\"events\":[{\"_tag\":\"event\",\"name\":\"moved\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"expected\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"found\":\"dddddddddddddddddddddddddddddddddddddddd\"}}]},\"at\":0}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":45,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",9,0]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"expected\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"found\":\"dddddddddddddddddddddddddddddddddddddddd\"}},\"kept\":[],\"told\":0},\"answers\":{}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":46,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":9}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":47,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"generated\\\",\\\"id13\\\"]\",\"at\":0,\"msg\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"@wake\",\"data\":{}},\"id\":\"w1\",\"metadata\":{\"by\":\"probe\"}}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":48,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"generated\\\",\\\"id13\\\"]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"expected\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"found\":\"dddddddddddddddddddddddddddddddddddddddd\"}},\"kept\":[],\"told\":0},\"answers\":{}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":10,\"effect\":{\"message\":{\"_tag\":\"@wake\",\"data\":{}},\"id\":\"w1\",\"metadata\":{\"by\":\"probe\"},\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"expected\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"found\":\"dddddddddddddddddddddddddddddddddddddddd\"}},\"kept\":[],\"told\":0},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":49,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",10,\\\"part\\\",1]\",\"at\":0,\"msg\":{\"_tag\":\"answered\",\"id\":\"w1\",\"use\":1,\"tool\":\"changerequest.outside\",\"params\":{},\"answer\":{\"_tag\":\"success\",\"value\":{\"repository\":\"r\",\"change\":3,\"sets\":[{\"patchSet\":9,\"commit\":\"dddddddddddddddddddddddddddddddddddddddd\",\"account\":\"someone\"}]}}}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":50,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",10,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"@wake\",\"data\":{}},\"id\":\"w1\",\"metadata\":{\"by\":\"probe\"},\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"expected\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"found\":\"dddddddddddddddddddddddddddddddddddddddd\"}},\"kept\":[],\"told\":0},\"_tag\":\"step\"},\"value\":{\"writes\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"expected\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"found\":\"dddddddddddddddddddddddddddddddddddddddd\"}},\"kept\":[],\"told\":9},\"events\":[{\"_tag\":\"event\",\"name\":\"pushed\",\"data\":{\"repository\":\"r\",\"change\":3,\"patchSet\":9,\"commit\":\"dddddddddddddddddddddddddddddddddddddddd\",\"asker\":null,\"account\":\"someone\"}}]},\"at\":0}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":51,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",10,\\\"part\\\",1]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"expected\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"found\":\"dddddddddddddddddddddddddddddddddddddddd\"}},\"kept\":[],\"told\":0},\"answers\":{\"w1\":[{\"_tag\":\"answered\",\"id\":\"w1\",\"use\":1,\"tool\":\"changerequest.outside\",\"params\":{},\"answer\":{\"_tag\":\"success\",\"value\":{\"repository\":\"r\",\"change\":3,\"sets\":[{\"patchSet\":9,\"commit\":\"dddddddddddddddddddddddddddddddddddddddd\",\"account\":\"someone\"}]}}}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":52,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":10}},\"snapshot\":null}",
-   "{\"protocol\":2,\"seq\":53,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",10,0]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"expected\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"found\":\"dddddddddddddddddddddddddddddddddddddddd\"}},\"kept\":[],\"told\":9},\"answers\":{\"w1\":[{\"_tag\":\"answered\",\"id\":\"w1\",\"use\":1,\"tool\":\"changerequest.outside\",\"params\":{},\"answer\":{\"_tag\":\"success\",\"value\":{\"repository\":\"r\",\"change\":3,\"sets\":[{\"patchSet\":9,\"commit\":\"dddddddddddddddddddddddddddddddddddddddd\",\"account\":\"someone\"}]}}}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}"
-  ]
- }
+    ],
+    "reported": [],
+    "calls": [
+      [
+        "publish",
+        {
+          "args": {
+            "branch": "b",
+            "target": "main"
+          },
+          "id": "p1",
+          "change": null,
+          "message": {
+            "_tag": "propose",
+            "data": {
+              "job": "j",
+              "turn": "t",
+              "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "title": "x",
+              "commits": ["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]
+            }
+          },
+          "token": {
+            "tool": "changerequest.publish",
+            "id": "id1"
+          }
+        }
+      ],
+      [
+        "publish",
+        {
+          "args": {
+            "branch": "b",
+            "target": "main"
+          },
+          "id": "p1",
+          "change": null,
+          "message": {
+            "_tag": "propose",
+            "data": {
+              "job": "j",
+              "turn": "t",
+              "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "title": "x",
+              "commits": ["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]
+            }
+          },
+          "token": {
+            "tool": "changerequest.publish",
+            "id": "id1"
+          }
+        }
+      ],
+      [
+        "publish",
+        {
+          "args": {
+            "branch": "b",
+            "target": "main"
+          },
+          "id": "crash",
+          "change": 3,
+          "message": {
+            "_tag": "push",
+            "data": {
+              "job": "j",
+              "turn": "t",
+              "parent": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "commits": ["cccccccccccccccccccccccccccccccccccccccc"]
+            }
+          },
+          "token": {
+            "tool": "changerequest.publish",
+            "id": "id2"
+          }
+        }
+      ],
+      [
+        "publish",
+        {
+          "args": {
+            "branch": "b",
+            "target": "main"
+          },
+          "id": "crash",
+          "change": 3,
+          "message": {
+            "_tag": "push",
+            "data": {
+              "job": "j",
+              "turn": "t",
+              "parent": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "commits": ["cccccccccccccccccccccccccccccccccccccccc"]
+            }
+          },
+          "token": {
+            "tool": "changerequest.publish",
+            "id": "id2"
+          }
+        }
+      ],
+      [
+        "outcome",
+        {
+          "request": "crash"
+        }
+      ],
+      [
+        "publish",
+        {
+          "args": {
+            "branch": "b",
+            "target": "main"
+          },
+          "id": "crash",
+          "change": 3,
+          "message": {
+            "_tag": "push",
+            "data": {
+              "job": "j",
+              "turn": "t",
+              "parent": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "commits": ["cccccccccccccccccccccccccccccccccccccccc"]
+            }
+          },
+          "token": {
+            "tool": "changerequest.publish",
+            "id": "id2"
+          }
+        }
+      ],
+      ["outside"]
+    ],
+    "saved": [
+      "{\"record\":{\"_tag\":\"opened\",\"count\":1,\"id\":\"id3\"}}",
+      "{\"protocol\":2,\"seq\":1,\"record\":{\"_tag\":\"birth\",\"at\":0,\"state\":{\"states\":{},\"answers\":{}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":2,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"generated\\\",\\\"id4\\\"]\",\"at\":0,\"msg\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}},\"id\":\"early\",\"metadata\":{\"by\":\"probe\"}}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":3,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"generated\\\",\\\"id4\\\"]\",\"state\":{\"states\":{},\"answers\":{}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":1,\"effect\":{\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}},\"id\":\"early\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":4,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",1,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}},\"id\":\"early\",\"metadata\":{\"by\":\"probe\"},\"states\":{},\"_tag\":\"step\"},\"value\":{\"writes\":{\"writer\":{\"change\":null,\"head\":null,\"patchSets\":[],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"events\":[{\"_tag\":\"event\",\"name\":\"refused\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"early\",\"why\":\"none\",\"head\":null}}]},\"at\":0}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":5,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",1,0]\",\"state\":{\"states\":{\"writer\":{\"change\":null,\"head\":null,\"patchSets\":[],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":6,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":1}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":7,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"generated\\\",\\\"id5\\\"]\",\"at\":0,\"msg\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"propose\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"base\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"title\":\"x\",\"commits\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]}},\"id\":\"p1\",\"metadata\":{\"by\":\"probe\"}}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":8,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"generated\\\",\\\"id5\\\"]\",\"state\":{\"states\":{\"writer\":{\"change\":null,\"head\":null,\"patchSets\":[],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":2,\"effect\":{\"message\":{\"_tag\":\"propose\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"base\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"title\":\"x\",\"commits\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]}},\"id\":\"p1\",\"metadata\":{\"by\":\"probe\"},\"states\":{\"writer\":{\"change\":null,\"head\":null,\"patchSets\":[],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":9,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",2,\\\"part\\\",1]\",\"at\":0,\"msg\":{\"_tag\":\"requested\",\"id\":\"p1\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id1\"},\"key\":\"tool-1:p1\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"p1\",\"change\":null,\"message\":{\"_tag\":\"propose\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"base\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"title\":\"x\",\"commits\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]}}},\"link\":{\"traceId\":\"id6\",\"spanId\":\"id7\"}}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":10,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",2,\\\"part\\\",2]\",\"at\":0,\"msg\":{\"_tag\":\"returned\",\"id\":\"p1\",\"use\":1}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":11,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",2,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"propose\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"base\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"title\":\"x\",\"commits\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]}},\"id\":\"p1\",\"metadata\":{\"by\":\"probe\"},\"states\":{\"writer\":{\"change\":null,\"head\":null,\"patchSets\":[],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"_tag\":\"step\"},\"value\":{\"writes\":{\"writer\":{\"change\":null,\"head\":null,\"patchSets\":[],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"moved\":null},\"kept\":[],\"told\":0}},\"at\":0}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":12,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",2,\\\"part\\\",1]\",\"state\":{\"states\":{\"writer\":{\"change\":null,\"head\":null,\"patchSets\":[],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{\"p1\":[{\"_tag\":\"requested\",\"id\":\"p1\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id1\"},\"key\":\"tool-1:p1\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"p1\",\"change\":null,\"message\":{\"_tag\":\"propose\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"base\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"title\":\"x\",\"commits\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]}}},\"link\":{\"traceId\":\"id6\",\"spanId\":\"id7\"}}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":13,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":2}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":14,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",2,\\\"part\\\",2]\",\"state\":{\"states\":{\"writer\":{\"change\":null,\"head\":null,\"patchSets\":[],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{\"p1\":[{\"_tag\":\"requested\",\"id\":\"p1\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id1\"},\"key\":\"tool-1:p1\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"p1\",\"change\":null,\"message\":{\"_tag\":\"propose\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"base\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"title\":\"x\",\"commits\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]}}},\"link\":{\"traceId\":\"id6\",\"spanId\":\"id7\"}},{\"_tag\":\"returned\",\"id\":\"p1\",\"use\":1}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":3,\"effect\":{\"request\":{\"_tag\":\"requested\",\"id\":\"p1\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id1\"},\"key\":\"tool-1:p1\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"p1\",\"change\":null,\"message\":{\"_tag\":\"propose\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"base\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"title\":\"x\",\"commits\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]}}},\"link\":{\"traceId\":\"id6\",\"spanId\":\"id7\"}},\"_tag\":\"handoff\"}}],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":15,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",2,0]\",\"state\":{\"states\":{\"writer\":{\"change\":null,\"head\":null,\"patchSets\":[],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{\"p1\":[{\"_tag\":\"requested\",\"id\":\"p1\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id1\"},\"key\":\"tool-1:p1\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"p1\",\"change\":null,\"message\":{\"_tag\":\"propose\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"base\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"title\":\"x\",\"commits\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]}}},\"link\":{\"traceId\":\"id6\",\"spanId\":\"id7\"}},{\"_tag\":\"returned\",\"id\":\"p1\",\"use\":1}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":3,\"seq\":16,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",3,0]\",\"at\":0,\"msg\":{\"_tag\":\"handoff_ok\",\"cmd\":{\"request\":{\"_tag\":\"requested\",\"id\":\"p1\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id1\"},\"key\":\"tool-1:p1\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"p1\",\"change\":null,\"message\":{\"_tag\":\"propose\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"base\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"title\":\"x\",\"commits\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]}}},\"link\":{\"traceId\":\"id6\",\"spanId\":\"id7\"}},\"_tag\":\"handoff\"},\"value\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"@published\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id1\"},\"result\":{\"_tag\":\"success\",\"value\":{\"request\":\"p1\",\"answer\":{\"_tag\":\"pushed\",\"repository\":\"r\",\"change\":3,\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"account\":\"bot\"}}}}},\"id\":\"a1\",\"metadata\":{\"by\":\"probe\"}},\"at\":0},\"answerTo\":3},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":17,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",3,0]\",\"state\":{\"states\":{\"writer\":{\"change\":null,\"head\":null,\"patchSets\":[],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{\"p1\":[{\"_tag\":\"requested\",\"id\":\"p1\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id1\"},\"key\":\"tool-1:p1\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"p1\",\"change\":null,\"message\":{\"_tag\":\"propose\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"base\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"title\":\"x\",\"commits\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]}}},\"link\":{\"traceId\":\"id6\",\"spanId\":\"id7\"}},{\"_tag\":\"returned\",\"id\":\"p1\",\"use\":1}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":4,\"effect\":{\"message\":{\"_tag\":\"@published\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id1\"},\"result\":{\"_tag\":\"success\",\"value\":{\"request\":\"p1\",\"answer\":{\"_tag\":\"pushed\",\"repository\":\"r\",\"change\":3,\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"account\":\"bot\"}}}}},\"id\":\"a1\",\"metadata\":{\"by\":\"probe\"},\"states\":{\"writer\":{\"change\":null,\"head\":null,\"patchSets\":[],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"moved\":null},\"kept\":[],\"told\":0},\"request\":{\"traceId\":\"id6\",\"spanId\":\"id7\"},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":18,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",4,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"@published\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id1\"},\"result\":{\"_tag\":\"success\",\"value\":{\"request\":\"p1\",\"answer\":{\"_tag\":\"pushed\",\"repository\":\"r\",\"change\":3,\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"account\":\"bot\"}}}}},\"id\":\"a1\",\"metadata\":{\"by\":\"probe\"},\"states\":{\"writer\":{\"change\":null,\"head\":null,\"patchSets\":[],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"moved\":null},\"kept\":[],\"told\":0},\"request\":{\"traceId\":\"id6\",\"spanId\":\"id7\"},\"_tag\":\"step\"},\"value\":{\"writes\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"events\":[{\"_tag\":\"event\",\"name\":\"pushed\",\"data\":{\"repository\":\"r\",\"change\":3,\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"asker\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"},\"account\":\"bot\"}}]},\"at\":0}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":19,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",4,0]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":20,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":4}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":21,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"generated\\\",\\\"id8\\\"]\",\"at\":0,\"msg\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}},\"id\":\"stale\",\"metadata\":{\"by\":\"probe\"}}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":22,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"generated\\\",\\\"id8\\\"]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":5,\"effect\":{\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}},\"id\":\"stale\",\"metadata\":{\"by\":\"probe\"},\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":23,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",5,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}},\"id\":\"stale\",\"metadata\":{\"by\":\"probe\"},\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"_tag\":\"step\"},\"value\":{\"writes\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"events\":[{\"_tag\":\"event\",\"name\":\"refused\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"stale\",\"why\":\"stale\",\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}}]},\"at\":0}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":24,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",5,0]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":25,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":5}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":26,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"generated\\\",\\\"id9\\\"]\",\"at\":0,\"msg\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}},\"id\":\"crash\",\"metadata\":{\"by\":\"probe\"}}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":27,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"generated\\\",\\\"id9\\\"]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":6,\"effect\":{\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}},\"id\":\"crash\",\"metadata\":{\"by\":\"probe\"},\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":28,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",6,\\\"part\\\",1]\",\"at\":0,\"msg\":{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id2\"},\"key\":\"tool-1:crash\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"crash\",\"change\":3,\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}}},\"link\":{\"traceId\":\"id10\",\"spanId\":\"id11\"}}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":29,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",6,\\\"part\\\",1]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{\"crash\":[{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id2\"},\"key\":\"tool-1:crash\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"crash\",\"change\":3,\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}}},\"link\":{\"traceId\":\"id10\",\"spanId\":\"id11\"}}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":30,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",6,\\\"part\\\",2]\",\"at\":0,\"msg\":{\"_tag\":\"returned\",\"id\":\"crash\",\"use\":1}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":31,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",6,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}},\"id\":\"crash\",\"metadata\":{\"by\":\"probe\"},\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"_tag\":\"step\"},\"value\":{\"writes\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"moved\":null},\"kept\":[],\"told\":0}},\"at\":0}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":32,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":6}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":33,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",6,\\\"part\\\",2]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{\"crash\":[{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id2\"},\"key\":\"tool-1:crash\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"crash\",\"change\":3,\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}}},\"link\":{\"traceId\":\"id10\",\"spanId\":\"id11\"}},{\"_tag\":\"returned\",\"id\":\"crash\",\"use\":1}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":7,\"effect\":{\"request\":{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id2\"},\"key\":\"tool-1:crash\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"crash\",\"change\":3,\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}}},\"link\":{\"traceId\":\"id10\",\"spanId\":\"id11\"}},\"_tag\":\"handoff\"}}],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":34,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",6,0]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{\"crash\":[{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id2\"},\"key\":\"tool-1:crash\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"crash\",\"change\":3,\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}}},\"link\":{\"traceId\":\"id10\",\"spanId\":\"id11\"}},{\"_tag\":\"returned\",\"id\":\"crash\",\"use\":1}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":35,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"generated\\\",\\\"id12\\\"]\",\"at\":0,\"msg\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}},\"id\":\"busy\",\"metadata\":{\"by\":\"probe\"}}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":36,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"generated\\\",\\\"id12\\\"]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{\"crash\":[{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id2\"},\"key\":\"tool-1:crash\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"crash\",\"change\":3,\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}}},\"link\":{\"traceId\":\"id10\",\"spanId\":\"id11\"}},{\"_tag\":\"returned\",\"id\":\"crash\",\"use\":1}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":8,\"effect\":{\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}},\"id\":\"busy\",\"metadata\":{\"by\":\"probe\"},\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"moved\":null},\"kept\":[],\"told\":0},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":37,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",8,\\\"part\\\",1]\",\"at\":0,\"msg\":{\"_tag\":\"answered\",\"id\":\"busy\",\"use\":1,\"tool\":\"changerequest.outcome\",\"params\":{\"request\":\"crash\"},\"answer\":{\"_tag\":\"success\",\"value\":null}}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":38,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",8,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}},\"id\":\"busy\",\"metadata\":{\"by\":\"probe\"},\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"moved\":null},\"kept\":[],\"told\":0},\"_tag\":\"step\"},\"value\":{\"writes\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"moved\":null},\"kept\":[],\"told\":0},\"events\":[{\"_tag\":\"event\",\"name\":\"refused\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"busy\",\"why\":\"busy\",\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}}]},\"at\":0}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":39,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",8,\\\"part\\\",1]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{\"crash\":[{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id2\"},\"key\":\"tool-1:crash\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"crash\",\"change\":3,\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}}},\"link\":{\"traceId\":\"id10\",\"spanId\":\"id11\"}},{\"_tag\":\"returned\",\"id\":\"crash\",\"use\":1}],\"busy\":[{\"_tag\":\"answered\",\"id\":\"busy\",\"use\":1,\"tool\":\"changerequest.outcome\",\"params\":{\"request\":\"crash\"},\"answer\":{\"_tag\":\"success\",\"value\":null}}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":40,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":8}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":41,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",8,0]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{\"busy\":[{\"_tag\":\"answered\",\"id\":\"busy\",\"use\":1,\"tool\":\"changerequest.outcome\",\"params\":{\"request\":\"crash\"},\"answer\":{\"_tag\":\"success\",\"value\":null}}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":3,\"seq\":42,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",7,0]\",\"at\":0,\"msg\":{\"_tag\":\"handoff_ok\",\"cmd\":{\"request\":{\"_tag\":\"requested\",\"id\":\"crash\",\"use\":1,\"tool\":\"changerequest.publish\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id2\"},\"key\":\"tool-1:crash\",\"params\":{\"args\":{\"branch\":\"b\",\"target\":\"main\"},\"id\":\"crash\",\"change\":3,\"message\":{\"_tag\":\"push\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commits\":[\"cccccccccccccccccccccccccccccccccccccccc\"]}}},\"link\":{\"traceId\":\"id10\",\"spanId\":\"id11\"}},\"_tag\":\"handoff\"},\"value\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"@published\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id2\"},\"result\":{\"_tag\":\"success\",\"value\":{\"request\":\"crash\",\"answer\":{\"_tag\":\"moved\",\"expected\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"found\":\"dddddddddddddddddddddddddddddddddddddddd\",\"head\":null}}}}},\"id\":\"a2\",\"metadata\":{\"by\":\"probe\"}},\"at\":0},\"answerTo\":7},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":43,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",7,0]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"moved\":null},\"kept\":[],\"told\":0},\"answers\":{\"busy\":[{\"_tag\":\"answered\",\"id\":\"busy\",\"use\":1,\"tool\":\"changerequest.outcome\",\"params\":{\"request\":\"crash\"},\"answer\":{\"_tag\":\"success\",\"value\":null}}]}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":9,\"effect\":{\"message\":{\"_tag\":\"@published\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id2\"},\"result\":{\"_tag\":\"success\",\"value\":{\"request\":\"crash\",\"answer\":{\"_tag\":\"moved\",\"expected\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"found\":\"dddddddddddddddddddddddddddddddddddddddd\",\"head\":null}}}}},\"id\":\"a2\",\"metadata\":{\"by\":\"probe\"},\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"moved\":null},\"kept\":[],\"told\":0},\"request\":{\"traceId\":\"id10\",\"spanId\":\"id11\"},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":44,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",9,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"@published\",\"data\":{\"_tag\":\"tool_answer\",\"token\":{\"tool\":\"changerequest.publish\",\"id\":\"id2\"},\"result\":{\"_tag\":\"success\",\"value\":{\"request\":\"crash\",\"answer\":{\"_tag\":\"moved\",\"expected\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"found\":\"dddddddddddddddddddddddddddddddddddddddd\",\"head\":null}}}}},\"id\":\"a2\",\"metadata\":{\"by\":\"probe\"},\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"parent\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"moved\":null},\"kept\":[],\"told\":0},\"request\":{\"traceId\":\"id10\",\"spanId\":\"id11\"},\"_tag\":\"step\"},\"value\":{\"writes\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"expected\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"found\":\"dddddddddddddddddddddddddddddddddddddddd\"}},\"kept\":[],\"told\":0},\"events\":[{\"_tag\":\"event\",\"name\":\"moved\",\"data\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"expected\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"found\":\"dddddddddddddddddddddddddddddddddddddddd\"}}]},\"at\":0}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":45,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",9,0]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"expected\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"found\":\"dddddddddddddddddddddddddddddddddddddddd\"}},\"kept\":[],\"told\":0},\"answers\":{}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":46,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":9}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":47,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"generated\\\",\\\"id13\\\"]\",\"at\":0,\"msg\":{\"_tag\":\"input\",\"message\":{\"_tag\":\"@wake\",\"data\":{}},\"id\":\"w1\",\"metadata\":{\"by\":\"probe\"}}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":48,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"generated\\\",\\\"id13\\\"]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"expected\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"found\":\"dddddddddddddddddddddddddddddddddddddddd\"}},\"kept\":[],\"told\":0},\"answers\":{}},\"owed\":[{\"_tag\":\"effect_owed\",\"id\":10,\"effect\":{\"message\":{\"_tag\":\"@wake\",\"data\":{}},\"id\":\"w1\",\"metadata\":{\"by\":\"probe\"},\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"expected\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"found\":\"dddddddddddddddddddddddddddddddddddddddd\"}},\"kept\":[],\"told\":0},\"_tag\":\"step\"}}],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":49,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",10,\\\"part\\\",1]\",\"at\":0,\"msg\":{\"_tag\":\"answered\",\"id\":\"w1\",\"use\":1,\"tool\":\"changerequest.outside\",\"params\":{},\"answer\":{\"_tag\":\"success\",\"value\":{\"repository\":\"r\",\"change\":3,\"sets\":[{\"patchSet\":9,\"commit\":\"dddddddddddddddddddddddddddddddddddddddd\",\"account\":\"someone\"}]}}}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":50,\"record\":{\"_tag\":\"message\",\"id\":\"[\\\"answer\\\",10,0]\",\"at\":0,\"msg\":{\"_tag\":\"step_ok\",\"cmd\":{\"message\":{\"_tag\":\"@wake\",\"data\":{}},\"id\":\"w1\",\"metadata\":{\"by\":\"probe\"},\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"expected\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"found\":\"dddddddddddddddddddddddddddddddddddddddd\"}},\"kept\":[],\"told\":0},\"_tag\":\"step\"},\"value\":{\"writes\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"expected\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"found\":\"dddddddddddddddddddddddddddddddddddddddd\"}},\"kept\":[],\"told\":9},\"events\":[{\"_tag\":\"event\",\"name\":\"pushed\",\"data\":{\"repository\":\"r\",\"change\":3,\"patchSet\":9,\"commit\":\"dddddddddddddddddddddddddddddddddddddddd\",\"asker\":null,\"account\":\"someone\"}}]},\"at\":0}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":51,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",10,\\\"part\\\",1]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"expected\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"found\":\"dddddddddddddddddddddddddddddddddddddddd\"}},\"kept\":[],\"told\":0},\"answers\":{\"w1\":[{\"_tag\":\"answered\",\"id\":\"w1\",\"use\":1,\"tool\":\"changerequest.outside\",\"params\":{},\"answer\":{\"_tag\":\"success\",\"value\":{\"repository\":\"r\",\"change\":3,\"sets\":[{\"patchSet\":9,\"commit\":\"dddddddddddddddddddddddddddddddddddddddd\",\"account\":\"someone\"}]}}}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":52,\"record\":{\"_tag\":\"confirmed\",\"event\":{\"_tag\":\"effect_confirmed\",\"id\":10}},\"snapshot\":null}",
+      "{\"protocol\":2,\"seq\":53,\"record\":{\"_tag\":\"applied\",\"sourceId\":\"[\\\"answer\\\",10,0]\",\"state\":{\"states\":{\"writer\":{\"change\":3,\"head\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"patchSets\":[{\"patchSet\":1,\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parent\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"job\":\"j\",\"turn\":\"t\",\"request\":\"p1\"}],\"unsettled\":null,\"moved\":{\"job\":\"j\",\"turn\":\"t\",\"request\":\"crash\",\"expected\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"found\":\"dddddddddddddddddddddddddddddddddddddddd\"}},\"kept\":[],\"told\":9},\"answers\":{\"w1\":[{\"_tag\":\"answered\",\"id\":\"w1\",\"use\":1,\"tool\":\"changerequest.outside\",\"params\":{},\"answer\":{\"_tag\":\"success\",\"value\":{\"repository\":\"r\",\"change\":3,\"sets\":[{\"patchSet\":9,\"commit\":\"dddddddddddddddddddddddddddddddddddddddd\",\"account\":\"someone\"}]}}}]}},\"owed\":[],\"timers\":[]},\"snapshot\":null}"
+    ]
+  }
 }
