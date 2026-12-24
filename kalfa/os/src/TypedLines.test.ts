@@ -642,7 +642,8 @@ it.effect.prop(
           }),
         ]);
       // The loop of that prompt asks as often as it did, and stops at the same page.
-      for (const alias of "bcdefghijk") yield* f.step("box", alias);
+      // One full page of jobs, and one that a single job more would fill.
+      for (const alias of "bcdefghijklmno") yield* f.step("box", alias);
       const now = yield* older.pull((after) => reader.ask(after as Place));
       const then = yield* older.pull((after) =>
         Effect.map(reader.ask(after as Place), (reply) => ({
@@ -651,7 +652,7 @@ it.effect.prop(
           after: olderPlace(f, reply.after),
         })),
       );
-      expect(now.asked).toBeGreaterThan(1);
+      expect(now.asked).toBe(2);
       expect(now.asked).toBe(then.asked);
       expect(now.rows.filter(({ source }) => source !== f.root)).toEqual(then.rows);
     }).pipe(Effect.scoped),
