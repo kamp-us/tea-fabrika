@@ -1,0 +1,159 @@
+{
+  "rows": [
+    {
+      "concern": "1 declaration and typing",
+      "files": 10,
+      "raw": 2075,
+      "code": 1491
+    },
+    {
+      "concern": "2 step and state buffer",
+      "files": 5,
+      "raw": 780,
+      "code": 515
+    },
+    {
+      "concern": "3a journal: service, store wrapper, machine",
+      "files": 5,
+      "raw": 1362,
+      "code": 923
+    },
+    {
+      "concern": "3b one life: boot, recover, run loop",
+      "files": 2,
+      "raw": 1020,
+      "code": 761
+    },
+    {
+      "concern": "4a inbox, send, admission",
+      "files": 5,
+      "raw": 629,
+      "code": 445
+    },
+    {
+      "concern": "4b events out: publications, follow",
+      "files": 2,
+      "raw": 767,
+      "code": 689
+    },
+    {
+      "concern": "5a processes: registry, names, pids, facts",
+      "files": 10,
+      "raw": 4598,
+      "code": 3702
+    },
+    {
+      "concern": "5b links, monitors, exit signals",
+      "files": 8,
+      "raw": 940,
+      "code": 802
+    },
+    {
+      "concern": "5c supervisors and restart",
+      "files": 6,
+      "raw": 815,
+      "code": 607
+    },
+    {
+      "concern": "6 timers",
+      "files": 1,
+      "raw": 168,
+      "code": 111
+    },
+    {
+      "concern": "7 tools, quick and deferred",
+      "files": 3,
+      "raw": 692,
+      "code": 526
+    },
+    {
+      "concern": "8a views and pages",
+      "files": 6,
+      "raw": 691,
+      "code": 372
+    },
+    {
+      "concern": "8b MCP and stdio fronts",
+      "files": 8,
+      "raw": 744,
+      "code": 683
+    },
+    {
+      "concern": "9 takeover and ownership",
+      "files": 1,
+      "raw": 298,
+      "code": 202
+    },
+    {
+      "concern": "10 permission refusals and blame",
+      "files": 3,
+      "raw": 316,
+      "code": 232
+    },
+    {
+      "concern": "11 versions and service change",
+      "files": 1,
+      "raw": 204,
+      "code": 193
+    },
+    {
+      "concern": "12 cloudflare runner",
+      "files": 12,
+      "raw": 2933,
+      "code": 2434
+    }
+  ],
+  "total": {
+    "files": 88,
+    "raw": 19032,
+    "code": 14688
+  },
+  "tests": {
+    "files": 154,
+    "raw": 56225
+  },
+  "others": [
+    {
+      "dir": "kalfa/ledger/src",
+      "files": 41,
+      "raw": 6872,
+      "code": 4242
+    },
+    {
+      "dir": "kalfa/kernel/src",
+      "files": 4,
+      "raw": 345,
+      "code": 313
+    },
+    {
+      "dir": "kalfa/os/src",
+      "files": 207,
+      "raw": 49486,
+      "code": 44649
+    },
+    {
+      "dir": "kalfa/fabsh/src",
+      "files": 32,
+      "raw": 9099,
+      "code": 8184
+    },
+    {
+      "dir": "kalfa/permissions/src",
+      "files": 15,
+      "raw": 1893,
+      "code": 1400
+    },
+    {
+      "dir": "kalfa/identity/src",
+      "files": 36,
+      "raw": 7143,
+      "code": 4794
+    },
+    {
+      "dir": "kalfa/transport/src",
+      "files": 21,
+      "raw": 2816,
+      "code": 1605
+    }
+  ]
+}

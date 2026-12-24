@@ -19,6 +19,6 @@ npx tsc --noEmit -p <folder>         # one folder's types (each folder has a tsc
 node <file>.ts                       # Node runs TypeScript directly, no enums or namespaces
 ```
 
-Upstream source with tests and docs: `git clone --depth 1 https://github.com/Effect-TS/effect` at commit
+Upstream source with tests and docs: `git clone --depth 1 https://github.com/Effect-TS/effect.git /tmp/effect-upstream`, at commit
 `dae59779ac627a6c5ba76f1f6e9a5977d52aa2ac` (24 December 2026, version 4.2.2). The same source without tests is in
 `node_modules/effect/src`.
