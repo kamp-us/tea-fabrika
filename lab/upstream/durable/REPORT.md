@@ -1,10 +1,47 @@
 # R2: what Effect 4.2.2 already gives for durable state, identity, messaging and time
 
-Status: in progress. The cluster and workflow sections are done. The other families are being filled in.
+## Verdict
+
+**Upstream already has the hard half of a Kalfa process, if the store is SQL.** A cluster Entity with `Persisted` and
+`WithTransaction`, its state in a row on the same `SqlClient`, and a workflow `Activity` around each piece of outside
+work keeps both Kalfa laws here, under a real kill. It runs in one process on a SQLite file with no network. What
+upstream does not have is the part that makes Kalfa an operating system: a declared named state, links, monitors,
+supervisors, a ledger with named streams, and a rule for saved shapes that change. Every module in this report is
+marked `@stability unstable`, and the Durable Object runtime is `experimental`.
+
+So the owner's hypothesis holds for the step engine and fails for the process model. How sure: high for what was
+probed on SQLite, low for Cloudflare, which was read and not run.
+
+| Kalfa need | Best upstream fit | Gap Kalfa must own | Confidence |
+| --- | --- | --- | --- |
+| A named, typed protocol (inputs, outputs) | `Rpc.make` + `RpcGroup` / `Entity.make`; `Tool` + `Toolkit` for tools | `actions` lists, `needs` contracts, optional providers, `Program.inspect` shape | High (`protocol.test.ts`) |
+| A process found again after a restart | Entity address `(type, id)`, created on first message | pids, names that move to another process, a new journal key per start | High for the address, medium for the gap |
+| An inbox, one message per step, saved before and after | Entity, `Persisted`, concurrency 1: the message row is "before", the stored reply is "after" | Nothing on SQL. A non-SQL message store (the seam is `MessageStorage.makeEncoded`) | High (kill tests) |
+| A safe resend of the same message | `primaryKey` on the Rpc: one handler run, the stored reply answers | Keeping replies long enough (`MessageRetention` deletes them, then the key runs again) | High |
+| Named durable state | Nothing. A SQL row written by the handler (`Model`, `SqlSchema`), or `KeyValueStore.toSchemaStore` | `State.make(name, schema, default)`: the declaration, the per-process key, read and write inside the step | High that it is missing |
+| State, sends and reply kept together per step | `WithTransaction` + persisted `discard` sends (an outbox) | Nothing on SQL. Everything on a store with no transaction | High (`cluster-messaging.test.ts`) |
+| Outside work recorded once (law 2) | `Activity` in a workflow keyed by the message key | The wiring: a workflow engine beside the entity, the key rule | High (kill test) |
+| Timers | A `DeliverAt` message to self, `DurableClock`, `ClusterCron` | Cancel. Precision is the poll interval (10 s default) | Medium |
+| Links, monitors, supervisors, exit reasons | Nothing | All of it | Medium high (read, searched, no probe can prove absence) |
+| The ledger: append-only named streams, writer-made entry id, expected revision, read after a revision, wait for growth | `EventJournal` is the nearest: an append log with typed handlers | Named streams, the writer's id, expected revision, cursors. Most of the ledger | Medium high |
+| Two copies of one process: the newer wins | A shard lock with a time limit; final replies are checked against it | A fence counted by opens, as `Journal.TakenOver` does | Medium |
+| A saved shape that changes | Nothing. The rule is "names are storage keys, old data must still decode" | The whole policy (version, refuse newer, wipe before release) | High |
+| Memory, SQLite and Cloudflare homes | `TestRunner`, `SingleRunner`, `@effect/platform-cloudflare` | A check that the experimental Durable Object path holds the laws | Low for Cloudflare |
+| A view of a process | `Atom` + `Reactivity` (runs with no UI) | Feeding it from the step's commit | Medium |
+| Patches and undo of a state | `Schema.toDifferJsonPatch` (stable) | Storing them | High (`protocol.test.ts`) |
+
+Both laws, with tests in `kalfa-fit.test.ts`: law 1 "law 1, entity + SQL state: stopping after every message gives the
+same run as never stopping"; law 2 "law 2, the outside work is a workflow Activity named by the message key: the kill
+does not repeat it", with its counterexample "law 2, entity handler does the outside work itself: a kill before the
+reply repeats the work".
+
+Facts about this folder: 10 test files, 53 tests, all pass; about 1,900 lines of probe code; no owned library code.
+Nothing here is a design. Concepts a Kalfa built this way would still own are the right column above.
 
 How to read the evidence: `effect/src/...` is `lab/node_modules/effect/src/...` (npm 4.2.2). `upstream/...` is the
-clone at `/tmp/effect-upstream` (commit `dae59779`, also version 4.2.2, a few files newer than npm). A test name is a
-test in this folder. Run them from `lab/` with `npx vitest run upstream/durable`.
+clone at `/tmp/effect-upstream` (commit `dae59779`, also version 4.2.2, a few files newer than npm). A quoted test
+name is a test in this folder. Run them from `lab/` with `npx vitest run upstream/durable`. Three helper agents read
+source and wrote four of the probe files; I ran every test and checked the quotes I repeat here against the source.
 
 ## Cluster (`effect/cluster`)
 
@@ -303,3 +340,260 @@ nobody reads, a bad stored value is hidden, there is no transaction with the ste
 dropped unless mounted, and invalidation does not cross processes. Atoms fit the read side well: a view of a process
 is "a derived atom over state, refreshed by a key", which is what Kalfa's views need. Not probed: AtomRpc, AtomRef,
 Hydration.
+
+## Persistence (`effect/persistence`)
+
+All `@stability unstable`. CircuitBreaker is `experimental`.
+
+**What each is for.**
+
+- `KeyValueStore`: strings or bytes under a string key. `toSchemaStore(kvs, schema)` makes it typed
+  (`effect/src/persistence/KeyValueStore.ts:963`).
+- `Persistence`: a store of `Exit` values for `Persistable` requests, with a time to live per entry
+  (`Persistence.ts:62`). `PersistedCache` puts a memory cache and a lookup in front of it.
+- `Persistable`: `PrimaryKey` plus success and error schemas (`Persistable.ts:45`).
+- `PersistedQueue`: a named work queue with attempts, delays and dedupe by id.
+- `RateLimiter`, `CircuitBreaker`: memory and Redis only.
+
+**Core API, as run** (`persistence.test.ts`):
+
+```ts
+const kvs = yield* KeyValueStore.KeyValueStore; // layerFileSystem(dir) + NodeFileSystem.layer + NodePath.layer
+const notes = KeyValueStore.toSchemaStore(KeyValueStore.prefix(kvs, "note/"), Note);
+yield* notes.set("a", note); const back = yield* notes.get("a"); // Option
+const q = yield* PersistedQueue.make({ name: "jobs", schema: Job, maxAttempts: 2 });
+yield* q.offer({ n: 1 }, { id: "a" });
+yield* q.take((job, { id, attempts }) => work(job));
+class GetQuote extends Persistable.Class<{ payload: { sku: string } }>()("GetQuote", { primaryKey, success, error }) {}
+const cache = yield* PersistedCache.make(lookup, { storeId: "quotes", timeToLive: () => "1 hour" });
+```
+
+**Backends.**
+
+| Module | memory | files | SQL | Redis | browser | Durable Object |
+| --- | --- | --- | --- | --- | --- | --- |
+| KeyValueStore | yes | yes | yes | no | yes (and IndexedDB in `@effect/platform-browser`) | no |
+| Persistence | yes | through KVS | yes | yes | IndexedDB (platform-browser) | no |
+| PersistedQueue | yes | no | yes | yes | no | yes (`@effect/platform-cloudflare`, experimental) |
+| RateLimiter, CircuitBreaker | yes | no | no | yes | no | no |
+
+**Is there a transaction or compare-and-set across keys?** No. Not across keys and not on one key. `modify` is a read
+then a write (`KeyValueStore.ts:267-279`), the SQL layer does not wrap it, and there is no batch write. Test: "kvs:
+two concurrent modify calls on one key lose an update (no compare-and-set)", on the real file store. `Persistence.set`
+is last write wins. The only atomic multi-key writes are inside one backend call (one SQL statement, one Redis
+script). This is the finding that rules out a Kalfa built on `KeyValueStore` alone.
+
+**Identity.** A string key. `Persistence` uses store id plus `PrimaryKey.value(request)`. A queue item is its `id`.
+
+**Guarantees, as the source states them** (PersistedQueue): "Delivery is at-least-once: a crash between handler
+success and the acknowledgement redelivers the element, so handlers must be idempotent"
+(`PersistedQueue.ts:11-12`). "If an element with the same id already exists in the queue, it will not be added again"
+(`:88`). An attempt is counted when the item is claimed, so a process that dies still uses one (`:143`). After
+`maxAttempts` the row is marked failed and stays. An offer made inside the caller's `sql.withTransaction` joins it.
+Tests: "queue: same id offered twice is stored once; a failing handler is retried, then marked failed", "queue: an
+offer inside a SQL transaction that rolls back is not enqueued", "queue: an item offered before a restart is taken
+after it, from the same file", "queue: a worker that never settles loses the item when its lock expires
+(at-least-once)". The last one uses a hung worker, not a killed process.
+
+**Restart.** Tests: "kvs: a schema store on files survives a new layer on the same directory" and "cache: a PersistedCache result on SQLite survives
+a restart; a stored failure does too".
+
+**On a value that no longer decodes.** `KeyValueStore` schema store: `get` fails with `SchemaError`, nothing is
+removed. `PersistedCache`: treated as a miss. `PersistedQueue`: the item is marked failed at once.
+
+**Fit for Kalfa.** `PersistedQueue` is a good inbox for work handed between processes when one answer is enough and
+order does not matter. It is not a process mailbox: no per-receiver order, no reply. `KeyValueStore` fits as the place
+a `State` lives only when the step's atomicity comes from somewhere else.
+
+## SQL (`effect/sql`)
+
+All `@stability unstable`.
+
+**Core API, as run** (`sql.test.ts`):
+
+```ts
+const sql = yield* SqlClient.SqlClient;                       // SqliteClient.layer({ filename })
+yield* SqliteMigrator.run({ loader: Migrator.fromRecord({ "0001_create_teas": create }) });
+yield* sql.withTransaction(Effect.gen(function* () { /* statements; a nested withTransaction is a savepoint */ }));
+yield* sql.afterCommit(notify);
+class Tea extends Model.Class<Tea>("Tea")({ id: Model.Field({ select: TeaId, update: TeaId, json: TeaId }), name: Schema.NonEmptyString }) {}
+const repo = yield* SqlModel.makeRepository(Tea, { tableName: "teas", spanPrefix: "Teas", idColumn: "id" });
+const all = SqlSchema.findAll({ Request: Schema.Void, Result: Tea, execute: () => sql`SELECT * FROM teas` });
+```
+
+**Transactions with fibers and interruption.** The transaction's connection rides in the fiber's context under a key
+per client (`effect/src/sql/SqlClient.ts:874`). So:
+
+- A nested `withTransaction` is a savepoint. Test: "withTransaction: a nested one is a savepoint; an inner failure that
+  is caught undoes only the inner writes".
+- A failure, a defect and an interruption all roll back (`SqlClient.ts:905-916`). Commit and rollback themselves cannot
+  be interrupted. Test: "withTransaction: commits on success; rolls back on failure, on a defect and on interruption".
+- A fiber forked inside shares the transaction. If it outlives it, its statements fail with a `SqlError` (`:110`).
+  Test: "withTransaction: the connection rides in the fiber context, so a child fiber forked inside shares it".
+- `afterCommit` runs after the outermost commit and never on rollback. "Callbacks are lost if the process exits before
+  they run ... so work that must happen belongs in a table written in the same transaction" (`:207-209`). Test:
+  "afterCommit: runs once the outermost transaction commits, and not at all on rollback".
+
+**Model.** `Model.Class` now lives in `effect/schema`. It gives the select, insert, update and JSON variants of one
+class. `SqlModel.makeRepository` gives insert, update, findById and delete. One snag we hit: with
+`Model.GeneratedByDb` the id is not in the update variant, so `idColumn: "id"` does not type check.
+
+**Migrator.** Migrations are named `<number>_<name>`, recorded in `effect_sql_migrations`, and the run is one
+transaction. A migration runs only when its number is above the latest recorded one, so a lower number added later is
+skipped without a word (read, not probed). Tests: "migrator: runs each migration once, records it, and a second run
+does nothing", "migrator: a failing migration rolls back the whole run, its record included".
+
+**SQLite drivers.**
+
+| Driver | Engine | Transactions | Run here |
+| --- | --- | --- | --- |
+| `@effect/sql-sqlite-node` | `node:sqlite` `DatabaseSync`, WAL on, one connection | `BEGIN IMMEDIATE` | Yes |
+| `@effect/sql-sqlite-do` | a Durable Object's SQLite | `storage.transaction()`, the async storage call, not transaction SQL (`upstream/packages/sql/sqlite-do/src/SqliteClient.ts:9`). It warns against timers inside a transaction | No |
+| `@effect/sql-sqlite-wasm` | in memory, or a worker on OPFS | SQL | No |
+| `@effect/sql-d1` | Cloudflare D1 | None: "Transactions, streaming queries, and `updateValues` are not supported" (`upstream/packages/sql/d1/src/D1Client.ts:8`) | No |
+
+**Fit for Kalfa.** `withTransaction` is the one upstream thing that makes "the step's writes are kept together" true,
+and cluster, the event log, the queue and the key-value SQL layer all join it. That is why every "almost entirely
+upstream" build below needs a `SqlClient`. D1 cannot be that store.
+
+## Declaring a protocol (`effect/rpc`, `effect/ai`)
+
+Both `@stability unstable`.
+
+- `Rpc.make(tag, { payload, success, error, stream, primaryKey })` (`effect/src/rpc/Rpc.ts:985-1035`) is one named
+  request. `RpcGroup.make(...rpcs)` (`effect/src/rpc/RpcGroup.ts:419`) is a map by tag that can be read as data, given
+  handlers with `toLayer`, and annotated with `annotate` and `annotateRpcs`. Annotations are a typed `Context`, which is
+  how cluster hangs `Persisted` on a request. Middleware is a service.
+- `Tool.make(name, { description, parameters, success, failure, failureMode, needsApproval })`
+  (`effect/src/ai/Tool.ts:1583-1712`) and `Toolkit.make(...tools)`. Annotations `Readonly`, `Destructive`,
+  `Idempotent`, `OpenWorld` are hints for the model side and change nothing when the tool runs. A Tool has no
+  `primaryKey` and no stream option.
+- Test: "rpc: an RpcGroup is a map of named requests, each with payload, success and error schemas" and "ai: a Toolkit
+  is the same idea for tools, with parameters, success and failure schemas".
+
+**Fit for Kalfa.** `Program.make(name, { args, inputs, events, outputs, startup, needs })` maps onto an `RpcGroup`
+closely: inputs are Rpcs, outputs are success schemas, events could be a stream Rpc, `actions` could be an
+annotation. `needs` (a service with a contract and optional members) has no upstream twin. This is a guess from
+reading `kalfa/program/README.md`, not a port.
+
+## Small parts
+
+| Part | Stability | What it gives | Use for Kalfa |
+| --- | --- | --- | --- |
+| `PrimaryKey` | stable | `[symbol](): string` | The one shared idea of "this value's key" across Rpc, Persistable, events |
+| `Schema.toDifferJsonPatch` | stable | A JSON patch between two typed values (`effect/src/Schema.ts:18868`) | Patches and undo. Test: "schema: toDifferJsonPatch gives a patch between two states, and the reverse diff is an undo" |
+| `JsonPatch`, `Differ` | stable | add, remove, replace; no inverse function | Same |
+| `LayerMap` | unstable | A key to a cached set of services, with idle release | "One runtime per process name" |
+| `RcMap` | stable | Counted, scoped resources per key | Same, lower level |
+| `ManagedRuntime` | stable | Build a layer once, run many effects | The host |
+| `Reducer` | stable | A monoid fold, not a state reducer | None |
+| `Optic` | stable | Lenses over immutable values | State updates, optional |
+| `SubscriptionRef`, `TxRef`, `TxSubscriptionRef` | stable | Memory only. No persistence (searched the files for persist, KeyValue, FileSystem: nothing) | State inside one step |
+| Schema versioning helper | none found | Searched `Schema.ts`, `schema/`, `SchemaTransformation.ts` for version, migrat, evolution | Kalfa owns it |
+
+## Three ways Kalfa could be built almost entirely from upstream, and where each one breaks
+
+### 1. The Entity is the process
+
+A program is an `Entity`. Each input is a `Persisted`, `WithTransaction` Rpc with a `primaryKey`. State is a row per
+entity on the same `SqlClient`. Outside work is an `Activity`. A timer is a `DeliverAt` message to self. A send to
+another process is a `discard` send inside the step.
+
+This is the one that works. It keeps law 1 and law 2 here. It breaks at:
+
+- **SQL or nothing.** Without a `SqlClient` there is no real rollback, so no step. Kalfa's journal runs on a ledger
+  that also lives in memory and in a Durable Object of its own. Upstream's answer on Cloudflare is a different shape
+  (one Durable Object per entity) and is experimental.
+- **No process model.** No link, monitor, supervisor, exit reason or "this instance started" event. Kalfa owns all of
+  it, on top of an entity that upstream may passivate after a minute and build again.
+- **State is not declared.** The handler writes SQL. A thin `State.make` over a row is small to own, and it is still
+  owned.
+- **Time is coarse.** Replays and timers wait for a poll (10 seconds by default; the probes set 100 to 200 ms). No
+  cancel for a stored timer.
+- **Changed code meets stored messages badly.** A payload that no longer decodes, or an entity type that is not
+  registered within a minute, gets a failure written to disk as its reply. Kalfa's rule is to stop and say so, never
+  to rewrite. Hot reload under stored messages needs care here.
+- **Dedupe lasts as long as the reply row.** Without `MessageRetention` storage grows without bound; with it, an old
+  key runs again.
+- **Two copies.** With memory runner storage two processes on one file both run. With SQL runner storage the guard is
+  a lock that times out, and upstream's own test shows a handler that runs twice when the reply is fenced late
+  (`upstream/packages/platform/node/test/cluster-integration/Persistence.test.ts`; read by a helper, not run).
+- **The journal is not yours to read.** `cluster_messages` and `cluster_replies` are internal tables. Kalfa's journal
+  and ledger are also a record people and programs read.
+
+### 2. The Workflow is the process
+
+A program is one workflow run that loops: wait for message `i` on a `DurableDeferred`, apply it in an `Activity`.
+State is the loop's local variables, rebuilt by replay.
+
+It breaks at once, and by measurement:
+
+- **Every message replays all earlier ones.** 20 messages: 21 body starts, 231 loop passes. Test: "a workflow used as
+  an inbox loop replays the whole history for every new message (quadratic)". There is no "continue as new".
+- **Identity by counter.** Each wait needs a unique name, so the names are `message/0`, `message/1`. That is state
+  found by position in a run, which the lab rules out.
+- **No state at rest.** Nothing to read, show or patch without running the body.
+- **One answer per run.** A process has many inputs and outputs over its life.
+
+Keep the workflow for what it is good at: one long job inside or beside a process, and the record of outside work.
+
+### 3. The event log is the process
+
+Each input is an event. The handler folds it into a projection row in the same SQL transaction. The journal is the
+history. Remotes give sync between places for free.
+
+It breaks at:
+
+- **No safe resend.** The same key twice is two entries and two handler runs. Test: "eventlog: the same primaryKey
+  twice is NOT deduped: two entries, two handler runs, no conflict". Kalfa would own dedupe.
+- **One log per database.** No named streams, so no journal per process without a table per process or a filter on
+  every read.
+- **No mailbox, address, reply or timer.** It records what happened. It does not deliver.
+- **Replay is all or nothing.** It needs an empty projection and has no cursor.
+- **No record of outside work.** A handler that calls out and then fails has called out.
+- **An old event that does not decode stops replay with a defect.**
+
+It is the best upstream match for the read side and for sync, and the weakest for "one message per step".
+
+### What the three have in common
+
+Each one leans on `sql.withTransaction` for the step. Build 1 plus an `Activity` from build 2 covers the step engine.
+None covers supervision, declared state, the ledger's stream rules or shape changes.
+
+## What did not run, and the errors met on the way
+
+- **Cloudflare, not attempted.** `@effect/platform-cloudflare`, `@effect/sql-sqlite-do` and D1 need workerd. It is not
+  installed, and the lab's network limit is the npm registry for packages the folder declares. Read only.
+- `Reactivity.query(keys, effect)` on the module threw `TypeError: Cannot read properties of undefined (reading
+  'length')` at `effect/src/reactivity/Reactivity.ts:496`. The module function is `effect.pipe(Reactivity.query(keys))`.
+  Only the service method takes the keys first.
+- `Model.GeneratedByDb` for the id with `idColumn: "id"` did not type check (`Type '"id"' is not assignable ...`). The
+  probe uses `Model.Field({ select, update, json })`.
+- `DateTime.add(now, { millis: 1200 })` type checks as an error and at run time adds nothing, so the first timer probe
+  fired at once. The key is `milliseconds`.
+- `Toolkit` `handle` returns a `Stream` of results, not one result. The first probe read `.result` on it and got
+  `undefined`.
+- The earlier worker's probes ran but did not type check: `Type 'SqlError' is not assignable to type 'never'` on
+  `Entity.toLayer` when the build effect can fail. Fixed with `Effect.orDie` on the table creation.
+
+## What this cannot tell us
+
+- **Nothing about Cloudflare was run.** `@effect/platform-cloudflare`, `@effect/sql-sqlite-do`, D1 and wasm were read
+  in the clone, which is a few commits newer than npm 4.2.2. Whether the Durable Object entity runtime keeps the two
+  laws is unknown. It is the first thing to probe next, with workerd.
+- **No Redis, Postgres, MySQL or IndexedDB ran.** SQLite on `node:sqlite` only, one connection.
+- **One machine.** Shard moves, two runners, lock expiry and fencing were read, not tried.
+- **Absence is not proven.** "No link, no monitor, no continue-as-new, no schema versioning, no cancel for a stored
+  message" come from searches and reading. I may have missed a name.
+- **Kills were tried at one point each**: after the state write and before the reply (cluster), and after outside work
+  and before the reply (entity with and without an Activity). Not during commit, not inside an activity, not in the
+  queue or the event log.
+- **Speed and size.** Nothing was measured but the replay count. The cost of a persisted message, of the poll, or of
+  ten thousand entities on one SQLite file is unknown.
+- **How stable "unstable" is.** The markers say the API may change. They do not say how often it has. The Cloudflare
+  package is two patch releases old (`@since 4.1.3`).
+- **The Kalfa side was skimmed.** I read `kalfa/program/README.md`, `Journal.ts`, the saved-state guideline and the
+  ledger README. The fit column for links, monitors, supervisors, views and `needs` is a judgment from those, not
+  from porting a program.
+- **Three helper agents did part of the reading.** I checked the quotes I repeat and ran all the tests, but line
+  numbers I did not open myself may be off by a few lines.
