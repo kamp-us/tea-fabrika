@@ -331,6 +331,10 @@ const remind = Effect.fnUntraced(function* (unread: Unread, wake: Effect.Effect<
 });
 
 const startIn = (source: string) => readLine(source, "prompt").nodes[0]?._tag === "start";
+const saysYes = (source: string) => {
+  const node = readLine(source, "prompt").nodes[0];
+  return node?._tag === "control" && !!node.yes;
+};
 /** The starts of this person that left and have no answer yet, as one prompt follows them. */
 const followStarts = Effect.fnUntraced(function* (
   /** What this computer knows now. */
@@ -671,13 +675,17 @@ export const inTerminal = Effect.fnUntraced(function* (
     refresh: prompt.line,
     ...(prompt.look ? { look: prompt.look } : {}),
     submit: (source, id, question, kind) =>
-      (question
-        ? prompt.submit
-          ? prompt.submit({ source, question, ...(kind ? { kind } : {}) }, id)
-          : Effect.succeed<Effect.Success<ReturnType<Prompt["line"]>>>({
+      // The prompt may know of a question that no frame has shown yet. So a `--yes` names the one that Enter confirmed, or none.
+      (prompt.submit && (question || saysYes(source))
+        ? prompt.submit(
+            { source, ...(question ? { question } : {}), ...(kind ? { kind } : {}) },
+            id,
+          )
+        : question
+          ? Effect.succeed<Effect.Success<ReturnType<Prompt["line"]>>>({
               _tag: "confirmationRequired",
             })
-        : prompt.line(source, id)
+          : prompt.line(source, id)
       ).pipe(
         Effect.map((reply) => {
           const local = prompt.postId(id);

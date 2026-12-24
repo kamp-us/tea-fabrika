@@ -259,9 +259,11 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
       answer: Deferred.Deferred<typeof Answer.Type>;
     }
   >();
-  const submit = Effect.fnUntraced(function* (
+  const send = Effect.fnUntraced(function* (
     input: typeof Submission.Type,
-    key?: Program.DeliveryId,
+    key: Program.DeliveryId | undefined,
+    /** Whether a `--yes` that names no question answers the one that this prompt was last asked at that line. */
+    remembers: boolean,
   ): Effect.fn.Return<Reply> {
     const decoded = decode(input);
     if (decoded._tag === "None")
@@ -281,7 +283,7 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
     const typed = post?._tag === "input";
     const question = prior
       ? prior.question
-      : (decoded.value.question ?? (typed ? undefined : offers.get(line)));
+      : (decoded.value.question ?? (typed || !remembers ? undefined : offers.get(line)));
     if (
       (decoded.value.question && prior && question !== decoded.value.question) ||
       (prior && prior.source !== reference) ||
@@ -355,9 +357,11 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
     return attempt?.post === false ? attempt.id : undefined;
   };
   return {
-    submit,
+    /** Answers the question that it names, and no other. A screen knows which one its person saw. */
+    submit: (input: typeof Submission.Type, key?: Program.DeliveryId) => send(input, key, false),
     look,
-    line: (source: string, key?: Program.DeliveryId) => submit({ source }, key),
+    /** For a caller that reads each reply before it sends the next line. A `--yes` answers what a reply asked. */
+    line: (source: string, key?: Program.DeliveryId) => send({ source }, key, true),
     postId,
     lineId,
   };
