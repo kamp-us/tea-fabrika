@@ -70,8 +70,9 @@ const save = Effect.fnUntraced(function* (
   return result.success;
 });
 
-export const requested = (agent: AgentId) =>
-  save(agent).pipe(Effect.map((saved) => saved.request !== undefined));
+/** What a summon asked for, once that is saved. It stays after the agent has left, and says nothing about a process. */
+export const settingsOf = (agent: AgentId) =>
+  save(agent).pipe(Effect.map((saved) => saved.request));
 
 export const pin = (args: typeof Args.Type) =>
   save(args.agent, args).pipe(Effect.map((saved) => saved.started));

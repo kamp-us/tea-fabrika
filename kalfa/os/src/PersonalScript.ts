@@ -432,7 +432,10 @@ export function personalScripts(host: Host) {
           });
           const pass = () => {
             if (!pin(["public", publicChoices])) return { _tag: "confirmationRequired" as const };
-            if (publicChoices.length && privateRoute(path)) return { _tag: "pending" as const };
+            // The rooms of this person's own agents are the project's, though they are under their folder.
+            const ownAgent = path.startsWith(home + "/agents/") && !path.split("/").includes("..");
+            if (publicChoices.length && privateRoute(path) && !ownAgent)
+              return { _tag: "pending" as const };
             return { line: { ...line, choices: publicChoices } };
           };
           const imports = Match.value(node).pipe(

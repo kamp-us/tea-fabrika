@@ -31,7 +31,8 @@ const Receipt = {
   name: Schema.NonEmptyString,
 };
 const Reply = Schema.TaggedUnion({
-  local: {},
+  /** With `said`, the line was answered to this person alone. The room gets no row of it, so their prompt shows both. */
+  local: { said: Schema.optionalKey(Schema.NonEmptyArray(Schema.NonEmptyString)) },
   /**
    * The line did what it could here and sent nothing, and this is what its sender reads: a launch that waited was canceled before it left,
    * or `disconnect` alone says what is connected. It is no refusal. Each line of the text is a row of its own.
