@@ -3,7 +3,7 @@
 import type { Sender } from "@kalfa/identity";
 import { defaults, EntryId, Ledger, type NewEntry, RemoteLedger } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
-import { Journal, Process, Program, State } from "@kalfa/program";
+import { Journal, Process, Program, State, Tool } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import {
   type Array as Arrays,
@@ -29,10 +29,10 @@ import { start } from "./Project.ts";
 import { roomHost, shared } from "./RoomFlow.ts";
 import { childName } from "./ScriptRunner.ts";
 import { id, read } from "./Send.test-support.ts";
-import { commands } from "./Send.ts";
+import { commands, digest, keyOf, placeMail } from "./Send.ts";
 import { type Installation, prepareStartup } from "./StartFile.ts";
 import { fixture } from "./Tree.test-support.ts";
-import { rules, stamped } from "./Writers.ts";
+import { projectWriter, rules, stamped } from "./Writers.ts";
 
 export const nameOf = Process.Name.make;
 export const packed = "/packs/sample/";
@@ -119,6 +119,36 @@ const asker = Program.make("asker", {
   events: {},
   needs: [{ service: Watch, contract: watch }],
 });
+/**
+ * A process that a line lends to a script, and that answers what it is asked: at once, from a slow tool, or from a timer that a first timer
+ * set. What it is asked for in a `batch` waits for one timer, which the first who asks sets. It also says 0 by itself, on a timer of its `init`.
+ */
+const teller = Program.make("teller", {
+  ...common,
+  inputs: {
+    now: N.annotate({ actions: [] }),
+    slow: N.annotate({ actions: [] }),
+    later: N.annotate({ actions: [] }),
+    batch: N.annotate({ actions: [] }),
+  },
+  events: { told: N },
+});
+const Owed = State.make("owed", {
+  schema: Schema.Record(
+    Schema.String,
+    Schema.Struct({ all: Schema.Array(Schema.Int), next: Schema.Literals(["say", "wait"]) }),
+  ),
+  defaultValue: () => ({}),
+});
+const owe = Effect.fnUntraced(function* (all: readonly number[], next: "say" | "wait") {
+  const ref = yield* Process.startTimer(1000);
+  yield* Owed.set({ ...(yield* Owed), [ref]: { all, next } });
+});
+const lookUp = Tool.make("lookUp", {
+  parameters: Schema.Int,
+  success: Schema.Int,
+  execute: (n) => Effect.delay(Effect.succeed(n), 3000),
+});
 /** The provider that a line names after `with`, which answers every call with nothing. */
 const lending = (
   { bindings }: { readonly bindings: ReadonlyArray<{ readonly role: string }> },
@@ -198,6 +228,20 @@ const scripts = {
     "@a: made -> @b.take { n: n }",
     "@a: made -> @provider.take { n: n }",
   ].join("\n"),
+  /** Its only line sends to the process that a line lends it. */
+  asks: [
+    "from . use source",
+    "use @provider",
+    "source as a",
+    "@a: made -> @provider.take { n: n }",
+  ].join("\n"),
+  /** Its only line passes on what the process that a line lends it says. */
+  listens: [
+    "from . use sink",
+    "use @provider",
+    "sink as b",
+    "@provider: told -> @b.take { n: n }",
+  ].join("\n"),
   /** It calls a script, so each needs a row of its own. */
   outer: ["from . use relay, sink", "relay as inner", "sink as end"].join("\n"),
   /** Its steps say nothing by themselves. */
@@ -262,6 +306,12 @@ const mortal = Effect.fnUntraced(function* (ledger: Ledger["Service"], crash?: C
 });
 
 const Started = Schema.Struct({ id: Process.Id });
+const Running = Schema.Struct({
+  ...Started.fields,
+  program: Schema.String,
+  version: Schema.String,
+  args: Schema.Struct({ interpreter: Schema.Json }),
+});
 const Receipt = Schema.Struct({
   send: Schema.Struct({ issuer: Schema.String, local: Schema.String }),
   senders: Schema.Array(Schema.Json),
@@ -355,6 +405,34 @@ export const lab = Effect.fnUntraced(function* (
     native("far/keeper", {
       declaration: keeper,
       implementation: Program.implement(keeper, { inputs: { take: () => Effect.void } }),
+    }),
+    native("far/teller", {
+      declaration: teller,
+      implementation: Program.implement(teller, {
+        init: () => owe([0], "say"),
+        inputs: {
+          now: ({ n }) => Program.emit(teller, "told", { n }),
+          slow: ({ n }) =>
+            Effect.flatMap(lookUp(n), (found) => Program.emit(teller, "told", { n: found })),
+          later: ({ n }) => owe([n], "wait"),
+          batch: ({ n }) =>
+            Effect.gen(function* () {
+              const owed = yield* Owed;
+              // The laws ask for numbers of three digits in a batch, and for no others elsewhere.
+              const open = Object.entries(owed).find(([, { all }]) => all[0]! >= 100);
+              if (!open) return yield* owe([n], "say");
+              const [ref, { all, next }] = open;
+              yield* Owed.set({ ...owed, [ref]: { all: [...all, n], next } });
+            }),
+        },
+        timeout: ({ ref }) =>
+          Effect.gen(function* () {
+            const { [ref]: due, ...rest } = yield* Owed;
+            yield* Owed.set(rest);
+            if (due!.next === "wait") return yield* owe(due!.all, "say");
+            for (const n of due!.all) yield* Program.emit(teller, "told", { n });
+          }),
+      }),
     }),
     native("starter", {
       declaration: starter,
@@ -454,8 +532,8 @@ export const lab = Effect.fnUntraced(function* (
       return {
         ...q,
         inspect: (query: Parameters<typeof q.inspect>[0]) => q.inspect(query).pipe(allow),
-        send: (to: Job, key: string, message: Schema.Json) =>
-          q.submit({ ...to, room, computer: f.computer }, delivery(key), message).pipe(allow),
+        send: (to: Job & { readonly room?: string }, key: string, message: Schema.Json) =>
+          q.submit({ room, computer: f.computer, ...to }, delivery(key), message).pipe(allow),
         line: Effect.fnUntraced(function* (program: string, key: string) {
           const prompt = yield* q
             .fabsh({
@@ -580,7 +658,7 @@ export const lab = Effect.fnUntraced(function* (
     deploy: request,
     source: [
       `from /packs/sample use ${names.join(", ")}, source, sink, starter`,
-      "from /packs/sample/far use keeper",
+      "from /packs/sample/far use keeper, teller",
       ...lines,
     ].join("\n"),
   });
@@ -607,6 +685,44 @@ export const lab = Effect.fnUntraced(function* (
     Effect.map(rowsOf(ProcessLedger.streamOf(nameOf(name))), (rows) =>
       rows.filter((row) => row.type === "starting"),
     );
+  /**
+   * Puts a message in a process's inbox as a start line's script sends an event to its own step today: the message and its receipt, with the
+   * project's stamp, the sending script's build and the mark of its line. The Ledger's own rules judge both rows. The send door refuses such a
+   * send to a process that a line only lent.
+   */
+  const put = Effect.fnUntraced(function* (
+    from: Job,
+    to: Job & { readonly room: string },
+    local: string,
+    message: Schema.Json,
+  ) {
+    const saved = (yield* startsOf(from.name)).map(({ body }) =>
+      Schema.decodeUnknownSync(Running)(body),
+    );
+    const { program, version, args } = saved.find(({ id }) => id === from.id)!;
+    const build = { registration: program, version, interpreter: args.interpreter };
+    const writer = yield* projectWriter(ledger, f.project, build);
+    const asker = { _tag: "program" as const, id: program.slice("/packs/".length) };
+    const request = {
+      send: { issuer: from.id, local: delivery(local) },
+      project: f.project,
+      home: f.computer,
+      requester: asker,
+      senders: [asker],
+      to: { ...to, computer: f.computer },
+    } as const;
+    const claim = { ...request, fingerprint: yield* digest({ ...request, message } as never) };
+    return yield* writer.transaction((tx) => {
+      const decision = placeMail(tx, claim, claim.to, message, {
+        origin: { by: "line", words: "a made" },
+      });
+      return tx.append("os/sends", keyOf(claim.send), {
+        type: "decision",
+        body: { ...claim, decision } as never,
+        metadata: {},
+      });
+    });
+  });
   /** A script's own step, by the name the script gives it. */
   const stepOf = Effect.fnUntraced(function* (job: Id, slot: number) {
     const name = childName(job, slot);
@@ -655,6 +771,7 @@ export const lab = Effect.fnUntraced(function* (
     stepOf,
     sends,
     inbox,
+    put,
     file,
     starterLine,
   };
