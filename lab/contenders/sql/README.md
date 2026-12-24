@@ -3,7 +3,7 @@
 Thesis: Kalfa hands transactions to the database. Not to Effect's in-memory machinery, and not to a journal of its own.
 The handled mark of an input, every state write and every event commit in one `sql.withTransaction`, on a real file.
 
-Run it from `lab/`: `npx vitest run contenders/sql` (31 tests, about 12 seconds) and `npx tsc --noEmit -p contenders/sql`.
+Run it from `lab/`: `npx vitest run contenders/sql` (33 tests, about 12 seconds) and `npx tsc --noEmit -p contenders/sql`.
 
 ## Notes, in full
 

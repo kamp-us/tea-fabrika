@@ -54,7 +54,7 @@ From `test/types.test.ts` with the `@ts-expect-error` lines taken out. The usefu
   "a step body may need the database and the step, never the host". The five tables are public: Undo reads
   `kalfa_inbox` and tracks `kalfa_cell`. A program author must also know SQL, which Effect does not teach either.
 - **Speed on this box:** open a process 7 ms, 1,000 `save` inputs 1.3 s (one transaction each, WAL, default sync).
-- **Suite:** 31 tests, 9 files, about 12 seconds, 9 of them the 49 child processes of the crash test.
+- **Suite:** 33 tests, 10 files, about 12 seconds, 9 of them the 25 child processes of the crash test.
 
 ## What it leans on upstream
 
@@ -122,8 +122,9 @@ this lab's three programs are all table-shaped.
 
 ## What is lost if the store is not SQL
 
-- **The transaction.** Needs any store with an atomic write of several keys. SQLite in memory keeps everything (not
-  tested here; `:memory:` is one line). The Ledger's one-entry append does not.
+- **The transaction.** Needs any store with an atomic write of several keys. SQLite in memory keeps the steps
+  (`an in-memory store` in edges.test.ts) but loses the read-only connection: a second connection to `:memory:` is
+  another, empty database. The Ledger's one-entry append does not keep the transaction at all.
 - **Undo as a stranger's library.** It is all triggers. Without them the kernel must offer a write hook or an image of
   each step's writes, which is a journal again.
 - **Evolution.** `Migrator`, `ALTER TABLE`, and a schema change that rolls back are the database's.
@@ -148,8 +149,9 @@ this lab's three programs are all table-shaped.
 - Most of what today's `@kalfa/program` pins: links, monitors, supervisors, pids, tools, outputs and views, the MCP
   server. None of them is built here, so "kept or lost" is unknown for them. Timers, the inbox, send-once and restart
   are covered.
-- A failed ask. A host call that fails stays `pending` and is asked again on the next drain or restart, with no limit
-  and no backoff. Not tested.
+- What a failed ask should do. Today a host call that fails stays `pending` and is asked again on every drain and
+  every restart, with no limit, no backoff and no event (`a host call that fails stays asked` in edges.test.ts). That
+  is a hole, not a design.
 - Outbox growth. Nothing ever deletes a delivered event or a handled input.
 - Programs that are not table-shaped, and steps that need several host calls in a row.
 - How it reads to a person. No reader has seen these programs.
