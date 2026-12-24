@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { expect, it } from "@effect/vitest";
+import { Ledger } from "@kalfa/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Logger, Schema } from "effect";
 
@@ -20,6 +21,7 @@ import {
   scene,
 } from "./Planning.test-support.ts";
 import {
+  breakText,
   briefs,
   broken,
   documents,
@@ -328,6 +330,23 @@ it.effect(
             });
           }).pipe(play);
     }),
+);
+
+// Plants: treat a broken text as an outage, so the step waits for ever.
+it.effect(
+  "B10 a planner's brief whose saved text does not fit stops a job at its free check and at its paid step, and nothing is paid",
+  () =>
+    Effect.gen(function* () {
+      const place = yield* scene();
+      const { at, job, brief } = yield* place.begin();
+      yield* breakText(at.files, texts.planner).pipe(Effect.provideService(Ledger, at.ledger));
+      at.planner.state.says = ended(planText());
+      const why = "no_planner_brief";
+      expect(yield* at.check(job, brief)).toEqual({ _tag: "wait", reason: why });
+      expect(yield* at.finish(yield* at.prepare(job, brief))).toEqual(blocked(why));
+      expect(yield* at.counts).toEqual(nothing);
+      expect(at.passed).not.toContain("issue");
+    }).pipe(play),
 );
 
 // Plants: name the brief of today's build in the turn; in the session; compare it with today's in `current`; take the briefs again at each life.

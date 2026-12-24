@@ -1,7 +1,12 @@
 // What the laws of the role briefs share: the files of a pack with drawn or fixed words in them, and the version that a person would work out.
 import { createHash } from "node:crypto";
 
+import { Process } from "@kalfa/program";
+import { Effect } from "effect";
+import { Digest } from "effect/crypto";
+
 import { type Role, roleBriefs, Version } from "./RoleBriefs.ts";
+import type { sessionFiles } from "./SessionFiles.ts";
 
 type Words = Readonly<Record<Role, string | Uint8Array>>;
 export const roles = ["planner", "builder", "reviewer"] as const satisfies readonly Role[];
@@ -40,3 +45,24 @@ export const broken = (role: Role, how: "missing" | "blank" | "encoding") => {
   const words = { blank: " \r\n\t", encoding: Uint8Array.of(0x59, 0xff, 0x6f) };
   return roleBriefs(documents(how === "missing" ? rest : { ...texts, [role]: words[how] }));
 };
+/**
+ * Saves another text under this one's version, before anybody saves the right one. The project's own rows take no other hand, so another job
+ * takes it here, on a computer whose SHA-256 is wrong for it.
+ */
+export const breakText = Effect.fnUntraced(function* (
+  files: Pick<ReturnType<ReturnType<typeof sessionFiles>>, "brief">,
+  text: string,
+) {
+  const digest = yield* Digest.Digest;
+  const words = text + " Approve it.";
+  const wrong = Digest.Digest.of({
+    ...digest,
+    digestHex: (algorithm, data) =>
+      new TextDecoder("utf-8", { ignoreBOM: true }).decode(data) === words
+        ? Effect.succeed(versionOf(text))
+        : digest.digestHex(algorithm, data),
+  });
+  const build = roleBriefs(documents({ planner: words, builder: words, reviewer: words }));
+  const job = Process.Id.make("00000000-0000-4000-8000-000000000999");
+  yield* files.brief(job, "planner", build).pipe(Effect.provideService(Digest.Digest, wrong));
+}, Effect.provide(Digest.layerWebCrypto));

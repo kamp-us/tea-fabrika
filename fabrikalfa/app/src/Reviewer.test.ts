@@ -18,6 +18,7 @@ import {
 } from "./Reviewer.test-support.ts";
 import { endOf, isPaid, type Said } from "./ReviewRows.ts";
 import {
+  breakText,
   briefs,
   broken,
   changed,
@@ -552,6 +553,19 @@ it.effect.each(
       expect(yield* w.life((reviewer) => w.review(reviewer, "r1", commit))).toMatchObject({
         _tag: "verdict",
       });
+    }),
+);
+
+// Plants: treat a broken text as an outage, so the review waits for ever.
+it.effect(
+  "B10 a reviewer's brief whose saved text does not fit stops a review before anything is asked",
+  () =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      yield* breakText(w.files, texts.reviewer).pipe(Effect.provideService(Ledger, w.ledger));
+      const no = yield* Effect.exit(w.life((reviewer) => w.review(reviewer, "r1", w.commits[0])));
+      expect(no).toMatchObject(Exit.fail({ _tag: "NoRoleBrief", role: "reviewer" }));
+      expect([w.turns.size, w.steps.get("r1")!.asked, (yield* w.rows).all]).toEqual([0, [], []]);
     }),
 );
 

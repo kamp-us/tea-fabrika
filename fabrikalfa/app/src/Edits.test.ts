@@ -3,6 +3,7 @@
 import { expect, it } from "@effect/vitest";
 import * as edit from "@kalfa/fabrika/work/edit";
 import { CommitId } from "@kalfa/git/CommitId";
+import { Ledger } from "@kalfa/ledger";
 import { Program, Tool } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
 import {
@@ -34,6 +35,7 @@ import {
 import { rulesOf } from "./Edits.ts";
 import {
   broken,
+  breakText,
   briefs,
   changed,
   later,
@@ -887,6 +889,21 @@ it.effect(
       expect(yield* write("w1")).toEqual(stuck("no_reviewer_brief"));
       world.script.briefs = briefs;
       expect(yield* write("w2")).toMatchObject({ _tag: "edited" });
+    }).pipe(Effect.scoped),
+);
+
+// Plants: treat a broken text as an outage, so the write waits for ever.
+it.effect(
+  "B10 a builder's brief whose saved text does not fit ends a write before its turn, and the room is told which one",
+  () =>
+    Effect.gen(function* () {
+      const world = yield* building;
+      yield* breakText(world.files, texts.builder).pipe(
+        Effect.provideService(Ledger, world.ledger),
+      );
+      expect(yield* wrote(world)).toEqual(stuck("no_builder_brief"));
+      expect(world.issued).toEqual([]);
+      expect(world.calls).not.toContain("ask");
     }).pipe(Effect.scoped),
 );
 
