@@ -112,6 +112,7 @@ export class Connections extends Context.Service<Connections, { readonly routes:
 
 const run = <A, E, R>(
   name: string,
+  atomic: boolean,
   effect: Effect.Effect<A, E, R>,
   options: { readonly success?: Schema.Codec<A, any> | undefined; readonly error?: Schema.Codec<E, any> | undefined }
 ) =>
@@ -120,6 +121,7 @@ const run = <A, E, R>(
     const execution = yield* Execution
     const process = yield* Process
     const connections = yield* Connections
+    const sql = yield* SqlClient.SqlClient
     const id = `${instance.executionId}/${name}`
     const out = yield* Activity.make({
       name,
@@ -127,7 +129,10 @@ const run = <A, E, R>(
       error: (options.error ?? Schema.Never) as Schema.Codec<E, any>,
       execute: Effect.suspend(() => {
         const said: Array<Said> = []
-        return Effect.map(Effect.provideService(effect, Step, { id, said }), (value) => ({ value, said }))
+        const body = Effect.map(Effect.provideService(effect, Step, { id, said }), (value) => ({ value, said }))
+        // WithTransaction commits the step with its stored result, and a FAILED step also has a stored result.
+        // So a failure would commit its writes. The inner transaction (a savepoint) takes them back first.
+        return atomic ? Effect.catchTag(sql.withTransaction(body), "SqlError", Effect.die) : body
       })
     }).annotate(ClusterSchema.WithTransaction, true)
     // From here on the step is committed. Delivery is at least once, and the receiver's execution id makes it once.
@@ -149,18 +154,18 @@ type StepOptions<A, E> = {
 }
 
 /** One atomic step: all its state writes and all its events commit together, or none do. */
-export const step = <A = void, E = never, R = never>(
+export const step = <A, E, R>(
   name: string,
   effect: Effect.Effect<A, E, R>,
   options: StepOptions<A, E> = {}
-) => run(name, Effect.provideService(effect, Writing, true), options)
+) => run(name, true, Effect.provideService(effect, Writing, true), options)
 
 /** A step that may read and say, and cannot write: `Writing` is missing, so a `set` inside it does not compile. */
-export const view = <A = void, E = never, R = never>(
+export const view = <A, E, R>(
   name: string,
   effect: Effect.Effect<A, E, R>,
   options: StepOptions<A, E> = {}
-) => run<A, E, R>(name, effect, options)
+) => run<A, E, R>(name, false, effect, options)
 
 // ---------------------------------------------------------------------------------------------- programs
 
