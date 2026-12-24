@@ -12,6 +12,7 @@ import {
 import { answers } from "@kampus/etc/settings";
 import { Effect } from "effect";
 
+import { projectAgents } from "./Agents.ts";
 import { turnHosts } from "./AgentTurns.ts";
 import { inPack } from "./KalfaPack.ts";
 import { localHosts } from "./ProjectChanges.ts";
@@ -44,4 +45,5 @@ export const programs: ProjectPrograms<ProjectPlace> = {
       Effect.map(({ budget }) => turnHosts(tickets, budget)),
       Effect.provide(NodeServices.layer),
     ),
+  agents: projectAgents(),
 };

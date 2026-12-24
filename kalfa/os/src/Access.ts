@@ -226,6 +226,14 @@ export const present = (project: Project, readers: readonly Reader[]) =>
 
 export const ownerOf = (grants: Grants, room: string) =>
   [...(grants.index.get("room:" + room)?.get("owner") ?? [])][0];
+/** What an agent gets in its own room: each relation, with the right that its person needs for it. */
+export const agentRights = [
+  ["agentReader", "read"],
+  ["agentWriter", "write"],
+  ["agentUser", "run"],
+] as const satisfies readonly (readonly [string, Right])[];
+/** Saved grants hold an agent's id as a reference takes it. */
+export const agentRef = (id: AgentId) => "agent:" + encodeURIComponent(id);
 /** Whose folder under `/users` a room is in, by the room's ids and the folder's saved owner. */
 export function hostOf(view: Directory, grants: Grants, room: string) {
   const [, top, folder] = view.route(room);

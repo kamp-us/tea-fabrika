@@ -19,12 +19,13 @@ export function fit(parts: readonly string[], room: number, backwards = false) {
   }
   return result;
 }
-// Keep both ends and a stable cue from the entire pin, even when a pending
-// indicator or the history controls leave fewer columns.
-function pin(id: string, space: number) {
-  const text = safe(id);
+// Keep both ends and a stable cue from the room's id and the entire name, even when
+// a pending indicator or the history controls leave fewer columns. An id holds no
+// newline, so no two pairs give the cue the same text.
+function pin(name: string, id: string, space: number) {
+  const text = safe(name);
   if (width(text) <= space) return text;
-  const mark = (Hash.string(id) >>> 0).toString(36).padStart(7, "0");
+  const mark = (Hash.string(id + "\n" + name) >>> 0).toString(36).padStart(7, "0");
   if (space <= mark.length + 2) return mark.slice(0, Math.max(0, space));
   const spare = space - mark.length - 2;
   const parts = graphemes(text);
@@ -40,6 +41,7 @@ const blank = { above: "", text: "", caret: "", under: 0, move: "" };
 function prompt(
   label: string,
   destination: string,
+  id: string,
   { text, cursor, columns }: Edit,
   failed: boolean,
   pending: boolean,
@@ -49,7 +51,7 @@ function prompt(
   const suffix = pending && columns > 14 ? " pending" : "";
   // A long label can take at most half the space left for the label and edit.
   const space = Math.floor((columns - 3 - width(suffix)) / 2);
-  const room = destination ? pin(destination, space) : fit(graphemes(safe(label)), space);
+  const room = destination ? pin(destination, id, space) : fit(graphemes(safe(label)), space);
   const prefix =
     (warning
       ? fit(graphemes(warning + " "), Math.max(0, columns - width(room + suffix) - 4))
@@ -92,7 +94,13 @@ function erase({ caret, under, above }: typeof blank, columns: number, held: rea
 
 const leave = "\x1b[?1049l";
 const enter = "\x1b[?1049h";
-export function screen(label: string, interactive: boolean, color: boolean, destination = "") {
+export function screen(
+  label: string,
+  interactive: boolean,
+  color: boolean,
+  destination: string,
+  id: string,
+) {
   const log: { display: string; transient: boolean; question: boolean; selection?: Selection }[] =
     [];
   const look = lookBack(log);
@@ -114,8 +122,8 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
         ? []
         : [
             columns > 20
-              ? "Posting in " + pin(destination, columns - width("Posting in "))
-              : pin(destination, columns),
+              ? "Posting in " + pin(destination, id, columns - width("Posting in "))
+              : pin(destination, id, columns),
             fit(graphemes(joined ? "Joined for updates   l Leave" : "j Join for updates"), columns),
           ];
     // A narrow window cuts the end, so the way out comes first.
@@ -227,7 +235,7 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
     }
     held = questions;
     if (!retain) for (const line of held) bytes += line + "\r\n";
-    last = prompt(label, destination, edit, color && failed, pending, warning);
+    last = prompt(label, destination, id, edit, color && failed, pending, warning);
     let space = edit.columns - 1 - width(last.text);
     const after = (value: string) => {
       last.text += value;

@@ -377,6 +377,7 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
           caller: { name: "root", pid: Process.Pid.make(crypto.randomUUID()) },
           root: host!.root,
           room: () => Effect.succeed("team"),
+          free: () => true,
         },
       });
       const starts = yield* Effect.forEach(workers, ({ agent }) =>
@@ -987,6 +988,8 @@ const editsOn = Effect.gen(function* () {
             asker._tag === "Live" ? Asker.Live({ message: sentAs(asks.get(id)!.ask) }) : asker,
           );
       },
+      // Nobody asks for a check here.
+      waiting: Effect.succeed([]),
       jobOf: ([, , id]) => at.jobOf(asks.get(id)!.request),
       bind: () =>
         Effect.succeed({

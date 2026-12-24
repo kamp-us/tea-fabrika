@@ -67,6 +67,11 @@ const Missing = Schema.TaggedUnion({
   /** The host queued or merged another commit of the same change. */
   other: { commit: Commit, merged: Schema.Boolean },
 });
+/** One push to a change. A commit that is put back is a new one, with a number of its own. */
+const PatchSet = Schema.Struct({
+  change: Program.PositiveInt,
+  patchSet: Program.PositiveInt,
+});
 /** Where a delivery stands. */
 const Look = Schema.TaggedUnion({
   /** Outside the queue. `more` counts what was left out of `missing` so that it fits in a message. */
@@ -77,7 +82,7 @@ const Look = Schema.TaggedUnion({
   queued: { commit: Commit, missing: Schema.Array(Missing) },
   landed: events.landed.fields,
   /** Somebody outside this delivery's job put another commit in its place. No merge of the asked commit that has begun can still land. */
-  replaced: events.replaced.fields,
+  replaced: { ...events.replaced.fields, ...PatchSet.fields },
   /** Its own job did. That push has told what comes next, so nothing is told here. */
   own: CommitBody.fields,
   withdrawn: events.withdrawn.fields,
@@ -85,6 +90,35 @@ const Look = Schema.TaggedUnion({
 });
 export type Look = typeof Look.Type;
 export const isSameLook = Schema.toEquivalence(Look);
+
+/** The names of all missing checks, or none of them when one is no plain name: a host can call a check anything. */
+const checkNames = (names: readonly string[]) =>
+  names.length > 0 && names.every((name) => /^[A-Za-z0-9][\w.-]{0,99}$/u.test(name))
+    ? ": " + names.join(", ")
+    : "";
+/**
+ * Each thing as a person reads it after "Waiting for" in the job list. A path, an account or the rule itself can be of a repository that the
+ * reader may not see. A queued commit has no line here: it waits for its turn, and not for a person.
+ */
+const waitWords = (look: Look | null): readonly string[] =>
+  look?._tag === "waiting"
+    ? look.missing.map(
+        Missing.match({
+          rule: () => "a merge rule that names who reviews changes to CI",
+          commit: () => "an open change request whose newest commit is this one",
+          merge: () => "the conflict with the target branch to be fixed",
+          checks: ({ names }) => "required checks to pass" + checkNames(names),
+          review: ({ person }) =>
+            person ? "a review by a person the merge rule names" : "a review the merge rule counts",
+          proof: () => "the code host to confirm what became of this change",
+          permission: () => "the right to queue changes here",
+          other: ({ merged }) =>
+            merged
+              ? "a change request with this commit, since another one merged"
+              : "the queue to finish with another commit of this change",
+        }),
+      )
+    : [];
 
 /** The request in the shape it was sent in. */
 const Message = Schema.TaggedUnion({ ready: { data: CommitBody }, observe: { data: CommitBody } });
@@ -116,36 +150,56 @@ export interface Ports<R> {
 const isOver = ({ seen }: Question) =>
   seen !== null && seen._tag !== "waiting" && seen._tag !== "queued";
 
-/** Asks again for a request that is still followed. For one that is over it tells the end, or nothing after a push of its own job. */
-const tell = <R>(ports: Ports<R>, question: Question): Program.Effect<void, never, R> =>
+/** What this process keeps. */
+export interface Held {
+  /** Those still followed, and the last one, over or not. */
+  readonly requests: ReadonlyArray<Question>;
+  /** The patch set that `replaced` was told of last. One push can take the place of several commits that are followed. */
+  readonly told: typeof PatchSet.Type | null;
+}
+
+/**
+ * Asks again for a request that is still followed. For one that is over it tells the end. It tells nothing after a push of its own job, or
+ * when the last thing told is that same replacement.
+ */
+const tell = <R>(
+  ports: Ports<R>,
+  question: Question,
+  told: Held["told"],
+): Program.Effect<void, never, R> =>
   Program.gen(function* () {
     const { seen } = question;
     if (seen?._tag === "landed") yield* ports.landed({ commit: seen.commit });
-    else if (seen?._tag === "replaced") yield* ports.replaced({ commit: seen.commit });
-    else if (seen?._tag === "withdrawn") yield* ports.withdrawn({ account: seen.account });
+    else if (seen?._tag === "replaced") {
+      if (told?.change !== seen.change || told.patchSet !== seen.patchSet)
+        yield* ports.replaced({ commit: seen.commit });
+    } else if (seen?._tag === "withdrawn") yield* ports.withdrawn({ account: seen.account });
     else if (seen?._tag === "failed") yield* ports.failed({ why: seen.why });
     else if (seen?._tag !== "own") yield* ports.follow(question);
   });
 
-/** One message, applied to the requests this process holds: those still followed, and the last one, over or not. */
-export const step = <R>(
-  ports: Ports<R>,
-  requests: ReadonlyArray<Question>,
-  msg: Msg,
-): Program.Effect<ReadonlyArray<Question>, never, R> =>
+/** One message, applied to what this process holds. */
+export const step = <R>(ports: Ports<R>, held: Held, msg: Msg): Program.Effect<Held, never, R> =>
   Program.gen(function* () {
+    const { requests, told } = held;
     if (msg._tag === "Asked") {
       const question = { id: msg.id, message: msg.message, seen: null };
       yield* ports.follow(question);
-      return [...requests.filter((each) => !isOver(each)), question];
+      return { requests: [...requests.filter((each) => !isOver(each)), question], told };
     }
     const { id, commit, look } = msg;
     const asked = requests.find((each) => each.id === id && !isOver(each));
-    if (!asked) return requests;
+    if (!asked) return held;
     const next = commit === asked.message.data.commit ? { ...asked, seen: look } : asked;
     // The answer comes under the sender who asked, so this event leaves under that sender too.
-    yield* tell(ports, next);
-    return requests.map((each) => (each === asked ? next : each));
+    yield* tell(ports, next, told);
+    return {
+      requests: requests.map((each) => (each === asked ? next : each)),
+      told:
+        next.seen?._tag === "replaced"
+          ? { change: next.seen.change, patchSet: next.seen.patchSet }
+          : told,
+    };
   });
 
 // ---- the shell: the declared program, which runs `step` on its saved state with the real ports
@@ -189,8 +243,8 @@ export const declaration = Program.make("deliver", {
     "@followed": followed.answer.annotate({ actions: [] }),
   },
   events,
-  /** The commit asked for last, and where it stands. */
-  outputs: { commit: Schema.NullOr(Commit), look: Schema.NullOr(Look) },
+  /** Of the commits that are still followed the one asked for last, else the last of all. Where it stands, with what it lacks while it waits. */
+  outputs: { commit: Schema.NullOr(Commit), look: Program.sayWait(Schema.NullOr(Look), waitWords) },
   startup: { actions: [] },
   needs: [{ service: Follow, contract: follow }],
 });
@@ -198,6 +252,10 @@ export const declaration = Program.make("deliver", {
 const Requests = State.make("requests", {
   schema: Schema.Array(Question),
   defaultValue: () => [],
+});
+const Told = State.make("told", {
+  schema: Schema.NullOr(PatchSet),
+  defaultValue: () => null,
 });
 
 const ports: Ports<Program.Step | Follow | Program.Listed<typeof followed.answer.Type>> = {
@@ -209,7 +267,9 @@ const ports: Ports<Program.Step | Follow | Program.Listed<typeof followed.answer
 };
 const run = (msg: Msg) =>
   Program.gen(function* () {
-    yield* Requests.set(yield* step(ports, yield* Requests, msg));
+    const next = yield* step(ports, { requests: yield* Requests, told: yield* Told }, msg);
+    yield* Requests.set(next.requests);
+    yield* Told.set(next.told);
   });
 const ask = (message: Message) =>
   Program.gen(function* () {
@@ -227,7 +287,9 @@ export const implementation = Program.implement(declaration, {
   },
   outputs: () =>
     Program.gen(function* () {
-      const last = (yield* Requests).at(-1);
+      const requests = yield* Requests;
+      // One that is over is not waited for, so it hides none that is.
+      const last = requests.findLast((each) => !isOver(each)) ?? requests.at(-1);
       return { commit: last?.message.data.commit ?? null, look: last?.seen ?? null };
     }),
 });

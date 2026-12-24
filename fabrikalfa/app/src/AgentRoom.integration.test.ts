@@ -401,7 +401,20 @@ it.live(
           const again = yield* at.summon(device, "kite", "kite-2");
           expect(again.id).not.toBe(saved.kite.id);
           expect(yield* at.mention("kite", again, "kite-2")).toEqual(past);
-          expect(yield* treeRows(at.ledger)).toEqual(saved.rows);
+          // Nothing saved before is touched. Each later agent gets its three rights in the room that was there.
+          const [tree, rights] = saved.rows;
+          const [treeNow, rightsNow] = yield* treeRows(at.ledger);
+          expect(treeNow).toEqual(tree);
+          expect(rightsNow.slice(0, rights.length)).toEqual(rights);
+          const rooms = { scout: saved.room, kite: yield* at.roomOf("kite-2") };
+          expect(rightsNow.slice(rights.length)).toMatchObject(
+            (["scout", "kite"] as const).flatMap((name) =>
+              ["agentReader", "agentWriter", "agentUser"].map((relation) => ({
+                type: "Write",
+                body: { object: "room:" + rooms[name], relation, subject: `agent:${name}-2` },
+              })),
+            ),
+          );
         }),
       );
       yield* Effect.scoped(open);
