@@ -170,6 +170,11 @@ const Wait = State.make("binding-wait", {
   schema: Schema.NullOr(Waiting),
   defaultValue: () => null,
 });
+/** How a job of a start line begins: its own timer, saved with its start, and the project's stamp that the timer acts under. */
+const Begin = State.make("begin", {
+  schema: Schema.NullOr(Schema.Struct({ timer: Process.Ref, metadata: Program.Metadata })),
+  defaultValue: () => null,
+});
 /** How long before its deadline a wait looks for its provider once more, beside its regular checks. */
 const LAST_LOOK = Duration.toMillis("100 millis");
 /**
@@ -247,13 +252,19 @@ export class ScriptHost extends Context.Service<
     readonly resolveChild?: (child: Child) => Child;
     /** What this host knows of a saved process, also of one a script did not start. */
     readonly reading: Reading;
-    /** Whether whoever is behind this may use the room, as this transaction reads it. */
-    readonly permits: (tx: Transaction, input: Program.Metadata, room: string) => boolean;
+    /**
+     * Whether whoever is behind this may use the room, as this transaction reads it. With only the project behind it, that is the job's own
+     * right: the project's rows give its program its own room and the rooms of what it was lent.
+     */
+    readonly permits: (tx: Transaction, input: Program.Metadata, room: string, job: Job) => boolean;
     /** The same, in a transaction of its own. */
     readonly verify: (
       input: Program.Metadata,
       room: string,
+      job: Job,
     ) => Effect.Effect<boolean, Failure | Refusal>;
+    /** The project's stamp, when a line of the start file started this job. Nobody sends such a job its start message. */
+    readonly line: (job: Job) => Effect.Effect<Program.Metadata | undefined, Failure | Refusal>;
     readonly wasSetAside: (tx: Transaction, job: Job, id: Program.DeliveryId) => boolean;
     /**
      * Watch the sources of a job that waits, in place of its last watch, or with no `wait` stop. The news comes as a start message, sent as the
@@ -339,10 +350,13 @@ const check = Effect.fnUntraced(function* (
 ) {
   const host = yield* ScriptHost;
   const service = yield* Process;
+  const id = yield* ProcessLedger.Recipient;
+  if (!id) return yield* Effect.die(new Error("unregistered flow"));
+  const job = { name: launch.name, id };
   for (const one of launch.borrowed) {
     // Another step of the enclosing script runs in the script's own room.
     const lent = one._tag === "process" && lined.has(one.role) ? one.to : undefined;
-    if (lent && !(yield* host.verify(metadata, lent.room)))
+    if (lent && !(yield* host.verify(metadata, lent.room, job)))
       return { _tag: "refused", role: one.role, cause: "access" } satisfies Verdict;
   }
   const over = new Set(ends.filter(isOver).map(({ role }) => role));
@@ -384,7 +398,7 @@ const check = Effect.fnUntraced(function* (
       opening = false;
       continue;
     }
-    if (!lined.has(answer.role) && !(yield* host.verify(metadata, answer.to.room)))
+    if (!lined.has(answer.role) && !(yield* host.verify(metadata, answer.to.room, job)))
       return { _tag: "refused", role: answer.role, cause: "access" } satisfies Verdict;
     if (answer.use) served.push({ use: answer.use, shortest: answer.shortest });
     const from = asking.get(answer.role);
@@ -464,12 +478,14 @@ const activate = Effect.fnUntraced(function* (
   yield* ProcessLedger.parked;
   const started = yield* Process.startChildren(specs);
   if (Option.isNone(started)) {
-    if (!(yield* host.verify(metadata, launch.room))) return yield* new InputRefused();
+    if (!(yield* host.verify(metadata, launch.room, { name: launch.name, id })))
+      return yield* new InputRefused();
     return yield* Process.finish;
   }
   const children = started.value.map((c) => ({ ...c, room: launch.room, computer: host.place }));
   // The sender can lose access while the steps start. Then none of them may stay.
-  if (!(yield* host.verify(metadata, launch.room))) return yield* new InputRefused();
+  if (!(yield* host.verify(metadata, launch.room, { name: launch.name, id })))
+    return yield* new InputRefused();
   const delivery = yield* Program.Step;
   const actions = children.flatMap((to, index) => {
     const { nested, declaration } = steps[index]!;
@@ -609,6 +625,7 @@ const search = Effect.fnUntraced(function* (
   steps: readonly Child[],
   { since, ends }: Lent,
 ) {
+  const job = { name, id };
   const waiting = (source: Id, reason: NonNullable<Saved["waiting"]>["reason"]) =>
     ({ _tag: "waiting", source, reason }) as const;
   const [request, ...later] = state.reviews;
@@ -649,15 +666,15 @@ const search = Effect.fnUntraced(function* (
       // Nobody could ever have it sent to another's process. A line to one of the script's own steps waits.
       if (!byPerson(event.metadata) && !over && onlyLends(contract, slot, event.event.name))
         return { _tag: "event", event, slot, metadata: "nobody" } as const;
-      if (!over && !(yield* host.verify(event.metadata, state.children[slot]!.room)))
+      if (!over && !(yield* host.verify(event.metadata, state.children[slot]!.room, job)))
         return waiting(event.source, "access");
       const metadata = over ? state.activation : event.metadata;
       return { _tag: "event", event, slot, metadata } as const;
     }
     const metadata = behind(event, state);
     const may = yield* host.ledger.transaction((tx) => ({
-      script: host.permits(tx, state.activation, room),
-      all: !!metadata && host.permits(tx, metadata, room),
+      script: host.permits(tx, state.activation, room, job),
+      all: !!metadata && host.permits(tx, metadata, room, job),
     }));
     // The script's own person may get access back. Somebody else's word does not hold the script for that.
     if (!may.script) return waiting(event.source, "access");
@@ -809,7 +826,7 @@ const committed = (
     // The checks of a turn, in its order. Only a turn can act on what they find.
     const taken = filled(launch, state.defaults ?? []);
     const look = Effect.gen(function* () {
-      if (!(yield* host.verify(activation, room))) return { blocked: "access " + id };
+      if (!(yield* host.verify(activation, room, to))) return { blocked: "access " + id };
       const valid = yield* Effect.result(validate(taken, activation));
       if (Result.isFailure(valid)) {
         if (passing(valid.failure)) return { blocked: "unavailable " + id };
@@ -872,6 +889,13 @@ export function runner(
   });
   const send = committed(contract, steps, validate, services);
   return Program.make(registration, { args: Launch }).pipe(
+    // Nobody stands behind a start line, so nobody sends its script a start message. The script sets its own first timer, and the start saves
+    // both at once. An init that ran and was not saved runs again, and only the last one's timer is ever saved.
+    Program.init(function* ({ args }) {
+      const id = yield* ProcessLedger.Recipient;
+      const metadata = id && (yield* (yield* ScriptHost).line({ name: args.name, id }));
+      if (metadata) yield* Begin.set({ timer: yield* Process.startTimer(0), metadata });
+    }),
     Program.inputs(
       Schema.Union([Process.Timeout, checkedInput(contract)]),
       function* (message, { args }) {
@@ -886,7 +910,9 @@ export function runner(
           timer && step.id === "timer:" + message.ref && Object.keys(step.metadata).length === 0;
         // A timer of the wait for a provider, which may fire before the script has its own state.
         const binding = own && (message.ref === blocked?.ends || message.ref === blocked?.recheck);
-        if (timer && !binding && (!own || !prior || prior.timer !== message.ref)) return;
+        const begin = own && !prior ? yield* Begin : null;
+        const begins = !!begin && message.ref === begin.timer;
+        if (timer && !binding && !begins && (!own || prior?.timer !== message.ref)) return;
         const paused = blocked?.waiting ? blocked : undefined;
         // The deadline ends a waiting job whatever its sender may read now and whatever storage answers. The wait's own timer reads
         // no clock: it comes only when the deadline is reached, and the installed guard admits that step, but no tool in it, for a sender
@@ -955,9 +981,10 @@ export function runner(
         const run = Effect.gen(function* () {
           // A timer acts for the sender who started the wait, else for the oldest input held back, else for the script's starter.
           const metadata = timer
-            ? (paused?.asker ?? held[0]?.metadata ?? prior!.activation)
+            ? (paused?.asker ?? held[0]?.metadata ?? prior?.activation ?? begin!.metadata)
             : step.metadata;
-          if (!(yield* host.verify(metadata, args.room))) return yield* without();
+          if (!(yield* host.verify(metadata, args.room, { name: args.name, id })))
+            return yield* without();
           const input = waking
             ? undefined
             : { input: String(message._tag), data: message.data!, turn: step.id, metadata };
@@ -1059,7 +1086,7 @@ export function runner(
             const from = { name: args.name, id, room: args.room, computer: host.place };
             const read = yield* host.ledger.transaction((tx) =>
               readDefaults(tx, from, metadata, asked.filter(Predicate.isNotUndefined), (room) =>
-                host.permits(tx, metadata, room),
+                host.permits(tx, metadata, room, from),
               ),
             );
             if (Result.isFailure(read)) {

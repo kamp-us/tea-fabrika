@@ -687,6 +687,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
           computer,
           root,
           ledger,
+          relationships: applied?.relationships ?? [],
           services,
           catalog: rooms.installed,
           registry: recover,

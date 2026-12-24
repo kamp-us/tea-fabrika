@@ -551,12 +551,12 @@ export const world = Effect.fnUntraced(function* (
         ...p.scripts,
         ledger: flaky,
         place: options.place ?? p.scripts.place,
-        permits: (tx, metadata, at) =>
-          options.verify?.(metadata, at) ?? p.scripts.permits(tx, metadata, at),
-        verify: (metadata, at) => {
+        permits: (tx, metadata, at, job) =>
+          options.verify?.(metadata, at) ?? p.scripts.permits(tx, metadata, at, job),
+        verify: (metadata, at, job) => {
           const answer = options.verify?.(metadata, at);
           return Effect.tap(
-            answer === undefined ? p.scripts.verify(metadata, at) : Effect.succeed(answer),
+            answer === undefined ? p.scripts.verify(metadata, at, job) : Effect.succeed(answer),
             () =>
               Effect.flatMap(Looking, (looking) =>
                 looking ? Effect.void : (options.afterVerify?.(at) ?? Effect.void),

@@ -7,6 +7,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { admissions } from "@kalfa/program/view";
 import { type Array, Context, Effect, Layer, Option, Result, Schema } from "effect";
 
+import { Reader } from "./Access.ts";
 import { CALLS, DEADLINES } from "./Bindings.ts";
 import { DEFAULTS, startup } from "./Defaults.ts";
 import { JobAdmission, jobRules } from "./JobAdmission.ts";
@@ -31,6 +32,8 @@ export const isMention = Schema.is(
   }),
 );
 const isDown = Schema.is(Process.Down);
+/** A message or a receipt that names one of the project's own programs as everybody behind it. */
+const isFromProgram = Schema.is(Schema.Struct({ senders: Schema.Tuple([Reader.cases.program]) }));
 const readWriter = Schema.decodeUnknownOption(Writer, { onExcessProperty: "error" });
 /** The stamp of a project's own runner, which only `projectWriter` can write. It says who wrote a row, never that a start line asked for it. */
 export const projectOf = ({ identity, writer }: Program.Metadata) =>
@@ -56,6 +59,16 @@ export const writer = (
       stream.startsWith("supervisor/"))
   )
     return Result.void;
+  // The project sends nothing itself. It writes what one of its programs sends: the message, its receipt, and the wait for a receipt.
+  if (
+    Option.isSome(projectOf(metadata)) &&
+    ((stream.startsWith("inbox/") && !stream.startsWith("inbox/rooms/") && type === "addressed") ||
+      (stream === "os/sends" && type === "decision") ||
+      (stream === "os/pending" && type === "pending"))
+  )
+    return isFromProgram(body)
+      ? Result.void
+      : Result.fail("the project writes only what its own programs send");
   if (stream.startsWith("processes/") && type === "selected")
     return Result.fail("only the project runner may select a version");
   if (internal) return Result.fail("only the project runner may record startup");

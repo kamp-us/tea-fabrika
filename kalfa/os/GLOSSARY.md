@@ -74,8 +74,19 @@ _Avoid_: invite, credentials, start file
 The project's file of `summon` lines that the **root program** reads at each deploy: `/etc/start.fab` in the tree and
 `.kalfa/etc/start.fab` in the repo. At a deploy the root program starts each new name in the file once, and a deploy
 never stops, replaces or brings back a process. Nobody stands behind a process that the file started. Its saved start
-lets it set timers and call tools for itself, but not send to another process or start one.
+lets it set timers and call tools for itself. A script starts its own steps and sends to them only by its **program's
+right**, and a plain program does neither.
 _Avoid_: init table, boot script, unit file, supervisor spec; profile (a person's own `profile.fab`)
+
+**Program's right**:
+A reviewed row of the project's `kalfa.toml` that lets one program do one thing with nobody behind it. A message that the
+program then sends is from the program, not from a person. What a person starts or sends still acts as that person.
+_Avoid_: grant, permission, scope
+
+**Step runner**:
+The relation (`step_runner`) of a **program's right** that lets a script start its own steps and pass their events to its
+own steps. A script that another script calls needs a row of its own.
+_Avoid_: driver, runner, owner, admin
 
 **Project programs**:
 The packs and the hosts they need, given to a project as one value.
@@ -88,7 +99,8 @@ _Avoid_: plugin, provider (Tracker's), installer
 **Start message**:
 The empty input a **program** gets once from whoever started it, sent as the person behind the start: by the room for a
 typed line, by the script for its step. Only a program that declares the input `@wake` gets it, and a script always does.
-Nobody stands behind a line of the **start file**, so none is sent there.
+Nobody stands behind a line of the **start file**, so none is sent there. A script of such a line begins by itself, on a
+timer that is saved with its start.
 _Avoid_: wake (the program glossary's own word), init, activation
 
 **Wake**:

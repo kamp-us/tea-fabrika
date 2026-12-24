@@ -32,12 +32,6 @@ export const down = (name: string, why: Absent, inFile = true) =>
 /** A program that a line uses has ended or changed. */
 export const lost =
   'A program this line uses has stopped or changed. Choose another one after "with", and give the line a new name after "as".';
-/** A start line names a script. */
-export const atPrompt = (program: string) => {
-  const cut = program.lastIndexOf("/");
-  const name = program.slice(cut + 1);
-  return `${name} is a script. This kalfa starts scripts only at a prompt. Open a room, type "from ${program.slice(0, cut)} use ${name}", then ${name}.`;
-};
 const mend = "Correct the script, then build this kalfa again.";
 const later = "This kalfa cannot start such a script. It needs a later kalfa.";
 /** Why a program of a pack did not load, and what would load it. */
