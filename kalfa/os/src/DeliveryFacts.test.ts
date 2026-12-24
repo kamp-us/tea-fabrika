@@ -82,14 +82,14 @@ const table: readonly Case[] = [
     null,
   ],
   [
-    "on its way out after another's entry beat it, which may still merge",
+    "on its way out after another's entry beat it, which stays there",
     (d) => [
       d.asked(),
       d.saw(1, "x"),
       d.answered(1, "AlreadyQueued", true),
       d.leaving(replaced, [d.own]),
     ],
-    ["withdrawing", 4, "own"],
+    ["queued", 2, "x"],
   ],
   [
     "it ends, and another's entry stays",
@@ -197,7 +197,7 @@ const rank = (state: unknown) =>
 
 // Plants: take the newest try for the row that set the state; let a second request that has no answer hide the entry of the first.
 it.effect.prop(
-  "DW3 over every history a delivery only moves forward: a look that learns nothing changes no fact, and only a refusal takes one back",
+  "DW3 over every history a delivery only moves forward: a look that learns nothing changes no fact, and the facts are its own request while that may wait and the newest entry it saw",
   {
     ...draws,
     drawn: Arbitrary.array(Arbitrary.array(move, { minLength: 6, maxLength: 20 }), {
@@ -217,11 +217,10 @@ it.effect.prop(
         let tries = 0;
         const open = new Set<number>();
         let [seen, queued, leaving, over] = [0, false, false, false];
-        let before: Effect.Success<ReturnType<typeof f.ask>>["facts"][number] | undefined;
+        let before: Effect.Success<ReturnType<typeof f.ask>>["facts"] = [];
         for (const [at, next] of history.entries()) {
           const name = history.slice(0, at + 1).join(", ");
-          let isRefusal = false;
-          /** Whether this row says something new of the entry that the delivery follows. */
+          /** Whether this row says something new of an entry that the delivery waits for. */
           let isNews = false;
           const last = Math.max(0, ...open);
           const isOpen = !leaving && !over;
@@ -232,7 +231,7 @@ it.effect.prop(
             open.add(tries);
           } else if (next === "accept" && last > 0) {
             yield* d.answered(last, "QueueEntry", true);
-            isNews = !queued && isOpen;
+            isNews = !queued && (isOpen || seen > 0);
             queued = true;
             open.clear();
           } else if ((next === "refuse" || next === "refuse alone") && last > 0) {
@@ -240,11 +239,10 @@ it.effect.prop(
             yield* d.answered(last, isAll ? "NotReady" : "HostRefused", isAll);
             if (isAll) open.clear();
             else open.delete(last);
-            isRefusal = open.size === 0 && !queued && !over;
-            isNews = isRefusal;
+            isNews = open.size === 0 && !queued && !over;
           } else if (next === "see" && !queued && !over) {
             yield* d.saw(++seen, "x" + seen);
-            isNews = open.size === 0 && (!(leaving && tries > 0) || seen === 1);
+            isNews = true;
           } else if (next === "leave" && isOpen) {
             yield* d.leaving(byUs ? { _tag: "stopped" } : replaced, tries > 0 ? [d.own] : []);
             leaving = true;
@@ -259,14 +257,17 @@ it.effect.prop(
             yield* theirs.asked();
             yield* theirs.answered(1, "QueueEntry", true);
           }
-          const [now, ...more] = (yield* f.ask(to)).facts;
-          expect(more, name).toEqual([]);
+          const now = (yield* f.ask(to)).facts;
           if (!isNews) expect(now, name).toEqual(before);
-          const isDead = tries > 0 && !queued && open.size === 0 && seen === 0;
-          const own = leaving && tries > 0 && !isDead ? 3 : queued ? 2 : open.size > 0 ? 1 : 0;
-          expect(rank(now?.["state"]), name).toBe(over ? 0 : own || (seen > 0 ? 2 : 0));
-          if (!over && !isRefusal)
-            expect(rank(now?.["state"]), name).toBeGreaterThanOrEqual(rank(before?.["state"]));
+          // Its own request, while the host may hold an entry of it, and the newest that it saw, until its own is in the queue.
+          const own = leaving ? 3 : queued ? 2 : 1;
+          expect(
+            now.map(({ id: entry, state }) => [entry, rank(state)]),
+            name,
+          ).toEqual([
+            ...(!over && (queued || open.size > 0) ? [[d.own, own]] : []),
+            ...(!over && !queued && seen > 0 ? [["x" + seen, 2]] : []),
+          ]);
           before = now;
         }
         // The first yes meets the older questions of this very test, and asks again. The next one ends the job.

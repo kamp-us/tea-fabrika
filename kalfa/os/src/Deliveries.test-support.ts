@@ -635,6 +635,13 @@ export const world = Effect.fnUntraced(function* (draw: Draw, real?: Repository[
     /** Every entry the host keeps of a change, waiting or merged, as its file says. */
     entries: (change: Id) =>
       db.prepare("SELECT row FROM queue_entries WHERE number = ?").all(change.number).length,
+    /** Whether an entry of this commit waits at the host, or its merge is under way. */
+    waits: (change: Id, commit: CommitId) =>
+      db
+        .prepare(
+          "SELECT row FROM queue_entries WHERE number = ? AND row ->> '$.entry.commit' = ? AND row ->> '$._tag' IN ('Queued', 'Merging')",
+        )
+        .all(change.number, commit).length > 0,
     lose: f.grant(f.room, "user", f.them, "Delete").pipe(Effect.orDie),
     regain: f.grant(f.room, "user").pipe(Effect.orDie),
   };
