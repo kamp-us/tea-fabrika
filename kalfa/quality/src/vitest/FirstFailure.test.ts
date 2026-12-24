@@ -1,5 +1,5 @@
 import { expect, it, layer } from "@effect/vitest";
-import { Arbitrary, Effect, Layer, Schema } from "effect";
+import { Arbitrary, Cause, Data, Effect, Layer, Schema } from "effect";
 import * as Swapped from "effect/Arbitrary";
 import fc from "fast-check";
 import { afterAll, beforeAll, describe, vi } from "vitest";
@@ -53,6 +53,9 @@ const only = (written: string, pattern: RegExp): string | undefined => {
   return found.length === 1 ? found[0]?.[1] : undefined;
 };
 
+/** A tagged error whose message is empty: only its fields say what went wrong. */
+class Refused extends Data.TaggedError("Refused")<{ readonly told: unknown }> {}
+
 describe("F1: a law whose search for a smaller case stalls", () => {
   /** The planted laws' time limit: long enough for a first draw on a busy machine. The stall takes the rest of it. */
   const STALLED = { fails: true, timeout: 1_000 };
@@ -81,7 +84,11 @@ describe("F1: a law whose search for a smaller case stalls", () => {
 
       if (!failed) {
         failed = true;
-        throw new Error(`the original fault of ${law}`);
+        throw new AggregateError(
+          [new Refused({ told: `the inner fault of ${law}` })],
+          `the original fault of ${law}`,
+          { cause: new Error(`the root cause of ${law}`) },
+        );
       }
 
       heardAtStall.set(law, heard.join(""));
@@ -130,11 +137,14 @@ describe("F1: a law whose search for a smaller case stalls", () => {
   );
 
   it.each(["effect law", "plain law", "layered law", "fast-check law"])(
-    "%s: the original error, the law's name and its replay data were out before the stall",
+    "%s: the whole original error, the law's name and its replay data were out before the stall",
     (law) => {
       const written = heardAtStall.get(law) ?? "";
       const own = written.slice(written.lastIndexOf("First failure of"));
-      expect(own).toContain(`the original fault of ${law}`);
+      for (const part of ["original fault", "inner fault", "root cause"]) {
+        expect(own).toContain(`the ${part} of ${law}`);
+      }
+
       expect(own.split("\n")[0]).toContain(law);
       expect(own).toMatch(/^Replay: ./m);
     },
@@ -145,7 +155,7 @@ describe("F1: a law whose search for a smaller case stalls", () => {
 const reach = { F2: { first: 0, later: 0 }, F3: { first: 0, later: 0 } };
 
 it.effect.prop(
-  "F2: an Effect check gives the real engine's own result, runs the law on the same draws, and writes the replay of its first failure",
+  "F2: an Effect check gives the real engine's own result, runs the law on the same draws, and writes the input and the replay of its first failure",
   {
     limit: Schema.Union([upTo(100), upTo(1_100)]),
     seed: Schema.UndefinedOr(Schema.Int),
@@ -192,6 +202,7 @@ it.effect.prop(
       }
 
       reach.F2[expected.runs === 1 ? "first" : "later"]++;
+      expect(only(written, /^Shrunk input: (.*)$/gm)).toBe(String(expected.initialInput));
       const replay = only(written, /^Replay: (.*)$/gm);
       if (replay === undefined) throw new Error(`no replay, or more than one, in: ${written}`);
       const again = yield* Arbitrary.checkEffect(input, law().property, { replay });
@@ -215,7 +226,7 @@ const later = (path: string, more: number): string => {
 };
 
 it.effect.prop(
-  "F3: a fast-check law writes the path that gives its first failing value again, and still ends on the smallest one",
+  "F3: a fast-check law writes its first failing value and the path that gives it again, and still ends on the smallest one",
   {
     limit: Schema.Union([upTo(100), upTo(995)]),
     seed: Schema.UndefinedOr(Schema.Int),
@@ -279,6 +290,7 @@ it.effect.prop(
       expect(result.counterexample).toEqual([limit + 1, false]);
       const [first] = planted.failing;
       expect(written).toContain(`${first} is over ${limit}`);
+      expect(only(written, /^Counterexample: (.*)$/gm)).toBe(`[${first},false]`);
       const printed = only(written, /^Replay: path "(\d+)"/gm);
       if (printed === undefined) throw new Error(`no path, or more than one, in: ${written}`);
       reach.F3[printed === "0" ? "first" : "later"]++;
@@ -367,3 +379,113 @@ it.effect.prop(
     }),
   { arbitrary: RUNS },
 );
+
+/** How one error holds the next: in its cause, in a field, or among the errors it gathers. */
+const Holds: Record<string, (says: string, held: unknown) => unknown> = {
+  cause: (says, held) => new Error(says, { cause: held }),
+  field: (says, held) => new Refused({ told: { says, held } }),
+  "tagged cause": (says, held) => new Refused({ told: says, ...{ cause: held } }),
+  gathered: (says, held) => new AggregateError([new Error("another"), held], says),
+};
+
+/** What lies at the bottom, which need not be an error. */
+const Roots: Record<string, (says: string) => unknown> = {
+  error: (says) => new Error(says),
+  "tagged error": (says) => new Refused({ told: says }),
+  text: (says) => says,
+  record: (says) => ({ code: { says } }),
+};
+
+/** How a check meets the fault. `@effect/vitest` hands a law's fault to `checkEffect` as a failed `Cause`. */
+const Meets: Record<string, (fault: unknown) => Effect.Effect<boolean>> = {
+  "a sync fast-check law": (fault) =>
+    Effect.sync(
+      () =>
+        fc.check(
+          fc.property(fc.nat(), () => {
+            throw fault;
+          }),
+        ).failed,
+    ),
+  "an async fast-check law": (fault) =>
+    Effect.promise(
+      async () =>
+        (
+          await fc.check(
+            fc.asyncProperty(fc.nat(), async () => {
+              throw fault;
+            }),
+          )
+        ).failed,
+    ),
+  "an Effect check that fails": (fault) => falsified(Effect.fail(fault)),
+  "an Effect law that fails": (fault) => falsified(Effect.fail(Cause.fail(fault))),
+  "an Effect law that dies": (fault) => falsified(Effect.fail(Cause.die(fault))),
+};
+
+const falsified = <E>(property: Effect.Effect<boolean, E>) =>
+  Effect.map(
+    Swapped.checkEffect(input, () => property),
+    (end) => end._tag === "Falsified",
+  );
+
+it.effect.prop(
+  "F5: the first failure holds every part of its error, however deep: causes, fields, gathered errors and a thrown value that is no error",
+  {
+    meets: Schema.Literals(Object.keys(Meets)),
+    holds: Schema.Array(Schema.Literals(Object.keys(Holds))).check(Schema.isMaxLength(12)),
+    root: Schema.Literals(Object.keys(Roots)),
+  },
+  ({ meets, holds, root }) =>
+    Effect.gen(function* () {
+      const fault = holds.reduce(
+        (held, how, at) => Holds[how]?.(`part ${at}.`, held),
+        Roots[root]?.("the root."),
+      );
+      const { result, written } = yield* hearing(Meets[meets]?.(fault) ?? Effect.succeed(false));
+
+      expect(result).toBe(true);
+      for (const part of ["the root.", ...holds.map((_, at) => `part ${at}.`)]) {
+        expect(written).toContain(part);
+      }
+
+      // Where it was thrown, which a tagged error leaves out of its own printed form.
+      if (fault instanceof Error) expect(written).toMatch(/^ +at .*FirstFailure\.test\.ts/m);
+    }),
+  { arbitrary: RUNS },
+);
+
+// scenario: a check that a test leaves running fails while the next test is the current one.
+describe("F6 scenario: a first failure names the law that was running as its check started", () => {
+  let fail = () => {};
+  const failing = new Promise<false>((resolve) => {
+    fail = () => resolve(false);
+  });
+  let started: ReadonlyArray<Promise<unknown>> = [];
+
+  it("the law that starts both checks", () => {
+    started = [
+      Effect.runPromise(Swapped.checkEffect(input, () => Effect.promise(() => failing))),
+      fc.check(fc.asyncProperty(fc.nat(), () => failing)),
+    ];
+  });
+
+  it.effect("the next one", () =>
+    Effect.gen(function* () {
+      const { written } = yield* hearing(
+        Effect.promise(() => {
+          fail();
+
+          return Promise.all(started);
+        }),
+      );
+      const names = [...written.matchAll(/^First failure of (.*), before/gm)].map(
+        ([, name]) => name,
+      );
+      expect(names).toEqual([
+        expect.stringMatching(/the law that starts both checks$/),
+        expect.stringMatching(/the law that starts both checks$/),
+      ]);
+    }),
+  );
+});
