@@ -252,7 +252,7 @@ export const experiment = async (driver: Driver, shape: Shape = {}, only?: Reado
   for (const dir of [work, empty]) mkdirSync(dir);
   const sent = inputs(shape).map((input) => ({ ...input }));
   try {
-    for (const [from, to, copy] of [[0, 2, early], [2, 4, late]] as const) {
+    for (const [from, to, copy] of [[0, 2, early], [2, 4, late]] as ReadonlyArray<readonly [number, number, string]>) {
       const running = await driver.start(work, host);
       for (let at = from; at < to; at++) {
         if (at === 3) {

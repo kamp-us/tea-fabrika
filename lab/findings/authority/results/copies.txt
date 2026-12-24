@@ -1,0 +1,15 @@
+atlas: {"said":{"a-0":"done","b-1":"done","a-1":"refused","b-2":"done","a-2":"done"},"kept":["a-0","b-1","b-2","a-2"],"opens":true,"lost":[],"refused":["a-1"],"twice":false}
+atom: {"said":{"a-0":"done","b-1":"done","a-1":"done","b-2":"done","a-2":"done"},"kept":["a-0","a-1","a-2"],"opens":true,"lost":["b-1","b-2"],"refused":[],"twice":false}
+cluster: {"said":{"a-0":"done","b-1":"done","a-1":"done","b-2":"done","a-2":"done"},"kept":["a-0","b-1","a-1","b-2","a-2"],"opens":true,"lost":[],"refused":[],"twice":false}
+component: {"said":{"a-0":"done","b-1":"done","a-1":"refused","b-2":"done","a-2":"refused"},"kept":["a-0","b-1","b-2"],"opens":true,"lost":[],"refused":["a-1","a-2"],"twice":false}
+eventlog: {"said":{"a-0":"done","b-1":"done","a-1":"refused","b-2":"done","a-2":"refused"},"kept":["a-0","b-1","b-2"],"opens":true,"lost":[],"refused":["a-1","a-2"],"twice":false}
+ideal: {"said":{"a-0":"done","b-1":"done","a-1":"refused","b-2":"done","a-2":"done"},"kept":["a-0","b-1","b-2","a-2"],"opens":true,"lost":[],"refused":["a-1"],"twice":false}
+ledger: {"said":{"a-0":"done","b-1":"done","a-1":"none","b-2":"done","a-2":"none"},"kept":["a-0","b-1","a-1","b-2","a-2"],"opens":true,"lost":[],"refused":["a-1","a-2"],"twice":false}
+reading: {"said":{"a-0":"done","b-1":"done","a-1":"done","b-2":"done","a-2":"done"},"kept":["a-0","a-1","a-2"],"opens":true,"lost":["b-1","b-2"],"refused":[],"twice":false}
+record, a snapshot every 3 lines: {"said":{"a-0":"done","b-1":"done","a-1":"done","b-2":"done","a-2":"done"},"kept":["a-0","b-1","a-1","b-2","a-2"],"opens":true,"lost":[],"refused":[],"twice":false}
+record: {"said":{"a-0":"done","b-1":"done","a-1":"done","b-2":"done","a-2":"done"},"kept":["a-0","b-1","a-1","b-2","a-2"],"opens":true,"lost":[],"refused":[],"twice":false}
+service: {"said":{"a-0":"done","b-1":"done","a-1":"done","b-2":"done","a-2":"done"},"kept":["a-0","b-1","a-1","b-2","a-2"],"opens":true,"lost":[],"refused":[],"twice":false}
+sql: {"said":{"a-0":"done","b-1":"done","a-1":"done","b-2":"done","a-2":"done"},"kept":["a-0","b-1","a-1","b-2","a-2"],"opens":true,"lost":[],"refused":[],"twice":false}
+today: {"said":{"a-0":"done","b-1":"done","a-1":"none","b-2":"done","a-2":"none"},"kept":["a-0","b-1","a-1","b-2","a-2"],"opens":true,"lost":[],"refused":["a-1","a-2"],"twice":false}
+tx: {"said":{"a-0":"done","b-1":"done","a-1":"done","b-2":"done","a-2":"done"},"kept":["a-0","a-1","a-2"],"opens":true,"lost":["b-1","b-2"],"refused":[],"twice":false}
+workflow: {"said":{"a-0":"done","b-1":"done","a-1":"done","b-2":"done","a-2":"done"},"kept":["a-0","b-1","a-1","b-2","a-2"],"opens":true,"lost":[],"refused":[],"twice":false}

@@ -41,7 +41,7 @@ export const c7 = async (driver: Driver) => {
 };
 
 /** One test for each named model, so that the test files can run side by side. */
-export const suite = (...names: ReadonlyArray<string>): void =>
+export const suite = (...names: ReadonlyArray<string>) =>
   describe("C7", () => {
     for (const name of names)
       it.skipIf(drivers[name] === undefined)(name, async () => {
