@@ -43,20 +43,27 @@ export interface Faults {
   readonly forgetNotes?: boolean;
   /** Let undo give note ids out again. */
   readonly reuseIds?: boolean;
+  /** Keep what undo and redo need in memory only, so that a reopened copy knows the visible notes and no more. */
+  readonly forgetHistory?: boolean;
 }
 
-type Step = (state: any, input: Input, host: Host) => Promise<{ state: any; said: Array<Said> }>;
+type Step = (
+  state: any,
+  input: Input,
+  host: Host,
+) => Promise<{ state: any; said: Array<Said> }>;
 
 const say = (tag: string, data: unknown): Said => ({ tag, data });
 
 const notes =
   (faults: Faults): Step =>
   async (before, input) => {
-    const state: { history: Array<Array<Note>>; at: number; next: number } = before ?? {
-      history: [[]],
-      at: 0,
-      next: 1,
-    };
+    const state: { history: Array<Array<Note>>; at: number; next: number } =
+      before ?? {
+        history: [[]],
+        at: 0,
+        next: 1,
+      };
     const now = state.history[state.at]!;
     const data = input.data as any;
     const change = (next: Array<Note>, nextId = state.next) => ({
@@ -67,30 +74,50 @@ const notes =
     switch (input.tag) {
       case "save": {
         const note = { id: state.next, text: data.text, archived: false };
-        return { state: change([...now, note], state.next + 1), said: [say("saved", { id: note.id, text: note.text })] };
+        return {
+          state: change([...now, note], state.next + 1),
+          said: [say("saved", { id: note.id, text: note.text })],
+        };
       }
       case "find": {
         const held = now
           .filter((note) => !note.archived && note.text.includes(data.text))
           .map(({ id, text }) => ({ id, text }));
-        return { state, said: [say("found", { text: data.text, notes: held })] };
+        return {
+          state,
+          said: [say("found", { text: data.text, notes: held })],
+        };
       }
       case "archive": {
         const note = now.find((each) => each.id === data.id && !each.archived);
-        if (note === undefined) return { state, said: [say("missing", { id: data.id })] };
+        if (note === undefined)
+          return { state, said: [say("missing", { id: data.id })] };
         return {
-          state: change(now.map((each) => (each.id === data.id ? { ...each, archived: true } : each))),
+          state: change(
+            now.map((each) =>
+              each.id === data.id ? { ...each, archived: true } : each,
+            ),
+          ),
           said: [say("archived", { id: data.id })],
         };
       }
       case "undo": {
         if (state.at === 0) return { state, said: [] };
         const back = state.history[state.at - 1]!;
-        const next = faults.reuseIds === true ? Math.max(0, ...back.map((note) => note.id)) + 1 : state.next;
+        const next =
+          faults.reuseIds === true
+            ? Math.max(0, ...back.map((note) => note.id)) + 1
+            : state.next;
         return { state: { ...state, at: state.at - 1, next }, said: [] };
       }
       case "redo":
-        return { state: state.at < state.history.length - 1 ? { ...state, at: state.at + 1 } : state, said: [] };
+        return {
+          state:
+            state.at < state.history.length - 1
+              ? { ...state, at: state.at + 1 }
+              : state,
+          said: [],
+        };
       default:
         return { state, said: [] };
     }
@@ -99,7 +126,8 @@ const notes =
 const watch: Step = async (before, input, host) => {
   const state: { told: Record<string, string> } = before ?? { told: {} };
   const changes = await host.changes("repo");
-  if (input.tag === "scan") return { state, said: [say("scanned", { changes })] };
+  if (input.tag === "scan")
+    return { state, said: [say("scanned", { changes })] };
   const told = { ...state.told };
   const said: Array<Said> = [];
   for (const each of changes) {
@@ -116,20 +144,34 @@ const brief: Step = async (before, input) => {
     told: Record<string, { change: string; ids: string }>;
   } = before ?? { notes: [], told: {} };
   const data = input.data as any;
-  if (input.tag === "heard") return { state: data.text === "" ? { ...state, notes: data.notes } : state, said: [] };
+  if (input.tag === "heard")
+    return {
+      state: data.text === "" ? { ...state, notes: data.notes } : state,
+      said: [],
+    };
   if (input.tag !== "changed") return { state, said: [] };
   const about = state.notes.filter((note) => note.text.includes(data.path));
   const ids = about.map((note) => note.id).join();
   const last = state.told[data.path];
-  const next = { ...state, told: { ...state.told, [data.path]: { change: data.change, ids } } };
+  const next = {
+    ...state,
+    told: { ...state.told, [data.path]: { change: data.change, ids } },
+  };
   if (last !== undefined && last.change === data.change && last.ids === ids)
     return { state: next, said: [say("repeated", { path: data.path })] };
-  if (about.length === 0) return { state: next, said: [say("unmatched", { path: data.path })] };
-  return { state: next, said: [say("matched", { path: data.path, notes: about })] };
+  if (about.length === 0)
+    return { state: next, said: [say("unmatched", { path: data.path })] };
+  return {
+    state: next,
+    said: [say("matched", { path: data.path, notes: about })],
+  };
 };
 
 /** Which event of which process feeds which input of which other process. */
-const connections: Record<string, Record<string, { to: string; input: string }>> = {
+const connections: Record<
+  string,
+  Record<string, { to: string; input: string }>
+> = {
   "notes-a": { found: { to: "brief", input: "heard" } },
   watch: { changed: { to: "brief", input: "changed" } },
 };
@@ -200,18 +242,40 @@ export const make = (name: string, faults: Faults = {}): Driver => {
       const step = async (process: string, input: Input): Promise<void> => {
         alive();
         const saved = read(process);
-        if (saved.handled[input.id] === true && faults.forgetHandled !== true) return;
-        const before = faults.forgetNotes === true && process.startsWith("notes") ? memory.get(process) : saved.state;
+        if (saved.handled[input.id] === true && faults.forgetHandled !== true)
+          return;
+        const fresh =
+          faults.forgetHistory === true &&
+          process.startsWith("notes") &&
+          !memory.has(process);
+        if (fresh) memory.set(process, true);
+        const kept: any = saved.state;
+        const visible =
+          fresh && kept !== undefined
+            ? { history: [kept.history[kept.at]], at: 0, next: kept.next }
+            : kept;
+        const before =
+          faults.forgetNotes === true && process.startsWith("notes")
+            ? memory.get(process)
+            : visible;
         const result = await programs[process]!(before, input, host);
         alive();
-        if (faults.forgetNotes === true && process.startsWith("notes")) memory.set(process, result.state);
+        if (faults.forgetNotes === true && process.startsWith("notes"))
+          memory.set(process, result.state);
         const owed = [...saved.owed];
         let sent = saved.sent;
         for (const event of result.said) {
           const wire = connections[process]?.[event.tag];
           if (wire === undefined) continue;
           sent += 1;
-          owed.push({ to: wire.to, input: { id: `${process}/${sent}`, tag: wire.input, data: event.data } });
+          owed.push({
+            to: wire.to,
+            input: {
+              id: `${process}/${sent}`,
+              tag: wire.input,
+              data: event.data,
+            },
+          });
         }
         const next: Saved = {
           state: result.state,
@@ -239,7 +303,8 @@ export const make = (name: string, faults: Faults = {}): Driver => {
       };
 
       // Messages owed when the last copy died go out now.
-      for (const process of Object.keys(programs)) if (read(process).owed.length > 0) deliver(process);
+      for (const process of Object.keys(programs))
+        if (read(process).owed.length > 0) deliver(process);
 
       const running: Running = {
         send: async (process, input) => {
@@ -248,7 +313,8 @@ export const make = (name: string, faults: Faults = {}): Driver => {
         },
         settle: () =>
           new Promise((resolve, reject) => {
-            const done = () => (dead ? reject(new Killed("this copy was killed")) : resolve());
+            const done = () =>
+              dead ? reject(new Killed("this copy was killed")) : resolve();
             if (under === 0) done();
             else idle.push(done);
           }),

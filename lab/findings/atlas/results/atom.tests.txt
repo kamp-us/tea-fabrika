@@ -1,0 +1,43 @@
+
+ RUN  v5.1.2 /home/user/tea-fabrika/lab
+
+ ✓ contenders/atom/test/t01-t02-t03-t06.test.ts > T1 all or nothing: a step writes two states, says an event, then fails. Nothing is visible 13ms
+ ✓ contenders/atom/test/t01-t02-t03-t06.test.ts > T2 crash at every storage call: the step is whole or absent, the input is redelivered, the event is said once 4ms
+ ✓ contenders/atom/test/t01-t02-t03-t06.test.ts > T3 interruption: before, between and after the writes, and during a host call. Never half a step 4ms
+ ✓ contenders/atom/test/t01-t02-t03-t06.test.ts > T3b an interrupt that lands during the storage write does not split the step 1ms
+ ✓ contenders/atom/test/t01-t02-t03-t06.test.ts > T6 the same message twice under one id is applied once, also in one life 1ms
+ ✓ contenders/atom/test/t08-t09-t04.test.ts > T8 one library used twice: two sequences do not share a counter 11ms
+ ✓ contenders/atom/test/t08-t09-t04.test.ts > T8 declarations reordered, a state used only in a branch, a state per key made in a loop: all the same state 4ms
+ ✓ contenders/atom/test/t08-t09-t04.test.ts > T8 BREAKS: two libraries that picked the same state name share one state, silently 1ms
+ ✓ contenders/atom/test/t08-t09-t04.test.ts > T8 BREAKS worse: same key, different types. Upstream hands the first atom's value to the second one's reader 0ms
+ ✓ contenders/atom/test/t08-t09-t04.test.ts > T9 undo a step that changed states of two libraries, redo, undo after a restart, undo twice 9ms
+ ✓ contenders/atom/test/t08-t09-t04.test.ts > T9 an undo that fails half way takes nothing back 2ms
+ ✓ contenders/atom/test/t08-t09-t04.test.ts > T4 100 saves at once give 100 notes with 100 ids 37ms
+ ✓ contenders/atom/test/t08-t09-t04.test.ts > T4 two processes of Notes do not share notes, though they share the atom objects 2ms
+ ✓ contenders/atom/test/t08-t09-t04.test.ts > T4 a library's background fiber writes a state while steps run: no write is lost 13ms
+ ✓ contenders/atom/test/t08-t09-t04.test.ts > T4 COUNTEREXAMPLE without the kernel: a plain registry write between a read and a write is lost, and nothing is saved 0ms
+ ✓ contenders/atom/test/t08-t09-t04.test.ts > T4 FINDING: upstream forgets an unobserved atom at the next tick. A step that waits would lose its write 6ms
+ ✓ contenders/atom/test/watch-brief.test.ts > Watch scan says what the host says 11ms
+ ✓ contenders/atom/test/watch-brief.test.ts > T12 time: Watch scans every so often, tells each change once, and picks up its clock after a restart 11ms
+ ✓ contenders/atom/test/watch-brief.test.ts > T5 restart during a host call: the host is asked again, each change is still told once 2ms
+ ✓ contenders/atom/test/watch-brief.test.ts > T5 BREAKS for work the host cannot repeat: the call ran, the record did not land, the retry calls again 2ms
+ ✓ contenders/atom/test/watch-brief.test.ts > T11 a slow step: the process takes no other input meanwhile, but its views stay readable 2ms
+ ✓ contenders/atom/test/watch-brief.test.ts > Connections: notes.found -> brief.heard and watch.changed -> brief.changed, matched, unmatched, repeated 7ms
+ ✓ contenders/atom/test/watch-brief.test.ts > Connections: the receiver is down. The message waits in the sender's records and arrives once, later 4ms
+ ✓ contenders/atom/test/watch-brief.test.ts > A view of a process: a derived atom as a stream. One value per committed step, never a half step 2ms
+ ✓ contenders/atom/test/t07-evolution.test.ts > T7a Note gains a field: the schema gives old notes a default. No copy step 27ms
+ ✓ contenders/atom/test/t07-evolution.test.ts > T7b a state gets a new name, T7c a list becomes a map by id: a new atom that starts from the old one 7ms
+ ✓ contenders/atom/test/t07-evolution.test.ts > T7e old code meets new data: a step that touches it fails with a typed error and saves nothing 6ms
+ ✓ contenders/atom/test/t07-evolution.test.ts > T7e COUNTEREXAMPLE without the kernel: upstream drops a value it cannot decode and uses the default 1ms
+ ✓ contenders/atom/test/t07-evolution.test.ts > T7f Notes becomes a new version: v2 opens v1's records as they are. There is no copy step to write 5ms
+ ✓ contenders/atom/test/notes.test.ts > Notes: save, find, archive, and the notes survive a process death 16ms
+ ✓ contenders/atom/test/laws.test.ts > Law 1: a stop at any step is the same run as no stop. The state goes through text each time 25ms
+ ✓ contenders/atom/test/laws.test.ts > Law 2: a restart runs no step again. Work that was recorded is never repeated 1ms
+ ✓ contenders/atom/test/probe-map.test.ts > FINDING: Atom.map over a writable atom gives a WRITABLE atom. A write to the 'view' goes to the state 3ms
+ ✓ contenders/atom/test/probe-map.test.ts > FINDING: Atom.batch is not a transaction. What ran before a throw stays written 1ms
+
+ Test Files  7 passed (7)
+      Tests  34 passed (34)
+   Start at  22:57:51
+   Duration  1.37s (import 78%, transform 11%, tests 9%, worker 1%)
+

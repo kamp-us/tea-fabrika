@@ -1,0 +1,199 @@
+
+ RUN  v5.1.2 /home/user/tea-fabrika/lab
+
+(node:15518) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:15510) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:15517) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+stdout | contenders/cluster/test/t07-evolution.test.ts > T7: evolution of a state's schema, name and shape
+[22:56:39.493] ERROR (#70): Defect in entity, restarting SchemaError: Missing key
+  at [0]["tag"] {
+  module: 'EntityManager',
+  address: EntityAddress {
+    shardId: { group: 'default', id: 47 },
+    entityType: 'Lab',
+    entityId: 'lab',
+    '~effect/cluster/EntityAddress': '~effect/cluster/EntityAddress'
+  },
+  runner: RunnerAddress(localhost:34431)
+}
+
+ ✓ contenders/cluster/test/t-steps.test.ts > T1: a step that writes two states, says an event, then fails leaves nothing 596ms
+stdout | contenders/cluster/test/t07-evolution.test.ts > T7: evolution of a state's schema, name and shape
+[22:56:39.999] ERROR (#75): Defect in entity, restarting SchemaError: Missing key
+  at [0]["tag"] {
+  module: 'EntityManager',
+  address: EntityAddress {
+    shardId: { group: 'default', id: 47 },
+    entityType: 'Lab',
+    entityId: 'lab',
+    '~effect/cluster/EntityAddress': '~effect/cluster/EntityAddress'
+  },
+  runner: RunnerAddress(localhost:34431)
+}
+
+ ✓ contenders/cluster/test/t-steps.test.ts > T1b: without WithTransaction the same failing step leaves both writes and the event 542ms
+ ✓ contenders/cluster/test/pack.test.ts > Watch, Brief and the connections: found and changed reach Brief, Brief says matched, unmatched, repeated 1501ms
+stdout | contenders/cluster/test/t07-evolution.test.ts > T7: evolution of a state's schema, name and shape
+[22:56:40.751] ERROR (#80): Defect in entity, restarting SchemaError: Missing key
+  at [0]["tag"] {
+  module: 'EntityManager',
+  address: EntityAddress {
+    shardId: { group: 'default', id: 47 },
+    entityType: 'Lab',
+    entityId: 'lab',
+    '~effect/cluster/EntityAddress': '~effect/cluster/EntityAddress'
+  },
+  runner: RunnerAddress(localhost:34431)
+}
+
+stdout | contenders/cluster/test/t07-evolution.test.ts > T7: evolution of a state's schema, name and shape
+[22:56:41.880] ERROR (#85): Defect in entity, restarting SchemaError: Missing key
+  at [0]["tag"] {
+  module: 'EntityManager',
+  address: EntityAddress {
+    shardId: { group: 'default', id: 47 },
+    entityType: 'Lab',
+    entityId: 'lab',
+    '~effect/cluster/EntityAddress': '~effect/cluster/EntityAddress'
+  },
+  runner: RunnerAddress(localhost:34431)
+}
+
+ ✓ contenders/cluster/test/t-steps.test.ts > T3: the caller is interrupted between the step's two writes 2053ms
+stdout | contenders/cluster/test/t07-evolution.test.ts > T7: evolution of a state's schema, name and shape
+T7a required field, old data: no reply in 3 s
+
+stdout | contenders/cluster/test/t-steps.test.ts > T3b: the whole runner is shut down between the step's two writes, then built again
+T3b: after shutdown [1,2,null] runs 1
+
+ ✓ contenders/cluster/test/t-steps.test.ts > T3b: the whole runner is shut down between the step's two writes, then built again 760ms
+ ✓ contenders/cluster/test/t07-evolution.test.ts > T7: evolution of a state's schema, name and shape 4421ms
+stdout | contenders/cluster/test/t-steps.test.ts > T4: 100 saves at once give 100 notes with 100 ids, and two processes do not share notes
+T4: 100 saves took 697 ms
+
+ ✓ contenders/cluster/test/t-steps.test.ts > T4: 100 saves at once give 100 notes with 100 ids, and two processes do not share notes 745ms
+stdout | contenders/cluster/test/t-steps.test.ts > T4c: a library's background fiber and steps both add to one state, fiber with bare writes
+T4c atomic=false: 1 + 50 steps + 50 background writes gave 101
+
+ ✓ contenders/cluster/test/t-steps.test.ts > T4c: a library's background fiber and steps both add to one state, fiber with bare writes 512ms
+ ✓ contenders/cluster/test/t07-evolution.test.ts > Law 1: a stop between every two messages gives the same state as no stop 1148ms
+stdout | contenders/cluster/test/t-steps.test.ts > T4c: a library's background fiber and steps both add to one state, fiber in its own transaction
+T4c atomic=true: 1 + 50 steps + 50 background writes gave 101
+
+ ✓ contenders/cluster/test/t-steps.test.ts > T4c: a library's background fiber and steps both add to one state, fiber in its own transaction 495ms
+stdout | contenders/cluster/test/t-steps.test.ts > T6: one input delivered twice under one key is one step, also when both arrive at once
+T6 both at once: [{"_id":"Exit","_tag":"Success","value":{"id":2,"text":"twin","archived":false}},{"_id":"Exit","_tag":"Success","value":{"id":2,"text":"twin","archived":false}}]
+
+ ✓ contenders/cluster/test/t-steps.test.ts > T6: one input delivered twice under one key is one step, also when both arrive at once 557ms
+ ✓ contenders/cluster/test/t-steps.test.ts > T8: identity is the name. Twice, same name, reordered, in a branch, per key in a loop 244ms
+stdout | contenders/cluster/test/pack.test.ts > Connections: the receiver's program is not on this runner at all
+[22:56:46.794] WARN (#503): No healthy runners available {
+  module: 'effect/cluster/Sharding',
+  fiber: 'RunnerStorage sync',
+  runner: RunnerAddress(localhost:34431)
+}
+
+ ✓ contenders/cluster/test/t-steps.test.ts > T9: undo and redo a step that changed two states of two libraries, across a restart 1117ms
+ ✓ contenders/cluster/test/t-steps.test.ts > T9b: Notes with Undo. An undone save does not give its id back, by the program's choice 420ms
+stdout | contenders/cluster/test/t-steps.test.ts > T11: a slow step holds the one SQLite connection when it is a transaction
+T11: another process's save took 523 ms beside a transactional slow step, 11 ms beside a free one
+
+ ✓ contenders/cluster/test/t-steps.test.ts > T11: a slow step holds the one SQLite connection when it is a transaction 1496ms
+stdout | contenders/cluster/test/pack.test.ts > Connections: the receiver's program is not on this runner at all
+[22:56:49.795] WARN (#503): No healthy runners available {
+  module: 'effect/cluster/Sharding',
+  fiber: 'RunnerStorage sync',
+  runner: RunnerAddress(localhost:34431)
+}
+
+(node:15639) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+stdout | contenders/cluster/test/startup.test.ts > startup cost
+startup: new file: layer + first save 215 ms inside, 306 ms with build and close. Old file: 204 ms, 239 ms. A later save: 8 ms. Tables: cluster_messages, cluster_migrations, cluster_replies, kalfa_state
+
+ ✓ contenders/cluster/test/startup.test.ts > startup cost 549ms
+(node:15660) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ contenders/cluster/test/notes.test.ts > Notes: save, find, archive, missing 523ms
+ ✓ contenders/cluster/test/notes.test.ts > Notes survive a restart: the layer is torn down, the file is kept, a new layer is built 500ms
+stdout | contenders/cluster/test/pack.test.ts > Connections: the receiver's program is not on this runner at all
+[22:56:52.800] WARN (#503): No healthy runners available {
+  module: 'effect/cluster/Sharding',
+  fiber: 'RunnerStorage sync',
+  runner: RunnerAddress(localhost:34431)
+}
+
+stdout | contenders/cluster/test/pack.test.ts > Connections: the receiver's program is not on this runner at all
+[22:56:55.800] WARN (#503): No healthy runners available {
+  module: 'effect/cluster/Sharding',
+  fiber: 'RunnerStorage sync',
+  runner: RunnerAddress(localhost:34431)
+}
+
+stdout | contenders/cluster/test/pack.test.ts > Connections: the receiver's program is not on this runner at all
+[22:56:58.807] WARN (#503): No healthy runners available {
+  module: 'effect/cluster/Sharding',
+  fiber: 'RunnerStorage sync',
+  runner: RunnerAddress(localhost:34431)
+}
+
+stdout | contenders/cluster/test/pack.test.ts > Connections: the receiver's program is not on this runner at all
+Receiver absent: find None after 5009 ms, a later save None. With Brief back: find Some, log ["matched a.md modified [1]"]
+
+ ✓ contenders/cluster/test/pack.test.ts > Connections: the receiver's program is not on this runner at all 21727ms
+stdout | contenders/cluster/test/pack.test.ts > T12: time across a restart. The overdue tick fires once, missed periods are not made up
+T12: 3 scans before the stop, 2 in the first 450 ms after 1 s down
+
+ ✓ contenders/cluster/test/pack.test.ts > T12: time across a restart. The overdue tick fires once, missed periods are not made up 2551ms
+stdout | contenders/cluster/test/t02-crash.test.ts > T2: a kill before every storage call leaves the step whole or absent, and the event is said exactly once
+T2: 51 kill points, input not yet accepted at points 1..4, replayed by the runner at the rest
+
+ ✓ contenders/cluster/test/t02-crash.test.ts > T2: a kill before every storage call leaves the step whole or absent, and the event is said exactly once 33613ms
+stdout | contenders/cluster/test/pack.test.ts > T5: the runner stops while the host scans. The host is asked again and the change is told once
+[22:57:23.074] WARN (#3068): No healthy runners available {
+  module: 'effect/cluster/Sharding',
+  fiber: 'RunnerStorage sync',
+  runner: RunnerAddress(localhost:34431)
+}
+
+stdout | contenders/cluster/test/pack.test.ts > T5: the runner stops while the host scans. The host is asked again and the change is told once
+[22:57:26.076] WARN (#3068): No healthy runners available {
+  module: 'effect/cluster/Sharding',
+  fiber: 'RunnerStorage sync',
+  runner: RunnerAddress(localhost:34431)
+}
+
+stdout | contenders/cluster/test/pack.test.ts > T5: the runner stops while the host scans. The host is asked again and the change is told once
+[22:57:29.077] WARN (#3068): No healthy runners available {
+  module: 'effect/cluster/Sharding',
+  fiber: 'RunnerStorage sync',
+  runner: RunnerAddress(localhost:34431)
+}
+
+stdout | contenders/cluster/test/pack.test.ts > T5: the runner stops while the host scans. The host is asked again and the change is told once
+[22:57:32.077] WARN (#3068): No healthy runners available {
+  module: 'effect/cluster/Sharding',
+  fiber: 'RunnerStorage sync',
+  runner: RunnerAddress(localhost:34431)
+}
+
+stdout | contenders/cluster/test/pack.test.ts > T5: the runner stops while the host scans. The host is asked again and the change is told once
+[22:57:35.078] WARN (#3068): No healthy runners available {
+  module: 'effect/cluster/Sharding',
+  fiber: 'RunnerStorage sync',
+  runner: RunnerAddress(localhost:34431)
+}
+
+stdout | contenders/cluster/test/pack.test.ts > T5: the runner stops while the host scans. The host is asked again and the change is told once
+T5: closing the runner with a step stuck at the host took 30635 ms
+
+ ✓ contenders/cluster/test/pack.test.ts > T5: the runner stops while the host scans. The host is asked again and the change is told once 31661ms
+
+ Test Files  6 passed (6)
+      Tests  22 passed (22)
+   Start at  22:56:38
+   Duration  58.42s (tests 96%, import 3%)
+

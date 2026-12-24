@@ -1,0 +1,106 @@
+
+ RUN  v5.1.2 /home/user/tea-fabrika/lab
+
+(node:16931) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:16938) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ contenders/workflow/test/questions.test.ts > T1 a step writes two states, says an event, then fails with a typed error: nothing of it is visible 144ms
+ ✓ contenders/workflow/test/questions.test.ts > T1 the same with a defect: nothing is visible, and the sender gets the defect 55ms
+ ✓ contenders/workflow/test/evolution.test.ts > T7a Note gains an optional field: new code reads old rows 344ms
+stdout | contenders/workflow/test/questions.test.ts > T3 interrupting the sender in the middle of a step does not stop the step: it is applied whole
+[22:57:58.902] WARN (#865): Persisting outgoing message abandoned during shutdown EntityAddress {
+  shardId: { group: 'default', id: 278 },
+  entityType: 'Workflow/brief',
+  entityId: 'ef1f594f1afb9d0a3d990cd6fe4cb9f3',
+  '~effect/cluster/EntityAddress': '~effect/cluster/EntityAddress'
+}
+
+ ✓ contenders/workflow/test/questions.test.ts > T3 interrupting the sender in the middle of a step does not stop the step: it is applied whole 368ms
+ ✓ contenders/workflow/test/evolution.test.ts > T7b a state gets a new name: BREAKS quietly (the new name starts empty) until one SQL UPDATE moves the row 319ms
+ ✓ contenders/workflow/test/evolution.test.ts > T7c notes changes from a list to a map by id: the new schema reads both shapes, the next write stores the new one 259ms
+ ✓ contenders/workflow/test/evolution.test.ts > T7d a state is removed from the code: its row stays in the file and nothing reads it 268ms
+ ✓ contenders/workflow/test/evolution.test.ts > T7e old code meets new data: the step dies, the state is untouched, and that message's failure is stored for good 127ms
+stdout | contenders/workflow/test/questions.test.ts > T3 interrupting the workflow in the middle of a step: the step still commits whole, then the run ends
+T3 workflow interrupt mid-step: {"p1/a":1,"p1/b":2} {"_id":"Option","_tag":"Some","value":{"exit":{"_id":"Exit","_tag":"Success","value":[{"event":"wrote","payload":{}}]},"_tag":"Complete","~effect/workflow/Workflow/Result":"~effect/workflow/Workflow/Result"}}
+
+ ✓ contenders/workflow/test/questions.test.ts > T3 interrupting the workflow in the middle of a step: the step still commits whole, then the run ends 1062ms
+stdout | contenders/workflow/test/questions.test.ts > T3 interrupting the workflow during the host call: no event is said, the run ends as interrupted
+T3 interrupt during host call: {"_id":"Option","_tag":"Some","value":{"exit":{"_id":"Exit","_tag":"Failure","cause":{"_id":"Cause","reasons":[{"_tag":"Interrupt","fiberId":1629}]}},"_tag":"Complete","~effect/workflow/Workflow/Result":"~effect/workflow/Workflow/Result"}} host calls 1
+
+ ✓ contenders/workflow/test/questions.test.ts > T3 interrupting the workflow during the host call: no event is said, the run ends as interrupted 1392ms
+ ✓ contenders/workflow/test/evolution.test.ts > T7f in-flight replay, step name kept and body changed: the committed step is NOT run again (holds) 1858ms
+ ✓ contenders/workflow/test/questions.test.ts > T4 100 saves at once give 100 notes with 100 ids, and two processes do not share notes 768ms
+ ✓ contenders/workflow/test/questions.test.ts > T4 a fiber outside any step writes the store while a step is open: it waits, and is not swallowed by the step 342ms
+ ✓ contenders/workflow/test/questions.test.ts > T6 the same message twice under one id runs once and gives the same events 230ms
+ ✓ contenders/workflow/test/questions.test.ts > T8 identity is the name: one library twice, a branch, a loop and any order hold. Two libraries with one name collide 51ms
+ ✓ contenders/workflow/test/questions.test.ts > T8 a step's identity is its name inside one execution: the same name in a loop runs ONCE, silently 59ms
+ ✓ contenders/workflow/test/questions.test.ts > T9 undo takes back a step that changed two states of two libraries. Redo, undo twice, and the events stay said 98ms
+ ✓ contenders/workflow/test/evolution.test.ts > T7f in-flight replay, step RENAMED: the new code runs the step a second time (BREAKS) 1868ms
+ ✓ contenders/workflow/test/questions.test.ts > T11 a slow host call does not hold the process: other inputs, also to the same process, run meanwhile 1046ms
+(node:17003) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+stdout | contenders/workflow/test/questions.test.ts > T11 a slow STEP holds every process: a step is one SQL transaction and SQLite has one writer
+T11 a save behind a 600 ms step took 634 ms
+
+ ✓ contenders/workflow/test/questions.test.ts > T11 a slow STEP holds every process: a step is one SQL transaction and SQLite has one writer 659ms
+(node:17036) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+stdout | contenders/workflow/test/loop.test.ts > loop shape: every input replays the whole history, so N inputs cost N*N/2 loop turns
+loop: 30 inputs, body started 32 times, 496 loop turns
+
+ ✓ contenders/workflow/test/loop.test.ts > loop shape: every input replays the whole history, so N inputs cost N*N/2 loop turns 1402ms
+ ✓ contenders/workflow/test/loop.test.ts > loop shape: the sender must know the counter. A signal for the wrong slot waits, a second one for a used slot is dropped 458ms
+ ✓ contenders/workflow/test/connections.test.ts > Brief hears Notes and Watch through two connections: matched, repeated, unmatched 882ms
+ ✓ contenders/workflow/test/loop.test.ts > loop shape: after a restart the NEW code rebuilds all state from history, so old notes get new ids 389ms
+stdout | contenders/workflow/test/connections.test.ts > receiver down (its program is not loaded): the message is kept and delivered once later, but the SENDER's own input hangs until then (BREAKS)
+[22:58:09.192] WARN (#565): No healthy runners available {
+  module: 'effect/cluster/Sharding',
+  fiber: 'RunnerStorage sync',
+  runner: RunnerAddress(localhost:34431)
+}
+
+stdout | contenders/workflow/test/connections.test.ts > receiver down (its program is not loaded): the message is kept and delivered once later, but the SENDER's own input hangs until then (BREAKS)
+[22:58:12.194] WARN (#565): No healthy runners available {
+  module: 'effect/cluster/Sharding',
+  fiber: 'RunnerStorage sync',
+  runner: RunnerAddress(localhost:34431)
+}
+
+ ✓ contenders/workflow/test/time.test.ts > T12 the tick chain survives a death in the middle of its sleep: no repeat, no loss 6305ms
+(node:17145) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ contenders/workflow/test/notes.test.ts > Notes: save, find, archive, missing 178ms
+ ✓ contenders/workflow/test/crash.test.ts > T2 crash at every storage call of `save`: after a restart the step is applied exactly once, the input is not lost 16545ms
+stdout | contenders/workflow/test/connections.test.ts > receiver down (its program is not loaded): the message is kept and delivered once later, but the SENDER's own input hangs until then (BREAKS)
+[22:58:15.196] WARN (#565): No healthy runners available {
+  module: 'effect/cluster/Sharding',
+  fiber: 'RunnerStorage sync',
+  runner: RunnerAddress(localhost:34431)
+}
+
+stdout | contenders/workflow/test/connections.test.ts > receiver down (its program is not loaded): the message is kept and delivered once later, but the SENDER's own input hangs until then (BREAKS)
+[22:58:18.196] WARN (#565): No healthy runners available {
+  module: 'effect/cluster/Sharding',
+  fiber: 'RunnerStorage sync',
+  runner: RunnerAddress(localhost:34431)
+}
+
+stdout | contenders/workflow/test/connections.test.ts > receiver down (its program is not loaded): the message is kept and delivered once later, but the SENDER's own input hangs until then (BREAKS)
+[22:58:21.197] WARN (#565): No healthy runners available {
+  module: 'effect/cluster/Sharding',
+  fiber: 'RunnerStorage sync',
+  runner: RunnerAddress(localhost:34431)
+}
+
+ ✓ contenders/workflow/test/connections.test.ts > receiver down (its program is not loaded): the message is kept and delivered once later, but the SENDER's own input hangs until then (BREAKS) 18607ms
+ ✓ contenders/workflow/test/crash.test.ts > T2 crash around the delivery of an event: the receiver hears it exactly once 14415ms
+ ✓ contenders/workflow/test/crash.test.ts > T5 Watch dies while the host scans: the host is asked again, and only one answer is ever recorded 3537ms
+ ✓ contenders/workflow/test/crash.test.ts > T5 Watch dies right after the host answered, before the answer is stored: asked again too 2721ms
+ ✓ contenders/workflow/test/crash.test.ts > T9 undo after a restart, and undo is one atomic step under a crash at each of its storage calls 12754ms
+
+ Test Files  7 passed (7)
+      Tests  32 passed (32)
+   Start at  22:57:57
+   Duration  50.21s (tests 96%, import 3%)
+

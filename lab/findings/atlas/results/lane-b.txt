@@ -1,0 +1,4 @@
+workflow tests-exit=0 seconds=50720ms tsc-exit=0 tsc=591ms  Test Files 7 passed (7)  Tests 32 passed (32) 
+ideal tests-exit=0 seconds=3519ms tsc-exit=0 tsc=466ms  Test Files 8 passed (8)  Tests 41 passed (41) 
+service tests-exit=0 seconds=2542ms tsc-exit=0 tsc=517ms  Test Files 10 passed (10)  Tests 31 passed (31) 
+sql tests-exit=0 seconds=11231ms tsc-exit=0 tsc=438ms  Test Files 10 passed (10)  Tests 33 passed (33) 

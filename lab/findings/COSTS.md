@@ -18,3 +18,15 @@ subscription.
 | contender service | Fable 5.2 | 9.55 |
 | contender workflow | Fable 5.2 | 8.98 |
 | **Round 1, twelve workers** | | **120.67** |
+| second opinion atom | Opus 5.6 | 3.63 |
+| second opinion tx | Opus 5.6 | 4.57 |
+| second opinion eventlog | Opus 5.6 | 4.88 |
+| today's product on the bench | Opus 5.6 | 11.84 |
+| second opinion cluster | Opus 5.6 | 5.61 |
+| second opinion sql | Opus 5.6 | 5.46 |
+| second opinion service | Opus 5.6 | 5.29 |
+| second opinion ideal | Opus 5.6 | 5.90 |
+| second opinion workflow | Opus 5.6 | 5.91 |
+| an Effect author reads the programs | Opus 5.6 | 12.12 |
+| the atlas | Opus 5.6 | 10.17 |
+| can a weaker agent change Notes | Opus 5.6, with smaller models as subjects | 22.57 |

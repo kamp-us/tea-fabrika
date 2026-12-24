@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { draw } from "../model.ts";
 import { run } from "../run.ts";
-import { conformance, sweep } from "../suite.ts";
+import { conformance, sweep, twins } from "../suite.ts";
 import { driver, make } from "./driver.ts";
 
 conformance(driver);
@@ -43,10 +43,25 @@ describe("the suite notices a broken driver", () => {
     const broken = make("reuses-ids", { reuseIds: true });
     let reused = false;
     for (let seed = 1; seed <= 25; seed++) {
-      const outcome = await run(broken, draw(seed, 40, { undo: true, watch: false, brief: false }));
+      const outcome = await run(
+        broken,
+        draw(seed, 40, { undo: true, watch: false, brief: false }),
+      );
       for (const ids of Object.values(outcome.ids))
-        if (new Set(ids.map((id) => JSON.stringify(id))).size !== ids.length) reused = true;
+        if (new Set(ids.map((id) => JSON.stringify(id))).size !== ids.length)
+          reused = true;
     }
     expect(reused).toBe(true);
+  });
+
+  it("one that keeps undo's history in memory only fails C7 after a reopen, and only then", async () => {
+    const broken = make("forgets-history", { forgetHistory: true });
+    for (const name of ["undo", "redo"] as const) {
+      const { ops, reopen } = twins[name]!;
+      expect((await run(broken, ops)).ok).toBe(true);
+      expect(
+        (await run(broken, ops, { killAfter: new Set([reopen]) })).ok,
+      ).toBe(false);
+    }
   });
 });

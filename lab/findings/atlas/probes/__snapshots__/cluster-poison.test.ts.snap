@@ -1,0 +1,17 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`a step that dies, then the fix: the caller gives up 1`] = `
+{
+  "answer": "Success",
+  "total": 1,
+  "triedMoreThanOnce": true,
+}
+`;
+
+exports[`a step that dies, then the fix: the caller stays until the process goes 1`] = `
+{
+  "answer": "Success",
+  "total": 1,
+  "triedMoreThanOnce": true,
+}
+`;

@@ -1,0 +1,73 @@
+{
+  "model": "sql",
+  "task": "rename-state",
+  "types": false,
+  "typeErrors": "programs/notes.ts(22,10): error TS2304: Cannot find name 'ids'.\n",
+  "passes": false,
+  "changedOutside": [],
+  "checks": [
+    {
+      "check": "today: save, find, archive, missing, restart",
+      "ok": false,
+      "kind": "error",
+      "message": "no answer: 1",
+      "noise": "file:///tmp/changelab/grade-nlOuza/programs/notes.ts:22\n  uses: [ids, undo],\n         ^\n\nReferenceError: ids is not defined\n    at file:///tmp/changelab/grade-nlOuza/programs/notes.ts:22:10\n    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)\n    at async file:///home/user/tea-fabrika/lab/findings/change/hidden/accept.ts:19:19\n\nNode.js v22.24.0"
+    },
+    {
+      "check": "old data: kept, usable, survives a restart",
+      "ok": false,
+      "kind": "error",
+      "message": "no answer: 1",
+      "noise": "file:///tmp/changelab/grade-nlOuza/programs/notes.ts:22\n  uses: [ids, undo],\n         ^\n\nReferenceError: ids is not defined\n    at file:///tmp/changelab/grade-nlOuza/programs/notes.ts:22:10\n    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)\n    at async file:///home/user/tea-fabrika/lab/findings/change/hidden/accept.ts:19:19\n\nNode.js v22.24.0"
+    },
+    {
+      "check": "today: found reaches brief",
+      "ok": false,
+      "kind": "error",
+      "message": "no answer: 1",
+      "noise": "file:///tmp/changelab/grade-nlOuza/programs/notes.ts:22\n  uses: [ids, undo],\n         ^\n\nReferenceError: ids is not defined\n    at file:///tmp/changelab/grade-nlOuza/programs/notes.ts:22:10\n    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)\n    at async file:///home/user/tea-fabrika/lab/findings/change/hidden/accept.ts:19:19\n\nNode.js v22.24.0"
+    },
+    {
+      "check": "undo: takes back a save, redo puts it back",
+      "ok": false,
+      "kind": "error",
+      "message": "no answer: 1",
+      "noise": "file:///tmp/changelab/grade-nlOuza/programs/notes.ts:22\n  uses: [ids, undo],\n         ^\n\nReferenceError: ids is not defined\n    at file:///tmp/changelab/grade-nlOuza/programs/notes.ts:22:10\n    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)\n    at async file:///home/user/tea-fabrika/lab/findings/change/hidden/accept.ts:19:19\n\nNode.js v22.24.0"
+    },
+    {
+      "check": "state: the new name is there",
+      "ok": false,
+      "kind": "error",
+      "message": "no answer: 1",
+      "noise": "file:///tmp/changelab/grade-nlOuza/programs/notes.ts:22\n  uses: [ids, undo],\n         ^\n\nReferenceError: ids is not defined\n    at file:///tmp/changelab/grade-nlOuza/programs/notes.ts:22:10\n    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)\n    at async file:///home/user/tea-fabrika/lab/findings/change/hidden/accept.ts:19:19\n\nNode.js v22.24.0"
+    },
+    {
+      "check": "state: archived old notes stay archived",
+      "ok": false,
+      "kind": "error",
+      "message": "no answer: 1",
+      "noise": "file:///tmp/changelab/grade-nlOuza/programs/notes.ts:22\n  uses: [ids, undo],\n         ^\n\nReferenceError: ids is not defined\n    at file:///tmp/changelab/grade-nlOuza/programs/notes.ts:22:10\n    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)\n    at async file:///home/user/tea-fabrika/lab/findings/change/hidden/accept.ts:19:19\n\nNode.js v22.24.0"
+    },
+    {
+      "check": "state: a second restart changes nothing",
+      "ok": false,
+      "kind": "error",
+      "message": "no answer: 1",
+      "noise": "file:///tmp/changelab/grade-nlOuza/programs/notes.ts:22\n  uses: [ids, undo],\n         ^\n\nReferenceError: ids is not defined\n    at file:///tmp/changelab/grade-nlOuza/programs/notes.ts:22:10\n    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)\n    at async file:///home/user/tea-fabrika/lab/findings/change/hidden/accept.ts:19:19\n\nNode.js v22.24.0"
+    },
+    {
+      "check": "state: undo and redo of new steps on old data",
+      "ok": false,
+      "kind": "error",
+      "message": "no answer: 1",
+      "noise": "file:///tmp/changelab/grade-nlOuza/programs/notes.ts:22\n  uses: [ids, undo],\n         ^\n\nReferenceError: ids is not defined\n    at file:///tmp/changelab/grade-nlOuza/programs/notes.ts:22:10\n    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)\n    at async file:///home/user/tea-fabrika/lab/findings/change/hidden/accept.ts:19:19\n\nNode.js v22.24.0"
+    },
+    {
+      "check": "extra: undo of a step from before the change",
+      "ok": false,
+      "kind": "error",
+      "message": "no answer: 1",
+      "noise": "file:///tmp/changelab/grade-nlOuza/programs/notes.ts:22\n  uses: [ids, undo],\n         ^\n\nReferenceError: ids is not defined\n    at file:///tmp/changelab/grade-nlOuza/programs/notes.ts:22:10\n    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)\n    at async file:///home/user/tea-fabrika/lab/findings/change/hidden/accept.ts:19:19\n\nNode.js v22.24.0"
+    }
+  ]
+}

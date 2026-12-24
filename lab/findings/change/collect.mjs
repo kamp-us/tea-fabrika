@@ -1,0 +1,89 @@
+// Reads the subjects' transcripts and writes, for each trial, what it did: results/raw/<id>.json.
+// usage: BENCH=... node collect.mjs <folder with the agents' .jsonl transcripts>
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+const dir = process.argv[2],
+  bench = process.env.BENCH,
+  out = new URL("./results/raw/", import.meta.url).pathname;
+mkdirSync(out, { recursive: true });
+const plan = new Map(
+  JSON.parse(readFileSync(new URL("./results/plan.json", import.meta.url))).map((p) => [p.id, p]),
+);
+for (const file of readdirSync(dir).filter((f) => f.endsWith(".jsonl"))) {
+  const lines = readFileSync(join(dir, file), "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l));
+  const first = lines.find((l) => l.type === "user")?.message?.content;
+  const id = (typeof first === "string" ? first : JSON.stringify(first ?? ""))?.match(
+    /changelab\/ws\/(s\d+)\/TASK/,
+  )?.[1];
+  if (!id || !plan.has(id)) continue;
+  const usage = new Map(),
+    steps = [];
+  let last = "";
+  for (const l of lines) {
+    const m = l.message;
+    if (!m) continue;
+    if (l.type === "assistant") {
+      usage.set(m.id, m.usage);
+      for (const b of m.content) {
+        if (b.type === "text") {
+          last = b.text;
+          steps.push({ say: b.text });
+        }
+        if (b.type === "tool_use") steps.push({ tool: b.name, input: b.input });
+      }
+    } else if (Array.isArray(m.content))
+      for (const b of m.content)
+        if (b.type === "tool_result") {
+          const text =
+            typeof b.content === "string"
+              ? b.content
+              : (b.content ?? []).map((c) => c.text ?? "").join("\n");
+          steps.push({ result: text.slice(0, 6000) });
+        }
+  }
+  const home = join(bench, "ws", id);
+  const touched = steps
+    .filter((s) => s.tool)
+    .map((s) => s.input.file_path ?? s.input.path ?? s.input.command ?? "");
+  const outside = touched.filter(
+    (t) =>
+      /\/(home\/user|tmp)\/[^\s"']+/.test(t) &&
+      [...t.matchAll(/\/(?:home\/user|tmp)\/[^\s"';|)&]+/g)].some(([p]) => !p.startsWith(home)),
+  );
+  const sum = (k) => [...usage.values()].reduce((n, u) => n + (u?.[k] ?? 0), 0);
+  writeFileSync(
+    join(out, `${id}.json`),
+    JSON.stringify(
+      {
+        ...plan.get(id),
+        done: steps.some((s) => s.tool === "SubagentHandback"),
+        turns: usage.size,
+        seconds: (Date.parse(lines.at(-1).timestamp) - Date.parse(lines[0].timestamp)) / 1000,
+        tokens: {
+          input: sum("input_tokens"),
+          output: sum("output_tokens"),
+          cacheWrite: sum("cache_creation_input_tokens"),
+          cacheRead: sum("cache_read_input_tokens"),
+        },
+        checks: existsSync(join(bench, "snap", id))
+          ? readdirSync(join(bench, "snap", id)).length
+          : 0,
+        ownRuns: touched.filter(
+          (t) => /\b(tsc|npx|vitest)\b|\bnode\s+(?!_modules)/.test(t) && !/^\S*\.\/check/.test(t),
+        ),
+        outside,
+        answer: existsSync(join(home, "ANSWER.md"))
+          ? readFileSync(join(home, "ANSWER.md"), "utf8")
+          : (steps.findLast((s) => s.tool === "SubagentHandback")?.input ?? last),
+        steps,
+      },
+      null,
+      1,
+    )
+      .replaceAll(home, "<ws>")
+      .replaceAll(bench, "<bench>"),
+  );
+}

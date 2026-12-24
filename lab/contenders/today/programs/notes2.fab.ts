@@ -1,0 +1,85 @@
+import { Program, State } from "@kalfa/program";
+
+const { Schema } = Program;
+const Text = Schema.NonEmptyString;
+const Note = Schema.Struct({ id: Schema.Int, text: Text, archived: Schema.Boolean });
+type Note = typeof Note.Type;
+const notes = State.make("notes", { schema: Schema.Array(Note), defaultValue: () => [] });
+
+const say = (lines: readonly string[]) => ({ _tag: "notice" as const, text: lines.join(" · ") });
+const events = {
+  saved: Program.say(Note, ({ id, text }) => say([`saved note ${id}`, text])),
+  found: Program.say(Schema.Struct({ text: Schema.String, notes: Schema.Array(Note) }), (found) =>
+    say(
+      found.notes.length === 0
+        ? [`no active note has "${found.text}"`]
+        : found.notes.map(({ id, text }) => `note ${id}: ${text}`),
+    ),
+  ),
+  archived: Program.say(Note, ({ id, text }) => say([`archived note ${id}`, text])),
+  missing: Program.say(Schema.Struct({ id: Schema.Int }), ({ id }) =>
+    say([`no active note ${id}`]),
+  ),
+};
+/** Keeps short notes. It says only what a person asks for. */
+export const declaration = Program.make("notes2", {
+  args: {},
+  events,
+  outputs: {},
+  startup: { actions: [] },
+  inputs: {
+    take: Schema.Struct({ notes: Schema.Array(Note) }).annotate({
+      actions: ["save"],
+      description: "Take over the notes of another job, once.",
+    }),
+    save: Schema.Struct({ text: Text }).annotate({
+      actions: ["save"],
+      description: "Save a note.",
+    }),
+    find: Schema.Struct({ text: Schema.String }).annotate({
+      actions: ["find"],
+      description: "Find active notes that hold some text.",
+    }),
+    archive: Schema.Struct({ id: Schema.Int }).annotate({
+      actions: ["archive"],
+      description: "Put a note away.",
+    }),
+  },
+  needs: [],
+});
+export const implementation = Program.implement(declaration, {
+  inputs: {
+    take: (from) =>
+      Program.gen(function* () {
+        if ((yield* notes).length === 0) yield* notes.set(from.notes);
+        yield* Program.emit(declaration, "found", { text: "", notes: yield* notes });
+      }),
+    save: ({ text }) =>
+      Program.gen(function* () {
+        const before = yield* notes;
+        const note: Note = {
+          id: Math.max(0, ...before.map(({ id }) => id)) + 1,
+          text,
+          archived: false,
+        };
+        yield* notes.set([...before, note]);
+        yield* Program.emit(declaration, "saved", note);
+      }),
+    find: ({ text }) =>
+      Program.gen(function* () {
+        const held = (yield* notes).filter(
+          (note) => !note.archived && note.text.toLowerCase().includes(text.toLowerCase()),
+        );
+        yield* Program.emit(declaration, "found", { text, notes: held });
+      }),
+    archive: ({ id }) =>
+      Program.gen(function* () {
+        const before = yield* notes;
+        const note = before.find((each) => each.id === id && !each.archived);
+        if (note === undefined) return yield* Program.emit(declaration, "missing", { id });
+        const archived = { ...note, archived: true };
+        yield* notes.set(before.map((each) => (each.id === id ? archived : each)));
+        yield* Program.emit(declaration, "archived", archived);
+      }),
+  },
+});

@@ -1,0 +1,7 @@
+{
+  "name": "kalfa-lab-redteam-sql-ledger",
+  "private": true,
+  "type": "module",
+  "description": "A probe: the sql prototype's step model on Kalfa's own published Ledger. Not product code.",
+  "dependencies": { "@kalfa/ledger": "0.2.0", "effect": "4.2.2" }
+}

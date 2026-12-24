@@ -1,0 +1,7 @@
+{
+  "name": "lab-atlas",
+  "private": true,
+  "type": "module",
+  "description": "Only for size.mjs: one formatter, so that eight styles of line breaking are counted the same way.",
+  "devDependencies": { "prettier": "3.6.2" }
+}

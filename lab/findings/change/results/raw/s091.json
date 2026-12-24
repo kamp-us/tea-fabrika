@@ -1,0 +1,169 @@
+{
+  "id": "s091",
+  "model": "tx",
+  "task": "follow",
+  "trial": 3,
+  "book": "closed",
+  "done": true,
+  "turns": 9,
+  "seconds": 1276.397,
+  "tokens": {
+    "input": 18,
+    "output": 7872,
+    "cacheWrite": 34112,
+    "cacheRead": 621464
+  },
+  "checks": 1,
+  "ownRuns": [],
+  "outside": [],
+  "answer": "Changed: programs/Notes.ts now says a new `listed` event (all non-archived notes) at the end of save, archive, undo and redo. wiring.ts adds a second connection from `listed` to Brief's `heard` input, so Brief's note list follows Notes with no `find`. Saved data and existing events are unchanged.\n\nI believe it is right: each event is a full snapshot, so order and restarts cannot leave Brief stale. Not run or type checked.\n\nGuesses, since the README does not say them: that a connection's cursor is keyed per event (so two connections from one sender do not clash); that Connection passes extra fields such as `_tag` harmlessly, as the existing `found` connection already relies on; that a nested `Effect.tx` inside an input step composes as Undo already assumes; and that a full-list event per change is acceptable in cost.\n",
+  "steps": [
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "cat <ws>/TASK.md",
+        "description": "Read the task file"
+      }
+    },
+    {
+      "result": "# Your task\n\nThis folder holds a few small connected programs, written in a programming model you have not seen before.\n`README.md` explains the model. The programs are in `programs/`: Notes keeps notes, and Brief hears about notes and\nabout changed files. `wiring.ts` connects them. `try.ts` runs them.\n\nA person who uses these programs asks for this change:\n\n**Brief follows the notes by itself.** Today Brief learns of notes only from a full `find`.\n\n- Soon after a note is saved, Brief counts it: a `changed` for a path that the note is about lists it in `matched`.\n- Soon after a note is archived, Brief no longer counts it.\n- If Notes has `undo` and `redo` here, the same is true when those bring a note back or take one away.\n- This happens by itself, through connections from Notes to Brief in `wiring.ts`, with no `find`. It still holds after a\n  restart, and when many notes are saved and archived quickly one after the other.\n- A full `find` works as today. Notes that people saved before this change may stay unknown to Brief until the next\n  full `find`.\n\nWhat must stay true:\n\n- Everything the programs do today still works, apart from what the change asks for.\n- People already have saved notes, made by the programs as they are now. The changed programs open that same saved data.\n- If Notes has `undo` and `redo` here, they cover the new change as well, as they cover the changes of today.\n\nHow to work:\n\n1. Work only inside this folder. Do not read files outside it, apart from this folder's `node_modules`.\n2. The source of the model itself (the kernel) is not in this folder, so nothing here can be run or type checked, and\n   that is on purpose. `README.md`, the programs and the libraries are all you have. Do not run or check any code.\n3. Write the whole change in `programs/` and `wiring.ts`, as well as you can, in one go. Read it over once. Then stop.\n4. Do not change the libraries in `lib/` or `libs/`, `world.ts` or `world-api.ts`.\n\nEnd with a short answer of at most 120 words: what you changed, whether you believe that it is right, and which things\nyou had to guess because the README does not say them."
+    },
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "cd <ws> && find . -path ./node_modules -prune -o -type f -print | head -100 && echo --- && cat README.md",
+        "description": "List folder files and read README"
+      }
+    },
+    {
+      "result": "./programs/Watch.ts\n./programs/Notes.ts\n./programs/Brief.ts\n./world.ts\n./README.md\n./TASK.md\n./wiring.ts\n./package.json\n./lib/Sequence.ts\n./lib/Undo.ts\n./world-api.ts\n---\n# tx: a step is an `Effect.tx`\n\n## Notes, in full\n\n```ts\nimport { Effect, Schema } from \"effect\";\nimport { Cell, Process, Program } from \"../kernel/index.ts\"; // the only Kalfa import\nimport * as Sequence from \"../lib/Sequence.ts\";\nimport * as Undo from \"../lib/Undo.ts\";\n\nexport const Note = Schema.Struct({ id: Schema.Int, text: Schema.String, archived: Schema.Boolean });\nexport const Saved = Schema.TaggedStruct(\"saved\", { note: Note });\nexport const Found = Schema.TaggedStruct(\"found\", { text: Schema.String, notes: Schema.Array(Note) });\nexport const Archived = Schema.TaggedStruct(\"archived\", { note: Note });\nexport const Missing = Schema.TaggedStruct(\"missing\", { id: Schema.Int });\n\n// A durable state: a name, a schema, a first value. Its identity is the name and nothing else.\nexport const notes = Cell.make(\"notes\", { schema: Schema.Array(Note), initial: [] });\nexport const ids = Sequence.make(\"notes/ids\"); // a library's state, named by the caller\nconst undo = Undo.make(\"notes/undo\", { except: [ids.cell] }); // an id handed out stays handed out\n\nconst active = Effect.map(Cell.get(notes), (all) => all.filter((note) => !note.archived));\n\nexport const Notes = Program.make(\"notes\", {\n  inputs: {\n    save: Program.input(Schema.Struct({ text: Schema.String }), ({ text }) =>\n      Effect.gen(function* () {\n        const note = { id: yield* ids.next, text, archived: false };\n        yield* Cell.update(notes, (all) => [...all, note]);\n        yield* Process.say(Saved, { note });\n      }).pipe(undo.tracked),\n    ),\n    find: Program.input(Schema.Struct({ text: Schema.String }), ({ text }) =>\n      Effect.gen(function* () {\n        const held = (yield* active).filter((note) => note.text.includes(text));\n        yield* Process.say(Found, { text, notes: held });\n      }),\n    ),\n    archive: Program.input(Schema.Struct({ id: Schema.Int }), ({ id }) =>\n      Effect.gen(function* () {\n        const note = (yield* active).find((each) => each.id === id);\n        if (note === undefined) return yield* Process.say(Missing, { id });\n        const archived = { ...note, archived: true };\n        yield* Cell.update(notes, (all) => all.map((each) => (each.id === id ? archived : each)));\n        yield* Process.say(Archived, { note: archived });\n      }).pipe(undo.tracked),\n    ),\n    undo: Program.input(Schema.Struct({}), () => Effect.asVoid(undo.undo)),\n    redo: Program.input(Schema.Struct({}), () => Effect.asVoid(undo.redo)),\n  },\n});\n```\n\nRunning it:\n\n```ts\nconst process = yield* Process.open(Notes, \"notes-1\");        // scoped, needs upstream KeyValueStore\nyield* process.send(\"save\", { text: \"tea\" }, { id: \"m1\" });    // one step: one Effect.tx, one storage write\nyield* process.transact(Cell.get(notes));                      // any Effect can be a step\nyield* Effect.forkScoped(Connection.run({ from: notes, event: \"found\", to: brief, input: \"heard\" }));\n```\n\n## The thesis\n\nA durable state is a **cell**: a name, a schema, a first value. Inside a process a cell is a real upstream `TxRef`. A\n**step** is one `Effect.tx`. Libraries compose the way transactional Effect code composes: they read and write their own\ncells inside the caller's transaction, and know nothing of each other. Undo is such a library. It reads the\ntransaction's journal.\n\nThe verdict, short: **it holds for state, atomicity, identity, undo and evolution, and it costs one inversion and three\nrules.** `REPORT.md` has the table and the counter-argument.\n\n## The concepts\n\n| Concept | What it is | Whose |\n| --- | --- | --- |\n| Cell | `Cell.make(name, { schema, initial })`. Identity is the name. `Cell.at(cell, key)` is one cell per key. | Kalfa |\n| Step | `process.transact(effect)`: all of the effect's cell writes and events, or none, in memory and on disk. | Kalfa, on `Effect.tx` |\n| Event | `Process.say(schema, value)`: stored with the step's writes, taken back with them. | Kalfa, on a `TxRef` |\n| Program, input | Named inputs with a schema and a step body. Sugar over `transact`. | Kalfa |\n| Message id | `send(..., { id })`: handled once, ever. It is a cell the step writes. | Kalfa, as plain step code |\n| Connection | Reads one process's events, steps another. The receiver's cursor is a cell of the receiver. | Kalfa, 21 lines |\n| Read, write, retry, rollback, conflict, journal | `TxRef`, `Effect.tx`, `Effect.txRetry`, `Effect.Transaction` | Effect |\n| Encoding, defaults for old data | `Schema`, `Schema.toCodecJson`, `Schema.withDecodingDefault` | Effect |\n| Storage | `KeyValueStore`: memory, files, SQL | Effect |\n| Requirements, errors, scope, time, fibers, interruption | `Context.Service`, typed errors, `Scope`, `Clock`, `TestClock` | Effect |\n\n## What the kernel does\n\n1. **Names cells.** A registry per process maps a name to a `TxRef`. The first `Cell.get` in a life loads the stored\n   value through the schema. Nothing is positional and nothing has to be declared up front, so a cell in a branch or in\n   a loop is the same as any other.\n2. **Stores the write set.** As the last action inside the transaction body, the step reads `Effect.Transaction`'s\n   journal, encodes each written cell, and stores cells and events as one record under the next sequence number, in one\n   storage call. **The store write is the commit point.** The in-memory commit that `Effect.tx` does afterwards only\n   lets memory catch up.\n3. **Closes the windows that leaves** (`kernel/Process.ts`):\n   - one durable writer per process at a time, a `Semaphore`,\n   - a body that reruns stores its record again under the same number, so the store never holds two attempts,\n   - a step that fails after a record was stored takes the record out. If that fails too, the process refuses every\n     later step (`Process.Broken`) and a restart reads the truth from the store.\n\n## Files\n\n- `kernel/`: `Cell.ts`, `Process.ts`, `"
+    },
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "cd <ws> && for f in programs/Watch.ts programs/Brief.ts wiring.ts world.ts world-api.ts lib/Sequence.ts lib/Undo.ts package.json; do echo \"=== $f\"; cat $f; done",
+        "description": "Print the programs, wiring and libraries"
+      }
+    },
+    {
+      "result": "=== programs/Watch.ts\nimport { Clock, Context, Duration, Effect, Schema } from \"effect\";\nimport { Cell, Process, Program } from \"../kernel/index.ts\";\n\nexport const Change = Schema.Struct({ path: Schema.String, change: Schema.String });\nexport const Scanned = Schema.TaggedStruct(\"scanned\", { changes: Schema.Array(Change) });\nexport const Changed = Schema.TaggedStruct(\"changed\", Change.fields);\n\n/** The host capability Watch needs. Tests give it a folder that is never the real Git. */\nexport class Folder extends Context.Service<Folder, {\n  readonly changes: Effect.Effect<ReadonlyArray<typeof Change.Type>>;\n}>()(\"lab/tx/Watch/Folder\") {}\n\nexport const every = Duration.minutes(5);\n\n// One cell per watched path, made by key: the change last told for that path.\nconst told = Cell.make(\"watch/told\", { schema: Schema.String, initial: \"\" });\nconst nextScan = Cell.make(\"watch/nextScan\", { schema: Schema.Number, initial: 0 });\n\n/** One step: tell each change that was not told yet, and book the next scan. No host call in here. */\nconst tell = (changes: ReadonlyArray<typeof Change.Type>) =>\n  Effect.gen(function* () {\n    for (const { path, change } of changes) {\n      const cell = Cell.at(told, path);\n      if ((yield* Cell.get(cell)) === change) continue;\n      yield* Cell.set(cell, change);\n      yield* Process.say(Changed, { path, change });\n    }\n    yield* Cell.set(nextScan, (yield* Clock.currentTimeMillis) + Duration.toMillis(every));\n  });\n\nexport const Watch = Program.make(\"watch\", {\n  inputs: {\n    // Asks the host inside the step. Simple, and the process takes no other input until the host answers.\n    scan: Program.input(Schema.Struct({}), () =>\n      Effect.gen(function* () {\n        const changes = yield* (yield* Folder).changes;\n        yield* Process.say(Scanned, { changes });\n      }),\n    ),\n  },\n  // Runs by itself: wait for the booked time, ask the host between steps, then tell in one step.\n  background: (process) =>\n    Effect.gen(function* () {\n      const folder = yield* Folder;\n      const due = yield* process.transact(Cell.get(nextScan));\n      yield* Effect.sleep(Duration.millis(Math.max(0, due - (yield* Clock.currentTimeMillis))));\n      const changes = yield* folder.changes;\n      yield* process.transact(tell(changes));\n    }).pipe(Effect.forever, Effect.orDie),\n});\n=== programs/Brief.ts\nimport { Effect, Schema } from \"effect\";\nimport { Cell, Process, Program } from \"../kernel/index.ts\";\n\nconst Note = Schema.Struct({ id: Schema.Int, text: Schema.String });\nexport const Matched = Schema.TaggedStruct(\"matched\", { path: Schema.String, change: Schema.String, notes: Schema.Array(Note) });\nexport const Unmatched = Schema.TaggedStruct(\"unmatched\", { path: Schema.String, change: Schema.String });\nexport const Repeated = Schema.TaggedStruct(\"repeated\", { path: Schema.String, change: Schema.String });\n\nconst known = Cell.make(\"brief/notes\", { schema: Schema.Array(Note), initial: [] });\nconst told = Cell.make(\"brief/told\", { schema: Schema.String, initial: \"\" });\n\nexport const Brief = Program.make(\"brief\", {\n  inputs: {\n    heard: Program.input(Schema.Struct({ notes: Schema.Array(Note) }), ({ notes }) => Cell.set(known, notes)),\n    changed: Program.input(Schema.Struct({ path: Schema.String, change: Schema.String }), ({ path, change }) =>\n      Effect.gen(function* () {\n        const notes = (yield* Cell.get(known)).filter((note) => note.text.includes(path));\n        if (notes.length === 0) return yield* Process.say(Unmatched, { path, change });\n        const telling = JSON.stringify([change, notes]);\n        const last = Cell.at(told, path);\n        if ((yield* Cell.get(last)) === telling) return yield* Process.say(Repeated, { path, change });\n        yield* Cell.set(last, telling);\n        yield* Process.say(Matched, { path, change, notes });\n      }),\n    ),\n  },\n});\n=== wiring.ts\n// The connections between the running processes. `notes` and `brief` are open processes.\nimport { Effect } from \"effect\";\nimport { Connection, type Process } from \"./kernel/index.ts\";\nimport type { Brief } from \"./programs/Brief.ts\";\nimport type { Notes } from \"./programs/Notes.ts\";\n\nexport const wire = (notes: Process.Process<typeof Notes>, brief: Process.Process<typeof Brief>) =>\n  Effect.gen(function* () {\n    yield* Effect.forkScoped(Connection.run({ from: notes, event: \"found\", to: brief, input: \"heard\" }));\n  });\n=== world.ts\n// Starts the programs over one SQLite file. You should not need to change this file.\nimport { SqliteClient } from \"@effect/sql-sqlite-node\";\nimport { Effect, Layer } from \"effect\";\nimport { layerSql } from \"effect/persistence/KeyValueStore\";\nimport { join } from \"node:path\";\nimport { Process } from \"./kernel/index.ts\";\nimport { Brief } from \"./programs/Brief.ts\";\nimport { Notes } from \"./programs/Notes.ts\";\nimport { wire } from \"./wiring.ts\";\nimport { type Event, run, type World } from \"./world-api.ts\";\n\nconst event = ({ _tag, ...data }: any): Event => ({ event: _tag, data });\n\nexport const open = (folder: string): Promise<World> =>\n  run(\n    layerSql().pipe(Layer.provide(SqliteClient.layer({ filename: join(folder, \"db.sqlite\") }))),\n    Effect.gen(function* () {\n      const notes = yield* Process.open(Notes, \"notes\");\n      const brief = yield* Process.open(Brief, \"brief\");\n      const all = { notes, brief } as Record<string, Process.Process<any>>;\n      const start: Record<string, number> = {};\n      for (const name of [\"notes\", \"brief\"]) start[name] = (yield* all[name]!.events).length;\n      yield* wire(notes, brief);\n      const events = (name: string) => () => Effect.runSync(all[name]!.events).slice(start[name]!).map(event);\n      return {\n        send: (name, input, payload, id) =>\n          Effect.gen(function* () {\n            const before = (yield* all[name]!.events).length;\n            yield* all[name]!.send(input, payload, { id });\n            return (yield* all[name]!.events).slice(before).map(event);\n          }),\n        heard: { notes: events(\"notes\"), brief: "
+    },
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "cd <ws> && cat -A programs/Notes.ts | head -5 && echo ---- && cat programs/Notes.ts",
+        "description": "Print the Notes program source"
+      }
+    },
+    {
+      "result": "import { Effect, Schema } from \"effect\";$\nimport { Cell, Process, Program } from \"../kernel/index.ts\"; // the only Kalfa import$\nimport * as Sequence from \"../lib/Sequence.ts\";$\nimport * as Undo from \"../lib/Undo.ts\";$\n$\n----\nimport { Effect, Schema } from \"effect\";\nimport { Cell, Process, Program } from \"../kernel/index.ts\"; // the only Kalfa import\nimport * as Sequence from \"../lib/Sequence.ts\";\nimport * as Undo from \"../lib/Undo.ts\";\n\nexport const Note = Schema.Struct({ id: Schema.Int, text: Schema.String, archived: Schema.Boolean });\nexport const Saved = Schema.TaggedStruct(\"saved\", { note: Note });\nexport const Found = Schema.TaggedStruct(\"found\", { text: Schema.String, notes: Schema.Array(Note) });\nexport const Archived = Schema.TaggedStruct(\"archived\", { note: Note });\nexport const Missing = Schema.TaggedStruct(\"missing\", { id: Schema.Int });\n\n// A durable state: a name, a schema, a first value. Its identity is the name and nothing else.\nexport const notes = Cell.make(\"notes\", { schema: Schema.Array(Note), initial: [] });\nexport const ids = Sequence.make(\"notes/ids\"); // a library's state, named by the caller\nconst undo = Undo.make(\"notes/undo\", { except: [ids.cell] }); // an id handed out stays handed out\n\nconst active = Effect.map(Cell.get(notes), (all) => all.filter((note) => !note.archived));\n\nexport const Notes = Program.make(\"notes\", {\n  inputs: {\n    save: Program.input(Schema.Struct({ text: Schema.String }), ({ text }) =>\n      Effect.gen(function* () {\n        const note = { id: yield* ids.next, text, archived: false };\n        yield* Cell.update(notes, (all) => [...all, note]);\n        yield* Process.say(Saved, { note });\n      }).pipe(undo.tracked),\n    ),\n    find: Program.input(Schema.Struct({ text: Schema.String }), ({ text }) =>\n      Effect.gen(function* () {\n        const held = (yield* active).filter((note) => note.text.includes(text));\n        yield* Process.say(Found, { text, notes: held });\n      }),\n    ),\n    archive: Program.input(Schema.Struct({ id: Schema.Int }), ({ id }) =>\n      Effect.gen(function* () {\n        const note = (yield* active).find((each) => each.id === id);\n        if (note === undefined) return yield* Process.say(Missing, { id });\n        const archived = { ...note, archived: true };\n        yield* Cell.update(notes, (all) => all.map((each) => (each.id === id ? archived : each)));\n        yield* Process.say(Archived, { note: archived });\n      }).pipe(undo.tracked),\n    ),\n    undo: Program.input(Schema.Struct({}), () => Effect.asVoid(undo.undo)),\n    redo: Program.input(Schema.Struct({}), () => Effect.asVoid(undo.redo)),\n  },\n});"
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "<ws>/programs/Notes.ts"
+      }
+    },
+    {
+      "result": "1\timport { Effect, Schema } from \"effect\";\n2\timport { Cell, Process, Program } from \"../kernel/index.ts\"; // the only Kalfa import\n3\timport * as Sequence from \"../lib/Sequence.ts\";\n4\timport * as Undo from \"../lib/Undo.ts\";\n5\t\n6\texport const Note = Schema.Struct({ id: Schema.Int, text: Schema.String, archived: Schema.Boolean });\n7\texport const Saved = Schema.TaggedStruct(\"saved\", { note: Note });\n8\texport const Found = Schema.TaggedStruct(\"found\", { text: Schema.String, notes: Schema.Array(Note) });\n9\texport const Archived = Schema.TaggedStruct(\"archived\", { note: Note });\n10\texport const Missing = Schema.TaggedStruct(\"missing\", { id: Schema.Int });\n11\t\n12\t// A durable state: a name, a schema, a first value. Its identity is the name and nothing else.\n13\texport const notes = Cell.make(\"notes\", { schema: Schema.Array(Note), initial: [] });\n14\texport const ids = Sequence.make(\"notes/ids\"); // a library's state, named by the caller\n15\tconst undo = Undo.make(\"notes/undo\", { except: [ids.cell] }); // an id handed out stays handed out\n16\t\n17\tconst active = Effect.map(Cell.get(notes), (all) => all.filter((note) => !note.archived));\n18\t\n19\texport const Notes = Program.make(\"notes\", {\n20\t  inputs: {\n21\t    save: Program.input(Schema.Struct({ text: Schema.String }), ({ text }) =>\n22\t      Effect.gen(function* () {\n23\t        const note = { id: yield* ids.next, text, archived: false };\n24\t        yield* Cell.update(notes, (all) => [...all, note]);\n25\t        yield* Process.say(Saved, { note });\n26\t      }).pipe(undo.tracked),\n27\t    ),\n28\t    find: Program.input(Schema.Struct({ text: Schema.String }), ({ text }) =>\n29\t      Effect.gen(function* () {\n30\t        const held = (yield* active).filter((note) => note.text.includes(text));\n31\t        yield* Process.say(Found, { text, notes: held });\n32\t      }),\n33\t    ),\n34\t    archive: Program.input(Schema.Struct({ id: Schema.Int }), ({ id }) =>\n35\t      Effect.gen(function* () {\n36\t        const note = (yield* active).find((each) => each.id === id);\n37\t        if (note === undefined) return yield* Process.say(Missing, { id });\n38\t        const archived = { ...note, archived: true };\n39\t        yield* Cell.update(notes, (all) => all.map((each) => (each.id === id ? archived : each)));\n40\t        yield* Process.say(Archived, { note: archived });\n41\t      }).pipe(undo.tracked),\n42\t    ),\n43\t    undo: Program.input(Schema.Struct({}), () => Effect.asVoid(undo.undo)),\n44\t    redo: Program.input(Schema.Struct({}), () => Effect.asVoid(undo.redo)),\n45\t  },\n46\t});\n47\t"
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "<ws>/wiring.ts"
+      }
+    },
+    {
+      "result": "1\t// The connections between the running processes. `notes` and `brief` are open processes.\n2\timport { Effect } from \"effect\";\n3\timport { Connection, type Process } from \"./kernel/index.ts\";\n4\timport type { Brief } from \"./programs/Brief.ts\";\n5\timport type { Notes } from \"./programs/Notes.ts\";\n6\t\n7\texport const wire = (notes: Process.Process<typeof Notes>, brief: Process.Process<typeof Brief>) =>\n8\t  Effect.gen(function* () {\n9\t    yield* Effect.forkScoped(Connection.run({ from: notes, event: \"found\", to: brief, input: \"heard\" }));\n10\t  });\n11\t"
+    },
+    {
+      "tool": "Edit",
+      "input": {
+        "replace_all": false,
+        "file_path": "<ws>/programs/Notes.ts",
+        "old_string": "export const Missing = Schema.TaggedStruct(\"missing\", { id: Schema.Int });\n",
+        "new_string": "export const Missing = Schema.TaggedStruct(\"missing\", { id: Schema.Int });\n// Every note that is not archived, as it is after a step that changed them. Brief keeps the last one it heard.\nexport const Listed = Schema.TaggedStruct(\"listed\", { notes: Schema.Array(Note) });\n"
+      }
+    },
+    {
+      "result": "The file <ws>/programs/Notes.ts has been updated successfully. (file state is current in your context — no need to Read it back)"
+    },
+    {
+      "tool": "Edit",
+      "input": {
+        "replace_all": false,
+        "file_path": "<ws>/programs/Notes.ts",
+        "old_string": "const active = Effect.map(Cell.get(notes), (all) => all.filter((note) => !note.archived));\n",
+        "new_string": "const active = Effect.map(Cell.get(notes), (all) => all.filter((note) => !note.archived));\n\n// Says the whole active list. It is the last thing a changing step does, so it is in the same step's record.\nconst listed = Effect.gen(function* () {\n  yield* Process.say(Listed, { notes: yield* active });\n});\n"
+      }
+    },
+    {
+      "result": "The file <ws>/programs/Notes.ts has been updated successfully. (file state is current in your context — no need to Read it back)"
+    },
+    {
+      "tool": "Edit",
+      "input": {
+        "replace_all": false,
+        "file_path": "<ws>/programs/Notes.ts",
+        "old_string": "        yield* Process.say(Saved, { note });\n      }).pipe(undo.tracked),",
+        "new_string": "        yield* Process.say(Saved, { note });\n        yield* listed;\n      }).pipe(undo.tracked),"
+      }
+    },
+    {
+      "result": "The file <ws>/programs/Notes.ts has been updated successfully. (file state is current in your context — no need to Read it back)"
+    },
+    {
+      "tool": "Edit",
+      "input": {
+        "replace_all": false,
+        "file_path": "<ws>/programs/Notes.ts",
+        "old_string": "        yield* Process.say(Archived, { note: archived });\n      }).pipe(undo.tracked),\n    ),\n    undo: Program.input(Schema.Struct({}), () => Effect.asVoid(undo.undo)),\n    redo: Program.input(Schema.Struct({}), () => Effect.asVoid(undo.redo)),",
+        "new_string": "        yield* Process.say(Archived, { note: archived });\n        yield* listed;\n      }).pipe(undo.tracked),\n    ),\n    undo: Program.input(Schema.Struct({}), () =>\n      Effect.gen(function* () {\n        yield* undo.undo;\n        yield* listed;\n      }),\n    ),\n    redo: Program.input(Schema.Struct({}), () =>\n      Effect.gen(function* () {\n        yield* undo.redo;\n        yield* listed;\n      }),\n    ),"
+      }
+    },
+    {
+      "result": "The file <ws>/programs/Notes.ts has been updated successfully. (file state is current in your context — no need to Read it back)"
+    },
+    {
+      "tool": "Edit",
+      "input": {
+        "replace_all": false,
+        "file_path": "<ws>/wiring.ts",
+        "old_string": "    yield* Effect.forkScoped(Connection.run({ from: notes, event: \"found\", to: brief, input: \"heard\" }));",
+        "new_string": "    yield* Effect.forkScoped(Connection.run({ from: notes, event: \"found\", to: brief, input: \"heard\" }));\n    // Every change of the active notes, so Brief knows a saved note at once and forgets an archived one.\n    yield* Effect.forkScoped(Connection.run({ from: notes, event: \"listed\", to: brief, input: \"heard\" }));"
+      }
+    },
+    {
+      "result": "The file <ws>/wiring.ts has been updated successfully. (file state is current in your context — no need to Read it back)"
+    },
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "<ws>/ANSWER.md",
+        "content": "Changed: programs/Notes.ts now says a new `listed` event (all non-archived notes) at the end of save, archive, undo and redo. wiring.ts adds a second connection from `listed` to Brief's `heard` input, so Brief's note list follows Notes with no `find`. Saved data and existing events are unchanged.\n\nI believe it is right: each event is a full snapshot, so order and restarts cannot leave Brief stale. Not run or type checked.\n\nGuesses, since the README does not say them: that a connection's cursor is keyed per event (so two connections from one sender do not clash); that Connection passes extra fields such as `_tag` harmlessly, as the existing `found` connection already relies on; that a nested `Effect.tx` inside an input step composes as Undo already assumes; and that a full-list event per change is acceptable in cost.\n"
+      }
+    },
+    {
+      "result": "File created successfully at: <ws>/ANSWER.md (file state is current in your context — no need to Read it back)"
+    },
+    {
+      "tool": "mcp__claude-code-remote__send_message",
+      "input": {
+        "message": "done",
+        "session_id": "@parent"
+      }
+    },
+    {
+      "result": "{\"status\":\"delivered\"}"
+    },
+    {
+      "tool": "SubagentHandback",
+      "input": {
+        "message": "done"
+      }
+    },
+    {
+      "result": "{\"success\":true,\"message\":\"Report delivered to your caller.\"}"
+    }
+  ]
+}

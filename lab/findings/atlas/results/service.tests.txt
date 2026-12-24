@@ -1,0 +1,41 @@
+
+ RUN  v5.1.2 /home/user/tea-fabrika/lab
+
+ ✓ contenders/service/test/world.test.ts > Watch: scan says what the host says 20ms
+ ✓ contenders/service/test/world.test.ts > T12 time: Watch tells each change once, every 30 seconds, with no repeat and no loss across restarts 19ms
+ ✓ contenders/service/test/world.test.ts > T5 restart during a host call: with Step.once the host is asked again only if its answer never reached the log 30ms
+ ✓ contenders/service/test/world.test.ts > Connections: notes.found -> brief.heard and watch.changed -> brief.changed, end to end 10ms
+ ✓ contenders/service/test/world.test.ts > Connections: a message to a receiver that is down waits in its log, and a redelivery is dropped 7ms
+ ✓ contenders/service/test/crash.test.ts > T1 all or nothing: a step that writes two states, says an event and then fails leaves nothing 22ms
+ ✓ contenders/service/test/crash.test.ts > T1 a step that dies saves nothing, stops the process, and its input waits for the restart 3ms
+ ✓ contenders/service/test/crash.test.ts > T2 crash at every storage call: the step is whole or absent, the input is not lost, the event is said once 48ms
+ ✓ contenders/service/test/crash.test.ts > T3 interruption before, between and after the writes: nothing is saved, and the restart applies the step once 5ms
+ ✓ contenders/service/test/crash.test.ts > T3 interrupting the caller does not touch the step 2ms
+ ✓ contenders/service/test/crash.test.ts > T6 the same message twice under one id is one input 11ms
+ ✓ contenders/service/test/evolution.test.ts > T7 a to d and f: a new field, a renamed state, a list that became a map, a removed state, a new program version 30ms
+ ✓ contenders/service/test/evolution.test.ts > T7 e: old code meets new data. It refuses, saves nothing, and loses no input 8ms
+ ✓ contenders/service/test/evolution.test.ts > T7 a saved value that fits no codec stops the step with the state's name and version 5ms
+ ✓ contenders/service/test/undo.test.ts > T9 Notes: undo, redo, undo after a restart, undo twice, and what happens to events and ids 28ms
+ ✓ contenders/service/test/undo.test.ts > T9 undo takes back a step that changed three states of two libraries and the program, and redo puts it back 6ms
+ ✓ contenders/service/test/undo.test.ts > T9 undo is one atomic step: killed at any storage call it is whole or absent 46ms
+ ✓ contenders/service/test/undo.test.ts > T9 counterexample: a background step after the person's step is what undo takes back first 4ms
+ ✓ contenders/service/test/concurrency.test.ts > T4 100 saves at once give 100 notes with 100 ids, and two processes do not share notes 738ms
+ ✓ contenders/service/test/types.test.ts > T10 types: errors are typed 1ms
+ ✓ contenders/service/test/concurrency.test.ts > T4 a library's own fiber writes a state while steps run, and no write is lost 102ms
+ ✓ contenders/service/test/concurrency.test.ts > T11 a slow step: the process keeps taking inputs into its log, and runs them after 2ms
+ ✓ contenders/service/test/concurrency.test.ts > T8 one library twice, a state in a branch, a state per key in a loop, declarations reordered 4ms
+ ✓ contenders/service/test/concurrency.test.ts > T8 counterexample: two libraries that picked one name and one shape share the value, silently 1ms
+ ✓ contenders/service/test/concurrency.test.ts > T8 two declarations with one name and different shapes stop the step, and nothing is saved 2ms
+ ✓ contenders/service/test/concurrency.test.ts > T4 two runners of one process: every input is taken once, no write is lost, and the loser's step does not count 39ms
+ ✓ contenders/service/test/laws.test.ts > Law 1: a stop at any step is the same run as no stop 99ms
+ ✓ contenders/service/test/laws.test.ts > Law 2: a step that runs again does not ask the outside world again 4ms
+ ✓ contenders/service/test/notes.test.ts > Notes: save, find, archive, and the notes survive a restart 25ms
+ ✓ contenders/service/test/file.test.ts > T2 on real bytes: a record torn in the middle of its write is as if it was never written 258ms
+speed {"start, empty (ms)":2.8,"1,000 find inputs, one after another (ms)":160.9,"start, 2,001 records to fold (ms)":12.9}
+ ✓ contenders/service/test/speed.test.ts > speed: start one process, take 1,000 inputs, start it again 183ms
+
+ Test Files  10 passed (10)
+      Tests  31 passed (31)
+   Start at  22:58:52
+   Duration  2.06s (import 50%, tests 38%, transform 11%, worker 1%)
+

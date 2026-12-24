@@ -1,0 +1,75 @@
+{
+  "model": "service",
+  "task": "states",
+  "types": false,
+  "typeErrors": "programs/brief.ts(18,5): error TS2345: Argument of type 'Transformation<{ readonly id: number; readonly text: string; readonly state: \"active\" | \"archived\" | \"done\"; }[], NoInfer<readonly { readonly id: number; readonly text: string; readonly archived: boolean; }[]>, never, never>' is not assignable to parameter of type '{ readonly decode: Getter<NoInfer<...>, NoInfer<...>, never>; readonly encode: Getter<...>; }'.\n  Types of property 'encode' are incompatible.\n    Type 'Getter<NoInfer<readonly { readonly id: number; readonly text: string; readonly archived: boolean; }[]>, { readonly id: number; readonly text: string; readonly state: \"active\" | \"archived\" | \"done\"; }[], never>' is not assignable to type 'Getter<NoInfer<...>, NoInfer<...>, never>'.\n      Type 'Transform<NoInfer<readonly { readonly id: number; readonly text: string; readonly archived: boolean; }[]>, { readonly id: number; readonly text: string; readonly state: \"active\" | \"archived\" | \"done\"; }[]>' is not assignable to type 'Getter<NoInfer<...>, NoInfer<...>, never>'.\n        Type 'Transform<NoInfer<readonly { readonly id: number; readonly text: string; readonly archived: boolean; }[]>, { readonly id: number; readonly text: string; readonly state: \"active\" | \"archived\" | \"done\"; }[]>' is not assignable to type 'Transform<NoInfer<...>, NoInfer<...>>'.\n          The type 'readonly { readonly id: number; readonly text: string; readonly state: \"active\" | \"archived\" | \"done\"; }[]' is 'readonly' and cannot be assigned to the mutable type '{ readonly id: number; readonly text: string; readonly state: \"active\" | \"archived\" | \"done\"; }[]'.\nprograms/notes.ts(19,5): error TS2345: Argument of type 'Transformation<{ readonly id: number; readonly text: string; readonly state: \"active\" | \"archived\" | \"done\"; }[], NoInfer<readonly { readonly id: number; readonly text: string; readonly archived: boolean; }[]>, never, never>' is not assignable to parameter of type '{ readonly decode: Getter<NoInfer<...>, NoInfer<...>, never>; readonly encode: Getter<...>; }'.\n  Types of property 'encode' are incompatible.\n    Type 'Getter<NoInfer<readonly { readonly id: number; readonly text: string; readonly archived: boolean; }[]>, { readonly id: number; readonly text: string; readonly state: \"active\" | \"archived\" | \"done\"; }[], never>' is not assignable to type 'Getter<NoInfer<...>, NoInfer<...>, never>'.\n      Type 'Transform<NoInfer<readonly { readonly id: number; readonly text: string; readonly archived: boolean; }[]>, { readonly id: number; readonly text: string; readonly state: \"active\" | \"archived\" | \"done\"; }[]>' is not assignable to type 'Getter<NoInfer<...>, NoInfer<...>, never>'.\n        Type 'Transform<NoInfer<readonly { readonly id: number; readonly text: string; readonly archived: boolean; }[]>, { readonly id: number; readonly text: string; readonly state: \"active\" | \"archived\" | \"done\"; }[]>' is not assignable to type 'Transform<NoInfer<...>, NoInfer<...>>'.\n          The type 'readonly { readonly id",
+  "passes": false,
+  "changedOutside": [],
+  "checks": [
+    {
+      "check": "today: save, find, archive, missing, restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "old data: kept, usable, survives a restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    { "check": "today: found reaches brief", "ok": true, "kind": "", "message": "", "noise": "" },
+    {
+      "check": "undo: takes back a save, redo puts it back",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "states: finish, find, archive, missing, restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    { "check": "states: old notes", "ok": true, "kind": "", "message": "", "noise": "" },
+    {
+      "check": "states: undo and redo of finish",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "states: undo and redo of a new step on old data",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "states: brief still hears found, done notes too",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "states: brief on its own old data",
+      "ok": false,
+      "kind": "wrong",
+      "message": "waited 5 seconds: Brief hears the new list\n+ actual - expected\n\n  [\n+   1,\n    3\n  ]",
+      "noise": ""
+    },
+    {
+      "check": "extra: undo of a step from before the change",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    }
+  ]
+}

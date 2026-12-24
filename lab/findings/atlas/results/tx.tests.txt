@@ -1,0 +1,58 @@
+
+ RUN  v5.1.2 /home/user/tea-fabrika/lab
+
+stdout | contenders/tx/test/crash.test.ts > T3 interruption > interrupted after the writes, while the record is being stored: the step is whole in memory and on disk
+T3 exit of a step interrupted during the store write: Success
+
+ ✓ contenders/tx/test/crash.test.ts > T1 all or nothing > a step that writes two cells, says an event and then fails leaves nothing, in memory or on disk 14ms
+ ✓ contenders/tx/test/crash.test.ts > T2 crash at every storage call > the step is whole or absent, the input is not lost, the event is said once 23ms
+ ✓ contenders/tx/test/crash.test.ts > T2 crash at every storage call > the store answers the write with an error (bytes did not land): the step is taken out and the process goes on 3ms
+ ✓ contenders/tx/test/crash.test.ts > T2 crash at every storage call > the store answers the write with an error (bytes landed): the step is taken out and the process goes on 6ms
+ ✓ contenders/tx/test/crash.test.ts > T2 crash at every storage call > the write lands, its answer is an error, and taking it out fails too: the process stops, a restart finds the step whole 3ms
+ ✓ contenders/tx/test/crash.test.ts > T3 interruption > interrupted before the writes: nothing of the step is kept, and the process goes on 3ms
+ ✓ contenders/tx/test/crash.test.ts > T3 interruption > interrupted between the writes: nothing of the step is kept, and the process goes on 1ms
+ ✓ contenders/tx/test/crash.test.ts > T3 interruption > interrupted after the writes, while the record is being stored: the step is whole in memory and on disk 3ms
+ ✓ contenders/tx/test/crash.test.ts > T6 the same message twice > one id is handled once, in one life and across a restart 5ms
+ ✓ contenders/tx/test/crash.test.ts > the body can run again after it stored its record > a volatile TxRef the step read changes during the store write: the body reruns, one record is kept 3ms
+ ✓ contenders/tx/test/crash.test.ts > the body reran after it stored a record, and then > the process dies before the second record lands: the first attempt's record is what a restart finds 3ms
+ ✓ contenders/tx/test/crash.test.ts > the body reran after it stored a record, and then > the second attempt fails: the first attempt's record is taken out of the store 2ms
+ ✓ contenders/tx/test/wiring.test.ts > Watch, Brief and connections > Brief says matched, unmatched and repeated from what Notes and Watch say 34ms
+ ✓ contenders/tx/test/wiring.test.ts > Watch, Brief and connections > `repeated`: the same change with the same notes, told again 3ms
+ ✓ contenders/tx/test/wiring.test.ts > Watch, Brief and connections > the receiver is down: the events wait in the sender's store, and are heard once, in order, when it is back 9ms
+ ✓ contenders/tx/test/wiring.test.ts > T5 restart during a host call > Watch dies while the host scans: the host is asked again, and each change is told once 4ms
+ ✓ contenders/tx/test/wiring.test.ts > T5 restart during a host call > Watch dies at each storage call of the step that tells: no change is told twice and none is lost 9ms
+ ✓ contenders/tx/test/wiring.test.ts > T12 time > the next scan is booked in a cell: a restart neither scans early nor forgets the scan 6ms
+ ✓ contenders/tx/test/wiring.test.ts > the two laws of saved state > law 1: a stop after every message is the same run as no stop 16ms
+ ✓ contenders/tx/test/wiring.test.ts > the two laws of saved state > law 2: a restart runs no step again, so a recorded answer is never asked for again 2ms
+ ✓ contenders/tx/test/concurrency.test.ts > T4 concurrency > 100 saves at once give 100 notes with 100 ids, and they are all on disk 495ms
+ ✓ contenders/tx/test/evolution.test.ts > T7 evolution > (a) Note gains a field: the schema's own decoding default reads the old notes 18ms
+ ✓ contenders/tx/test/evolution.test.ts > T7 evolution > (b) (c) (f) a new name and a new shape, with `from`: the new Notes opens the old process, no copy step 6ms
+ ✓ contenders/tx/test/evolution.test.ts > T7 evolution > (b) a step that only reads through `from` still stores the move, once 3ms
+ ✓ contenders/tx/test/evolution.test.ts > T7 evolution > (d) a state is removed from the code: its bytes stay and nothing reads them 3ms
+ ✓ contenders/tx/test/evolution.test.ts > T7 evolution > (e) old code meets a new shape: the step dies with a schema error and nothing is written 3ms
+ ✓ contenders/tx/test/evolution.test.ts > T7 evolution > BREAKS: (e) old code meets a new field: it reads fine, and its next write drops the field 2ms
+ ✓ contenders/tx/test/undo.test.ts > T9 undo > undo takes back two states of two libraries, redo puts them back, both across restarts, undo twice 26ms
+ ✓ contenders/tx/test/undo.test.ts > T9 undo > Notes: undo of a save takes the note back, keeps the id handed out, and keeps the `saved` event 3ms
+ ✓ contenders/tx/test/undo.test.ts > T9 undo > undo is one atomic step: killed at its storage call it is whole or absent 5ms
+ ✓ contenders/tx/test/concurrency.test.ts > T4 concurrency > two processes of Notes do not share notes or ids 5ms
+ ✓ contenders/tx/test/concurrency.test.ts > T4 concurrency > a library's background fiber that writes through `transact` while steps run: nothing is lost 18ms
+ ✓ contenders/tx/test/concurrency.test.ts > T4 concurrency > BREAKS: a durable cell written by a plain Effect.tx outside a step is in memory only 1ms
+ ✓ contenders/tx/test/concurrency.test.ts > T4 concurrency > a step of one process cannot take a step of another process: it is refused, not half done 1ms
+ ✓ contenders/tx/test/concurrency.test.ts > T11 a slow step > while the host answers inside a step, the process takes no other input; other processes do 2ms
+ ✓ contenders/tx/test/concurrency.test.ts > T11 the other way: ask the host between steps > while Watch's own scan waits for the host, the process still takes inputs 1ms
+ ✓ contenders/tx/test/concurrency.test.ts > T3 interruption during the call to the host > the step is dropped whole, the host call is interrupted, and the process takes the next input 1ms
+ ✓ contenders/tx/test/identity.test.ts > T8 identity > one library used twice: two sequences do not share a counter, across a restart 17ms
+ ✓ contenders/tx/test/identity.test.ts > T8 identity > two libraries pick the same name with different schemas: a defect at the second one's first use 3ms
+ ✓ contenders/tx/test/identity.test.ts > T8 identity > BREAKS: two libraries pick the same name and the same schema object: they silently share one state 2ms
+ ✓ contenders/tx/test/identity.test.ts > T8 identity > declarations reordered, a state used only in a branch, a state per key made in a loop 4ms
+ ✓ contenders/tx/test/notes.test.ts > Notes: save, find, archive, missing, and the notes survive a restart 20ms
+stdout | contenders/tx/test/real.test.ts > T2 for real: SIGKILL a Node process on SQLite again and again, every message lands once
+real kills: 21
+
+ ✓ contenders/tx/test/real.test.ts > T2 for real: SIGKILL a Node process on SQLite again and again, every message lands once 11256ms
+
+ Test Files  8 passed (8)
+      Tests  43 passed (43)
+   Start at  22:57:37
+   Duration  12.46s (tests 83%, import 14%, transform 3%)
+
