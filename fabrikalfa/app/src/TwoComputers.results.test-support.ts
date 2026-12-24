@@ -42,7 +42,7 @@ export const masked = (text: string, names: Names) => {
     .sort(([one], [other]) => other.length - one.length);
   // One pass, the longest first: a name inside another one, or inside a label, is not read twice.
   const known = all.map(([value]) => value.replaceAll(/[$()*+.?[\\\]^{|}]/gu, "\\$&"));
-  const any = new RegExp([...known, ADDRESS.slice(0, 0) + "$^"].join("|"), "giu");
+  const any = new RegExp([...known, ADDRESS].join("|"), "giu");
   const labelOf = (found: string) =>
     all.find(([value]) => value.toLowerCase() === found.toLowerCase())?.[1] ?? "address";
   return text.replace(any, (found) => `<${labelOf(found)}>`);

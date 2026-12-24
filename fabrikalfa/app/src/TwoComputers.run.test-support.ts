@@ -156,7 +156,7 @@ const sameBuild = async ({
 const remove = async (record: typeof Record.Type) => {
   const computer = there(ssh(record.host));
   const folder = await here.folder(record.here);
-  const found: Awaited<ReturnType<typeof computer.find>> = record.there ?? "nothing";
+  const found = await computer.find(record.here);
   if (found === "other")
     throw new CheckStopped(
       `On the project computer something else has the name ${record.here.run}. It has no mark of this run, so nothing was removed. Look at it and remove it yourself, then clean up again.`,
@@ -363,6 +363,8 @@ export const cleanUp = async () => {
         throw new CheckStopped(`There is no record of ${clean} on this computer.`);
       });
     // Before anything is asked of the other computer: also a first look that fails has names in it.
+    names = joined(names, namesOf(record.host, ""));
+    names = joined(names, await namesBehind(record.host));
     names = joined(
       names,
       namesOf(record.host, "", await lookHere(), await there(ssh(record.host)).look()),

@@ -75,7 +75,11 @@ export const fault = (
   const text = `${what} ended with ${code}. ${said}`.trim();
   if (code === REFUSED)
     return new CheckStopped(`${what}: refused, this run did not make that folder.`);
-  if (far && code === 255) return new CheckStopped(`${what}: ssh failed. ${said}`);
+  if (far && code === 255)
+    return new CheckStopped(
+      // Its own words can hold an address that it looked up, which nobody could mask.
+      `${what}: ssh did not get through to the project computer. Try it yourself with the same name.`,
+    );
   // 126 and 127 are the shell's own: the program is not there.
   if (typeof code === "string" || code === 126 || code === 127) return new CheckStopped(text);
   return kalfa ? new ProductWrong(text) : new CheckStopped(text);
@@ -183,7 +187,7 @@ export const here = {
     const path = pathHere(made.run);
     if (!isOurs(await lookAt(path), made))
       throw new CheckStopped(`Refused: this run did not make ${path}.`);
-    return path;
+    return made.real;
   },
   remove: async (made: Made) => rm(await here.folder(made), { recursive: true }),
 };
@@ -213,7 +217,7 @@ const jumpsIn = (way: string) =>
 /** What the settings of `ssh` put behind this name, and behind each computer on the way. It asks `ssh` itself, which connects to nothing for it. */
 export const namesBehind = async (host: string): Promise<Names> => {
   const names: { name: string[]; account: string[] } = { name: [], account: [] };
-  const asked: string[] = host ? [] : [host];
+  const asked = [host];
   // The list grows while it is read. The limit is for names that lead to each other.
   for (const one of asked) {
     if (asked.length > 20) break;
@@ -355,6 +359,10 @@ export const whyNot = (about: {
       "The container service there is down. Its owner starts it.",
     ],
     [!address && !far("address"), "The project computer has no address. Set KALFA_CHECK_ADDRESS."],
+    [
+      !!address && !far("addresses").split(" ").includes(address),
+      "KALFA_CHECK_ADDRESS is no address of the project computer that another one can reach.",
+    ],
   ];
   return reasons.find(([applies]) => applies)?.[1];
 };

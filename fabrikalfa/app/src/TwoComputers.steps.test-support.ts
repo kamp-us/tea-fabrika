@@ -59,7 +59,7 @@ export const talk = (
         const said = await refusal("b", "/public/desk");
         if (!said.endsWith("Couldn’t open /public/desk. Check the path and your access. [os.room]"))
           throw new ProductWrong(`b read this at the closed room:\n${said}`);
-        void prompt;
+        await prompt("b", "/public", (tab) => tab.reads("a", posted));
       },
     },
     /** Step 8: the saved file holds the ticket as it was typed. */

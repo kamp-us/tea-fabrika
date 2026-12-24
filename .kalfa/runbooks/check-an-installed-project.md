@@ -68,18 +68,21 @@ KALFA_CHECK_CLEAN=<run> pnpm --dir fabrikalfa/app run check:installed:clean
 
 The files are in `~/.local/share/kalfa-check/<run>` on both computers. The clean-up closes open prompts by typing, and
 removes only the folders that carry that run's mark. If a program of the run still runs, it removes nothing and shows
-the process. The check never ends a program by force on your Mac: type `stop` at it, or close it yourself.
+the process. If something else has the name of the run on the project computer, it says so and removes nothing. The
+check never ends a program by force on your Mac: type `stop` at it, or close it yourself.
 
 ## After a change of the check
 
-Run its own laws by hand, on a Mac. They use a second home on the same Mac in place of the project computer:
+Commit first: the check refuses a checkout with changes, also in its own laws. Then run them by hand, on a Mac. They
+use a second home on the same Mac in place of the project computer:
 
 ```sh
 pnpm --dir fabrikalfa/app run check:installed:box
 ```
 
 With `tmux` there, they also make one whole run. One law sends a real signal, to a process that it started itself on
-this Mac. It is skipped unless you put `KALFA_CHECK_FORCE_STOP=agents` in front. The laws in `TwoComputers.test.ts` run in every pull request.
+this Mac. It is skipped unless you put `KALFA_CHECK_FORCE_STOP=agents` in front. The laws in `TwoComputers.test.ts` run
+in every pull request.
 
 ## What it does not show
 
