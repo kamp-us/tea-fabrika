@@ -5,9 +5,12 @@ import { Effect } from "effect";
 
 import { sayingLogs } from "./BuildCommand.ts";
 import { placeOf, queueProcess as openQueue } from "./LocalHosts.ts";
-import { refusedHosts } from "./RefusedHosts.ts";
+import { refusedHosts, type Worded } from "./RefusedHosts.ts";
 
 const refuse = (reason: string) => Effect.fail(new ProjectRefused({ reason }));
+/** Each error of the queue process has words of its own. A new one does not compile here until it has too. */
+const refused: <A, R>(opens: Effect.Effect<A, Worded, R>) => Effect.Effect<A, ProjectRefused, R> =
+  refusedHosts("queue process");
 /** The queue process of the project. It is ready once the build host has run and the file's merge rules are in place. */
 export const queueProcess: ProjectProcess = {
   role: "queue process",
@@ -22,7 +25,7 @@ export const queueProcess: ProjectProcess = {
           ),
         stopped: Effect.undefined,
       })),
-      refusedHosts("queue process"),
+      refused,
       Effect.provide(NodeServices.layer),
     ),
 };

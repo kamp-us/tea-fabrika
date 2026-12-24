@@ -25,7 +25,7 @@ import { BranchHosts, ChangeHosts, MayCheck, QueueHosts } from "@kalfa/os";
 import { ConfigProvider, Context, Effect, Layer, Option, Schema } from "effect";
 
 import { gitSettings } from "./LocalGit.ts";
-import { checkHosts, type ProjectRows, readRows, refuse } from "./LocalSettings.ts";
+import { checkHosts, checkRan, readRows, refuse, type Tables } from "./LocalSettings.ts";
 import { retrying, serveQueue } from "./QueueProcess.ts";
 import type { SavedVerdict } from "./ReviewRows.ts";
 
@@ -73,6 +73,9 @@ const buildSettings = SettingGroup.make(
   Builds.retryInterval,
 );
 const changeSettings = SettingGroup.make("kalfa", ...Settings.all, Changes.pollInterval);
+const pollSettings = SettingGroup.make("kalfa", Builds.pollInterval);
+const standard = <A>(setting: { readonly default: Option.Option<A> }) =>
+  Option.getOrThrow(setting.default);
 const duration = Schema.decodeSync(Schema.DurationFromString);
 const from = ({ settings }: Pick<Place, "settings">) => ({ version: "0.0.0", repo: settings });
 
@@ -108,12 +111,10 @@ const open = (path: string) =>
 /** The local code host with everything it offers, written to as the project's account. Only this file sees it whole. */
 const changeHost = Effect.fnUntraced(function* (
   place: HostPlace,
-  { accounts }: ProjectRows,
+  { accounts }: Pick<Tables, "accounts">,
   repo: Repository["Service"],
+  settings: Changes.Options["settings"],
 ) {
-  const settings = yield* changeSettings.pipe(
-    Effect.provide(SettingGroup.layer(changeSettings, from(place))),
-  );
   const database = yield* open(place.changes);
   const host = Effect.suspend(() =>
     Layer.build(
@@ -127,6 +128,8 @@ const changeHost = Effect.fnUntraced(function* (
   );
   return { host, poll: duration(settings.pollInterval) };
 });
+const changeValues = (place: Pick<Place, "settings">) =>
+  changeSettings.pipe(Effect.provide(SettingGroup.layer(changeSettings, from(place))));
 const repositoryAt = (place: Pick<Place, "git">) =>
   Effect.map(
     Layer.build(Git.layer({ path: place.git, settings: gitSettings })),
@@ -214,7 +217,7 @@ export const queueProcess = Effect.fn("fabrikalfa.hosts.queue")(function* (place
   const rows = yield* readRows(place.settings);
   const repo = yield* repositoryAt(place);
   const builds = yield* open(place.builds);
-  const { host, poll } = yield* changeHost(place, rows, repo);
+  const { host, poll } = yield* changeHost(place, rows, repo, yield* changeValues(place));
   return Effect.fnUntraced(function* (ready: Effect.Effect<void>) {
     // The other processes write these files too, and one may hold a file right now.
     const again = retrying(poll);
@@ -232,12 +235,11 @@ export const queueProcess = Effect.fn("fabrikalfa.hosts.queue")(function* (place
 
 /** The project's side of its build host: a way to ask for a build, and one to read what became of it. It cancels as `account`, if it has one. */
 const buildsHost = Effect.fnUntraced(function* (
-  place: Pick<Place, "settings">,
   database: Effect.Success<ReturnType<typeof open>>,
   repo: Repository["Service"],
+  pollInterval: string,
   account?: string,
 ) {
-  const { pollInterval } = yield* buildValues(place);
   const running = yield* Layer.build(
     Builds.layer({
       database,
@@ -249,14 +251,32 @@ const buildsHost = Effect.fnUntraced(function* (
     Context.add(Builds.Builds, Context.get(running, Builds.Builds)),
   );
 });
+/** How often `ci` alone looks. It reads no setting for that, so a wrong one closes no project that only checks. */
+export const ciPoll = standard(Builds.pollInterval);
 /** The hosts of `ci` alone, for a project that makes no changes yet. Its cancels name no account. */
-export const ciHosts = (place: Pick<Place, "settings" | "git" | "builds">) =>
+export const ciHosts = (place: Pick<Place, "git" | "builds">) =>
   Layer.effectContext(
     Effect.gen(function* () {
       const repo = yield* repositoryAt(place);
-      return yield* buildsHost(place, yield* open(place.builds), repo);
+      return yield* buildsHost(yield* open(place.builds), repo, ciPoll);
     }),
   );
+
+/** Stops a project whose queue process never ran, as `checkRan` says it. It reads no setting of the hosts, and closes what it opened. */
+export const hostsRan = (place: HostPlace) =>
+  Effect.fnUntraced(function* (tables: Tables) {
+    const { repository } = place;
+    const context = yield* (yield* changeHost(place, tables, yield* repositoryAt(place), {
+      most: standard(Settings.listMost),
+      pollInterval: standard(Changes.pollInterval),
+    })).host;
+    const { commands } = yield* Builds.history({ database: yield* open(place.builds) });
+    yield* checkRan(tables, {
+      repository,
+      commands,
+      rules: Context.get(context, Changes.RefRules),
+    });
+  }, Effect.scoped);
 
 /**
  * The hosts the project's programs work through, to be given to their installers. It holds no way to write a check, set a rule, add a review
@@ -268,12 +288,17 @@ export const projectHosts = (place: HostPlace) =>
       const rows = yield* readRows(place.settings);
       const { repository } = place;
       const repo = yield* repositoryAt(place);
-      const context = yield* (yield* changeHost(place, rows, repo)).host;
+      const context = yield* (yield* changeHost(place, rows, repo, yield* changeValues(place)))
+        .host;
       const builds = yield* open(place.builds);
       const { commands } = yield* Builds.history({ database: builds });
       const rules = Context.get(context, Changes.RefRules);
       yield* checkHosts(rows, { repository, commands, rules });
-      const running = yield* buildsHost(place, builds, repo, rows.accounts.project.name);
+      // The rest of `ci.local` is the build host's own.
+      const { pollInterval } = yield* pollSettings.pipe(
+        Effect.provide(SettingGroup.layer(pollSettings, from(place))),
+      );
+      const running = yield* buildsHost(builds, repo, pollInterval, rows.accounts.project.name);
       const host = Context.get(context, CodeHost.CodeHost);
       const patchSets = Context.get(context, Changes.PatchSets);
       const writer = <I, S>(service: Context.Service<I, S>) =>
@@ -342,7 +367,8 @@ export const reviewHosts = (place: HostPlace) =>
     Effect.gen(function* () {
       const repo = yield* repositoryAt(place);
       const rows = yield* readRows(place.settings);
-      const context = yield* (yield* changeHost(place, rows, repo)).host;
+      const context = yield* (yield* changeHost(place, rows, repo, yield* changeValues(place)))
+        .host;
       const host = Context.get(context, CodeHost.CodeHost);
       const poster = Context.get(context, CodeHost.PostCheckWriter);
       return Context.make(ReviewHost, reviewHost(place.repository, { host, poster })).pipe(

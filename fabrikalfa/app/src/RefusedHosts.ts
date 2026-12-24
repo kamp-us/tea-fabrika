@@ -13,6 +13,12 @@ const is = {
   old: Schema.is(Git.GitTooOld),
   git: Schema.is(Schema.Union([Git.GitUnavailable, Git.NoRepository, Git.TimedOut])),
 };
+/** The errors that `refusedHosts` has a sentence for. Any other one gets its last, general sentence. */
+export type Worded = {
+  [Name in keyof typeof is]: (typeof is)[Name] extends ((input: any) => input is infer E)
+    ? E
+    : never;
+}[keyof typeof is];
 /** Turns each error of the hosts into the one line that this process ends with. What is wrong in the project's file is said with how to approve a new one. */
 export const refusedHosts = (role: string) => {
   const reasonOf = (error: unknown) => {

@@ -11,7 +11,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Console, Context, Effect, Result, String as Str } from "effect";
 
 import { inKalfa, inPack, PACK } from "./KalfaPack.ts";
-import { placeOf } from "./LocalHosts.ts";
+import { hostsRan, placeOf } from "./LocalHosts.ts";
 import { ciAlone, withoutReview } from "./LocalPrograms.ts";
 import { startable, targetOf } from "./LocalSettings.ts";
 import { refusedHosts } from "./RefusedHosts.ts";
@@ -42,7 +42,7 @@ export const localHosts: ProjectHosts<ProjectPlace> = {
       yield* Effect.forEach(["ci", ...forChanges], inPack, { discard: true });
       const place = placeOf(approved);
       const pack = inKalfa(approved);
-      const found = yield* startable(place.settings, ({ rules }) => {
+      const found = yield* startable(place.settings, hostsRan(place), ({ rules }) => {
         const target = targetOf(rules);
         const one = Result.getOrUndefined(target);
         // The rights are the approved rows, as they are.

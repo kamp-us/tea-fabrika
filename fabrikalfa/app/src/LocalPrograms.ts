@@ -17,18 +17,14 @@ import { installChanges } from "./Changes.ts";
 import { installCI, whyBytes } from "./CI.ts";
 import { installDelivery } from "./Delivery.ts";
 import { acceptedEdits } from "./Edits.ts";
-import { ciHosts, type Place, projectHosts, reviewHosts } from "./LocalHosts.ts";
+import { ciHosts, ciPoll, type Place, projectHosts, reviewHosts } from "./LocalHosts.ts";
 import type { buildPacks, Found, Source } from "./Packs.ts";
 import { installReviews } from "./Reviews.ts";
 
-const group = SettingGroup.make(
-  "kalfa",
-  ...Settings.all,
-  whyBytes,
-  BranchSettings.ci,
-  Builds.pollInterval,
-);
-const queueGroup = SettingGroup.make("kalfa", Changes.pollInterval);
+/** All that `ci` itself reads. */
+const group = SettingGroup.make("kalfa", ...Settings.all, whyBytes);
+const lookGroup = SettingGroup.make("kalfa", Builds.pollInterval);
+const queueGroup = SettingGroup.make("kalfa", Changes.pollInterval, BranchSettings.ci);
 const duration = Schema.decodeSync(Schema.DurationFromString);
 
 /** The project's one tracker, who reviews its changes, what that may cost, and the role briefs of this build. */
@@ -45,19 +41,16 @@ const from = ({ settings }: Pick<Place, "settings">) => ({ version: "0.0.0", rep
 
 /** Reads what the project's file says of `ci`, with the one way to install it. */
 const readCI = Effect.fnUntraced(function* (place: Pick<Place, "settings" | "repository">) {
-  const {
-    whyBytes: why,
-    pollInterval,
-    ci: paths,
-    ...values
-  } = yield* group.pipe(Effect.provide(SettingGroup.layer(group, from(place))));
+  const { whyBytes: why, ...values } = yield* group.pipe(
+    Effect.provide(SettingGroup.layer(group, from(place))),
+  );
   // Every repository path is such a name.
   const repository = Build.Repository.make(place.repository);
-  const install = <F extends Found, E, R>(pack: Source<F, E, R>) =>
-    installCI(pack, repository, values, duration(pollInterval), why);
-  return { values, paths, install };
+  const install = <F extends Found, E, R>(pack: Source<F, E, R>, poll: string) =>
+    installCI(pack, repository, values, duration(poll), why);
+  return { values, install };
 });
-/** Installs `ci` for a project that cannot make changes yet. It asks the same build host in the same way. */
+/** Installs `ci` for a project that cannot make changes yet. It asks the same build host in the same way, as often as the default says. */
 export const ciAlone = Effect.fn("fabrikalfa.programs.install_ci")(function* <
   F extends Found,
   E,
@@ -65,7 +58,7 @@ export const ciAlone = Effect.fn("fabrikalfa.programs.install_ci")(function* <
 >(pack: Source<F, E, R>, place: Omit<Place, "target">) {
   const { install } = yield* readCI(place);
   const hosts = yield* Layer.build(ciHosts(place));
-  return yield* install(pack).pipe(Effect.provideContext(hosts));
+  return yield* install(pack, ciPoll).pipe(Effect.provideContext(hosts));
 });
 
 /** The four programs that work without a reviewer, and a way to install `review` beside them. */
@@ -74,17 +67,18 @@ const installing = Effect.fnUntraced(function* <F extends Found, E, R>(
   place: OpenPlace,
   relationships: Relationships,
 ) {
-  const { values, paths, install } = yield* readCI(place);
-  const look = yield* queueGroup.pipe(Effect.provide(SettingGroup.layer(queueGroup, from(place))));
+  const { values, install } = yield* readCI(place);
+  const look = yield* lookGroup.pipe(Effect.provide(SettingGroup.layer(lookGroup, from(place))));
+  const queue = yield* queueGroup.pipe(Effect.provide(SettingGroup.layer(queueGroup, from(place))));
   const { repository, target } = place;
-  const changing = { repository, relationships, poll: duration(look.pollInterval) };
+  const changing = { repository, relationships, poll: duration(queue.pollInterval) };
   const hosts = yield* Layer.build(projectHosts(place));
   const four = yield* Effect.gen(function* () {
-    const ci = yield* install(pack);
+    const ci = yield* install(pack, look.pollInterval);
     const changes = yield* installChanges(pack, { ...changing, target }).pipe(
       Effect.provideService(AcceptedEdits, acceptedEdits),
     );
-    const delivery = yield* installDelivery(pack, { ...changing, ci: paths });
+    const delivery = yield* installDelivery(pack, { ...changing, ci: queue.ci });
     const reads = yield* installChangeReads(pack, changing);
     return {
       programs: [ci.program, changes.program, delivery.program, reads.program] as const,

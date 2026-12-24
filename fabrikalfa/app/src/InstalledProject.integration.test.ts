@@ -366,7 +366,7 @@ it.each([
       for (const name of Object.keys(UNUSED.env)) delete t.env[name];
       // What `ci` does use refuses, as it did before.
       t.env["KALFA_CI_CONFLICTS"] = "x";
-      expect(await t.refuses()).toContain("ci.conflicts");
+      expect(await t.refuses()).toContain("KALFA_CI_CONFLICTS");
       delete t.env["KALFA_CI_CONFLICTS"];
       if (text !== PLAIN) return;
 
