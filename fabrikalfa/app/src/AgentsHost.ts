@@ -52,7 +52,10 @@ export const agentsHost = Effect.fnUntraced(function* (
     failure,
     other,
   }: {
-    readonly files: Pick<ReturnType<ReturnType<typeof sessionFiles>>, "of" | "prompt" | "prompted">;
+    readonly files: Pick<
+      ReturnType<ReturnType<typeof sessionFiles>>,
+      "of" | "briefOf" | "prompt" | "prompted"
+    >;
     /** The version the project installed the agent program as. */
     readonly version: string;
     /** Hears privately why the other side got "ask again". The cause may hold a prompt. */
@@ -132,6 +135,27 @@ export const agentsHost = Effect.fnUntraced(function* (
     if (work.agent !== input.agent) return yield* new NoSession();
     return { ...input, start, work, caller };
   });
+  const roleBrief = Effect.fnUntraced(function* (
+    session: Parameters<Parameters<typeof serveProject>[0]["roleBrief"]>[0],
+  ) {
+    const asked = yield* unread(on(files.of(session)));
+    // `briefOf` has nothing for it either, and the agent would then work without a role.
+    if (Option.isNone(asked)) return yield* new NoSession();
+    return yield* on(files.briefOf(session)).pipe(
+      // Only a history that did not answer can answer later. Anything else stays wrong, however often it is asked.
+      Effect.catch(
+        Effect.fnUntraced(function* ({ reason }) {
+          if (reason === "unavailable") return yield* later("the project's rows");
+          yield* Effect.logError(
+            "a saved role brief cannot be used",
+            reason,
+            asked.value.roleBrief,
+          );
+          return yield* new NoSession();
+        }),
+      ),
+    );
+  });
   const send = Effect.fnUntraced(function* ({
     receipt,
     message,
@@ -158,6 +182,7 @@ export const agentsHost = Effect.fnUntraced(function* (
       // Nobody sees it yet. The person who asked gets it as a notice of the project.
       refuse: () => Effect.void,
       files: (session) => on(files.of(session)),
+      roleBrief,
       ...agentTurns(host, (cause) => cause),
       send,
     },

@@ -119,6 +119,9 @@ interface Host<D extends Program.Declaration, S> {
   /** Who may read an answer, asked by somebody who only looks, as often as once a second. So it
    * tells nobody anything. NoSession is final. AgentsUnavailable is trouble that can pass. */
   readonly look: (origin: Requested) => Required<typeof Work.Type>;
+  /** What the job's session is told before any prompt, or null for nothing. It is asked at each start, before the harness runs, and has to
+   * give the same text for as long as the job runs. NoSession is final. AgentsUnavailable is trouble that can pass, and the prompt waits. */
+  readonly systemPrompt: (origin: Requested) => Required<string | null>;
   readonly open: (origin: Requested) => Pick<Open, "folder" | "permissions"> & {
     readonly declaration: D;
     readonly caller: Parameters<typeof ProgramMcp.server<D, S>>[1];
@@ -758,6 +761,10 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
       },
     });
   };
+  const told = Effect.fnUntraced(function* (origin: Requested) {
+    const systemPrompt = yield* host.systemPrompt(origin);
+    return systemPrompt === null ? {} : { systemPrompt };
+  }, hidden);
   const open = Effect.fnUntraced(function* (
     b: Binding,
     live: Live,
@@ -767,6 +774,7 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
     const args = yield* checked(b, as);
     const options = host.open(b);
     const { folder, permissions } = options;
+    const brief = yield* told(b);
     const servers = yield* tools(b, options, live);
     const h = yield* history(b, live.scope, as);
     const session = yield* Effect.acquireRelease(
@@ -775,6 +783,7 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
         folder,
         permissions,
         servers,
+        ...brief,
         ...(args.model.typed === null ? {} : { model: args.model.typed }),
         ...(args.effort.typed === null ? {} : { effort: args.effort.typed }),
         ...selection,
@@ -845,6 +854,7 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
 
     const options = yield* eligible(b, id, runs, as);
     yield* confirmed(from);
+    const brief = yield* told(b);
 
     // Close the old handle before reusing its id. Its finalizer must never
     // run against the connection we are about to acquire.
@@ -856,7 +866,7 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
       const servers = yield* tools(b, options, live);
       const h = yield* history(b, scope, as);
       yield* Effect.acquireRelease(
-        h.reopen(id, { servers }),
+        h.reopen(id, { servers, ...brief }),
         (session) => agents.close(session.id),
         { interruptible: true },
       ).pipe(Scope.provide(scope));

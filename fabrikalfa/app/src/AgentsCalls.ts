@@ -63,6 +63,12 @@ export const ProjectCalls = RpcGroup.make(
     success: Schema.OptionFromNullOr(Session),
     ...again,
   }),
+  // What a session is told before any prompt, or nothing for one without a role. A session that nobody asked for is a `no`.
+  Rpc.make("roleBrief", {
+    payload: { start, work },
+    success: Schema.OptionFromNullOr(Schema.NonEmptyString),
+    ...orNo,
+  }),
   Rpc.make("send", {
     payload: {
       receipt: Agent.Reply,

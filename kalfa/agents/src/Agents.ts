@@ -4,6 +4,7 @@ import { ChildProcessSpawner } from "effect/process";
 
 import * as Client from "./internal/client.ts";
 import * as Servers from "./internal/servers.ts";
+import * as SystemPrompt from "./internal/system-prompt.ts";
 import {
   CannotReopen,
   ServersDiffer,
@@ -22,6 +23,8 @@ import {
   type TurnIdReused,
   type Update,
   SessionId,
+  SystemPromptDiffers,
+  type SystemPromptUnsupported,
   UnknownHarness,
 } from "./values.ts";
 
@@ -57,12 +60,12 @@ const make = Effect.fnUntraced(function* (rows: Readonly<Record<string, Harness>
   const sessions = new Map<SessionId, Live>();
   const opening = new Set<SessionId>();
   const find = (name: string) => (Object.hasOwn(rows, name) ? rows[name] : undefined);
-  const attach = (row: Harness, start: Client.Start, id: SessionId, servers: Servers.Snapshot) =>
+  const attach = (row: Harness, start: Client.Start, id: SessionId, given: Client.Given) =>
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         const scope = yield* Scope.fork(parent);
         const connection = yield* restore(
-          Client.connect(row, start, id, servers).pipe(
+          Client.connect(row, start, id, given).pipe(
             Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
             Scope.provide(scope),
           ),
@@ -82,16 +85,17 @@ const make = Effect.fnUntraced(function* (rows: Readonly<Record<string, Harness>
     const row = find(input.harness);
     if (!row) return yield* new UnknownHarness();
     const servers = yield* Servers.snapshot(input.servers);
+    const told = yield* SystemPrompt.snapshot(input.systemPrompt);
     const id = SessionId.make(SecureRandom.uuidV4Unsafe());
     // Only the restore branch can report missing history.
-    return yield* attach(row, { input }, id, servers).pipe(
+    return yield* attach(row, { input }, id, { ...servers, ...told }).pipe(
       Effect.catchTag("CannotReopen", Effect.die),
     );
   });
 
   const reopen = Effect.fn("agents.reopen")(function* (
     session: Session,
-    again: Pick<Open, "servers">,
+    again: Pick<Open, "servers" | "systemPrompt">,
   ) {
     const { id } = session;
     const row = find(session.harness);
@@ -107,8 +111,11 @@ const make = Effect.fnUntraced(function* (rows: Readonly<Record<string, Harness>
         Effect.gen(function* () {
           const servers = yield* Servers.snapshot(again.servers);
           if (servers.serversHash !== session.serversHash) return yield* new ServersDiffer();
+          const told = yield* SystemPrompt.snapshot(again.systemPrompt);
+          if (told.systemPromptHash !== session.systemPromptHash)
+            return yield* new SystemPromptDiffers();
           if (old) yield* Effect.uninterruptible(Scope.close(old.scope, Exit.void));
-          return yield* attach(row, { session }, id, servers);
+          return yield* attach(row, { session }, id, { ...servers, ...told });
         }),
       () => Effect.sync(() => opening.delete(id)),
     );
@@ -191,13 +198,22 @@ export class Agents extends Context.Service<
   {
     readonly open: (
       value: Open,
-    ) => Effect.Effect<Session, UnknownHarness | SignedOut | NotOffered | HarnessFailed>;
-    readonly reopen: (
-      session: Session,
-      again: Pick<Open, "servers">,
     ) => Effect.Effect<
       Session,
-      CannotReopen | ServersDiffer | SignedOut | NotOffered | HarnessFailed
+      UnknownHarness | SystemPromptUnsupported | SignedOut | NotOffered | HarnessFailed
+    >;
+    readonly reopen: (
+      session: Session,
+      again: Pick<Open, "servers" | "systemPrompt">,
+    ) => Effect.Effect<
+      Session,
+      | CannotReopen
+      | ServersDiffer
+      | SystemPromptDiffers
+      | SystemPromptUnsupported
+      | SignedOut
+      | NotOffered
+      | HarnessFailed
     >;
     readonly set: (
       id: SessionId,

@@ -16,9 +16,11 @@ import {
 
 export { AgentsRefused, AgentsUnavailable, UnknownTurn } from "./ledger/history.ts";
 
+/** What a reopening gives again: the harness keeps neither. */
+type Again = Pick<Open, "servers" | "systemPrompt">;
 type Request =
   | { readonly operation: "open"; readonly input: Open }
-  | { readonly operation: "reopen"; readonly id: SessionId; readonly input: Pick<Open, "servers"> }
+  | { readonly operation: "reopen"; readonly id: SessionId; readonly input: Again }
   | { readonly operation: "set"; readonly id: SessionId; readonly input: Selection }
   | { readonly operation: "session" | "close"; readonly id: SessionId }
   | {
@@ -100,11 +102,11 @@ export const makeHistory = Effect.fnUntraced(function* (book: Ledger["Service"],
   const session = Effect.fnUntraced(function* (id: SessionId) {
     return (yield* authorized({ operation: "session", id })).session;
   });
-  const reopen = Effect.fnUntraced(function* (id: SessionId, input: Pick<Open, "servers">) {
+  const reopen = Effect.fnUntraced(function* (id: SessionId, input: Again) {
     const request = {
       operation: "reopen",
       id,
-      input: { servers: yield* snapshot(input.servers) },
+      input: { ...input, servers: yield* snapshot(input.servers) },
     } as const;
     const { saved, job, session: seed, continued } = yield* authorized(request);
     if (saved.pending) return yield* new History.UnknownTurn();

@@ -10,7 +10,7 @@ import { Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { dial, listen } from "@kalfa/os/socket";
 import { Program } from "@kalfa/program";
-import { type Cause, type Duration, Effect, Schema } from "effect";
+import { type Cause, type Duration, Effect, Option, Schema } from "effect";
 import { Socket, SocketServer } from "effect/socket";
 
 import { sockets } from "./AgentsCalls.ts";
@@ -90,6 +90,8 @@ export const agentsProcess = Effect.fnUntraced(function* (
       // The project says who may, as `allowed`, also before a look. This side has nothing to add.
       authorize: ({ work }) => Effect.succeed(work),
       look: ({ work }) => Effect.succeed(work),
+      systemPrompt: ({ start, work }) =>
+        Effect.map(project.roleBrief({ start, work }), Option.getOrNull),
       open: ({ work }) => ({
         permissions: { _tag: "reject" },
         declaration: roleOf(work.role),

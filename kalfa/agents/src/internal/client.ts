@@ -15,6 +15,7 @@ import {
   Exit,
   Fiber,
   Option,
+  Predicate,
   Queue,
   Result,
   Schema,
@@ -41,12 +42,14 @@ import {
   type Open,
   type SessionId,
   StopReason,
+  SystemPromptUnsupported,
   TurnId,
   TurnIdReused,
 } from "../values.ts";
 import * as Options from "./options.ts";
 import * as Permission from "./permissions.ts";
 import type * as Servers from "./servers.ts";
+import type * as SystemPrompt from "./system-prompt.ts";
 
 // The one shape that offers `auth/status`. Any other one offers nothing, and the session opens as before.
 const OffersStatus = Schema.Struct({ status: Schema.Record(Schema.String, Schema.Unknown) });
@@ -59,6 +62,8 @@ const Initialized = Schema.Struct({
       sessionCapabilities: Schema.optionalKey(
         Schema.Struct({
           resume: Schema.optionalKey(Schema.NullOr(Schema.Record(Schema.String, Schema.Unknown))),
+          // An object offers it, also an empty one. Anything else offers nothing.
+          systemPrompt: Schema.optionalKey(Schema.Unknown),
         }),
       ),
     }),
@@ -182,13 +187,15 @@ const deliver = (reader: Reader, outcome: Outcome) => {
   return Queue.endUnsafe(reader);
 };
 
+/** What goes to the harness with each opening of a session, and the hashes that are saved of it. */
+export type Given = Servers.Snapshot & SystemPrompt.Snapshot;
 export type Start = { readonly input: Open } | { readonly session: Session };
 
 export const connect = Effect.fnUntraced(function* (
   row: Harness,
   setup: Start,
   id: SessionId,
-  { mcpServers, serversHash }: Servers.Snapshot,
+  { mcpServers, serversHash, systemPrompt: text, systemPromptHash }: Given,
 ) {
   const value = "input" in setup ? setup.input : setup.session;
   const rule = value.permissions;
@@ -265,6 +272,12 @@ export const connect = Effect.fnUntraced(function* (
   const { agentCapabilities } = yield* request("initialize", Initialized, () =>
     agent.request(methods.agent.initialize, { protocolVersion: PROTOCOL_VERSION }),
   );
+  // Without this look the harness would drop the text and work without it, and nobody would know.
+  if (
+    text !== undefined &&
+    !Predicate.isObject(agentCapabilities?.sessionCapabilities?.systemPrompt)
+  )
+    return yield* new SystemPromptUnsupported();
   // A harness may open a session for someone who is signed out, and fail only at the prompt. So one that can say is asked.
   if (Schema.is(OffersStatus)(agentCapabilities?.auth)) {
     // Any other word and any error says nothing, and the open itself will tell.
@@ -276,14 +289,24 @@ export const connect = Effect.fnUntraced(function* (
     );
     if (state === "unauthenticated") return yield* new SignedOut();
   }
-  const params = { cwd: value.folder, mcpServers };
+  const systemPrompt = text && {
+    mode: "append" as const,
+    content: [{ type: "text" as const, text }],
+  };
+  const params = { cwd: value.folder, mcpServers, ...(systemPrompt && { systemPrompt }) };
   const { seed, configOptions } = yield* Effect.gen(function* () {
     if ("input" in setup) {
       const opened = yield* request("open", Options.Opened, () =>
         agent.request(methods.agent.session.new, params),
       );
       return {
-        seed: startSession({ ...setup.input, id, remote: opened.sessionId, serversHash }),
+        seed: startSession({
+          ...setup.input,
+          id,
+          remote: opened.sessionId,
+          serversHash,
+          ...(systemPromptHash && { systemPromptHash }),
+        }),
         configOptions: opened.configOptions,
       };
     }
