@@ -29,13 +29,34 @@ const tell = (law: string, report: string): void => {
   process.stderr.write(`\nFirst failure of ${law}, before shrinking:\n${report}\n`);
 };
 
+/** What `print` gives, or `instead`: an error can run its own code as it is printed, and that must not end the law. */
+const attempt = (print: () => string, instead: string): string => {
+  try {
+    return print();
+  } catch {
+    return instead;
+  }
+};
+
 /**
- * All that `fault` holds, at any depth: causes, fields and gathered errors. An Effect error leaves its stack out of
- * its own printed form, so the stack goes first where that form lacks it.
+ * How many levels of an error are printed: enough for a chain of six causes. It is finite because `inspect` prints a
+ * shared object again on every path to it, all inside the law's time limit: 25 levels with four keys each to one next
+ * object are 134 MB and 1.7 s with no limit, and 85 KB in 8 ms at six.
+ */
+const DEPTH = 6;
+
+const NOT_PRINTED = "(its own printing throws)";
+
+/**
+ * What `fault` holds: causes, fields and gathered errors. An Effect error leaves its stack out of its own printed form,
+ * so the stack goes first where that form lacks it.
  */
 const whole = (fault: unknown): string => {
-  const text = inspect(fault, { depth: Infinity });
-  const stack = fault instanceof Error ? (fault.stack ?? "") : "";
+  const text = attempt(() => inspect(fault, { depth: DEPTH }), NOT_PRINTED);
+  const stack = attempt(
+    () => (fault instanceof Error ? String(fault.stack ?? "") : ""),
+    NOT_PRINTED,
+  );
   const [headline = ""] = stack.split("\n", 1);
 
   return text.startsWith(headline) ? text : `${stack}\n${text}`;
@@ -74,7 +95,11 @@ export const withFirstFailure = (real: typeof Arbitrary): typeof Arbitrary => ({
       const { failure, runs } = first;
       // Effect's own text leaves out an error's fields and the errors it gathers, so each fault follows it whole.
       const faults = failure._tag === "ReturnedFalse" ? [] : faultsOf(failure.error);
-      tell(law, [real.formatCheckFailure(first), ...faults.map(whole)].join("\n"));
+      const report = attempt(
+        () => real.formatCheckFailure(first) ?? "",
+        `Shrunk input: ${attempt(() => inspect(first.initialInput), NOT_PRINTED)}\nReplay: ${first.replay}`,
+      );
+      tell(law, [report, ...faults.map(whole)].join("\n"));
 
       let run = 0;
 
@@ -115,7 +140,7 @@ export const firstFailure: fc.Plugin<unknown> = () => {
     tell(
       law,
       [
-        `Counterexample: ${fc.stringify(value)}`,
+        `Counterexample: ${attempt(() => fc.stringify(value), NOT_PRINTED)}`,
         `Replay: path "${run}" with this law's own seed (${SEED} if it sets none) and the same examples. If the law sets a path, add ${run} to its last number.`,
         whole(outcome.error),
       ].join("\n"),
