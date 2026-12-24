@@ -211,10 +211,15 @@ const SSH = [
 ].flatMap((option) => ["-o", option]);
 /** How a line of shell reaches the project computer: a command here, and its arguments. */
 type Reach = (script: string) => readonly [command: string, args: readonly string[]];
+/** What a line there starts with: a shell with these few variables and nothing else. The login shell of a person can set a `CDPATH`, functions with the
+ * names of our commands, options of the shell or of `grep`, or another PATH, and each would change what a line does. It keeps the umask of the person,
+ * since the product has to be right under it. */
+const CLEAN =
+  'exec /usr/bin/env -i HOME="$HOME" SHELL="$SHELL" USER="$USER" LOGNAME="$LOGNAME" LANG=en_US.UTF-8 COPYFILE_DISABLE=1 PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/sh -c';
 /** Over `ssh`, by a name of `~/.ssh/config`. The one place that knows of it. */
 export const ssh =
   (host: string): Reach =>
-  (script) => ["ssh", [...SSH, host, `exec /bin/sh -c ${quoted(script)}`]];
+  (script) => ["ssh", [...SSH, host, `${CLEAN} ${quoted(script)}`]];
 const NO_HOST = new Set(["none", "ssh", "nc", "ncat", "exec"]);
 /** The computers in one way through others, as `ssh` writes it: a list of jumps, or a command with their names somewhere in it. */
 const jumpsIn = (way: string) =>
@@ -495,18 +500,22 @@ export const forceStop = async (
   );
 };
 
+/** Every process, in `$all`. A `ps` that fails or says nothing is no "nothing runs", so the line ends there. */
+const PS =
+  'all="$(ps -axww -o pid=,command=)" && [ -n "$all" ] || { echo "ps does not say what runs." >&2; exit 1; }';
 export const scripts = {
   /** The build's files in one line, the same on both computers. */
   sum: "cd install && find . -type f -exec shasum -a 256 {} + | LC_ALL=C sort | shasum -a 256",
   /** Other people's `kalfa` processes and containers, to tell a change afterwards. */
   others: (run: string, tool: string) =>
     [
-      `ps -axww -o pid=,command= | grep '/kalfa ' | grep -vF -e grep -e ${quoted(run)} | awk '{print "process " $1}'`,
+      PS,
+      `printf '%s\\n' "$all" | grep '/kalfa ' | grep -vF -e grep -e ${quoted(run)} | awk '{print "process " $1}'`,
       ...(tool ? [`${quoted(tool)} list --all --quiet | sed 's/^/container /'`] : []),
       "true",
     ].join("\n"),
-  /** The programs of a run that are still there. It starts in the run's folder, and does not find itself. */
-  left: 'at="$(pwd -P)/install/"; ps -axww -o pid=,command= | grep -F "$at" | grep -v grep || true',
+  /** The programs of a run that are still there. It starts in the run's folder. */
+  left: `${PS}\nprintf '%s\\n' "$all" | grep -F "$(pwd -P)/install/" || true`,
 };
 export const runName = () => "run-" + randomUUID().slice(0, 8);
 /** The folder of a home, and of the `kalfa` and Node that its programs use: nothing of the person who started the check. */

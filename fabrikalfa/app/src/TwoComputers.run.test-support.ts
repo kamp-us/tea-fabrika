@@ -161,7 +161,18 @@ const remove = async (record: typeof Record.Type) => {
     throw new CheckStopped(
       `On the project computer something else has the name ${record.here.run}. It has no mark of this run, so nothing was removed. Look at it and remove it yourself, then clean up again.`,
     );
-  const far = typeof found === "string" ? undefined : (record.there ?? found);
+  const far = typeof found === "string" ? undefined : found;
+  // The folder that is there is the one to remove. A record that says something else was changed, or the home there was.
+  const told = record.there;
+  if (
+    told &&
+    (told.run !== record.here.run ||
+      told.mark !== record.here.mark ||
+      (far && told.real !== far.real))
+  )
+    throw new CheckStopped(
+      `The record of ${record.here.run} names another folder on the project computer than the one that is there, so nothing was removed.`,
+    );
   const left = [
     line(await local("ps", "/bin/sh", ["-c", scripts.left], folder)),
     far ? line(await computer.inside(far, "ps there", scripts.left)) : "",
