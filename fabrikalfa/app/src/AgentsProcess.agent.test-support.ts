@@ -7,7 +7,7 @@ import { createInterface } from "node:readline";
 export const DOLLARS = 0.5;
 
 if (import.meta.main) {
-  const [folder = ""] = process.argv.slice(2);
+  const [folder = "", ...harness] = process.argv.slice(2);
   const say = (frame: object) =>
     process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...frame }) + "\n");
   // Nothing of a law that broke off may stay.
@@ -24,7 +24,7 @@ if (import.meta.main) {
         agentCapabilities: { sessionCapabilities: { resume: {} } },
       });
     if (method !== "session/prompt") return answer({ sessionId: "stand-in" });
-    appendFileSync(folder + "/prompts", process.pid + "\n");
+    appendFileSync(folder + "/prompts", [process.pid, ...harness].join(" ") + "\n");
     const cost = { amount: DOLLARS * ++prompts, currency: "USD" };
     let told = false;
     const report = () => {

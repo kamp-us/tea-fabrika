@@ -21,7 +21,7 @@ import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
-import { listen } from "@kalfa/os/socket";
+import { dial, listen } from "@kalfa/os/socket";
 import { ProgramVersion } from "@kalfa/os/version";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
@@ -35,6 +35,7 @@ import {
   Layer,
   Option,
   Queue,
+  Record,
   Result,
   Schedule,
   Schema,
@@ -42,13 +43,15 @@ import {
 } from "effect";
 import { Digest } from "effect/crypto";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { SocketServer } from "effect/socket";
+import { Socket, SocketServer } from "effect/socket";
 
+import { projectAgents } from "./Agents.ts";
 import { sockets } from "./AgentsCalls.ts";
+import { readAgents } from "./AgentSettings.ts";
 import { agentsHost } from "./AgentsHost.ts";
 import { saying } from "./AgentsLines.ts";
 import { type AgentsLocal, agentsProcess } from "./AgentsProcess.ts";
-import { serveAgents } from "./AgentsSocket.ts";
+import { askAgents, serveAgents } from "./AgentsSocket.ts";
 import { gitSettings } from "./Changes.test-support.ts";
 import { computer, database, key, mounted, place, project, put, read } from "./CI.test-support.ts";
 import { handsOn } from "./Runner.test-support.ts";
@@ -86,6 +89,11 @@ export const Order = Schema.fromJsonString(
      * that an empty answer to `files` arrives as it was given, and that a fault arrives as "ask again".
      */
     fill: Schema.NullOr(Schema.Literals(["row", "none", "fault"])),
+    /**
+     * Null where a law brings its own harness, and the project's side by itself. Else the project installs its agents as the installed
+     * one does, both sides read the harnesses from the project's file, and the agent is summoned with this one of them.
+     */
+    harness: Schema.NullOr(Schema.String),
     /** The second turn is for a job of its own. */
     other: Schema.Boolean,
     /** The waits before each new start of the agent program, in milliseconds. */
@@ -144,6 +152,16 @@ export const fillBook = Effect.fnUntraced(function* (ledger: Ledger["Service"], 
 });
 
 const entry = join(import.meta.dirname, "AgentsProcess.agent.test-support.ts");
+/** The project's file with these harnesses. Each is the stand-in, which writes its own name beside each prompt it gets. */
+export const approve = (folder: string, harnesses: readonly string[]) => {
+  mkdirSync(join(folder, ".kalfa"));
+  const rows = harnesses.map((name) => {
+    const command = [process.execPath, entry, folder, name];
+    return JSON.stringify(name) + " = " + JSON.stringify(command);
+  });
+  const text = ["[agents]", `image = "${image}"`, "[agents.harnesses]", ...rows, ""].join("\n");
+  writeFileSync(join(folder, ".kalfa", "kalfa.toml"), text);
+};
 /** The process with this id, if it is one of our own agents in this folder. */
 export const ours = (pid: number, folder: string) => {
   if (!(pid > 1)) return false;
@@ -225,7 +243,7 @@ const kinds = (cause: Cause.Cause<unknown>) =>
 
 const agentsSide = Effect.fnUntraced(function* (
   folder: string,
-  { hold, fill }: typeof Order.Type,
+  { hold, fill, harness }: typeof Order.Type,
   failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>,
 ) {
   if (hold)
@@ -239,6 +257,10 @@ const agentsSide = Effect.fnUntraced(function* (
       failure,
     ).pipe(Effect.provideServiceEffect(SocketServer.SocketServer, listen(folder, sockets.agents)));
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const commands: Effect.Success<ReturnType<typeof readAgents>>["harnesses"] =
+    harness === null
+      ? { first: [process.execPath, entry, folder] }
+      : (yield* readAgents(folder)).harnesses;
   const local: AgentsLocal = {
     containers: containers(folder, spawner, fill !== null),
     spec: { image },
@@ -254,25 +276,23 @@ const agentsSide = Effect.fnUntraced(function* (
       return Effect.flatMap(filling(answers, ours, limit), (fill) => fill(origin, home));
     },
     unpublished: () => Effect.succeed("unread"),
-    harnesses: {
-      first: {
-        harness: {
-          start: Effect.fnUntraced(function* () {
-            const lines = yield* Queue.unbounded<Uint8Array>();
-            const child = yield* ChildProcess.make(process.execPath, [entry, folder], {
-              stdin: Stream.fromQueue(lines),
-              stderr: "inherit",
-            }).pipe(Effect.mapError(() => new HarnessFailed({ operation: "start" })));
-            return {
-              input: yield* Stream.toReadableStreamEffect(child.stdout),
-              output: new WritableStream<Uint8Array>({
-                write: (bytes) => void Queue.offerUnsafe(lines, bytes),
-              }),
-            };
-          }),
-        },
+    harnesses: Record.map(commands, ([program, ...args]) => ({
+      harness: {
+        start: Effect.fnUntraced(function* () {
+          const lines = yield* Queue.unbounded<Uint8Array>();
+          const child = yield* ChildProcess.make(program, args, {
+            stdin: Stream.fromQueue(lines),
+            stderr: "inherit",
+          }).pipe(Effect.mapError(() => new HarnessFailed({ operation: "start" })));
+          return {
+            input: yield* Stream.toReadableStreamEffect(child.stdout),
+            output: new WritableStream<Uint8Array>({
+              write: (bytes) => void Queue.offerUnsafe(lines, bytes),
+            }),
+          };
+        }),
       },
-    },
+    })),
   };
   const before = performance.now();
   yield* agentsProcess(folder, local, {
@@ -288,7 +308,7 @@ const agentsSide = Effect.fnUntraced(function* (
 
 const projectSide = Effect.fnUntraced(function* (
   folder: string,
-  { hold, gate, restarts, dies, until, fill, other }: typeof Order.Type,
+  { hold, gate, restarts, dies, until, fill, other, harness }: typeof Order.Type,
   failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>,
 ) {
   const file = join(folder, "project.db");
@@ -307,6 +327,7 @@ const projectSide = Effect.fnUntraced(function* (
     }),
   );
   const program = Agent.supervise(ProcessLedger.restartAfter(restarts));
+  const tickets = tracker();
   let host: Node.PayingHost | undefined;
   const started = yield* Deferred.make<typeof Process.Id.Type>();
   const asked = yield* Queue.unbounded<string>();
@@ -333,8 +354,46 @@ const projectSide = Effect.fnUntraced(function* (
     put(at("held"), "");
     return waitFor("free");
   });
+  /** The project reads this once it is asked who may under a prompt's name. */
+  const holding = (files: ReturnType<ReturnType<typeof tracker>["files"]>) => ({
+    ...files,
+    of: (session: Parameters<typeof files.of>[0]) =>
+      Effect.suspend(() => {
+        if (!hold && !existsSync(at("hold"))) return files.of(session);
+        return Effect.andThen(held, files.of(session));
+      }),
+  });
+  const slot = projectAgents({ files: (given) => holding(tickets.files(given)) });
+  /** The version of the agent program alone. The installed slot has its own. */
+  const agentVersion = harness === null ? version : slot.version;
+  /** The installed slot gives an agent its turns, and no way to name a prompt yet. So this asks the agents process for the name. */
+  const throughSlot = Effect.fnUntraced(function* (
+    listed: Parameters<typeof slot.turns.install>[1],
+  ) {
+    const at = { project, settings: folder } as Parameters<typeof slot.turns.install>[0];
+    const turns = Context.getUnsafe(yield* slot.turns.install(at, listed), Agent.Turns);
+    const ask = yield* askAgents(Effect.die("another build")).pipe(
+      Effect.provideServiceEffect(Socket.Socket, dial(folder, sockets.agents)),
+    );
+    const files = tickets.files({ project, jobOf: listed.jobOf });
+    const issue = Effect.fnUntraced(function* (
+      origin: Agent.Origin,
+      request: Agent.PrivateRequest,
+    ) {
+      const named = yield* ask.issue({ origin, request }).pipe(
+        Effect.retry({
+          while: ({ _tag }) => _tag === "AgentsUnavailable",
+          schedule: Schedule.spaced("250 millis"),
+        }),
+      );
+      yield* files
+        .prompt({ ...named, ...origin })
+        .pipe(Effect.provideService(Ledger, listed.ledger), Effect.provide(Digest.layerWebCrypto));
+      return named;
+    });
+    return { turns, issue };
+  });
   const passes = (call: typeof gate) => (gate === call ? held : Effect.void);
-  const tickets = tracker();
   const code =
     fill === null
       ? yield* sources
@@ -354,7 +413,7 @@ const projectSide = Effect.fnUntraced(function* (
       programs: [step, program],
       versions: new Map<Program.Any, string>([
         [step, version],
-        [program, version],
+        [program, agentVersion],
       ]),
       senders: [caller],
       admissions: [{ tag: TicketAdmission, admission: tickets.admission }],
@@ -365,33 +424,32 @@ const projectSide = Effect.fnUntraced(function* (
         const paid = given.turns(facts);
         const { own } = paid;
         if (!own) return yield* Effect.die("more than one key");
-        const listed: Parameters<typeof agentsHost>[1] = {
+        const listed = {
           ...given,
           turns: {
             ...paid,
-            own: { ...own, admit: (ask) => Effect.andThen(passes("admit"), own.admit(ask)) },
+            own: {
+              ...own,
+              admit: (ask: unknown) => Effect.andThen(passes("admit"), own.admit(ask)),
+            },
           },
-          bind: (...asked) =>
+          bind: (...asked: Parameters<typeof given.bind>) =>
             Effect.map(given.bind(...asked), (bound) => ({
               ...bound,
-              answer: (...told) => Effect.andThen(passes("send"), bound.answer(...told)),
+              answer: (...told: Parameters<typeof bound.answer>) =>
+                Effect.andThen(passes("send"), bound.answer(...told)),
             })),
         };
         const files = tickets.files({ project, jobOf: given.jobOf });
-        const { turns, issue } = yield* agentsHost({ folder, project }, listed, {
-          files: {
-            ...files,
-            // The project reads this once it is asked who may under a prompt's name.
-            of: (session) =>
-              Effect.suspend(() => {
-                if (!hold && !existsSync(at("hold"))) return files.of(session);
-                return Effect.andThen(held, files.of(session));
-              }),
-          },
+        const direct = agentsHost({ folder, project }, listed, {
+          files: holding(files),
           version,
           failure,
           other: Effect.die("another build"),
-        }).pipe(Effect.orDie);
+        });
+        const { turns, issue } = yield* harness === null
+          ? Effect.orDie(direct)
+          : Effect.orDie(throughSlot(listed));
         /** The one step that asks for a turn. The program that will do it is not there yet. */
         const check: ci.Check["Service"]["call"] = ({ commit, id }) =>
           Effect.gen(function* () {
@@ -507,7 +565,7 @@ const projectSide = Effect.fnUntraced(function* (
     signer: owner.signer,
     error: Schema.Never,
     program,
-    version,
+    version: agentVersion,
     home,
   });
   const context = services.pipe(
@@ -520,7 +578,10 @@ const projectSide = Effect.fnUntraced(function* (
     }),
   );
   const summoned = yield* session
-    .summon({ name: agent.name, project, harness: "first", model: none, effort: none }, agent.id)
+    .summon(
+      { name: agent.name, project, harness: harness ?? "first", model: none, effort: none },
+      agent.id,
+    )
     .pipe(Effect.provideContext(context));
   yield* waitFor("stop").pipe(
     Effect.andThen(
