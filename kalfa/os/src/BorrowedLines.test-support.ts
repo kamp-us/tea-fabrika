@@ -499,8 +499,8 @@ export const world = Effect.fnUntraced(function* (
           }),
       },
       // `of` is the room. A turn that stops here has just read whether somebody may use it. A look asks the same, and passes.
-      verify: (metadata, room) =>
-        Effect.tap(host.verify(metadata, room), () =>
+      verify: (metadata, room, job) =>
+        Effect.tap(host.verify(metadata, room, job), () =>
           Effect.flatMap(Looking, (looking) =>
             looking ? Effect.void : pass("right", "after", room),
           ),

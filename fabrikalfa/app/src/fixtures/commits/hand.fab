@@ -1,0 +1,11 @@
+// Both programs take their checks from one file, so this script loads.
+from . use giver, taker
+
+args --commit giver.commit
+     --commits giver.commits
+
+giver --commit $commit --commits $commits as gives
+taker as takes
+
+@gives: gave -> @takes.take
+@takes: took -> took

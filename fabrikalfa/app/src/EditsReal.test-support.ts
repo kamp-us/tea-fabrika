@@ -17,6 +17,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { gitSettings } from "./Changes.test-support.ts";
 import { buildingOn, Closed, MARK, type Real } from "./Edits.test-support.ts";
 import { filling } from "./SessionFill.ts";
+import { type Ending, fitting, orUnfit } from "./WorktreeGit.test-support.ts";
 
 type Origin = Parameters<Real["work"]>[0];
 const LIMIT: Worktree.Limit = { bytes: 1_000_000, time: Duration.minutes(1) };
@@ -99,15 +100,16 @@ export const shells = Effect.gen(function* () {
     if (code !== 0) return yield* Effect.die(new Error(`${script}\nended with ${code}: ${error}`));
     return new TextDecoder().decode(out);
   });
-  const read =
-    (env: Record<string, string>): Worktree.Read<Closed> =>
-    (args, { bytes, time }, stdin) =>
+  const fits = yield* fitting;
+  const read = (env: Record<string, string>) =>
+    fits<Closed>((args, { bytes, time }, stdin) =>
       start(args, { env: { ...HOSTILE, ...env }, ...(stdin ? { stdin } : {}) }).pipe(
         Effect.timeoutOrElse({ duration: time, orElse: () => Effect.fail(new Closed()) }),
         Effect.flatMap(({ out, code }) =>
           code === 0 && out.length <= bytes ? Effect.succeed(out) : Effect.fail(new Closed()),
         ),
-      );
+      ),
+    );
   return { shell, read };
 });
 
@@ -216,5 +218,6 @@ export const world = Effect.gen(function* () {
 export type World = Effect.Success<typeof world>;
 
 /** Runs a law with real programs, on the real disk and in real time. */
-export const really = <A, E>(law: Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>) =>
-  law.pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+export const really = <A, E>(
+  law: Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope | Ending>,
+) => orUnfit(law.pipe(Effect.scoped)).pipe(Effect.provide(NodeServices.layer));

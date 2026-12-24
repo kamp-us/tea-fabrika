@@ -266,16 +266,16 @@ export const recoverable = Effect.fnUntraced(function* (
   for (const stop of release.toReversed()) yield* finish(stop);
   // A missing build left this subtree with no local fibers. Use the same
   // checked close as on reopen, without touching any other running tree.
-  const finishMissing = Effect.fnUntraced(function* (
-    start: Starting,
-    receipt: string,
+  const finishTree = Effect.fnUntraced(function* (
+    top: (start: Starting) => boolean,
+    receipt: string | undefined,
     action: "stop" | "kill",
   ) {
     const tree = new Map<Id, Closing>();
     for (const { holder, life, first, answers } of yield* registrationsOn(ledger)) {
       if (!holder || life.stopping !== receipt) continue;
       const parent = holder.parent?.id && tree.get(holder.parent.id);
-      if (!parent && !Equal.equals(start, holder)) continue;
+      if (!parent && !top(holder)) continue;
       if (!installation?.waiting.has(holder.id)) return yield* invalid("changed waiting tree");
       const member: Closing = {
         start: holder,
@@ -286,9 +286,25 @@ export const recoverable = Effect.fnUntraced(function* (
       if (parent) parent.children.push(member);
       tree.set(holder.id, member);
     }
-    const root = tree.get(start.id);
+    const [root] = tree.values();
     if (root) yield* finish(root);
+    return root !== undefined;
   });
+  const finishMissing = (start: Starting, receipt: string, action: "stop" | "kill") =>
+    Effect.asVoid(finishTree((one) => Equal.equals(start, one), receipt, action));
+  /** The same for whoever started it, under the request it was started with, where no saved stop asks for it. */
+  const endMissing = (
+    target: { readonly name: Name; readonly id: Id },
+    request: string,
+    action: "stop" | "kill",
+  ) =>
+    installation?.waiting.has(target.id)
+      ? finishTree(
+          (one) => one.id === target.id && one.process === target.name && one.request === request,
+          undefined,
+          action,
+        )
+      : Effect.succeed(false);
   // A native owner may be installed while one child is still waiting for code.
   // Walk the committed children together so an absent entry keeps its place.
   const joinChildren = Effect.fnUntraced(function* (
@@ -313,5 +329,5 @@ export const recoverable = Effect.fnUntraced(function* (
       return undefined;
     return yield* jobOf(history, holder, false);
   });
-  return { saved, installed, finishMissing, joinChildren, approvedJob };
+  return { saved, installed, finishMissing, endMissing, joinChildren, approvedJob };
 });

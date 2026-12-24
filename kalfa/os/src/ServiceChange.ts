@@ -7,7 +7,7 @@ import { Change, ChangeResult, fail, type Start, type StartupHost } from "./Star
 import { book, history, refusalOf, registration, transaction } from "./StartLedger.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
-type Host = StartupHost["Service"];
+type Host = Omit<StartupHost["Service"], "relationships">;
 type Registry = Effect.Success<ReturnType<Host["registry"]>>;
 type Check = Parameters<Parameters<Registry["change"]>[0]["decide"]>[0];
 type Book = ReturnType<typeof book>;
@@ -29,10 +29,10 @@ const refuse = (tx: Transaction, saved: Book, change: Change, reason: string) =>
   return answer;
 };
 
-export const changeService = (
-  host: Host,
+export const changeService = <H extends Host>(
+  host: H,
   registry: Registry,
-  allowed: (tx: Transaction, host: Host, start: Start) => boolean | undefined,
+  allowed: (tx: Transaction, host: H, start: Start) => boolean | undefined,
 ) =>
   Effect.fn("os.startup.changeService")(function* (input: Change) {
     const change = yield* Schema.decodeUnknownEffect(

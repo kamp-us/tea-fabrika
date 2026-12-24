@@ -69,6 +69,7 @@ import { target } from "./SessionFiles.test-support.ts";
 import { idOf } from "./TicketHistory.ts";
 import { ticketHosts } from "./Tickets.ts";
 import { TicketAdmission, tracker } from "./Tracker.ts";
+import { orUnfit } from "./WorktreeGit.test-support.ts";
 
 const ROOT = "/packs/fabrika";
 type Pack = Effect.Success<ReturnType<typeof buildPacks>>;
@@ -613,7 +614,11 @@ export const law = <A, E>(
   ) => Effect.Effect<A, E, Layer.Success<typeof NodeServices.layer> | Digest.Digest | Scope.Scope>,
   ...scene: Parameters<typeof sceneOf>
 ) =>
-  run(Effect.flatMap(sceneOf(...scene), (f) => use(f).pipe(Effect.provideService(Rest, f.rest))));
+  run(
+    orUnfit(
+      Effect.flatMap(sceneOf(...scene), (f) => use(f).pipe(Effect.provideService(Rest, f.rest))),
+    ),
+  );
 
 /** Types a `land` with a builder that does its turns well, lets it run until this is so, and closes the project there. */
 const closedOnce = Effect.fnUntraced(function* (f: Scene, isThere: () => boolean) {
@@ -648,7 +653,7 @@ export const cutLaw = <A, E>(
         );
       });
       // This process keeps the `PATH` it began with, so it is no use to change that one.
-      return yield* whole.pipe(Effect.provideService(ConfigProvider.ConfigProvider, env));
+      return yield* orUnfit(whole).pipe(Effect.provideService(ConfigProvider.ConfigProvider, env));
     }),
   );
 
@@ -679,6 +684,6 @@ export const lateLaw = <A, E>(
           use(f, { job, branch: branch(), lands }),
         ).pipe(Effect.provideService(Rest, f.rest));
       });
-      return yield* whole.pipe(Effect.provideService(ConfigProvider.ConfigProvider, env));
+      return yield* orUnfit(whole).pipe(Effect.provideService(ConfigProvider.ConfigProvider, env));
     }),
   );

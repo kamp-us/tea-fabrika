@@ -72,13 +72,15 @@ const controls = Arbitrary.schema(Schema.Record(Schema.Literals(actions), Schema
 const all = { pause: true, resume: true, stop: true, kill: true };
 const none = { pause: false, resume: false, stop: false, kill: false };
 
-const accessText = (given: Readonly<Record<Action, boolean>>) =>
+const accessText = (given: Readonly<Record<Action, boolean>>, scripted: boolean) =>
   [
     "[access]",
     'repository = "acme/shop"',
     "roles = []",
     "rooms = []",
-    "relationships = []",
+    scripted
+      ? 'relationships = [{ subject = "program:sample/chain", relation = "step_runner", object = "steps:sample/chain" }]'
+      : "relationships = []",
     `controls = { ${actions.map((a) => `${a} = "${given[a] ? "allow" : "deny"}"`).join(", ")} }`,
   ].join("\n");
 
@@ -331,7 +333,7 @@ const project = Effect.fnUntraced(function* (
       file,
       computer: machine,
       sender: f.host,
-      approved: approve(accessText(controls), ++revision),
+      approved: approve(accessText(controls, scripted), ++revision),
       installed: ready.changes,
     });
   let access = yield* set(given);
@@ -1095,7 +1097,7 @@ it.live.prop(
 );
 
 it.live.prop(
-  "P17 property: a member's message reaches a service that the start file started, and the step that such a script starts for a member's message",
+  "P17 property: a member's message reaches a service that the start file started, and the step of a script that it started",
   draws,
   (draw) =>
     Effect.gen(function* () {
@@ -1127,7 +1129,7 @@ it.live.prop(
         ).toMatchObject({ _tag: "accepted" });
       });
       yield* send(plain!, 1);
-      // The script has no program of its own: its step is `worker`, and it starts the step for its first message.
+      // The script has no program of its own: its step is `worker`. With its row it starts that step by itself.
       yield* send(chain!, 2);
       const name = childName(chain!.id, 0);
       const found = yield* Effect.repeat(opened.runner.whereis(name), {
