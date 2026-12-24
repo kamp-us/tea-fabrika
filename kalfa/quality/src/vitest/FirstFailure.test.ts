@@ -1,5 +1,7 @@
+import { inspect } from "node:util";
+
 import { expect, it, layer } from "@effect/vitest";
-import { Arbitrary, Cause, Data, Effect, Layer, Schema } from "effect";
+import { Arbitrary, Cause, Data, Effect, Layer, Schema, Struct } from "effect";
 import * as Swapped from "effect/Arbitrary";
 import fc from "fast-check";
 import { afterAll, beforeAll, describe, vi } from "vitest";
@@ -383,21 +385,44 @@ it.effect.prop(
   { arbitrary: RUNS },
 );
 
-/** How one error holds the next: in its cause, in a field, or among the errors it gathers. */
-const Holds: Record<string, (says: string, held: unknown) => unknown> = {
-  cause: (says, held) => new Error(says, { cause: held }),
-  field: (says, held) => new Refused({ told: { says, held } }),
-  "tagged cause": (says, held) => new Refused({ told: says, cause: held }),
-  gathered: (says, held) => new AggregateError([new Error("another"), held], says),
-};
+/** How one error holds the next, and how many levels down it puts it. */
+const Holds = {
+  cause: { levels: 1, wrap: (says, held) => new Error(says, { cause: held }) },
+  field: { levels: 2, wrap: (says, held) => new Refused({ told: { says, held } }) },
+  "tagged cause": { levels: 1, wrap: (says, held) => new Refused({ told: says, cause: held }) },
+  gathered: {
+    levels: 2,
+    wrap: (says, held) => new AggregateError([new Error("another"), held], says),
+  },
+} as const satisfies Record<
+  string,
+  { readonly levels: number; readonly wrap: (says: string, held: unknown) => unknown }
+>;
 
-/** What lies at the bottom, which need not be an error. */
-const Roots: Record<string, (says: string) => unknown> = {
-  error: (says) => new Error(says),
-  "tagged error": (says) => new Refused({ told: says }),
-  text: (says) => says,
-  record: (says) => ({ code: { says } }),
-};
+/** What lies at the bottom, which need not be an error, and how many levels it has of its own. */
+const Roots = {
+  error: { levels: 0, make: (says) => new Error(says) },
+  "tagged error": { levels: 0, make: (says) => new Refused({ told: says }) },
+  text: { levels: 0, make: (says) => says },
+  record: { levels: 1, make: (says) => ({ code: { says } }) },
+} as const satisfies Record<
+  string,
+  { readonly levels: number; readonly make: (says: string) => unknown }
+>;
+
+/** How far down a first failure shows an error. Past it the text is cut, so a shared object cannot fill the log. */
+const SHOWN = 6;
+
+const Fault = Arbitrary.filter(
+  Arbitrary.schema(
+    Schema.Struct({
+      holds: Schema.Array(Schema.Literals(Struct.keys(Holds))).check(Schema.isMaxLength(SHOWN)),
+      root: Schema.Literals(Struct.keys(Roots)),
+    }),
+  ),
+  ({ holds, root }) =>
+    holds.reduce<number>((sum, how) => sum + Holds[how].levels, Roots[root].levels) <= SHOWN,
+);
 
 /** How a check meets the fault. `@effect/vitest` hands a law's fault to `checkEffect` as a failed `Cause`. */
 const Meets: Record<string, (fault: unknown) => Effect.Effect<boolean>> = {
@@ -433,17 +458,16 @@ const falsified = <E>(property: Effect.Effect<boolean, E>) =>
   );
 
 it.effect.prop(
-  "F5: the first failure holds every part of its error, however deep: causes, fields, gathered errors and a thrown value that is no error",
+  "F5: the first failure holds every part of its error down to six levels: causes, fields, gathered errors and a thrown value that is no error",
   {
     meets: Schema.Literals(Object.keys(Meets)),
-    holds: Schema.Array(Schema.Literals(Object.keys(Holds))).check(Schema.isMaxLength(12)),
-    root: Schema.Literals(Object.keys(Roots)),
+    fault: Fault,
   },
-  ({ meets, holds, root }) =>
+  ({ meets, fault: { holds, root } }) =>
     Effect.gen(function* () {
-      const fault = holds.reduce(
-        (held, how, at) => Holds[how]?.(`part ${at}.`, held),
-        Roots[root]?.("the root."),
+      const fault = holds.reduce<unknown>(
+        (held, how, at) => Holds[how].wrap(`part ${at}.`, held),
+        Roots[root].make("the root."),
       );
       const { result, written } = yield* hearing(Meets[meets]?.(fault) ?? Effect.succeed(false));
 
@@ -454,6 +478,109 @@ it.effect.prop(
 
       // Where it was thrown, which a tagged error leaves out of its own printed form.
       if (fault instanceof Error) expect(written).toMatch(/^ +at .*FirstFailure\.test\.ts/m);
+    }),
+  { arbitrary: RUNS },
+);
+
+/** 25 levels, each with four keys to the same next one: 4^25 paths through 26 objects. */
+const shared = (): unknown => {
+  let next: unknown = "the end";
+  for (let level = 0; level < 25; level++) next = { a: next, b: next, c: next, d: next };
+
+  return next;
+};
+
+it.effect.each(Object.keys(Meets))(
+  "F7 scenario: with %s, an error that holds one much shared object is still a short text",
+  (meets) =>
+    Effect.gen(function* () {
+      const fault = new Refused({ told: { near: "the near field", shared: shared() } });
+      const { result, written } = yield* hearing(Meets[meets]?.(fault) ?? Effect.succeed(false));
+
+      expect(result).toBe(true);
+      expect(written).toContain("the near field");
+      expect(written.length).toBeLessThan(1_000_000);
+    }),
+);
+
+/** The parts of an error that printing it may run. */
+const HOSTILE = ["inspect", "toJSON", "toString", "stack", "message", "name", "cause"] as const;
+
+const refuses = (): never => {
+  throw new Error("printing this error throws");
+};
+
+/** An error that throws when any of `parts` is read or called. */
+const hostile = (parts: ReadonlyArray<(typeof HOSTILE)[number]>): Error => {
+  const error = new Error("hostile");
+
+  for (const part of parts) {
+    Object.defineProperty(error, part === "inspect" ? inspect.custom : part, {
+      configurable: true,
+      ...(part === "inspect" || part === "toJSON" || part === "toString"
+        ? { value: refuses }
+        : { get: refuses }),
+    });
+  }
+
+  return error;
+};
+
+/** A law's input that may throw when it is printed. */
+const boxed = (n: number, throws: boolean): { readonly n: number } =>
+  throws ? Object.defineProperty({ n }, "hidden", { enumerable: true, get: refuses }) : { n };
+
+it.effect.prop(
+  "F8: an error or an input whose own printing throws leaves the law's end as it was, and the replay is still written",
+  {
+    parts: Schema.Array(Schema.Literals(HOSTILE)),
+    inputThrows: Schema.Boolean,
+    engine: Schema.Literals(["Effect check", "Effect law", "fast-check", "async fast-check"]),
+    limit: upTo(900),
+  },
+  ({ parts, inputThrows, engine, limit }) =>
+    Effect.gen(function* () {
+      const fault = hostile(parts);
+
+      if (engine === "Effect check" || engine === "Effect law") {
+        const error = engine === "Effect law" ? Cause.die(fault) : fault;
+        const property = ({ n }: { readonly n: number }) =>
+          n <= limit ? Effect.succeed(true) : Effect.fail(error);
+        const from = Arbitrary.map(input, (n) => boxed(n, inputThrows));
+        // Only the parts that are safe to read: to compare or print the whole result would throw.
+        const safe = (end: Swapped.CheckResult<{ readonly n: number }, unknown>) =>
+          end._tag === "Falsified"
+            ? {
+                numbers: [end.initialInput.n, end.shrunkInput.n, end.runs, end.shrinks],
+                replay: end.replay,
+                same: end.failure._tag === "PropertyError" && end.failure.error === error,
+              }
+            : end._tag;
+        const expected = safe(yield* Arbitrary.checkEffect(from, property, { seed: SEED }));
+        const { result, written } = yield* hearing(
+          Effect.map(Swapped.checkEffect(from, property), safe),
+        );
+
+        expect(expected).toMatchObject({ same: true });
+        expect(result).toEqual(expected);
+        expect(written).toMatch(/^Replay: \[/m);
+        return;
+      }
+
+      const from = fc.nat(1_000).map((n) => boxed(n, inputThrows));
+      const body = ({ n }: { readonly n: number }) => {
+        if (n > limit) throw fault;
+      };
+      const { result, written } = yield* hearing(
+        Effect.promise(async () =>
+          engine === "fast-check"
+            ? fc.check(fc.property(from, body))
+            : fc.check(fc.asyncProperty(from, async (box) => body(box))),
+        ),
+      );
+      expect(result.counterexample?.[0].n).toBe(limit + 1);
+      expect(result.errorInstance === fault).toBe(true);
+      expect(written).toMatch(/^Replay: path "\d+"/m);
     }),
   { arbitrary: RUNS },
 );
