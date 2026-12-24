@@ -1,25 +1,43 @@
+import { join } from "node:path";
+
 import { expect } from "@effect/vitest";
 import { type Reply, Step } from "@kalfa/fabsh";
 import { AgentId, AgentName, Change, type HumanId, ProjectId, Sender } from "@kalfa/identity";
-import { RoomId } from "@kalfa/kernel";
+import { RoomId, type TreeRefused } from "@kalfa/kernel";
 import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { type Array, Context, Effect, Layer, Schedule, Schema } from "effect";
+import {
+  type Array,
+  Context,
+  Effect,
+  FileSystem,
+  Layer,
+  Result,
+  Schedule,
+  Schema,
+  Scope,
+} from "effect";
+import { Digest } from "effect/crypto";
 
 import { agentRooms } from "./AgentRoom.ts";
+import { assemble } from "./build-pack.ts";
 import { connect, type Link } from "./Connection.ts";
 import { controls } from "./Control.ts";
 import type { Fabsh } from "./Fabsh.ts";
-import { projectHost } from "./Gateway.ts";
+import type { Saved } from "./FileLedger.ts";
+import { projectHost, type ProjectHost } from "./Gateway.ts";
 import { none } from "./Given.test-support.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
 import { appendChecked } from "./JobAdmission.ts";
 import { mentionInstaller, type MentionTarget } from "./MentionAccess.ts";
 import { recovery } from "./Mentions.ts";
 import { delivery, started } from "./node.test-support.ts";
-import { install, native, root as pack, script } from "./Pack.test-support.ts";
+import { Computer, openWith, prepare } from "./node.ts";
+import { install, native, root as pack, script, version as release } from "./Pack.test-support.ts";
+import { installed, type mount, type PackRefused } from "./Pack.ts";
 import { roomName } from "./Pause.ts";
+import { openPersonal } from "./Personal.ts";
 import { memoryContent } from "./PostContent.ts";
 import { projectPosts } from "./Posts.ts";
 import { laptop } from "./Project.test-support.ts";
@@ -32,6 +50,7 @@ import { PostAttempt } from "./RoutingLedger.ts";
 import { id, read } from "./Send.test-support.ts";
 import { commands } from "./Send.ts";
 import { fixture } from "./Tree.test-support.ts";
+import type { ProgramVersion } from "./version.ts";
 import { installation } from "./Versions.ts";
 import { stamped } from "./Writers.ts";
 
@@ -125,8 +144,42 @@ export const states = [
 ] as const;
 export type State = (typeof states)[number];
 
+/** What a name is in a pack: a program, a script, or a script that nobody can read. */
+export type Held = "native" | "script" | "unread";
+/** What a project has beside the pack `sample`, and what a test changes in how it answers. */
+interface World {
+  readonly packs?: Readonly<Record<string, Readonly<Record<string, Held>>>>;
+  /** The programs of `/bin`. */
+  readonly bin?: readonly string[];
+  /** Runs before one of `packs` says what an entry of it is. */
+  readonly looks?: (pack: string, name: string) => Effect.Effect<void, PackRefused | TreeRefused>;
+  readonly confirm?: NonNullable<Fabsh["confirm"]>;
+  /** Whether the flow of a room can take a start now. */
+  readonly ready?: () => boolean;
+}
+/** A program that takes some text and a call of another program. */
+const plain = (name: string) => {
+  const declaration = Program.make(name, {
+    args: { text: Schema.optionalKey(Schema.String), inner: Schema.optionalKey(Step) },
+    inputs: { note: go },
+    outputs: {},
+    events: {},
+    startup: { actions: [] },
+    needs: [],
+  });
+  const inputs = { note: () => Effect.void };
+  return { declaration, implementation: Program.implement(declaration, { inputs }) };
+};
+const fileOf = ([name, held]: readonly [string, Held]) =>
+  held === "native"
+    ? native(name, plain(name))
+    : script(name, held === "script" ? "from . use helper\nhelper as p" : "from . use (");
+
 /** A project with two people, a room they share and one program that can be a step, an agent or an installer's process. */
-export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>[0]) {
+export const lab = Effect.fnUntraced(function* (
+  draw: Parameters<typeof fixture>[0],
+  { packs = {}, bin = [], looks = () => Effect.void, confirm, ready }: World = {},
+) {
   const built = yield* install(draw, [
     native("bot", { declaration: bot, implementation }),
     native("taker", {
@@ -136,21 +189,82 @@ export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>
     ...Object.entries(scripts).map(([name, text]) => script(name, text)),
   ]);
   const plans = new Map<string, Effect.Success<ReturnType<typeof Script.prepare>>>();
-  for (const name of Object.keys(scripts))
-    plans.set(
-      name,
-      yield* Script.prepare(built.pack, pack, name).pipe(Effect.provideService(Tree, built.tree)),
+  const prepareScript = Effect.fnUntraced(function* (
+    from: ReturnType<typeof mount>,
+    path: string,
+    name: string,
+  ) {
+    const plan = Script.prepare(from, path, name).pipe(Effect.provideService(Tree, built.tree));
+    plans.set(path + "/" + name, yield* plan);
+  });
+  for (const name of Object.keys(scripts)) yield* prepareScript(built.pack, pack, name);
+  const mounts = new Map<string, ReturnType<typeof mount>>();
+  /** The programs of `packs` and `/bin`, by where they are. */
+  const made = new Map<
+    string,
+    { program: Program.Any; version: ProgramVersion; declaration: Program.Declaration }
+  >();
+  for (const [name, held] of Object.entries(packs)) {
+    const files = [native("helper", plain("helper")), ...Object.entries(held).map(fileOf)];
+    const mounted = yield* assemble(name, files, "leave out").pipe(
+      Effect.provide(Digest.layerWebCrypto),
     );
+    for (const change of mounted.changes) yield* built.change(change);
+    for (const { path, load } of [...installed(mounted)!.values()].flatMap((all) => [
+      ...all.values(),
+    ]))
+      if (load) made.set(path, yield* load);
+    for (const [one, kind] of Object.entries(held))
+      if (kind === "script") yield* prepareScript(mounted, "/packs/" + name, one);
+    mounts.set(name, {
+      ...mounted,
+      inspect: (path, one) => Effect.andThen(looks(name, one), mounted.inspect(path, one)),
+    });
+  }
+  const direct = new Map<
+    string,
+    { room: string; version: ProgramVersion; declaration: Program.Declaration }
+  >();
+  for (const name of bin) {
+    const pair = plain(name);
+    const path = "/bin/" + name;
+    const program = Result.getOrThrow(Program.bind(pair, { name: path }));
+    const { declaration } = pair;
+    made.set(path, { program, version: release(1), declaration });
+    direct.set(path, { room: "bin", version: release(1), declaration });
+  }
   const programs: readonly Program.Any[] = [
-    ...new Set([...plans.values()].flatMap((plan) => plan.programs)),
+    ...new Set([
+      ...[...plans.values()].flatMap((plan) => plan.programs),
+      ...[...made.values()].map((one) => one.program),
+    ]),
   ];
   const versions = new Map([...plans.values()].flatMap((plan) => [...plan.versions]));
+  for (const { program, version } of made.values()) versions.set(program, version);
   const known = installation(
     [...programs, shared.program],
     new Map(versions).set(shared.program, shared.version),
   );
   const f = yield* fixture(draw, [...programs, shared.program], undefined, known.resolve);
-  for (const change of built.pack.changes) yield* f.change(change);
+  for (const one of [built.pack, ...mounts.values()])
+    for (const change of one.changes) yield* f.change(change);
+  for (const name of bin) {
+    const entry = { kind: "program", id: release(1), name };
+    yield* f.change({ _tag: "added", parent: "bin", entry });
+  }
+  /** The folder that each of `packs` is now. */
+  const folders = new Map(
+    [...mounts].map(([name, { changes }]) => [name, changes[0]!.entry.id] as const),
+  );
+  /** From here on only the people it is shown to see the pack. The owner sees all of them. */
+  const close = Effect.fnUntraced(function* (room: string) {
+    yield* f.change({ _tag: "restricted", room });
+    yield* f.setup(room);
+  });
+  for (const room of folders.values()) yield* close(room);
+  const show = (name: string) => Effect.suspend(() => f.grant(folders.get(name)!, "reader"));
+  const hide = (name: string) =>
+    Effect.suspend(() => f.grant(folders.get(name)!, "reader", undefined, "Delete"));
   yield* f.add("public", f.room, f.name);
   const program = programs.find((one) => Program.binding(one).name === pack + "/bot")!;
   const version = versions.get(program)!;
@@ -160,18 +274,22 @@ export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>
   const { runner } = yield* stamped(raw, [f.host]);
   const targets: MentionTarget[] = [];
   const mentions = mentionInstaller(targets);
-  const rooms = roomHost(
-    { build: undefined, computer, programs, versions, mentions },
-    runner,
-    root,
-    raw,
-  );
+  const open = () =>
+    roomHost({ build: undefined, computer, programs, versions, mentions }, runner, root, raw);
+  const rooms = open();
   const content = memoryContent();
   const tops = new Map<string, NonNullable<ReturnType<NonNullable<Fabsh["top"]>>>>();
+  const served = new Map([["sample", built.pack], ...mounts]);
   const options: Fabsh = {
-    packs: new Map([["sample", built.pack]]),
-    script: ({ name }) => Effect.succeed(plans.get(name)!.declaration),
+    packs: served,
+    direct,
+    script: ({ read, name }) => {
+      const from = [...folders].find(([, room]) => room === read.room);
+      const path = from ? "/packs/" + from[0] : pack;
+      return Effect.succeed(plans.get(path + "/" + name)!.declaration);
+    },
     top: (name) => tops.get(name),
+    ...(confirm ? { confirm } : {}),
   };
   const origin = { _tag: "project", project: f.project, root } as const;
   /** A prompt and the posts of these senders, on the project itself. */
@@ -256,7 +374,7 @@ export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>
   type Person = { readonly human: HumanId; readonly key: typeof f.device };
   const end = (to: To) =>
     registry.terminateChild({ name: to.name, id: to.id! }, { root, caller, id: "end-" + to.id });
-  const join = Effect.fnUntraced(function* (person: Person, name: string) {
+  const enter = Effect.fnUntraced(function* (person: Person, name: string) {
     const item = { id: AgentId.make("agent-" + id()), name: AgentName.make(name) };
     yield* f.submit(Change.Joined.make({ project: f.project, agent: item }), person.key);
     return Sender.cases.agent.make({ ...item, actsFor: person.human });
@@ -278,7 +396,7 @@ export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>
   /** Put a person's agent in the project the way this state says. Answers the process that a name reaches. */
   const agent = Effect.fnUntraced(function* (person: Person, name: string, state: State) {
     if (state === "none") return;
-    const first = yield* join(person, name);
+    const first = yield* enter(person, name);
     if (state === "joined") return;
     const { to, pid } = yield* live(first, state !== "unregistered");
     if (state === "unregistered") return;
@@ -316,7 +434,7 @@ export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>
     if (state === "ended") return;
     yield* leave(person, first.id);
     if (state === "left") return;
-    return (yield* live(yield* join(person, name))).to;
+    return (yield* live(yield* enter(person, name))).to;
   });
   /** What each job was started with, oldest first. */
   const jobs = Effect.map(facts(f.ledger), (rows) =>
@@ -368,17 +486,55 @@ export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>
       schedule: Schedule.spaced("5 millis"),
     });
   });
+  let serving = rooms;
+  const serve = Effect.suspend(() => {
+    const { resolve } = serving;
+    const wait: typeof resolve = (...asked) =>
+      Effect.suspend(() => (ready?.() === false ? Effect.succeed(undefined) : resolve(...asked)));
+    return projectHost(f.ledger, computer, root, serving.programs, {
+      rooms: { ...serving, resolve: wait },
+      options,
+    });
+  });
+  const swaps: ((next: ProjectHost) => void)[] = [];
+  /** The project now has another version of this program of one of `packs`, in a folder of its own. */
+  const upgrade = Effect.fnUntraced(function* (name: string, one: string) {
+    const path = "/packs/" + name + "/" + one;
+    const { program, declaration } = made.get(path)!;
+    const room: string = id();
+    const old = folders.get(name)!;
+    yield* f.change({ _tag: "renamed", parent: "packs", room: old, name: old });
+    yield* hide(name);
+    yield* f.add("packs", room, name);
+    const version = release(Number.parseInt(versions.get(program)!, 16) + 1);
+    const entry = { kind: "program", id: version, name: one };
+    yield* f.change({ _tag: "added", parent: room, entry });
+    folders.set(name, room);
+    yield* close(room);
+    yield* show(name);
+    served.delete(name);
+    direct.set(path, { room, version, declaration });
+    versions.set(program, version);
+    serving = open();
+    for (const swap of swaps) swap(yield* serve);
+    return version;
+  });
+  /** The project as one laptop reaches it. The connection stays when the project gets another version of a program. */
+  const hosted = Effect.gen(function* () {
+    let current = yield* serve;
+    swaps.push((next) => (current = next));
+    return new Proxy(current, { get: (_, key) => Reflect.get(current, key) });
+  });
   /** The prompt of a laptop of this person that joined the project over a wire in memory. */
   const joined = Effect.fnUntraced(function* (
     person: Person,
     /** What the laptop and the project say to each other, changed on the way. */
     between: (exchange: Link["exchange"]) => Link["exchange"] = (exchange) => exchange,
     path = f.path,
+    /** Whether the prompt brings in the programs of `sample` first. */
+    brings = true,
   ) {
-    const project = yield* projectHost(f.ledger, computer, root, rooms.programs, {
-      rooms,
-      options,
-    });
+    const project = yield* hosted;
     const { home, ledger } = yield* laptop(person.human);
     const prepared = yield* home.prepare(f.project, person.human, person.key);
     const binding = yield* project.register(prepared);
@@ -396,13 +552,81 @@ export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>
     const over = { ...link, exchange: between(link.exchange) };
     const p = commands(ledger, at, senders, [], binding.issuer);
     const run = Effect.provideService(SendDoor, calls.door);
-    const opened = yield* p
+    const shell = p.fabsh({ remote: calls.remote(over) });
+    const opened = yield* shell.prompt(path).pipe(run);
+    const line: typeof opened.line = (...typed) => opened.line(...typed).pipe(run);
+    if (brings) yield* line(imports);
+    return {
+      line,
+      /** The same line as `kalfa program fabsh exec` sends it. */
+      exec: (source: string) => shell.exec(path, source).pipe(run),
+      sync: calls.sync(over).pipe(run),
+      /** The starts that this laptop saved to wait. */
+      waiting: read(ledger, "os/waiting"),
+    };
+  });
+  /** The same laptop as a person has it installed, with its history and their profile in files of its own. */
+  const atHome = Effect.fnUntraced(function* (
+    person: Person,
+    between: (exchange: Link["exchange"]) => Link["exchange"],
+    path = f.path,
+  ) {
+    const fs = yield* FileSystem.FileSystem;
+    const home = yield* Effect.flatMap(fs.makeTempDirectoryScoped(), fs.realPath);
+    const project = yield* hosted;
+    const prepared = yield* prepare(f.project, person.human, person.key, home);
+    const binding = yield* project.register(prepared);
+    const scope = yield* Effect.scope;
+    // The runner takes the lock on this file, so the key signs in first.
+    const link = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const signer = yield* (yield* openPersonal(home)).signer(prepared);
+        return yield* Effect.flatMap(wire(project), (socket) =>
+          connect(socket, prepared, signer),
+        ).pipe(Effect.provideService(Scope.Scope, scope));
+      }),
+    );
+    const at = { project: f.project, place: laptopPlace };
+    const senders = [binding.sender] as const;
+    let ledger: Ledger["Service"];
+    const own = yield* openWith(
+      {
+        computer: Computer.cases.personal.make({ ...at, owner: person.human }),
+        file: join(home, "history.db"),
+        programs: [],
+        senders,
+      },
+      (opened) => {
+        ledger = opened.ledger;
+        return Effect.succeed(Context.empty());
+      },
+    );
+    const { door } = yield* own.attach(binding, []);
+    const calls = routing({
+      ledger: ledger!,
+      computer: at,
+      root: binding.issuer,
+      binding,
+      programs: [],
+      senders,
+    });
+    const over = { ...link, exchange: between(link.exchange) };
+    const run = Effect.provideService(SendDoor, door);
+    const opened = yield* own
       .fabsh({ remote: calls.remote(over) })
       .prompt(path)
       .pipe(run);
     const line: typeof opened.line = (...typed) => opened.line(...typed).pipe(run);
-    yield* line(imports);
-    return { line, sync: calls.sync(over).pipe(run) };
+    let saved: Saved | undefined;
+    const profile = Effect.fnUntraced(function* (text: string) {
+      const base = saved
+        ? ({ _tag: "current", id: saved.id, revision: saved.revision } as const)
+        : ({ _tag: "absent" } as const);
+      const file = { room: "home", name: "profile.fab" };
+      const request = delivery(crypto.randomUUID());
+      saved = yield* own.files!.save({ at: file, text, request, base }).pipe(run);
+    });
+    return { line, sync: calls.sync(over).pipe(run), profile };
   });
   // `first` speaks and `base` hears, so no line of `ways` closes a loop with another.
   yield* step("first");
@@ -419,13 +643,17 @@ export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>
     /** A job of the shared room that the project started under this name, as a start file does. */
     job: (name: string) => Effect.map(place(name, f.room), ({ to }) => to),
     agent,
-    join,
+    join: enter,
     live: (agent: typeof Sender.cases.agent.Type) => Effect.map(live(agent), ({ to }) => to),
     leave,
     step,
     quit,
     end,
     joined,
+    atHome,
+    show,
+    hide,
+    upgrade,
     /** Every row the project has, but for what a running job saves by itself: its journal, and that it took a message. */
     rows: Effect.map(all(f.ledger), (rows) =>
       rows.filter(({ stream }) => !stream.startsWith("journal/") && stream !== "os/takes"),

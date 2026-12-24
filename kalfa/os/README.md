@@ -253,7 +253,9 @@ A project keeps its repository for good. The start file and the rows of `kalfa.t
 
 ## Start a program from a room
 
-A member can also start a program of the project's pack by its name, from a room where they may start jobs. The room's `from` line comes first, once per prompt:
+A member can also start a program of the project's packs by its name, from a room where they may start jobs. A program that sits directly in a pack needs only its name, also after the prompt was closed and opened again.
+
+Three kinds of name need a `from` line first, once per prompt: a script, a program in a folder inside a pack, and a name that two packs share. Two packs with one name start nothing until a `from` line says which one you mean. `file_ticket` sits in the folder `tickets`, so it needs the line:
 
 ```text
 from /packs/fabrika/tickets use file_ticket
@@ -262,12 +264,13 @@ file_ticket --title "Help link" --body "Link to support" --criteria "[\"Keyboard
 
 The job runs on the project computer and says what it did in the room, so everyone who reads the room sees it, also after the prompt was closed or the project was started again.
 
-A script starts the same way. Of the Fabrika pack, `pickup` and `settle` run to their end with no agent. `plan`, `prepare_change` and `finish_change` load, and a line that starts one says which host this `kalfa` lacks.
+A script starts the same way, with its `from` line. Of the Fabrika pack, `pickup` and `settle` run to their end with no agent. `plan`, `prepare_change` and `finish_change` load, and a line that starts one says which host this `kalfa` lacks.
 
 | What you read                                                                         | What it means                                                                                                                                                                                                                               |
 | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `deliver needs "codehost", and this project does not supply it. Nothing was started.` | This project cannot start the program now. If `kalfa project serve` printed an `unloaded` line for it, that line says what to do. If not, this `kalfa` has no host for what it needs, and a later one may.                                  |
 | `The project could not accept this line.`                                             | One of four things, and it does not say which: there is no such name, you may not start jobs in this room, an argument is mistyped, or this `kalfa` could not load that program or has a newer version of it than the project's rooms list. |
+| `The computer cannot accept this line.`                                               | One of these, and it does not say which: there is no such name, two packs have it, it needs a `from` line, you may not start jobs in this room, an argument is wrong, or this laptop has no connection to the project. Nothing was started. |
 
 When the answer takes more than a second, a row above the prompt says where the line stands. The setting `fabsh.sent-after` is that second.
 
