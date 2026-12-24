@@ -115,34 +115,6 @@ const shown = (files: Files, folder: string) => ({
     git: join(folder, ".kalfa", "repository.git"),
   },
 });
-/**
- * Within one draw, Git's first good answer about its version is the answer to every later question about it. Real Git gives that answer, and a
- * failed one is never kept. Every other command is real each time. L6 and L8 set up again and again under one Git, and nearly every process
- * they started was this question. That each setup and each open asks is what L29 and L30 hold, and they ask real processes.
- */
-const versionAskedOnce = <A, E, R>(draw: Effect.Effect<A, E, R>) =>
-  Effect.suspend(() => {
-    let first: ChildProcessSpawner.ChildProcessHandle | undefined;
-    return Effect.updateService(draw, ChildProcessSpawner.ChildProcessSpawner, (real) => ({
-      ...real,
-      spawn: (command) => {
-        if (command._tag !== "StandardCommand" || command.args.at(-1) !== "version")
-          return real.spawn(command);
-        if (first) return Effect.succeed(first);
-        return Effect.gen(function* () {
-          const handle = yield* real.spawn(command);
-          const [said, code] = yield* Effect.all(
-            [Stream.mkUint8Array(handle.stdout), handle.exitCode],
-            { concurrency: 2 },
-          );
-          const answer = { ...handle, stdout: Stream.make(said), exitCode: Effect.succeed(code) };
-          if (code === 0)
-            first = ChildProcessSpawner.makeHandle({ ...answer, stderr: Stream.empty });
-          return ChildProcessSpawner.makeHandle(answer);
-        });
-      },
-    }));
-  });
 const reasonOf = <A, E extends { readonly reason: string }>(result: Result.Result<A, E>) =>
   Result.isFailure(result) ? result.failure.reason : undefined;
 
@@ -219,7 +191,6 @@ it.effect.prop(
       );
     },
     Effect.scoped,
-    versionAskedOnce,
     Effect.provide(NodeServices.layer),
   ),
   { ...depth, timeout: 60_000 },
@@ -252,7 +223,7 @@ const stopping = (at: number, after: boolean, source: Ledger["Service"]) => {
         }),
       );
     }),
-  );
+  ).pipe(Layer.provide(NodeServices.layer));
   const ledger = Ledger.of({ ...source, append: (...args) => write(source.append(...args)) });
   return { count, layer, ledger };
 };
@@ -367,7 +338,6 @@ for (const replacing of [false, true])
           expect([...besides].toSorted()).toEqual(["refused", "whole"]);
         },
         Effect.scoped,
-        versionAskedOnce,
         Effect.provide(NodeServices.layer),
         watch,
       ),
