@@ -28,10 +28,10 @@ for (const file of globSync("**/*.fab.ts", { cwd: to, exclude: (f) => f.includes
   }
   const text = readFileSync(join(to, file), "utf8");
   const words = (node: { getText(s: typeof source): string }) => node.getText(source);
-  const inputs = setup.properties.find((one) => one.name && words(one.name) === "inputs");
+  const inputs = setup.properties.find((one) => "name" in one && one.name !== undefined && words(one.name) === "inputs");
   const rest = setup.properties.filter((one) => one !== inputs).map(words);
   const table = inputs && is.isPropertyAssignment(inputs) ? words(inputs.initializer) : "inputs";
-  const target = words((call as { arguments: ReadonlyArray<typeof setup> }).arguments[0]!);
+  const target = words((call as unknown as { arguments: ReadonlyArray<typeof setup> }).arguments[0]!);
   const next = `Program.gen(function* () { return ${target}.of(${table}); }), { ${rest.join(", ")} }`;
   writeFileSync(join(to, file), text.slice(0, setup.getStart(source)) + next + text.slice(setup.end));
 }

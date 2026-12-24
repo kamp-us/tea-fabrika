@@ -87,6 +87,6 @@ for (const one of cases) {
   });
 }
 for (const { ok, id, want, got, calls, check, tsc, loader, ran } of rows)
-  console.log(`${ok ? "ok  " : "GAP "} ${id} [want ${want}, got ${got}, calls ${calls}]\n      check:  ${check}\n      tsc:    ${tsc || "says nothing"}${loader && !loader.includes(String(check).slice(-40)) ? "\n      loader: " + loader : ""}${ran ? "\n      run:    " + ran : ""}`);
+  console.log(`${ok ? "ok  " : "GAP "} ${id} [want ${want}, got ${got}, calls ${calls}]\n      check:  ${check}\n      tsc:    ${tsc || "says nothing"}${loader && !String(loader).includes(String(check).slice(-40)) ? "\n      loader: " + loader : ""}${ran ? "\n      run:    " + ran : ""}`);
 checker?.close();
 closeCheckers();
