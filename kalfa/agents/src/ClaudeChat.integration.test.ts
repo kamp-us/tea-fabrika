@@ -108,7 +108,8 @@ law("C1 no command of Claude Code runs, also where it could write into the home"
     const { marks, wrote, offered } = seen["dump"]!;
     expect(marks).toStrictEqual([]);
     expect(wrote.filter((file) => file.endsWith(".heapsnapshot"))).toStrictEqual([]);
-    expect(wrote).toContain("/session/.claude.json");
+    // So the home was open.
+    expect(wrote).toContain("/session/.claude/.claude.json");
     expect(Math.max(...offered)).toBe(0);
   }),
 );
