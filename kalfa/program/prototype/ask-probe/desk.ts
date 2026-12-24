@@ -110,7 +110,7 @@ export interface Options {
   readonly limit?: Duration.Duration;
   /** Whether whoever asked may still ask, before each try after the first. */
   readonly retry?: () => Effect.Effect<boolean>;
-  readonly handoff?: () => Effect.Effect<boolean>;
+  readonly handoff?: (work: { readonly key: string }) => Effect.Effect<boolean>;
   /** Leave the wrapper off, as a host that forgot it. */
   readonly raw?: boolean;
 }

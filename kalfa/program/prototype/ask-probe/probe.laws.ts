@@ -1,5 +1,5 @@
 // The same laws and the same failure schedules on every form, for the two real programs. Each law also writes what it saw to a file, and
-// `compare.laws.ts` holds the forms against each other: the provider's calls to the millisecond, and the saved records byte for byte.
+// `compare.laws.ts` holds the forms against each other: the provider's calls to the millisecond, and every saved message but its times.
 import { expect, it } from "@effect/vitest";
 import { Duration, Effect, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -131,7 +131,7 @@ for (const name of NAMES) {
   it.effect(
     "S4 " +
       name +
-      ": a cut before and after each journal write leaves one end, one effect and one key",
+      ": a cut before and after each journal write leaves one end, one effect, one saved answer and one key",
     () =>
       Effect.gen(function* () {
         const out: Record<
@@ -147,7 +147,10 @@ for (const name of NAMES) {
               const seen = world();
               const schedule: Schedule = (n) => (n < 3 ? "busy" : final);
               const { place, state } = cutAt(yield* open(memory), k, after);
-              yield* run(name, place, seen, schedule, ["one"]);
+              const keys = new Set<string>();
+              const handoff = (work: { readonly key: string }) =>
+                Effect.sync(() => (keys.add(work.key), true));
+              yield* run(name, place, seen, schedule, ["one"], { handoff });
               const left = yield* textOf(memory);
               const early = seen.calls.length;
               // The next life: the sender sends again only what was never admitted.
@@ -158,6 +161,7 @@ for (const name of NAMES) {
                 seen,
                 () => final,
                 admitted ? [] : ["one"],
+                { handoff },
               );
               expect(next, law).toBeDefined();
               const rows = yield* textOf(memory);
@@ -171,6 +175,7 @@ for (const name of NAMES) {
                   final === "busy" ? refused("unavailable", 60_000) : refused(final),
                 );
               expect(new Set(seen.calls.map((call) => call.input)).size, law).toBe(1);
+              expect([...keys], law).toEqual(name === "assign_ticket" ? ["tool-1:one"] : []);
               // A tool answers at most once, so no replay can count its uses another way.
               const uses = saved(rows).filter((msg) => msg._tag === "answered");
               expect(uses.length, law).toBe(name === "assign_ticket" ? 1 : 0);
@@ -308,7 +313,6 @@ it.effect("S11 a timer started in a step that is refused is not kept, and never 
         String(refuse),
       ).toBe(!refuse);
       if (refuse) expect(ended(rows)).toEqual([refused("denied")]);
-      note("S11 " + refuse, { ends: ended(rows) });
     }
   }),
 );

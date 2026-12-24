@@ -128,23 +128,19 @@ index feb96e7..73b4a93 100644
          yield* latest.set(result);
          yield* Result.match(result, {
 diff --git a/.kalfa/packs/fabrika/tickets/pending_updates.fab.ts b/.kalfa/packs/fabrika/tickets/pending_updates.fab.ts
-index 3b452db..391a73e 100644
+index 3b452db..0ca9513 100644
 --- a/.kalfa/packs/fabrika/tickets/pending_updates.fab.ts
 +++ b/.kalfa/packs/fabrika/tickets/pending_updates.fab.ts
-@@ -6,6 +6,12 @@
+@@ -6,6 +6,8 @@
  import { Process, Program, State } from "@kalfa/program";
  
  const { Schema } = Program;
-+/** Why a provider gave no answer. As an error it ends the program, and only whoever asked reads it. */
-+const refusal = {
-+  reason: Schema.Literals(["denied", "invalid", "unavailable"]),
-+  waited: Schema.optionalKey(Schema.Finite),
-+};
-+class Refused extends Schema.TaggedError<Refused>()("Refused", refusal, { final: true }) {}
++/** Why a provider gave no answer. */
++const refusal = { reason: Schema.Literals(["denied", "invalid", "unavailable"]) };
  const Positive = Program.PositiveInt;
  const Id = Schema.NonEmptyString;
  // `sync_log` declares the same `Link` and `Update`, as a program imports no other file.
-@@ -38,7 +44,7 @@ export const pending = {
+@@ -38,7 +40,7 @@ export const pending = {
    }),
    answer: Schema.TaggedUnion({
      due: { updates: Schema.Array(Update), held: Schema.Array(Held) },

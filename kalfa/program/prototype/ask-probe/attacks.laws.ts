@@ -77,7 +77,8 @@ const ask = Tool.make("look_up", {
 });
 
 // The smallest counterexample. One step, one provider, one answer: `denied`. The wish: the job ends, the write is gone, the room reads one bare
-// end, and only the sender reads `denied`. Each way below misses at least one of the four.
+// end, and only the sender reads `denied`. Each way below misses at least one of the four, where the
+// sender's side is the record's own `refused`. `review.laws.ts` has the nearest public way, with a box the host would have to build.
 it.effect("W1 its own typed error leaves the job open: the hang the tickets are about", () =>
   Effect.gen(function* () {
     const found = yield* row("own typed error, plain", () =>

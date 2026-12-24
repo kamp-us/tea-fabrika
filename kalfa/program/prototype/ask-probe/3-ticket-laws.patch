@@ -1,0 +1,89 @@
+diff --git a/fabrikalfa/app/src/Tickets.integration.test.ts b/fabrikalfa/app/src/Tickets.integration.test.ts
+index 10862db..22aa871 100644
+--- a/fabrikalfa/app/src/Tickets.integration.test.ts
++++ b/fabrikalfa/app/src/Tickets.integration.test.ts
+@@ -151,10 +151,9 @@ it.effect.prop(
+         for (let n = 0; n < again; n++)
+           expect(yield* host.files("/desk", ticket, "one")).toEqual(first);
+         expect(first.events).toEqual(ending("filed", { ticket: 1, revision: 1 }));
+-        expect(host.answers.map(({ _tag }) => _tag)).toEqual([
+-          ...Array.from({ length: lost }, () => "failed"),
+-          "filed",
+-        ]);
++        // The host asks again below the service these laws listen at, so only the last answer is heard.
++        expect(left).toBeLessThan(0);
++        expect(host.answers.map(({ _tag }) => _tag)).toEqual(["filed"]);
+         expect(yield* host.filed).toHaveLength(1);
+       }),
+     ),
+@@ -182,9 +181,8 @@ for (const trouble of ["not saved", "answer lost"] as const)
+                   : { ...real, bind: () => Effect.fail(new SendFailed({ reason: "unavailable" })) },
+             });
+             const { job } = yield* host.type("/desk", "file_ticket", filing(second));
+-            yield* Effect.repeat(Effect.sleep("10 millis"), {
+-              until: () => host.answers.length > 1,
+-            }).pipe(Effect.timeout("20 seconds"));
++            yield* Effect.sleep("1500 millis");
++            expect(host.answers).toEqual([]);
+             return job;
+           }).pipe(Effect.scoped);
+           const stopped = yield* f.saved;
+@@ -215,9 +213,11 @@ for (const program of ["file_ticket", "unassign_ticket"] as const)
+         Effect.gen(function* () {
+           const mend = yield* f.damage;
+           const again = (answers: readonly { readonly _tag: string }[]) =>
+-            Effect.repeat(Effect.sleep("10 millis"), { until: () => answers.length > 0 }).pipe(
+-              Effect.timeout("20 seconds"),
+-            );
++            program === "file_ticket"
++              ? Effect.sleep("1500 millis")
++              : Effect.repeat(Effect.sleep("10 millis"), { until: () => answers.length > 0 }).pipe(
++                  Effect.timeout("20 seconds"),
++                );
+           const job = yield* Effect.gen(function* () {
+             const host = yield* f.open("b");
+             const filed = program === "file_ticket";
+@@ -498,15 +498,14 @@ it.effect.prop(
+           left = times;
+           host.answers.length = 0;
+           const { events } = yield* host.files("/desk", ticket);
++          const unused = left;
+           left = 0;
+           const failed = { _tag: "failed", reason };
+           if (reason === "unavailable") {
+             const result = { ticket: ++filed, revision: 1 };
+             expect(events, name).toEqual(ending("filed", result));
+-            expect(host.answers, name).toEqual([
+-              ...Array.from({ length: times }, () => failed),
+-              { _tag: "filed", ...result },
+-            ]);
++            expect(unused, name).toBe(0);
++            expect(host.answers, name).toEqual([{ _tag: "filed", ...result }]);
+           } else {
+             expect(events, name).toEqual(refused);
+             expect(host.answers, name).toEqual([failed]);
+@@ -863,9 +862,8 @@ for (const use of ["take", "if_empty"] as const)
+           const { job, step } = yield* Effect.gen(function* () {
+             const host = yield* f.open("a", { host: losing(() => true) });
+             const asking = yield* asks(host, "/desk", ticket, 1, use);
+-            yield* Effect.repeat(Effect.sleep("10 millis"), {
+-              until: () => host.answers.length > 1,
+-            }).pipe(Effect.timeout("20 seconds"));
++            yield* Effect.sleep("1500 millis");
++            expect(host.answers.length > 0).toBe(use === "take");
+             return asking;
+           }).pipe(Effect.scoped);
+           const stopped = yield* saved;
+@@ -951,8 +949,11 @@ it.effect.prop(
+               use === "record"
+                 ? { _tag: "failed", reason: "unavailable" }
+                 : { _tag: "unavailable" };
++            expect(left, about).toBe(0);
++            // The other programs still ask by `retryWhile`, above the service.
++            const asked = ["take", "check", "verify"].includes(use);
+             expect(host.answers.slice(0, next.again ? -1 : 1), about).toEqual(
+-              next.again ? Array.from({ length: times }, () => later) : [no],
++              next.again ? (asked ? Array.from({ length: times }, () => later) : []) : [no],
+             );
+           }
+         }
