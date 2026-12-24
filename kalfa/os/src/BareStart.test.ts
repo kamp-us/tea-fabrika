@@ -6,6 +6,7 @@ import { expect, it } from "@effect/vitest";
 import { TreeRefused } from "@kalfa/kernel";
 import { Arbitrary, Effect, Option, Schedule, Schema } from "effect";
 
+import { agentRooms } from "./AgentRoom.ts";
 import type { Link } from "./Connection.ts";
 import { type Held, type Lab, lab, words } from "./Names.test-support.ts";
 import { delivery } from "./node.test-support.ts";
@@ -81,9 +82,9 @@ const Inner = Schema.Struct({
   inner: Schema.Struct({ program: Source, args: Schema.JsonObject }),
 });
 const startOf = Schema.decodeUnknownOption(Schema.Struct({ message: Start }));
-/** The starts that the project took in its shared room, oldest first, but for the job that every project of `lab` has. */
-const starts = (f: Lab) =>
-  Effect.map(read(f.ledger, "inbox/" + roomName(f.room)), (rows) =>
+/** The starts that the project took in a room, its shared one if none is named, oldest first, but for the job that every project of `lab` has. */
+const starts = (f: Lab, room = f.room) =>
+  Effect.map(read(f.ledger, "inbox/" + roomName(room)), (rows) =>
     rows
       .flatMap(({ body }) => Option.toArray(startOf(body)))
       .map(({ message: { alias, start } }) => ({
@@ -94,8 +95,8 @@ const starts = (f: Lab) =>
       }))
       .filter(({ alias }) => alias !== "first"),
   );
-const named = (f: Lab) =>
-  Effect.map(starts(f), (all) => all.map(({ alias, program }) => [alias, program]));
+const named = (f: Lab, room = f.room) =>
+  Effect.map(starts(f, room), (all) => all.map(({ alias, program }) => [alias, program]));
 /** The programs of a line that names one inside itself, from the outside in. */
 const nest = ({
   program,
@@ -428,6 +429,69 @@ it.live(
       const laptop = yield* open(f);
       expect(yield* laptop.line("good as a1")).toMatchObject(accepted);
     }).pipe(Effect.scoped),
+);
+
+/** The places below `/users` where a person can have a prompt, by whether the project hears a bare name typed there and takes it. */
+const places = [
+  { at: "own folder", asks: false, starts: false },
+  { at: "own agents", asks: false, starts: false },
+  { at: "own computer", asks: false, starts: false },
+  { at: "own agent", asks: true, starts: true },
+  { at: "own agent, no right to start", asks: true, starts: false },
+] as const;
+// Plants: ask the project from every joined room; leave out the rooms of agents; count the folder of agents as one of them.
+it.live.prop(
+  "B14 property: below /users a bare name is the project's in the room of the person's own agent alone, starts there once if they may start jobs, and is refused everywhere else with no question to the project",
+  {
+    ...draws,
+    keys: Arbitrary.array(upTo(999), { minLength: places.length, maxLength: places.length }),
+    names: Arbitrary.all([upTo(25), upTo(25)]),
+  },
+  ({ keys, names, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw, still);
+      yield* f.show("first");
+      const { noor } = f.people;
+      const me = "human:" + noor.human;
+      const home = "/users/" + noor.human;
+      const roomOf = agentRooms(f.ledger, { project: f.project, sender: f.host });
+      const [mine, shut] = names.map((index, n) => "agent-" + letter(index) + n);
+      const rooms = [];
+      for (const name of [mine!, shut!]) rooms.push(yield* roomOf((yield* f.join(noor, name)).id));
+      const [own, closed] = rooms;
+      yield* f.grant(closed!, "user", me, "Delete", noor.command);
+      const paths = {
+        "own folder": home,
+        "own agents": home + "/agents",
+        "own computer": home + "/computers/laptop",
+        "own agent": home + "/agents/" + mine,
+        "own agent, no right to start": home + "/agents/" + shut,
+      };
+      const sorted = places
+        .map((place, index) => ({ ...place, key: keys[index]! }))
+        .toSorted((a, b) => a.key - b.key);
+      const want: [string, string][] = [];
+      for (const { at, asks, starts: takes } of sorted) {
+        const laptop = yield* open(f, paths[at]);
+        const lines = [
+          ["good", "/packs/first/good"],
+          ["tool", "/bin/tool"],
+          ["gone", undefined],
+        ] as const;
+        for (const [index, [name, means]] of lines.entries()) {
+          const told = at + ", " + name;
+          const starting = takes && means;
+          const reply = yield* laptop.line(`${name} as a${index}`);
+          expect(laptop.answers.length, told).toBe(asks ? index + 1 : 0);
+          expect(reply, told).toMatchObject(starting ? accepted : refusal(general));
+          if (starting) want.push(["a" + index, means]);
+          expect(yield* named(f, own), told).toEqual(want);
+          for (const room of [closed, f.room]) expect(yield* named(f, room), told).toEqual([]);
+        }
+        expect(yield* laptop.waiting, at).toEqual([]);
+      }
+    }).pipe(Effect.scoped),
+  depth,
 );
 
 // Fixed: every reason for a refusal is listed. Plant: show the project's own words.
