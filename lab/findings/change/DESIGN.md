@@ -1,0 +1,87 @@
+# Design: can an agent change a program in a model it has never seen?
+
+Written and committed before any subject ran. Changes after this commit are listed at the end, each with its reason.
+
+## Question
+
+An agent that has never seen a model gets a small change to make in a program written in it. How often is the change
+right the first time, how often after it read its own errors, and how often is it wrong with nobody noticing?
+
+## Conditions
+
+Nine models: the eight prototypes (`tx`, `cluster`, `workflow`, `eventlog`, `sql`, `service`, `atom`, `ideal`) and
+`today`, the product's `@kalfa/program`, with the Notes, Sequence, Undo and host from branch `claude/lab-x-today`.
+
+A subject's folder holds the model's own `README.md`, its kernel, libraries and programs, plus four files that are the
+same in role for every model: `wiring.ts` (the connection Notes to Brief, in the model's own idiom), `world.ts` (starts
+both programs over real files), `try.ts` (runs them once, and again after a restart) and `check`. The builders' tests,
+reports and sketches are not there. The subject is asked not to look outside. Transcripts are searched for breaches.
+
+## Tasks
+
+Five, in `tasks/`. The words are the same for every model.
+
+| Task | What it probes |
+| --- | --- |
+| `tag` | a saved shape gains a field while old data exists |
+| `rename-note` | a new input and a new event. The easy one |
+| `receipt` | a second sequence, a changed event shape, and undo that must leave the count alone |
+| `rename-state` | a saved state gets a new name while old data exists |
+| `connect` | a new event, input and connection between two programs |
+
+Two demands are stated in every task and are easy to forget: old saved data must open, and undo must cover the change.
+
+## Subjects
+
+The smallest current model that the session's Agent tool offers (`haiku`), at its usual effort, one fresh agent for
+each trial, no contact with other trials. A stronger agent would succeed nearly everywhere and show nothing.
+
+## What is measured
+
+`./check` type checks, runs `try.ts` and **keeps a copy of the folder**. The first copy is the first attempt: what the
+subject wrote before it saw any feedback. The end state is the last attempt. Both get the same hidden tests
+(`hidden/accept.ts`), over an untouched kernel. Old data was written by the unchanged program.
+
+A version is **right** when it type checks and passes every hidden check. Then each trial is one of:
+
+- **A, right first time:** the first copy is right, and so is the end state.
+- **B, right after feedback:** the first copy is not right, the end state is.
+- **C, wrong and told:** the end state is wrong, and its types do not check, or every failed hidden check failed
+  with an error that the model raised.
+- **D, wrong in silence:** the end state is wrong, its types check, and at least one hidden check got a wrong answer
+  with no error.
+
+The same split is made for first attempts that are wrong: did the types catch it, did the run raise, or was it silent?
+That uses more of the data than the end states do.
+
+Not counted, but reported: undo of a step from before the state got its new name (`extra:`), since that is a property
+of the model more than of the change. Atom's Notes has no undo, so its undo checks are skipped, which makes atom's
+tasks a little easier. Changes to files the subject was told not to touch are listed.
+
+## Keeping it fair
+
+- Before any trial, the unchanged program of every model passes every "today" check and fails only the task's checks.
+- A cell in which no subject succeeds is checked by hand: I write the change myself and show that the hidden tests
+  can pass there. If they cannot, the cell says "the model cannot", not "agents cannot".
+- Trials run in a random order, under names that say nothing about the model.
+- A trial is thrown out only when the harness failed, and each one thrown out is listed.
+
+## Sample size
+
+A pilot of four trials sets the cost, not the tasks. Then 3 trials for each cell: 9 x 5 x 3 = 135, so 15 for each model
+and 27 for each task. The pilot's trials count if nothing in the harness changes. With 15 for each model, a 95%
+interval on a rate is about plus or minus 25 points. Only differences of about 35 points between two models can stand
+on their own. Smaller ones are said to be noise.
+
+## What I expect, written down first
+
+1. The easy task is near 100% everywhere. (80% sure)
+2. `rename-state` and `connect` are the hardest. (65%)
+3. Most silent errors are about old data and undo, not about new behavior. (75%)
+4. `eventlog` does worst on `receipt` and `tag`: an event's shape is its saved form, and old events have no new field. (60%)
+5. `sql` loses in silence most often, since a table's columns are strings to the compiler. (55%)
+6. `ideal` and `service` do best. (50%)
+
+## Changes since this was committed
+
+None yet.
