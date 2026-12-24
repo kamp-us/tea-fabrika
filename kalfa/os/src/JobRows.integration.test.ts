@@ -200,7 +200,7 @@ it.live(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-// Plants: show the line only when its job answered; read the lines before the jobs.
+// Plant: show the line only when its job answered.
 it.live(
   "T1 scenario: a laptop shows each line its person typed to a job, above the answer and alone when none comes, open and opened again after a restart",
   () =>
@@ -224,6 +224,8 @@ it.live(
           yield* s.enter(note);
           yield* s.see("noted");
           yield* s.enter(quiet);
+          // It shows with nothing else to show.
+          yield* s.see(">  " + quiet);
           yield* s.enter(note);
           yield* s.see("noted");
           expect(said(s.log)).toEqual(all);

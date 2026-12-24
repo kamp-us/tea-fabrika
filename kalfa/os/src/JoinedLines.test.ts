@@ -573,7 +573,7 @@ law(
     }),
 );
 
-// Plants: show a line only when its job answered; show the line of a refused send; add `was answered`; leave the line's own row out of what My
+// Plants: show a line only when its job answered; add `was answered`; leave the line's own row out of what My
 // requests knows it by.
 law(
   "T1 T5 T7 a laptop's prompt shows each line its person typed to a job, above what the job says, open or opened again",

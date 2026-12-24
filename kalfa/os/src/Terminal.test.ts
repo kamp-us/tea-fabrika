@@ -2739,8 +2739,14 @@ it.effect.prop(
         position: Position.make(i + 1),
       }));
       const after = { through: Position.make(1), jobs: [] };
+      const refresh = view.refresh!;
+      const asked: string[] = [];
       const display = Effect.succeed({
         ...view,
+        refresh: (names: Parameters<typeof refresh>[0]) => {
+          asked.push(...names);
+          return refresh(names);
+        },
         followJobs: () => Effect.succeed({ rows, after, more: false }),
       });
       const before = yield* read(f.ledger, "os/sends");
@@ -2759,6 +2765,9 @@ it.effect.prop(
         expect(line).toContain(me.id);
       yield* tab.send(type("stop @z"));
       expect(yield* tab.latest).not.toContain("zz9");
+      // The prompt asks the project about the names it saw, and this one it never saw as a name.
+      expect(asked).toContain(rows[0]!.job.name);
+      expect(asked).not.toContain("zz9");
       yield* tab.end;
       yield* Fiber.join(tab.fiber);
       expect(yield* read(f.ledger, "os/sends")).toEqual(before);

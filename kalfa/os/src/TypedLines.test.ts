@@ -626,6 +626,8 @@ it.effect.prop(
       const opened = yield* reader.ask();
       lines.push(yield* f.put(who, "@a check --commit c2"));
       const next = yield* reader.ask(opened.after, true);
+      // Typing starts no job, so what the older loop skips by stays where it was.
+      expect(next.after.through).toBe(opened.after.through);
       // It asks with the place it got, which it kept as it was.
       const known = older.decode(JSON.parse(JSON.stringify(opened)));
       expect(yield* reader.ask(known.after as Place, true)).toEqual(next);
@@ -1068,16 +1070,18 @@ for (const [place, from] of places)
     depth,
   );
 
-const odd = ["forged", "-1", "1.5", "1e99", "NaN", "Infinity", " ", "0x10", "99999999999999999999"];
+const odd = ["forged", "-1", "1.5", "1e99", "NaN", "Infinity", "01", "0x10", "99999999999999999999"];
 // Plants: follow every entry of the place as a job; take whatever the place holds for a number.
 it.effect.prop(
   "T13 the place of the lines names no job and no flow, and what somebody puts in it changes no other row",
-  { ...draws, forged: Schema.Literals(["a job", "a flow", "none", ...odd]) },
+  draws,
   (draw) =>
     Effect.gen(function* () {
       const f = yield* world(draw);
       const a = [yield* f.step("box", "a"), "a"] as const;
       const others = yield* Effect.forEach("bcdefghi", (alias) => f.step("box", alias));
+      // Everything below is typed after this opening, so an old place gets all of it.
+      yield* f.openWith({ runner: "new", startup: "start" });
       yield* f.wire("noor", "@a: said -> @b.check");
       const who = draw.order ? "noor" : "ada";
       const mine = [yield* f.put(who, "@a check --commit one"), yield* f.loud(who, a)];
@@ -1091,15 +1095,9 @@ it.effect.prop(
         const { after } = yield* (yield* f.reader(chain)).all();
         expect(after.jobs.filter(({ target }) => target === f.root)).toHaveLength(1);
       }
-      const placeAt = (id: string) => whole.jobs.find(({ target }) => target === id)?.after;
-      const after =
-        draw.forged === "a job"
-          ? placeAt(a[0].id)
-          : draw.forged === "a flow"
-            ? placeAt(flow.id)
-            : draw.forged === "none"
-              ? undefined
-              : delivery(draw.forged);
+      const placeAt = (id: string) => whole.jobs.find(({ target }) => target === id)!.after!;
+      const forged = [placeAt(a[0].id), placeAt(flow.id)];
+      const entries = [undefined, ...forged, ...odd.map((word) => delivery(word))];
       const rest = (reply: JobReply) => ({
         ...reply,
         rows: reply.rows.filter(({ source }) => source !== f.root),
@@ -1109,11 +1107,18 @@ it.effect.prop(
         const start = { through: from?.through ?? Position.make(0), jobs: from?.jobs ?? [] };
         const { jobs } = olderPlace(f, start);
         const plain = yield* reader.ask(from);
-        for (const at of [0, jobs.length]) {
+        const old = f.typed((yield* reader.ask({ ...start, jobs })).rows);
+        expect(old).toEqual(mine);
+        for (const [i, after] of entries.entries()) {
           const entry = { target: f.root, ...(after === undefined ? {} : { after }) };
+          const at = (i + draw.word) % 2 ? jobs.length : 0;
           const reply = yield* reader.ask({ ...start, jobs: jobs.toSpliced(at, 0, entry) });
           expect(rest(reply)).toEqual(rest(plain));
-          for (const row of f.typed(reply.rows)) expect(mine).toContainEqual(row);
+          const told = f.typed(reply.rows);
+          for (const row of told) expect(mine).toContainEqual(row);
+          // Nonsense says nothing, like a place that an older build wrote.
+          if (after === undefined || !forged.includes(after))
+            expect(told, String(after)).toEqual(old);
           expect(reply.after.jobs.filter(({ target }) => target === f.root)).toHaveLength(1);
         }
       }
