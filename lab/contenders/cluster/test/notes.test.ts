@@ -1,11 +1,12 @@
 import { it } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { Effect } from "effect";
 import { expect } from "vitest";
-import { layer } from "../kernel.ts";
-import { Notes, NotesLive } from "../programs/notes.ts";
+
+import { Notes } from "../programs/notes.ts";
+import { app } from "./app.ts";
 import { tmpFile } from "./util.ts";
 
-export const app = (filename: string) => NotesLive.pipe(Layer.provideMerge(layer({ filename })));
+
 
 it.live("Notes: save, find, archive, missing", () =>
   Effect.gen(function* () {

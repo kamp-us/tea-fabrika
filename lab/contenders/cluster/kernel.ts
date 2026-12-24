@@ -2,7 +2,7 @@
 import { NodeCrypto } from "@effect/platform-node";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { Context, Effect, Layer, Schema } from "effect";
-import { Entity, type ShardingConfig, SingleRunner } from "effect/cluster";
+import { Entity, type Sharding, type ShardingConfig, SingleRunner } from "effect/cluster";
 import { KeyValueStore } from "effect/persistence";
 import type { Rpc } from "effect/rpc";
 
@@ -81,7 +81,7 @@ export const restore: (
 
 // ---- events and connections ----
 
-type Deliver = (from: string, key: string, value: unknown) => Effect.Effect<void>;
+type Deliver = (key: string, value: unknown) => Effect.Effect<void>;
 const Connections = Context.Reference<ReadonlyArray<{ readonly from: string; readonly event: string; readonly deliver: Deliver }>>(
   "kalfa/Connections",
   { defaultValue: () => [] },
@@ -104,7 +104,7 @@ export const event = <const Name extends string, S extends Schema.Top>(name: Nam
     const wired = (yield* Connections).filter((c) => c.from === from && c.event === name);
     if (wired.length === 0) return;
     const n = yield* said.update((n) => n + 1);
-    yield* Effect.forEach(wired, (c) => c.deliver(from, `${from}/${name}/${n}`, value), { discard: true });
+    yield* Effect.forEach(wired, (c) => c.deliver(`${from}/${name}/${n}`, value), { discard: true });
   }),
 });
 
@@ -112,6 +112,14 @@ type PayloadOf<R> = R extends Rpc.Rpc<infer _Tag, infer P, infer _S, infer _E, i
 type InputsFor<Rpcs extends Rpc.Any, V> = {
   [R in Rpcs as { readonly key: string } & V extends Schema.Schema.Type<PayloadOf<R>> ? R["_tag"] : never]: true;
 };
+
+export interface Connection {
+  readonly from: string;
+  readonly event: string;
+  readonly client: Effect.Effect<(id: string) => unknown, never, any>;
+  readonly to: string;
+  readonly input: string;
+}
 
 /** A connection: `from` process's event becomes `to` process's input. The input's payload is the event plus `key`. */
 export const connect = <FromType extends string, FromRpcs extends Rpc.Any, Name extends string, S extends Schema.Top, ToType extends string, ToRpcs extends Rpc.Any>(
@@ -121,21 +129,26 @@ export const connect = <FromType extends string, FromRpcs extends Rpc.Any, Name 
     readonly to: readonly [Entity.Entity<ToType, ToRpcs>, id: string];
     readonly input: keyof InputsFor<ToRpcs, S["Type"]> & string;
   },
-) =>
+): Connection => ({
+  from: `${options.from[0].type}/${options.from[1]}`,
+  event: options.event.name,
+  client: options.to[0].client,
+  to: options.to[1],
+  input: options.input,
+});
+
+/** The wiring of an app, as a Layer. Put it under the entity layers. */
+export const connections = (...all: ReadonlyArray<Connection>): Layer.Layer<never, never, Sharding.Sharding> =>
   Layer.effect(
     Connections,
-    Effect.gen(function* () {
-      const [toEntity, toId] = options.to;
-      const makeClient = yield* toEntity.client;
-      const send = (makeClient(toId) as any)[options.input] as (
-        payload: unknown,
-        o: { readonly discard: true },
-      ) => Effect.Effect<void, unknown>;
-      const deliver: Deliver = (_from, key, value) => Effect.orDie(send({ ...(value as object), key }, { discard: true }));
-      const from = `${options.from[0].type}/${options.from[1]}`;
-      return [...(yield* Connections), { from, event: options.event.name, deliver }];
-    }),
-  );
+    Effect.forEach(all, (c) =>
+      Effect.map(c.client as Effect.Effect<(id: string) => any, never, Sharding.Sharding>, (makeClient) => {
+        const send = makeClient(c.to)[c.input] as (p: unknown, o: { readonly discard: true }) => Effect.Effect<void, unknown>;
+        const deliver: Deliver = (key, value) => Effect.orDie(send({ ...(value as object), key }, { discard: true }));
+        return { from: c.from, event: c.event, deliver };
+      }),
+    ),
+  ) as Layer.Layer<never, never, Sharding.Sharding>;
 
 // ---- one line for a laptop ----
 
