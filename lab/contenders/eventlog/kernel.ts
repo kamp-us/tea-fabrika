@@ -219,26 +219,25 @@ export const spawn = Effect.fnUntraced(function* <Steps extends Record<string, S
   const seen = new Map<string, number>();
   for (const commit of commits) if (commit.input !== undefined) seen.set(commit.input, commit.seq);
   const turn = yield* Semaphore.make(1);
-  // Fold results, kept until the log's shape changes under them. Two folds with one name is a mistake, told at once.
-  const cache = new Map<string, { fold: Fold<any>; state: unknown; next: number }>();
+  // Fold results so far, by fold. A fold has no stored identity: its name is only for messages.
+  let cache = new WeakMap<Fold<any>, { state: unknown; next: number }>();
 
   const stateOf = <S>(f: Fold<S>, pending?: ReadonlyArray<Entry>): Effect.Effect<S, FoldFailed> =>
     Effect.try({
       try: () => {
-        const hit = cache.get(f.name);
-        if (hit !== undefined && hit.fold.initial !== f.initial)
-          throw new Error(`two different folds are both named "${f.name}"`);
-        const all =
-          pending === undefined || pending.length === 0
-            ? commits
-            : [...commits, { seq: commits.length, at: 0, events: pending }];
-        if (pending?.some(kernelEvent)) return foldOver(f, all, all.length);
-        let state = hit?.fold === f ? (hit.state as S) : f.initial;
-        const from = hit?.fold === f ? hit.next : 0;
-        if (from === 0) state = foldOver(f, commits, commits.length);
-        else for (let i = from; i < commits.length; i++) state = f.apply(state, commits[i]!);
-        cache.set(f.name, { fold: f, state, next: commits.length });
-        return all === commits ? state : f.apply(state, all[all.length - 1]!);
+        const tip: Commit | undefined =
+          pending === undefined || pending.length === 0 ? undefined : { seq: commits.length, at: 0, events: pending };
+        // A retraction inside this very step changes what earlier commits mean: fold from the start, keep nothing.
+        if (tip !== undefined && !f.whole && pending!.some(kernelEvent)) return foldOver(f, [...commits, tip], commits.length + 1);
+        const hit = cache.get(f);
+        let state: S;
+        if (hit === undefined) state = foldOver(f, commits, commits.length);
+        else {
+          state = hit.state as S;
+          for (let i = hit.next; i < commits.length; i++) state = f.apply(state, commits[i]!);
+        }
+        cache.set(f, { state, next: commits.length });
+        return tip === undefined ? state : f.apply(state, tip);
       },
       catch: (cause) => new FoldFailed({ fold: f.name, cause }),
     });
@@ -274,7 +273,7 @@ export const spawn = Effect.fnUntraced(function* <Steps extends Record<string, S
               commits.push(commit);
               if (inputId !== undefined) seen.set(inputId, commit.seq);
               // A retraction changes what earlier commits mean: fold again from the start.
-              if (pending.some(kernelEvent)) for (const [name, hit] of cache) if (!hit.fold.whole) cache.delete(name);
+              if (pending.some(kernelEvent)) cache = new WeakMap();
             }),
           ),
         );

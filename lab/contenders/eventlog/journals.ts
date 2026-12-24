@@ -18,9 +18,9 @@ export const layerDisk = (d: Disk): Layer.Layer<Journal> =>
     Journal,
     Journal.of({
       read: (process, from) =>
-        Effect.sync(() => {
-          d.calls++;
-          return (d.lines.get(process) ?? []).slice(from);
+        Effect.suspend(() => {
+          if (d.crash?.at === ++d.calls) return Effect.die("crash");
+          return Effect.succeed((d.lines.get(process) ?? []).slice(from));
         }),
       append: (process, at, line) =>
         Effect.suspend(() => {
