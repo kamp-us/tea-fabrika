@@ -44,7 +44,7 @@ import {
 } from "./CI.test-support.ts";
 import { type Closed, TESTS } from "./Edits.test-support.ts";
 import { type Builders, installEdits, NoBuilder, rulesOf } from "./Edits.ts";
-import { AFRESH, TWO, world } from "./EditsReal.test-support.ts";
+import { AFRESH, orUnfit, TWO, world } from "./EditsReal.test-support.ts";
 import { configured, silence } from "./Land.test-support.ts";
 import { scene as folder } from "./LocalHosts.test-support.ts";
 import { Place, projectHosts } from "./LocalHosts.ts";
@@ -563,7 +563,11 @@ export const law = <A, E>(
   ) => Effect.Effect<A, E, Layer.Success<typeof NodeServices.layer> | Digest.Digest | Scope.Scope>,
   ...scene: Parameters<typeof sceneOf>
 ) =>
-  run(Effect.flatMap(sceneOf(...scene), (f) => use(f).pipe(Effect.provideService(Rest, f.rest))));
+  run(
+    orUnfit(
+      Effect.flatMap(sceneOf(...scene), (f) => use(f).pipe(Effect.provideService(Rest, f.rest))),
+    ),
+  );
 
 /**
  * Runs one law on a `land` whose project is killed as it pushes: the edit's `last` commit is on the branch, and nothing that the project saved says so. The law
@@ -598,6 +602,6 @@ export const cutLaw = <A, E>(
         );
       });
       // This process keeps the `PATH` it began with, so it is no use to change that one.
-      return yield* whole.pipe(Effect.provideService(ConfigProvider.ConfigProvider, env));
+      return yield* orUnfit(whole).pipe(Effect.provideService(ConfigProvider.ConfigProvider, env));
     }),
   );

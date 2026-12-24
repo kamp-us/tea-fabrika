@@ -51,6 +51,7 @@ import {
   Target,
 } from "./CI.test-support.ts";
 import type { Closed } from "./Edits.test-support.ts";
+import { orUnfit } from "./EditsReal.test-support.ts";
 import { Place } from "./LocalHosts.ts";
 import { localPrograms } from "./LocalPrograms.ts";
 import type { ReviewAgents } from "./Reviewer.ts";
@@ -584,6 +585,7 @@ if (import.meta.main) {
       base,
       Schema.decodeUnknownSync(Life)(life),
     ).pipe(
+      orUnfit,
       Effect.tapCause((cause) =>
         Effect.sync(() => {
           writeFileSync(root + "/error", Cause.pretty(cause));
