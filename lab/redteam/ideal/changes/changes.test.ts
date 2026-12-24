@@ -9,6 +9,7 @@ import { Process, Program, State } from "../../../contenders/ideal/kalfa/index.t
 import * as Sequence from "../../../contenders/ideal/lib/Sequence.ts";
 import * as Undo from "../../../contenders/ideal/lib/Undo.ts";
 import { Brief } from "../../../contenders/ideal/programs/Brief.ts";
+import { Changed } from "../../../contenders/ideal/programs/Watch.ts";
 import * as V1 from "../../../contenders/ideal/programs/Notes.ts";
 import { breaks, quiet, start } from "../kit.ts";
 
@@ -93,7 +94,7 @@ breaks("change 1: a field added to Note does not cost Brief, another program, a 
     const brief = yield* start(Brief, "b", store);
     yield* Process.connect(notes, brief, { found: "heard" });
     yield* quiet;
-    expect((yield* brief.send.changed({ _tag: "changed", path: "src/a.ts", change: "c1" } as never))[0]?._tag).toBe("matched");
+    expect((yield* brief.send.changed(new Changed({ path: "src/a.ts", change: "c1" })))[0]?._tag).toBe("matched");
   }).pipe(Effect.scoped, Effect.provide(Logger.layer([]))),
 );
 
