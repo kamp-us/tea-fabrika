@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { type Entry, Ledger, Position, type Transaction } from "@kalfa/ledger";
 import type { Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Equal, Option, Schema, Scope } from "effect";
+import { Deferred, Effect, Equal, Option, Schema, Scope } from "effect";
 
 import { readersOf } from "./Access.ts";
 import { type Step, type World, world as room } from "./Connections.test-support.ts";
@@ -39,8 +39,8 @@ const receipts = Effect.fnUntraced(function* (ledger: Ledger["Service"]) {
 });
 
 /** The room of `Connections.test-support.ts`, with the agent of one of its people in it too. */
-const world = Effect.fnUntraced(function* (draw: Draw) {
-  const f = yield* room(draw);
+const world = Effect.fnUntraced(function* (draw: Draw, vault?: Parameters<typeof room>[3]) {
+  const f = yield* room(draw, undefined, 0, vault);
   const agent = yield* f.summon;
   for (const relation of ["agentReader", "agentUser"])
     yield* f.grant(f.roomId, relation, "agent:" + encodeURIComponent(agent.id));
@@ -670,6 +670,132 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+/**
+ * THE LINE BEHIND A HIDDEN JOB. Ada types X to a job, and may not open its folder any more when her prompt looks. Then Y, her line to another job,
+ * shows. Then she may open the folder again. X does not show at that prompt. It is late and not lost: it stands once in each prompt that opens from
+ * then on. Every line after it shows live. This is what the open prompt gets for X:
+ */
+const lateX: readonly JobRow[] = [];
+/**
+ * Whether the open prompt follows X's job again. It never takes back a job that it knew, or one older than a job that it was told of since. It is so
+ * for the jobs' own words with no typed line too. So of these cases there is one where an answer to X stands at the open prompt without X.
+ */
+const followsAgain = (place: "older" | "newer", known: boolean) => place === "newer" && !known;
+// Plants: move the place past X when nothing else showed; show X while the folder is closed; put X's place into the reply while it is hidden; start
+// again from the first line when a right changed; keep the place before a hidden line.
+for (const place of ["older", "newer"] as const)
+  for (const known of [true, false])
+    it.effect.prop(
+      `T6 a line behind a hidden job is late when another line showed before the job was back: that job is the ${place} one, and the open prompt ${
+        known ? "knew both" : "had not looked since they started"
+      }`,
+      draws,
+      (draw) =>
+        Effect.gen(function* () {
+          const gate = yield* Deferred.make<void>();
+          const f = yield* world(draw, (commit) =>
+            commit === "X" ? Deferred.await(gate) : Effect.void,
+          );
+          const folder = (yield* (yield* f.browser([f.host])).open("/packs/sample/aside")).read
+            .room;
+          yield* f.change({ _tag: "restricted", room: folder });
+          yield* f.setup(folder);
+          const opens = f.grant(folder, "reader");
+          const closes = f.grant(folder, "reader", f.them, "Delete");
+          yield* opens;
+          const chain = f.chains.ada[0];
+          const prompt = yield* f.reader(chain);
+          let after = (yield* prompt.all()).after;
+          const look = Effect.gen(function* () {
+            const next = yield* prompt.all(after, true);
+            after = next.after;
+            return next.rows;
+          });
+          /** A new prompt, and what it is told first. */
+          const opened = (name: string) =>
+            Effect.flatMap(f.reader(chain, undefined, name), (one) =>
+              Effect.map(one.all(), (first) => ({ one, ...first })),
+            );
+          // Ada starts both, so she reads their words live without joining.
+          const start = { older: f.step("vault", "x", "ada"), newer: f.step("box", "y", "ada") };
+          const [x, y] =
+            place === "older"
+              ? yield* Effect.all([start.older, start.newer])
+              : (yield* Effect.all([start.newer, start.older])).toReversed();
+          if (!x || !y) return yield* Effect.die("no job");
+          if (known) expect(yield* look).toEqual([]);
+          /** The rows as a person reads them: a typed line as it is, a job's word under its name. */
+          const shown = (rows: readonly JobRow[]) =>
+            rows.map((row) =>
+              row.source === f.root ? row : (row.job.id === x.id ? "x: " : "y: ") + row.text,
+            );
+          // The whole of both replies while the folder is closed and nothing is typed yet.
+          const beside = yield* f.reader(chain, undefined, "beside");
+          const closed = Effect.all([beside.all(after, true), beside.all()]);
+          yield* closes;
+          const before = yield* closed;
+          yield* opens;
+          const lineX = yield* f.put("ada", "@x ask --commit X");
+          yield* f.until(
+            "X taken",
+            Effect.sync(() => f.heard.some(({ commit }) => commit === "X") || undefined),
+          );
+          yield* closes;
+          // Not a row, a count, a page or a place says that X is there.
+          expect(yield* closed).toEqual(before);
+          const lineY = yield* f.loud("ada", [y, "y"]);
+          const answered = [lineY, "y: running", "y: said"];
+          const live = yield* look;
+          expect(shown(live)).toEqual(answered);
+          const reopened = yield* opened("closed");
+          expect(shown(reopened.rows)).toEqual(answered);
+          for (const reply of [
+            { rows: live, after },
+            { rows: reopened.rows, after: reopened.after },
+          ]) {
+            expect(placeOf(f, reply.after)).toBe(String(lineY.position));
+            expect(reply.after!.jobs.map(({ target }) => target).toSorted()).toEqual(
+              [y.id, f.root].toSorted(),
+            );
+            expect(JSON.stringify(reply)).not.toContain(lineX.occurrence);
+          }
+          yield* opens;
+          expect(yield* look).toEqual(lateX);
+          expect(yield* look).toEqual([]);
+          const back = yield* opened("back");
+          expect(shown(back.rows)).toEqual([lineX, ...answered]);
+          // The job answers X only now.
+          yield* Deferred.succeed(gate, undefined);
+          yield* f.events(x, 1);
+          const again = followsAgain(place, known) ? ["x: said"] : [];
+          expect(shown(yield* look)).toEqual(again);
+          // A prompt that opened since has both.
+          const next = yield* back.one.all(back.after, true);
+          expect(shown(next.rows)).toEqual(["x: said"]);
+          const second = yield* f.put("ada", "@x ask --commit X2");
+          yield* f.events(x, 2);
+          expect(shown(yield* look)).toEqual([second, ...again]);
+          expect(shown((yield* back.one.all(next.after, true)).rows)).toEqual([second, "x: said"]);
+          const third = yield* f.loud("ada", [y, "y"]);
+          expect(shown(yield* look)).toEqual([third, "y: said"]);
+          expect(yield* look).toEqual([]);
+          // What a job said before is never told to a prompt that opens after access to it was away. The lines are.
+          expect(shown((yield* opened("last")).rows)).toEqual([
+            lineX,
+            ...answered,
+            second,
+            third,
+            "y: said",
+          ]);
+          expect(f.heard.flatMap(({ child, commit }) => (child === x.id ? [commit] : []))).toEqual([
+            "X",
+            "X2",
+          ]);
+          expect(yield* read(f.ledger, "inbox/" + x.name)).toHaveLength(2);
+        }).pipe(Effect.scoped),
+      depth,
+    );
 
 // Plants: add a row that says a line was answered; save how far a reader was told.
 it.effect.prop(

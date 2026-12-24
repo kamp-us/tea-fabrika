@@ -70,8 +70,10 @@ const Sent = Schema.Struct({
   decision: Schema.Struct({ _tag: Schema.String }),
 });
 
+/** What `vault`, a program in a folder of its own, waits for before it answers a word. */
+type Vault = (commit: string) => Effect.Effect<void>;
 /** `box` says what it is told to say. `retry` passes one word on, and spends one of its rounds for each word that failed. */
-export const programs = Effect.fnUntraced(function* (rounds: number) {
+export const programs = Effect.fnUntraced(function* (rounds: number, answers?: Vault) {
   const heard: { child: string; id: string; input: string; commit: string; senders: unknown }[] =
     [];
   const word = Schema.Struct({ commit: Schema.String });
@@ -133,6 +135,24 @@ export const programs = Effect.fnUntraced(function* (rounds: number) {
     startup: { actions: [] },
     needs: [],
   });
+  const vault = Program.make("vault", {
+    args: {},
+    inputs: { ask: word.annotate({ actions: [] }) },
+    events: { said: word },
+    outputs: {},
+    startup: { actions: [] },
+    needs: [],
+  });
+  const opened = (answers: Vault) =>
+    Program.implement(vault, {
+      inputs: {
+        ask: (data) =>
+          hear("ask", data.commit).pipe(
+            Effect.andThen(answers(data.commit)),
+            Effect.andThen(Program.emit(vault, "said", data)),
+          ),
+      },
+    });
   const pack = yield* build([
     native("box", { declaration, implementation }),
     native("mirror", {
@@ -174,7 +194,13 @@ export const programs = Effect.fnUntraced(function* (rounds: number) {
         "@inner: stopped -> over!",
       ].join("\n"),
     ),
-    script("catalog", "from . use box, relay, retry, mirror"),
+    ...(answers
+      ? [native("aside/vault", { declaration: vault, implementation: opened(answers) })]
+      : []),
+    script(
+      "catalog",
+      "from . use box, relay, retry, mirror" + (answers ? "\nfrom ./aside use vault" : ""),
+    ),
   ]);
   return { pack, heard, output };
 });
@@ -209,9 +235,11 @@ export const world = Effect.fnUntraced(function* (
   ) => Effect.Effect<Ledger["Service"], never, Scope.Scope>,
   /** How many hosts watch the room. With none, a law asks for each look by hand, so it can hold the flow at one point. */
   watchers = 0,
+  /** With it the pack has `vault` too, in a folder that a law can close. */
+  opens?: Vault,
 ) {
   const rounds = 1 + (draw.word % 3);
-  const { pack, heard, output } = yield* programs(rounds);
+  const { pack, heard, output } = yield* programs(rounds, opens);
   let current: ReturnType<typeof roomHost> | undefined;
   const f = yield* fixture(draw, [], undefined, (start) => current?.executable(start));
   const people = {
@@ -406,6 +434,7 @@ export const world = Effect.fnUntraced(function* (
       .prompt(here.path)
       .pipe(Effect.provideService(SendDoor, sendDoor), Scope.provide(outer));
     yield* prompt.line("from /packs/sample use box, relay, retry, mirror");
+    if (opens) yield* prompt.line("from /packs/sample/aside use vault");
     return prompt;
   });
   /** Run one line as `kalfa fabsh exec` does, and give what it prints. It fails as the command does. */
@@ -447,10 +476,11 @@ export const world = Effect.fnUntraced(function* (
   let steps = 0;
   /** Start a step and wait for the room's answer. It gives the new process. */
   const step = Effect.fnUntraced(function* (
-    program: "box" | "relay" | "retry" | "mirror",
+    program: "box" | "relay" | "retry" | "mirror" | "vault",
     alias: string,
+    who: Who = "noor",
   ) {
-    const reply = yield* type("noor", `${program} as ${alias}`);
+    const reply = yield* type(who, `${program} as ${alias}`);
     if (reply._tag !== "accepted") return yield* Effect.die(new Error(JSON.stringify(reply)));
     steps++;
     const rows = yield* until(
