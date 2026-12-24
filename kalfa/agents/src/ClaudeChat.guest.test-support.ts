@@ -45,10 +45,7 @@ export type Step =
   | { readonly ask: readonly [method: string, params: object] }
   /** The adapter ends and starts again, and takes the same session up. */
   | { readonly again: "session/resume" | "session/load" }
-  /**
-   * Meant to end Claude Code by this signal, as by a fault of its own. It looks for a program named `claude`. The image's
-   * start file runs `unchanged`, so there it may end nothing, and nothing checks that. Open.
-   */
+  /** Ends Claude Code by this signal, as by a fault of its own. `Seen.ended` says what that ended. */
   | { readonly crash: "SIGSEGV" | "SIGABRT" }
   /** Claude Code's own command line, by the image's start file, or by the adapter where there is none. */
   | {
@@ -124,6 +121,12 @@ export interface Seen {
   readonly answers: ReadonlyArray<{ readonly result?: any; readonly error?: any }>;
   /** Programs of the session whose command line and variables were searched too. */
   readonly watched: number;
+  /** Each program that a `crash` step signalled, by its id before, and whether it has ended since. */
+  readonly ended: ReadonlyArray<{
+    readonly id: number;
+    readonly name: string;
+    readonly gone: boolean;
+  }>;
   /** Times a permission was asked of the person, who always says yes. */
   readonly permissions: number;
   /** What the person read. */
@@ -571,6 +574,44 @@ const programs = () =>
       }),
     );
 
+/** What the kernel says of the program with this id, or nothing once it has ended. A zombie has ended. */
+const running = (id: number) => {
+  let stat: string;
+  let status: string;
+  try {
+    stat = readFileSync(`/proc/${id}/stat`, "utf8");
+    status = readFileSync(`/proc/${id}/status`, "utf8");
+  } catch (error) {
+    if (/ENOENT|ESRCH/.test(String(error))) return undefined;
+    throw error;
+  }
+  const end = stat.lastIndexOf(")");
+  const [state, ...rest] = stat.slice(end + 2).split(" ");
+  if (state === "Z") return undefined;
+  return {
+    name: stat.slice(stat.indexOf("(") + 1, end),
+    // The 22nd field, so a later program with the same id is another one.
+    start: rest[18],
+    session: /^Uid:\t1000\t/m.test(status),
+  };
+};
+/**
+ * Sends the signal to each program of the session's user with this name, and says whether that one is gone. The image has
+ * no `pkill`.
+ */
+const crash = async (signal: NodeJS.Signals) => {
+  const before = readdirSync("/proc")
+    .filter((name) => /^\d+$/.test(name))
+    .flatMap((name) => {
+      const id = Number(name);
+      const was = running(id);
+      return was?.session && was.name === "claude" ? [{ id, ...was }] : [];
+    });
+  for (const { id } of before) process.kill(id, signal);
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  return before.map(({ id, name, start }) => ({ id, name, gone: running(id)?.start !== start }));
+};
+
 /** The folder of a talk. A case whose folder is the home means the home that the image has. */
 const folderOf = ({ session }: Case) =>
   session?.cwd === HOME ? places().home : real(session?.cwd ?? `${HOME}/work`);
@@ -690,6 +731,7 @@ const run = async (
   const before = new Map(changed(began));
   const heard: Array<ReturnType<typeof adapter>["heard"]> = [];
   const shown: Array<readonly [string, string]> = [];
+  const ended: Array<Seen["ended"][number]> = [];
   const session = async (steps: ReadonlyArray<Step>) => {
     const answers: Array<{ result?: any; error?: any }> = [];
     const open = async () => {
@@ -748,10 +790,8 @@ const run = async (
         planter?.kill("SIGKILL");
         const { output, errors } = said;
         answers.push({ result: { code, output, errors, planted: await planted } });
-      } else if ("crash" in step) {
-        spawnSync("pkill", [`-${step.crash.slice(3)}`, "--uid", "1000", "--exact", "claude"]);
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-      } else if ("prompt" in step)
+      } else if ("crash" in step) ended.push(...(await crash(step.crash)));
+      else if ("prompt" in step)
         answers.push(
           await client.ask("session/prompt", {
             sessionId,
@@ -842,6 +882,7 @@ const run = async (
       .filter(({ path }) => !path.startsWith("/v1/messages"))
       .map(({ method, host, path }) => `${method} ${host}${path}`),
     answers: settled,
+    ended,
     permissions: heard.reduce((sum, { permissions }) => sum + permissions, 0),
     said: heard.map(({ said }) => said).join("\n"),
     renewed: requests

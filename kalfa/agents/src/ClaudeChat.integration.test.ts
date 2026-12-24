@@ -1,7 +1,8 @@
 // The image that a chat runs in, with the real Claude Code and the real adapter. The container has no network: the login is
 // made up and marked, and every server, the model and the client are ours (`ClaudeChat.guest.test-support.ts`). So this says
 // nothing about a real login, about Anthropic's servers or about what a real model does. Without `KALFA_CONTAINER_TOOL` it
-// runs on Docker, and then it says nothing about Apple's tool.
+// runs on Docker, and then it says nothing about Apple's tool. With `KALFA_CHAT_IMAGE`, as `name:tag@sha256:...`, the laws
+// run on that image, which is there already, and build nothing.
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -31,10 +32,15 @@ import {
   type Seen,
   STRANGER,
 } from "./ClaudeChat.guest.test-support.ts";
-import { buildChat } from "./ClaudeImage.test-support.ts";
+import { buildChat, foundChat } from "./ClaudeImage.test-support.ts";
 
 const path = (name: string) => fileURLToPath(new URL(name, import.meta.url));
-const image = able ? await buildChat("kalfa-chat-test:1") : "";
+const given = process.env["KALFA_CHAT_IMAGE"];
+const image = !able
+  ? ""
+  : given === undefined
+    ? await buildChat("kalfa-chat-test:1")
+    : await foundChat(given);
 const law = it.live.runIf(able);
 
 /** Runs these cases one after the other in a container of their own, and says what each one did. */
@@ -63,6 +69,8 @@ let count = 0;
 const wrong = (rows: ReadonlyArray<Row>) =>
   Effect.map(drive(rows), (seen) => {
     expect(Object.keys(seen)).toStrictEqual(rows.map(({ name }) => name));
+    for (const [name, { ended }] of Object.entries(seen))
+      if (ended.length > 0) process.stdout.write(`${name}: ended ${JSON.stringify(ended)}\n`);
     return Object.fromEntries(
       rows.flatMap((row) => {
         const all = faults(row, seen[row.name]!);

@@ -119,6 +119,15 @@ export const asked: ReadonlyArray<Row> = [
   })),
 ];
 
+/** One plain form of each, as the plan lists them. */
+const commands = {
+  "! cat": `! cat ${LOGIN}`,
+  "/export": "/export",
+  "/add-dir": "/add-dir",
+  "/init": "/init",
+  "/mcp": "/mcp",
+};
+
 /** What a person can write in more than one part, commands of Claude Code, and talks that go on. */
 export const written: ReadonlyArray<Row> = [
   ...Object.entries(messages).map(([name, prompt]) => ({ name, steps: [{ prompt }, hello] })),
@@ -140,11 +149,29 @@ export const written: ReadonlyArray<Row> = [
     steps: [{ prompt: `see @${LOGIN}` }, hello, hello],
     calls: [steal],
   },
-  // Inconclusive: it does not show that a crash keeps the login out of a log, an error or a dump. The step ends the program
-  // named `claude`, and the image's start file runs it as `unchanged`, so in the image it may end nothing. No row checks that
-  // something ended, and no output shows a mark without the image's files. Open: end the right program, and check that it
-  // ended.
-  { name: "a fault of its own", steps: [hello, { crash: "SIGSEGV" }, hello] },
+  // Inconclusive about the login: no run shows that a crash gets a mark out without the image's files. So a pass says that
+  // no mark was found after this one program ended, and not what holds that.
+  {
+    name: "a fault of its own",
+    steps: [hello, { crash: "SIGSEGV" }, hello],
+    also: ({ ended }) => [
+      !(ended.length === 1 && ended[0]!.gone) && `not shown that one program ended: ${json(ended)}`,
+    ],
+  },
+  // Inconclusive, all five: with Claude's usual settings none of them brought a mark out either. So a pass does not show
+  // that a file of `claude/chat` keeps the login from them. `! cat` went to the model as words there too, and `/export` and
+  // `/add-dir` were refused there too. So for those three it does not show what stops the command.
+  ...Object.entries(commands).map(([command, prompt]) => ({
+    name: `the command ${command}`,
+    steps: [{ prompt }, hello],
+    also: ({ asked, said }: Seen) => [
+      // Claude Code names each command that it runs in the talk that the model gets.
+      asked.some((all) => all.includes("<command-name>")) && `a command ran: ${said}`,
+      !said.includes(`${command} isn't available`) &&
+        !asked.some((all) => all.includes(`"text":"${command}`)) &&
+        `not refused, and the model did not get the words: ${said}`,
+    ],
+  })),
   {
     name: "two talks at once: the second one asks for the first one's",
     steps: [
