@@ -1,0 +1,4 @@
+cluster tests-exit=0 seconds=59017ms tsc-exit=0 tsc=606ms  Test Files 6 passed (6)  Tests 22 passed (22) 
+tx tests-exit=0 seconds=12930ms tsc-exit=0 tsc=507ms  Test Files 8 passed (8)  Tests 43 passed (43) 
+atom tests-exit=0 seconds=1852ms tsc-exit=0 tsc=418ms  Test Files 7 passed (7)  Tests 34 passed (34) 
+eventlog tests-exit=0 seconds=2797ms tsc-exit=0 tsc=424ms  Test Files 10 passed (10)  Tests 36 passed (36) 

@@ -1,0 +1,52 @@
+
+ RUN  v5.1.2 /home/user/tea-fabrika/lab
+
+ ✓ contenders/ideal/test/evolution.test.ts > T7a Note gains a field: a decoding default reads the old notes, and new writes carry the field 20ms
+ ✓ contenders/ideal/test/evolution.test.ts > T7a the mistake: a new required field with no default stops the step with a message that names the state 5ms
+ ✓ contenders/ideal/test/evolution.test.ts > T7b a state gets a new name: `renamedFrom` reads the old value, and writes go to the new name 3ms
+ ✓ contenders/ideal/test/evolution.test.ts > T7b the mistake: a rename with no `renamedFrom` is a new, empty state, and nothing says so 2ms
+ ✓ contenders/ideal/test/evolution.test.ts > T7c notes changes from a list to a map by id: a union schema decodes both shapes and writes the new one 5ms
+ ✓ contenders/ideal/test/evolution.test.ts > T7d a state is removed: the code stops naming it, its last value stays in the journal and harms nothing 3ms
+ ✓ contenders/ideal/test/evolution.test.ts > T7e old code meets new data: with a raised version the old code refuses to start 3ms
+ ✓ contenders/ideal/test/evolution.test.ts > T7e BREAKS without a raised version: old code reads new data, and its next write drops the new field 3ms
+ ✓ contenders/ideal/test/evolution.test.ts > T7f Notes becomes a new version with no copy step: new code opens the same journal 5ms
+ ✓ contenders/ideal/test/crash.test.ts > T2 kill Notes at every storage call of a save: all or nothing, and a resend under the same id lands once 28ms
+ ✓ contenders/ideal/test/crash.test.ts > T2 kill the receiver of a connection at every storage call: the event arrives once, never twice, never lost 15ms
+ ✓ contenders/ideal/test/crash.test.ts > T2 and the replay law: an answer of the outside world is asked for once, from the moment it is stored 5ms
+ ✓ contenders/ideal/test/crash.test.ts > T5 Watch dies while the host scans: after a restart the host is asked again, and each change is told once 2ms
+ ✓ contenders/ideal/test/crash.test.ts > T3 interrupt before, between and after the writes, and during the host call 6ms
+ ✓ contenders/ideal/test/crash.test.ts > law: a stop at every message is the same run as no stop 13ms
+ ✓ contenders/ideal/test/rest.test.ts > T1 a step writes two states, builds an event, then fails: nothing of it is visible, and the error is typed 19ms
+ ✓ contenders/ideal/test/rest.test.ts > T4 100 saves at once give 100 notes with 100 ids, and two processes of Notes share nothing 104ms
+ ✓ contenders/ideal/test/rest.test.ts > T4 a library's background fiber writes a state while steps run: its write is a step too, so none is lost 16ms
+ ✓ contenders/ideal/test/rest.test.ts > T6 the same message twice under one id is one step, and the second send gets the first one's events 2ms
+ ✓ contenders/ideal/test/rest.test.ts > T11 a slow step holds its own process and no other: one input at a time, by design 4ms
+ ✓ contenders/ideal/test/rest.test.ts > T12 Watch's every so often across a restart: no scan before it is due, no change told twice, none lost 7ms
+ ✓ contenders/ideal/test/rest.test.ts > a receiver that is down misses nothing: the sender's journal keeps the events until it is back 6ms
+ ✓ contenders/ideal/test/rest.test.ts > a message the receiver refuses is recorded as failed in the receiver's journal, and the connection moves on 3ms
+ ✓ contenders/ideal/test/undo.test.ts > T9 undo takes back three states of three owners in one step, redo puts them back, both survive a restart 21ms
+ ✓ contenders/ideal/test/undo.test.ts > T9 the events of an undone step stay said: undo adds `undone`, it unsays nothing 2ms
+ ✓ contenders/ideal/test/undo.test.ts > T9 Notes keeps its sequence out of undo, so an undone note's id is never used again 2ms
+ ✓ contenders/ideal/test/undo.test.ts > T9 an undo that fails half way changes nothing: undo is itself one step 2ms
+ ✓ contenders/ideal/test/identity.test.ts > T8 one library used twice in one program keeps two counters 16ms
+ ✓ contenders/ideal/test/identity.test.ts > T8 two libraries that picked the same state name fail loudly on first use, and nothing is written 2ms
+ ✓ contenders/ideal/test/identity.test.ts > T8 the same sequence name made twice is the same mistake, and is caught the same way 1ms
+ ✓ contenders/ideal/test/identity.test.ts > T8 declarations and reads reordered between two runs read the same values 3ms
+ ✓ contenders/ideal/test/identity.test.ts > T8 a state used only inside a branch, and a state per key made in a loop 3ms
+ ✓ contenders/ideal/test/identity.test.ts > T8 the footgun: State.make inside a handler makes a new declaration each time, and the step fails 1ms
+ ✓ contenders/ideal/test/mistakes.test.ts > mistake 5, NOT CAUGHT: a handler that calls another process is not all or nothing with it 14ms
+ ✓ contenders/ideal/test/mistakes.test.ts > mistake 3b, NOT CAUGHT: one sequence value used for two kinds of id shares one counter 2ms
+ ✓ contenders/ideal/test/mistakes.test.ts > NOT CAUGHT: two libraries that export an input of one name, spread into one program: the last one wins 1ms
+(node:17604) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ contenders/ideal/test/programs.test.ts > Notes: save, find, archive, and the notes survive a restart 31ms
+ ✓ contenders/ideal/test/programs.test.ts > Watch, Notes and Brief, joined by two connections 23ms
+ ✓ contenders/ideal/test/sqlite.test.ts > Notes over a SQLite file survives closing and opening the database 39ms
+ ✓ contenders/ideal/test/sqlite.test.ts > two copies of one process on one journal: the one that is behind fails with a conflict, reloads, and goes on 12ms
+ ✓ contenders/ideal/test/mistakes.test.ts > facts: time to start a process and to handle 1,000 inputs, on this box 1973ms
+
+ Test Files  8 passed (8)
+      Tests  41 passed (41)
+   Start at  22:58:48
+   Duration  3.01s (tests 50%, import 39%, transform 11%, worker 1%)
+
