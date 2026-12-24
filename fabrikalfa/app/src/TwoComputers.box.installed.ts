@@ -12,11 +12,11 @@ import { leftOut } from "./LeftOut.test-support.ts";
 import { type InBox, openBox } from "./TwoComputers.box.test-support.ts";
 import { tickets } from "./TwoComputers.project.test-support.ts";
 import { cleanUp, installedCheck } from "./TwoComputers.run.test-support.ts";
-import { here, Made, plain, run, ssh, there } from "./TwoComputers.test-support.ts";
+import { here, Made, plain, quoted, run, ssh, there } from "./TwoComputers.test-support.ts";
 
 const APP = join(import.meta.dirname, "..");
 const FOLDER = ".local/share/kalfa-check";
-// Every change on disk of these laws goes through the box. Do not import another way to make one here.
+// Every change on disk of these laws goes through the box. Lint lets this file import no other way to make one.
 const box = await openBox();
 const { at, make, write, program, remove, move, link } = box;
 const HOMES = ["near", "far"] as const;
@@ -42,7 +42,8 @@ const line = (
   lost: string,
   told: string,
   may: string,
-) => `#!${process.execPath}
+  profile: string,
+) => `#!/usr/bin/env node
 const { spawn } = require("node:child_process");
 const { existsSync, writeFileSync } = require("node:fs");
 const said = process.argv.at(-1);
@@ -60,7 +61,10 @@ if (new RegExp(${JSON.stringify(SIGNAL)}).test(said) && !existsSync(${JSON.strin
 }
 const gone = () => existsSync(${JSON.stringify(lost)}) && (console.error(require("node:fs").readFileSync(${JSON.stringify(lost)}, "utf8")), process.exit(255));
 gone();
-const child = spawn("/bin/sh", ["-c", said], {
+// A login shell there first reads the settings of the person. The stand-ins of these laws stay first in PATH, as they are no part of it.
+const settings = existsSync(${JSON.stringify(profile)}) ? require("node:fs").readFileSync(${JSON.stringify(profile)}, "utf8") : "";
+const inside = said.replace(" PATH=/usr/bin:", () => ${JSON.stringify(` PATH=${quoted(bin)}:/usr/bin:`)});
+const child = spawn("/bin/bash", ["-c", settings + "\n" + inside], {
   cwd: ${JSON.stringify(home)}, stdio: ["pipe", "pipe", "pipe"],
   env: { HOME: ${JSON.stringify(home)}, SHELL: ${JSON.stringify(join(bin, "login"))}, PATH: ${JSON.stringify(bin)} + ":/usr/bin:/bin:/usr/sbin:/sbin" },
 });
@@ -77,13 +81,21 @@ beforeAll(async () => {
   for (const folder of [...HOMES, "bin", "farbin"]) await make(at(folder));
   await program(
     at("bin/ssh"),
-    line(at("settings-"), at("far"), at("farbin"), at("lost"), at("signal"), at("may")),
+    line(
+      at("settings-"),
+      at("far"),
+      at("farbin"),
+      at("lost"),
+      at("signal"),
+      at("may"),
+      at("profile"),
+    ),
   );
   // The other home is another computer, with a Node of its login shell.
   await program(at("farbin/ioreg"), `#!/bin/sh\necho '"IOPlatformUUID" = "far"'\n`);
   await program(
     at("farbin/login"),
-    `#!/bin/sh\ncase "$2" in *node) echo ${process.execPath};; esac\n`,
+    `#!/bin/sh\ncase "$2" in *node) echo ${quoted(process.execPath)};; esac\n`,
   );
   await write(at("armed.mjs"), armed);
   Object.assign(process.env, {
@@ -112,7 +124,7 @@ beforeEach(async () => {
     process.env["KALFA_CHECK_" + name] = value;
   // No prompt is open, so tmux has no server.
   if (!tmuxHere) await program(at("bin/tmux"), "#!/bin/sh\nexit 1\n");
-  await remove(at("lost"));
+  for (const file of ["lost", "profile"]) await remove(at(file));
   for (const home of HOMES) {
     await remove(at(home));
     await make(at(home));
@@ -258,6 +270,36 @@ it("S5: a program gets the home of its run and nothing of this person, and stops
   expect(out.toString()).not.toMatch(/^(?:HOME|KALFA_\w+)=/mu);
   await check.clean();
 });
+/** What the login shell of a person may set, and what it would do to a line of the check. */
+const theirs = {
+  "a CDPATH": 'export CDPATH="$HOME/code:"',
+  "a cd of their own": 'cd() { builtin cd "$HOME/code/project"; }; export -f cd',
+  "a ps of their own": "ps() { :; }; export -f ps",
+  "another ps first in PATH": 'export PATH="$HOME/tools:$PATH"',
+  "a setting of grep": "export GREP_OPTIONS=-v",
+  "a shell without file patterns": "set -f; export SHELLOPTS",
+};
+// Plant: run the lines there with the environment of the person.
+it.each(Object.entries(theirs))(
+  "S5: %s on the project computer changes nothing",
+  async (_, profile) => {
+    await make(at("far/code/project"));
+    await write(at("far/code/project/theirs"), "");
+    await make(at("far/tools"));
+    await program(at("far/tools/ps"), "#!/bin/sh\n");
+    await write(at("profile"), profile);
+    const check = await pretended();
+    const project = await check.start("project", "project serve");
+    expect(await said(check.clean())).toMatch(/^the check stopped: Programs of this run still/u);
+    await project.stop();
+    expect(existsSync(check.onFar("project/ended"))).toBe(true);
+    const found = await far().inside(check.folders().there, "A look", "echo project/end*");
+    expect(found.toString().trim()).toBe("project/ended");
+    expect(await readdir(at("far/code/project"))).toEqual(["theirs"]);
+    expect(await said(check.clean())).toBe("passed: undefined");
+    expect(await readdir(at("far", FOLDER))).toEqual([]);
+  },
+);
 // Plant: start the project without a look at what it left out.
 it("F3: a project that leaves out a script which it should load is wrong, and the listed ones are normal", async () => {
   const check = await pretended();
@@ -305,6 +347,36 @@ it("S4: the clean-up of a run that stopped early takes that run alone, by its na
   await clean(name);
   for (const home of HOMES) expect(await readdir(at(home, FOLDER))).toEqual([theirs]);
 });
+// Plant: take what `ps` says, however it ended.
+it("S4: when ps says nothing or fails, here or there, nobody knows what runs, and the clean-up removes nothing", async () => {
+  for (const [bin, who, args] of [
+    ["farbin", "project", "project serve"],
+    ["bin", "a", "up"],
+  ] as const)
+    for (const ps of ["echo 'ps: Operation not permitted' >&2; exit 1", "exit 0"]) {
+      const check = await pretended();
+      const one = await check.start(who, args);
+      await program(at(bin, "ps"), `#!/bin/sh\n${ps}\n`);
+      expect(await told(check.clean()), `${who}, ${ps}`).toBe("the check stopped");
+      expect(await told(clean(check.run)), `${who}, ${ps}`).toBe("the check stopped");
+      expect([existsSync(check.onNear()), existsSync(check.onFar())]).toEqual([true, true]);
+      await remove(at(bin, "ps"));
+      await one.stop();
+      await clean(check.run);
+    }
+});
+// Plant: remove the folder that the record names.
+it("S4: a record that names the folder of another run there removes nothing", async () => {
+  const [mine, other] = [await pretended(), await pretended()];
+  const text = await readFile(mine.onNear("record.json"), "utf8");
+  const { there: another } = JSON.parse(await readFile(other.onNear("record.json"), "utf8"));
+  await write(mine.onNear("record.json"), JSON.stringify({ ...JSON.parse(text), there: another }));
+  expect(await said(clean(mine.run))).toMatch(/^the check stopped: The record of run-/u);
+  for (const one of [mine, other])
+    expect([existsSync(one.onNear()), existsSync(one.onFar())]).toEqual([true, true]);
+  await write(mine.onNear("record.json"), text);
+  for (const one of [mine, other]) expect(await said(clean(one.run))).toBe("passed: undefined");
+});
 // Plants: read ssh's code as one of kalfa; keep the program's input open.
 it("a lost ssh is a fault of the check, and the program there ends by itself", async () => {
   const check = await pretended();
@@ -329,7 +401,7 @@ it("S3: a program that the person did not name is not stopped by force", async (
 const psFrom = (look: number) =>
   program(
     at("farbin/ps"),
-    `#!/bin/sh\necho x >> ${at("looks")}\n[ $(wc -l < ${at("looks")}) -lt ${look} ] && exec /bin/ps "$@"\necho /somebody/else/kalfa\n`,
+    `#!/bin/sh\necho x >> ${quoted(at("looks"))}\n[ $(wc -l < ${quoted(at("looks"))}) -lt ${look} ] && exec /bin/ps "$@"\necho /somebody/else/kalfa\n`,
   );
 // Plant: take every process as one that holds the run's folder.
 it("S3: a process that is another program by now is not asked for a signal", async () => {
@@ -599,7 +671,7 @@ const whole = async () => {
         HOME: at("near"),
         KALFA_CHECK_PROJECT: "far-mac",
         ARMED: at("armed-"),
-        NODE_OPTIONS: "--import " + at("armed.mjs"),
+        NODE_OPTIONS: `--import "${at("armed.mjs")}"`,
       },
     },
   );

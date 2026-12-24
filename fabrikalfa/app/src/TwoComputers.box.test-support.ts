@@ -46,7 +46,8 @@ const look: Look = async (path) => {
 };
 
 export const openBox = async () => {
-  const box = await realpath(await mkdtemp(join(tmpdir(), "box-")));
+  // With a space in its name, so a path that somebody forgot to quote shows.
+  const box = await realpath(await mkdtemp(join(tmpdir(), "a box-")));
   const inside = (path: InBox, through = false) => insideOf(box, path, look, through);
   const write = async (path: InBox, text: string) => writeFile(await inside(path, true), text);
   return {

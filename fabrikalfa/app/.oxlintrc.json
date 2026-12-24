@@ -87,6 +87,40 @@
           }
         ]
       }
+    },
+    // The box laws change real files, and one of them once renamed a folder of the person who ran it (ticket 4739). So they read by themselves, and
+    // change only through the box.
+    {
+      "files": ["src/TwoComputers.box.installed.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "node:fs",
+                "allowImportNames": ["existsSync"],
+                "message": "Change files only through the box of TwoComputers.box.test-support.ts: it refuses a path that leads out of it."
+              },
+              {
+                "name": "fs",
+                "allowImportNames": ["existsSync"],
+                "message": "Change files only through the box of TwoComputers.box.test-support.ts: it refuses a path that leads out of it."
+              },
+              {
+                "name": "node:fs/promises",
+                "allowImportNames": ["readdir", "readFile"],
+                "message": "Change files only through the box of TwoComputers.box.test-support.ts: it refuses a path that leads out of it."
+              },
+              {
+                "name": "fs/promises",
+                "allowImportNames": ["readdir", "readFile"],
+                "message": "Change files only through the box of TwoComputers.box.test-support.ts: it refuses a path that leads out of it."
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }
