@@ -6,7 +6,7 @@ import { Cause, Effect, Equal, Redacted, Schema, type Scope } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
 import { Agents } from "../Agents.ts";
-import { check as reviewed, type Check, WORK } from "../internal/chat.ts";
+import { check, WORK } from "../internal/chat.ts";
 import { fixed, type Row, type Streams } from "../internal/client.ts";
 import { type AgentsUnavailable, unavailable } from "../ledger/history.ts";
 import { Work } from "../program/agent.ts";
@@ -98,20 +98,13 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
   book: Ledger["Service"],
   host: Host<D, S>,
   sessions: Sessions,
-  /** Another one is for the laws of this package alone. */
-  check: Check = reviewed,
 ) {
   const may = yield* access((...asked) => sessions.mayUse(...asked));
-  return yield* guardOver(
-    book,
-    host,
-    sessions,
-    ({ origin, action }) =>
-      Effect.map(sessions.current(origin, action), ({ refuse, ...people }) => ({
-        refuse,
-        allowed: may(origin, people),
-      })),
-    check,
+  return yield* guardOver(book, host, sessions, ({ origin, action }) =>
+    Effect.map(sessions.current(origin, action), ({ refuse, ...people }) => ({
+      refuse,
+      allowed: may(origin, people),
+    })),
   );
 });
 /** The check, with the project in another process. It is told only why this computer started no container. It knows its own no by
@@ -123,26 +116,20 @@ export const guardApart = <D extends Program.Declaration, S>(
   local: Local,
   project: Pick<ProjectSide, "allowed" | "refuse">,
 ) =>
-  guardOver(
-    book,
-    host,
-    local,
-    (ask) =>
-      Effect.succeed({
-        refuse: (reason: Why) =>
-          reason._tag === "separation" && ask.reference !== null
-            ? project.refuse({ reference: ask.reference, why: reason.why })
-            : Effect.void,
-        allowed: project.allowed(ask),
-      }),
-    reviewed,
+  guardOver(book, host, local, (ask) =>
+    Effect.succeed({
+      refuse: (reason: Why) =>
+        reason._tag === "separation" && ask.reference !== null
+          ? project.refuse({ reference: ask.reference, why: reason.why })
+          : Effect.void,
+      allowed: project.allowed(ask),
+    }),
   );
 const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S, E>(
   book: Ledger["Service"],
   host: Host<D, S>,
   local: Local,
   ask: Authority<E>,
-  check: Check,
 ) {
   const harnesses = new Map(Object.entries(local.harnesses));
   const homes = yield* makeHomes(book, local);

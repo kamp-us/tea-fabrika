@@ -70,32 +70,28 @@ export interface ChatGuest {
 }
 
 /**
- * The check, for the image with this digest. It is exported for the laws of this package, which have no reviewed image. No
- * entry of the package leads here, and a law holds that.
+ * The check. It takes `agents.image`, before anything of it is made or started. What it gives looks at the files of a container
+ * that was made from that image, right after its start test and before any other program.
  *
- * It takes `agents.image`, before anything of it is made or started. What it gives looks at the files of a container that was
- * made from that image, right after its start test and before any other program.
+ * Nobody can hand it another digest, the laws neither: a chat in another image takes a change of this file.
  */
-export const checkOf = (digest: string) =>
-  Effect.fnUntraced(function* (selected: string) {
-    // The container package starts only what was made from the selected image. So this holds for the container as well.
-    if (selected.split("@")[1] !== digest) return yield* new NotForChat({ part: "image" });
-    return Effect.fnUntraced(function* (guest: Guest) {
-      const said = new TextDecoder().decode(
-        yield* guest.read(["/usr/bin/bash", "--norc", "-c", LOOK, "look", ...Object.keys(SUMS)], {
-          bytes: 20_000,
-          time: Duration.seconds(30),
-        }),
-      );
-      if (!said.endsWith(END))
-        return yield* new Refused({ reason: "failed", detail: "the look at the files was cut" });
-      if (!answers.includes(said)) return yield* new NotForChat({ part: "files" });
-      return {
-        start: row()
-          .start(WORK)
-          .pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, guest.spawner)),
-      } as ChatGuest;
-    });
+export const check = Effect.fnUntraced(function* (selected: string) {
+  // The container package starts only what was made from the selected image. So this holds for the container as well.
+  if (selected.split("@")[1] !== REVIEWED) return yield* new NotForChat({ part: "image" });
+  return Effect.fnUntraced(function* (guest: Guest) {
+    const said = new TextDecoder().decode(
+      yield* guest.read(["/usr/bin/bash", "--norc", "-c", LOOK, "look", ...Object.keys(SUMS)], {
+        bytes: 20_000,
+        time: Duration.seconds(30),
+      }),
+    );
+    if (!said.endsWith(END))
+      return yield* new Refused({ reason: "failed", detail: "the look at the files was cut" });
+    if (!answers.includes(said)) return yield* new NotForChat({ part: "files" });
+    return {
+      start: row()
+        .start(WORK)
+        .pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, guest.spawner)),
+    } as ChatGuest;
   });
-export type Check = ReturnType<typeof checkOf>;
-export const check: Check = checkOf(REVIEWED);
+});
