@@ -1,5 +1,5 @@
 // The laws of the check on two real computers that need real processes (ticket 4739). A person runs them on a Mac after a change of the check; CI does
-// not. A small `ssh` stands first in PATH and runs each line in a second home of this same Mac. The built `kalfa` and all else is real, but for the laws
+// not. A small `ssh` stands first in PATH and runs each line in a second home of this same Mac. It refuses a line that would send a signal. The built `kalfa` and all else is real, but for the laws
 // that say otherwise. Without `tmux` here, the whole run is not made and the last law says so.
 import { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -17,8 +17,9 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 
+import { leftOut } from "./LeftOut.test-support.ts";
 import { tickets } from "./TwoComputers.project.test-support.ts";
 import { cleanUp, installedCheck } from "./TwoComputers.run.test-support.ts";
 import { here, Made, plain, run, ssh, there } from "./TwoComputers.test-support.ts";
@@ -41,13 +42,29 @@ process.kill = never;
 ChildProcess.prototype.kill = never;
 writeFileSync(process.env.ARMED + (isMainThread ? "main" : "worker"), "");
 `;
-/** Runs a line in the other home. When the file \`lost\` comes, it is gone at once, as a cut line is: the far side only sees its input end. */
-const line = (home: string, bin: string, lost: string) => `#!${process.execPath}
+/** A command that sends a signal, in a line for the other computer. */
+const SIGNAL = String.raw`\b(?:kill|pkill|killall)\b`;
+/** Whether the person who started these laws allows the one force stop, with the setting that allows it in a real run. */
+const allowed = process.env["KALFA_CHECK_FORCE_STOP"] === "agents";
+/** Runs a line in the other home. A line with a signal in it is told and not run, but in the one law that may. When the file \`lost\` comes, it is gone at once, as a cut line is: the far side only sees its input end. */
+const line = (
+  home: string,
+  bin: string,
+  lost: string,
+  told: string,
+  may: string,
+) => `#!${process.execPath}
 const { spawn } = require("node:child_process");
-const { existsSync } = require("node:fs");
+const { existsSync, writeFileSync } = require("node:fs");
+const said = process.argv.at(-1);
+if (new RegExp(${JSON.stringify(SIGNAL)}).test(said) && !existsSync(${JSON.stringify(may)})) {
+  writeFileSync(${JSON.stringify(told)}, said);
+  console.error("a signal was sent");
+  process.exit(1);
+}
 const gone = () => existsSync(${JSON.stringify(lost)}) && (console.error("Connection closed"), process.exit(255));
 gone();
-const child = spawn("/bin/sh", ["-c", process.argv.at(-1)], {
+const child = spawn("/bin/sh", ["-c", said], {
   cwd: ${JSON.stringify(home)}, stdio: ["pipe", "pipe", "pipe"],
   env: { HOME: ${JSON.stringify(home)}, SHELL: ${JSON.stringify(join(bin, "login"))}, PATH: ${JSON.stringify(bin)} + ":/usr/bin:/bin:/usr/sbin:/sbin" },
 });
@@ -61,7 +78,7 @@ const kills = [process.kill, ChildProcess.prototype.kill] as const;
 beforeAll(async () => {
   box = await realpath(await mkdtemp(join(tmpdir(), "box-")));
   for (const folder of ["near", "far", "bin", "farbin"]) await mkdir(at(folder));
-  await program(at("bin/ssh"), line(at("far"), at("farbin"), at("lost")));
+  await program(at("bin/ssh"), line(at("far"), at("farbin"), at("lost"), at("signal"), at("may")));
   // The other home is another computer, with a Node of its login shell.
   await program(at("farbin/ioreg"), `#!/bin/sh\necho '"IOPlatformUUID" = "far"'\n`);
   await program(
@@ -73,7 +90,7 @@ beforeAll(async () => {
     HOME: at("near"),
     PATH: `${at("bin")}:${process.env["PATH"]}`,
     KALFA_CHECK_PROJECT: "far-mac",
-    KALFA_CHECK_FORCE_STOP: "agents",
+    KALFA_CHECK_FORCE_STOP: "",
     KALFA_SOMETHING: "of this person",
   });
   const never = () => {
@@ -87,6 +104,12 @@ beforeAll(async () => {
 beforeEach(async () => {
   await rm(at("lost"), { force: true });
   for (const home of ["near", "far"]) await rm(at(home, FOLDER), { recursive: true, force: true });
+});
+// S1: no law, and nothing that a law runs, asked the other computer for a signal either.
+afterEach(async () => {
+  const asked = await readFile(at("signal"), "utf8").catch(() => undefined);
+  await rm(at("signal"), { force: true });
+  expect(asked, "a signal was sent through ssh").toBeUndefined();
 });
 afterAll(async () => {
   Object.assign(process.env, before);
@@ -149,9 +172,10 @@ it("S2: a folder that this run did not make is refused, here and there, and noth
 
 /** A program that answers as \`kalfa\` does and says its environment. It writes a file when its input has ended. */
 const pretend = `#!/usr/bin/env node
-const { writeFileSync } = require("node:fs");
+const { existsSync, readFileSync, writeFileSync } = require("node:fs");
 const say = (state, more) => console.log(JSON.stringify({ state, ...more }));
 say("waiting", { say: "stopped" });
+if (existsSync("first")) console.log(readFileSync("first", "utf8"));
 say("ready", { env: process.env });
 const lines = require("node:readline").createInterface({ input: process.stdin });
 lines.on("line", (line) => {
@@ -198,6 +222,22 @@ it("S5: a program gets the home of its run and nothing of this person, and stops
   const { out } = await run("/usr/bin/env", []);
   expect(plain()).not.toHaveProperty("HOME");
   expect(out.toString()).not.toMatch(/^(?:HOME|KALFA_\w+)=/mu);
+  await check.clean();
+});
+// Plant: start the project without a look at what it left out.
+it("F3: a project that leaves out a script which it should load is wrong, and the listed ones are normal", async () => {
+  const check = await pretended();
+  const first = join(check.other, "project/first");
+  await writeFile(first, leftOut.map((one) => JSON.stringify(one)).join("\n"));
+  await (await check.start("project", "project serve")).stop();
+  const other = { ...leftOut[0], program: "/packs/fabrika/tickets/file_ticket" };
+  await writeFile(first, JSON.stringify(other));
+  await expect(check.start("project", "project serve")).rejects.toMatchObject({
+    name: "the product is wrong",
+    message: expect.stringContaining(other.program),
+  });
+  // It serves all the same, so it is asked to stop.
+  await check.leave();
   await check.clean();
 });
 // Plant: remove by the first letters of the name.
@@ -254,24 +294,36 @@ it("a lost ssh is a fault of the check, and the program there ends by itself", a
   await rm(at("lost"));
   await check.clean();
 });
-// Plant: look for the program by its name.
-it("S3: a force stop there ends this run's own program, and only when the person named it", async () => {
+// Plant: do not ask if the person named it.
+it("S3: a program that the person did not name is not stopped by force", async () => {
   const check = await pretended();
   const project = await check.start("project", "project serve");
-  // The first line that the far shell says is the process.
-  expect(project.process()).toMatch(/^\d+$/u);
-  await check.force("agents", project);
-  await expect.poll(() => project.running()).toBe(false);
-  expect(existsSync(join(check.other, "project/ended"))).toBe(false);
+  expect(await told(check.force("agents", project))).toBe("the check stopped");
+  expect(project.running()).toBe(true);
+  await project.stop();
   await check.clean();
-
-  process.env["KALFA_CHECK_FORCE_STOP"] = "";
-  const other = await pretended();
-  const kept = await other.start("project", "project serve");
-  expect(await told(other.force("agents", kept))).toBe("the check stopped");
-  expect(kept.running()).toBe(true);
-  await kept.stop();
-  await other.clean();
+});
+// The one law with a real signal. It goes to a process of this Mac that the law itself started, so the person has to allow it.
+it("S3: a force stop there ends this run's own program", async ({ skip }) => {
+  if (!allowed)
+    skip(
+      "It sends a real signal to a process of its own. KALFA_CHECK_FORCE_STOP=agents allows it.",
+    );
+  await writeFile(at("may"), "");
+  process.env["KALFA_CHECK_FORCE_STOP"] = "agents";
+  try {
+    const check = await pretended();
+    const project = await check.start("project", "project serve");
+    // The first line that the far shell says is the process.
+    expect(project.process()).toMatch(/^\d+$/u);
+    await check.force("agents", project);
+    await expect.poll(() => project.running()).toBe(false);
+    expect(existsSync(join(check.other, "project/ended"))).toBe(false);
+    await check.clean();
+  } finally {
+    process.env["KALFA_CHECK_FORCE_STOP"] = "";
+    await rm(at("may"));
+  }
 });
 
 it("S1: the real build is set up, restarted and stopped with no signal from here, and its saved file is read from a copy", async () => {

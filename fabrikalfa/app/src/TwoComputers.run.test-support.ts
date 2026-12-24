@@ -8,9 +8,15 @@ import { Duration, Schema } from "effect";
 
 import { inOrder, type Who } from "../../../kalfa/os/src/InstalledRoom.test-support.ts";
 import manifest from "../package.json" with { type: "json" };
-import { projectFile, savedIn } from "./TwoComputers.project.test-support.ts";
+import { projectFile, savedIn, wronglyLeftOut } from "./TwoComputers.project.test-support.ts";
 import { prompts } from "./TwoComputers.prompt.test-support.ts";
-import { CheckStopped, inTurn, type Names, tellable } from "./TwoComputers.results.test-support.ts";
+import {
+  CheckStopped,
+  inTurn,
+  type Names,
+  ProductWrong,
+  tellable,
+} from "./TwoComputers.results.test-support.ts";
 import {
   fault,
   forceStop,
@@ -215,6 +221,10 @@ export const installedCheck = (needs: { readonly tmux: boolean } = { tmux: true 
     }
     programs.set(who, program);
     await program.ready();
+    // It says so before it is ready. A script that this commit cannot load yet is no fault of it.
+    const wrong = wronglyLeftOut(program.lines());
+    if (wrong.length)
+      throw new ProductWrong(`${program.name} left out what it should load:\n${wrong.join("\n")}`);
     return program;
   };
   const stop = async (who: Who) => {

@@ -7,6 +7,8 @@ import { isDeepStrictEqual } from "node:util";
 
 import { Schema } from "effect";
 
+import { leftOut } from "./LeftOut.test-support.ts";
+
 /**
  * The project file of the installed checks. Both people may use `/public`, and A alone the desk. It has the rows that the product's readers ask for
  * and no row that has a default, so a required row that changes is red here (F1 and F2 of ticket 4739).
@@ -27,6 +29,27 @@ export const projectFile = [
   "lint = { counts = true }",
   "",
 ].join("\n");
+
+const LeftOut = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      state: Schema.Literal("unloaded"),
+      program: Schema.String,
+      reason: Schema.String,
+    }),
+  ),
+);
+/** The scripts that a serving project left out and should have loaded: each that is not on the list, or is there for another reason. */
+export const wronglyLeftOut = (lines: readonly string[]) =>
+  lines.filter((line) => {
+    const said = LeftOut(line);
+    return (
+      said._tag === "Some" &&
+      !leftOut.some(
+        ({ program, reason }) => program === said.value.program && reason === said.value.reason,
+      )
+    );
+  });
 
 const entries = Schema.decodeUnknownSync(
   Schema.Array(

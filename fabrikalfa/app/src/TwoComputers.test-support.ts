@@ -348,6 +348,8 @@ const serving = (name: string, far: boolean, child: ReturnType<typeof begin>) =>
     /** The process it is there, once it has said so. */
     process: () => /^\d+$/u.exec(lines()[0] ?? "")?.[0],
     said,
+    /** Every whole line so far. */
+    lines,
   };
 };
 export type Serving = ReturnType<typeof serving>;

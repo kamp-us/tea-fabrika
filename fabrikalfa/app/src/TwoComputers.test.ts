@@ -10,9 +10,10 @@ import { answers } from "@kampus/etc/settings";
 import { ConfigProvider, Effect, FileSystem, Layer, Path } from "effect";
 import * as fc from "fast-check";
 
+import { leftOut } from "./LeftOut.test-support.ts";
 import { ciSettings, paying } from "./Programs.ts";
 import { known, look, word } from "./TwoComputers.answer.test-support.ts";
-import { projectFile } from "./TwoComputers.project.test-support.ts";
+import { projectFile, wronglyLeftOut } from "./TwoComputers.project.test-support.ts";
 import { prompts } from "./TwoComputers.prompt.test-support.ts";
 import {
   CheckStopped,
@@ -98,6 +99,9 @@ const stage = (options: {
   const answer = (out = "") => ({ status: 0, out });
   const tmux = async (...args: readonly string[]) => {
     const [command, ...rest] = args;
+    // Any other command of tmux, such as one that ends a session, may send a signal.
+    if (!["new-session", "has-session", "capture-pane", "send-keys"].includes(command!))
+      throw new Error("not a way to type: " + command);
     if (command === "new-session") {
       const name = rest[rest.indexOf("-s") + 1]!;
       if (tabs.has(name)) return { status: 1, out: "duplicate session: " + name };
@@ -234,6 +238,35 @@ it("F2: without any one row a reader refuses at the setting that lost it, and na
   }
   expect(rows.filter((row) => chosen.has(row))).toHaveLength(chosen.size);
 });
+
+// Plants: take any such line as normal; look only at the program; look at the first one alone.
+it("F3: a script that the project left out is normal only if it is on the list, for the reason there", () =>
+  check(
+    fc.property(
+      fc.array(
+        fc.record({
+          state: fc.constantFrom("unloaded", "room", "program"),
+          program: fc.constantFrom(
+            ...leftOut.map(({ program }) => program),
+            "/packs/fabrika/tickets/file_ticket",
+          ),
+          reason: fc.constantFrom(leftOut[0]!.reason, "One of its lines has a fault."),
+        }),
+        { maxLength: 8 },
+      ),
+      (said) => {
+        const lines = said.map((one) => JSON.stringify(one));
+        const wrong = said.filter(
+          ({ state, program, reason }) =>
+            state === "unloaded" &&
+            (program.endsWith("file_ticket") || reason === "One of its lines has a fault."),
+        );
+        expect(wronglyLeftOut(["48195", ...lines, '{"state":"ready"}'])).toEqual(
+          wrong.map((one) => JSON.stringify(one)),
+        );
+      },
+    ),
+  ));
 
 // ---------------------------------------------------------------- safety
 const made = { run: "run-0123abcd", mark: "one", real: "/home/x/run-0123abcd" };

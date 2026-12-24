@@ -87,7 +87,8 @@ describe("L2: where oxlint's configs sit", () => {
         "node_modules/oxlint/configuration_schema.json",
       );
       const overrides = config.overrides ?? [];
-      const expectedOverrides = file === O6 ? 6 : file === W10 ? 2 : 1;
+      // The second one of the app keeps its check on two computers from sending a signal (ticket 4739).
+      const expectedOverrides = file === O6 ? 6 : file === W10 || file === X1 ? 2 : 1;
       expect(overrides).toHaveLength(expectedOverrides);
       if (file === X1) expect(overrides[0]?.files).toEqual(["src/**"]);
       for (const override of overrides) {

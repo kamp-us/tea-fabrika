@@ -78,7 +78,8 @@ Run its own laws by hand, on a Mac. They use a second home on the same Mac in pl
 pnpm --dir fabrikalfa/app run check:installed:box
 ```
 
-With `tmux` there, they also make one whole run. The laws in `TwoComputers.test.ts` run in every pull request.
+With `tmux` there, they also make one whole run. One law sends a real signal, to a process that it started itself on
+this Mac. It is skipped unless you put `KALFA_CHECK_FORCE_STOP=agents` in front. The laws in `TwoComputers.test.ts` run in every pull request.
 
 ## What it does not show
 
