@@ -3,7 +3,16 @@
 // rows that a side saved, read after both processes are gone, or of prompts that the stand-in agent wrote down.
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -28,6 +37,8 @@ import {
 } from "./AgentsProcess.process.test-support.ts";
 import { askAgents } from "./AgentsSocket.ts";
 import { database, put } from "./CI.test-support.ts";
+import { roles, versionOf } from "./RoleBriefs.test-support.ts";
+import type { Role } from "./RoleBriefs.ts";
 
 type Saved = Effect.Success<ReturnType<typeof savedOn>>;
 const usual = {
@@ -39,6 +50,7 @@ const usual = {
   fill: null,
   harness: null,
   other: false,
+  role: null,
 } satisfies Omit<typeof Order.Type, "side">;
 
 /** One project's folder, and the processes that a law starts in it. */
@@ -156,6 +168,22 @@ const world = Effect.gen(function* () {
               : "";
           }),
       ),
+    /** What each message told the agent beside its prompts: the message, how, and the SHA-256 of the words. */
+    briefed: () => text("briefed").split("\n").filter(Boolean),
+    /** The files of role briefs that the project's build holds from now on. */
+    build: (words: (role: Role) => string) =>
+      Effect.sync(() => {
+        mkdirSync(at("role-briefs"), { recursive: true });
+        for (const role of roles) writeFileSync(at("role-briefs/" + role + ".md"), words(role));
+      }),
+    /** The role brief that each saved turn names. Nobody may have the project open. */
+    turnsBy: () =>
+      rows("project.db", "os/turns", '"about"').flatMap(({ body }) => {
+        const { about } = JSON.parse(String(body));
+        return typeof about === "string" ? [JSON.parse(about).roleBrief] : [];
+      }),
+    /** Whether any row of the agents process holds these words. */
+    keeps: (words: string) => rows("agents.db", "%", words).length > 0,
     /** The commits that the project saved for its sessions. Nobody may have it open. */
     sessions: () =>
       rows("project.db", "session-files/%", '"_tag":"session"').map(
@@ -808,6 +836,52 @@ it.live(
         answers: ["ended", "ended"],
       });
       expect(w.taken()).toEqual(["ended", "ended"]);
+    }).pipe(Effect.scoped),
+  90_000,
+);
+
+/** The role brief of this repository. */
+const told = (role: Role) =>
+  readFileSync(
+    join(import.meta.dirname, "../../../.kalfa/packs/fabrika/role-briefs/" + role + ".md"),
+    "utf8",
+  );
+// A later question of the same job after a restart waits for `resume` (step 5 of ticket 4422). So the session goes on here with a question that
+// waited when both sides died: the new agents process takes it up by itself.
+// Plants: answer with the brief of another role; give the agents process no brief; take the brief of today's build.
+it.live.each(roles)(
+  "B7 the %s hears its own brief at the start of its session and once more when the session goes on after a restart on another build, never in a prompt, and its turns name that file",
+  (role) =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      const harness = "my_own";
+      approve(w.folder, ["claude_code", harness]);
+      yield* w.build(told);
+      const agents = yield* w.open("agents", { harness });
+      const project = yield* w.open("project", { harness, role });
+      yield* w.prompted;
+      yield* w.build((each) => told(each) + "\nA later build says more.\n");
+      yield* w.again;
+      yield* w.until("the second prompt", () => w.admitted() === 2);
+      yield* agents.kill;
+      yield* project.kill;
+      yield* w.answer;
+      const next = yield* w.open("agents", { harness });
+      const after = yield* w.open("project", { harness, role });
+      yield* w.saves("both answers", ({ answers }) => answers.length > 1);
+      yield* looks;
+      yield* after.kill;
+      yield* next.kill;
+      const version = versionOf(told(role));
+      expect(w.briefed()).toEqual([
+        "session/new append " + version,
+        "session/resume append " + version,
+      ]);
+      expect(w.harnesses()).toEqual([harness, harness]);
+      expect(w.turnsBy()).toEqual([version, version]);
+      // The book of the agents process names it too, and has none of its words.
+      expect(w.keeps(version)).toBe(true);
+      expect(w.keeps(told(role).split("\n")[0]!)).toBe(false);
     }).pipe(Effect.scoped),
   90_000,
 );
