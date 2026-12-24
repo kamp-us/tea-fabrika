@@ -1,0 +1,11 @@
+// `twin` writes equal checks itself, so `kalfa` leaves this script out.
+from . use twin, taker
+
+args --commit twin.commit
+     --commits twin.commits
+
+twin --commit $commit --commits $commits as gives
+taker as takes
+
+@gives: gave -> @takes.take
+@takes: took -> took
