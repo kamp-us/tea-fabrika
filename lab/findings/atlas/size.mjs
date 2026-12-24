@@ -1,6 +1,6 @@
 // Counts every prototype the same way. Run from lab/: node findings/atlas/size.mjs [--json]
 //   written: lines left after comments and blank lines are taken out, as the builder laid them out
-//   same:    the same, after one formatter (prettier, 120 columns) laid all eight out alike
+//   same:    the same, after one formatter (prettier, 120 columns) laid them all out alike
 //   runs:    the same again, after Node took the types out: what is left at run time
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -10,7 +10,7 @@ import * as prettier from "prettier";
 
 process.removeAllListeners("warning");
 const lab = join(import.meta.dirname, "../..");
-const names = ["tx", "cluster", "workflow", "eventlog", "sql", "service", "atom", "ideal"];
+const names = ["tx", "cluster", "workflow", "eventlog", "sql", "service", "atom", "ideal", "candidate"];
 
 /** Takes comments out and keeps strings, templates and regular expressions as they are. */
 export const strip = (text) => {
@@ -72,8 +72,9 @@ export const strip = (text) => {
 };
 const lines = (text) => strip(text).split("\n").filter((line) => line.trim() !== "").length;
 
+const folderOf = (name) => (name === "candidate" ? "findings/atlas/synthesis" : `contenders/${name}`);
 const kindOf = (name, path) => {
-  const rest = path.slice(`contenders/${name}/`.length);
+  const rest = path.slice(`${folderOf(name)}/`.length);
   if (/^(test|probe|probes)\//.test(rest)) return undefined;
   if (rest === "journals.ts" || rest === "kernel/Store.ts" || rest === "kalfa/JournalSql.ts" || rest === "kalfa/Journal.ts") return "store";
   if (/^(kernel|kalfa)/.test(rest)) return "kernel";
@@ -82,7 +83,7 @@ const kindOf = (name, path) => {
 };
 const result = {};
 for (const name of names) {
-  const files = execFileSync("git", ["ls-files", `contenders/${name}`], { cwd: lab, encoding: "utf8" }).split("\n").filter((f) => f.endsWith(".ts"));
+  const files = execFileSync("git", ["ls-files", folderOf(name)], { cwd: lab, encoding: "utf8" }).split("\n").filter((f) => f.endsWith(".ts"));
   const rows = [];
   for (const file of files) {
     const kind = kindOf(name, file);
@@ -91,7 +92,7 @@ for (const name of names) {
     // eventlog's store file also holds the test disk: only the SQLite half is counted
     if (file.endsWith("eventlog/journals.ts")) text = text.slice(text.indexOf("/** The durable one"));
     const same = await prettier.format(text, { parser: "typescript", printWidth: 120 });
-    rows.push({ file: file.split("/").slice(2).join("/"), kind, written: lines(text), same: lines(same), runs: lines(stripTypeScriptTypes(same)) });
+    rows.push({ file: file.slice(folderOf(name).length + 1), kind, written: lines(text), same: lines(same), runs: lines(stripTypeScriptTypes(same)) });
   }
   result[name] = rows;
 }

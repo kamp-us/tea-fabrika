@@ -53,6 +53,12 @@ const runs: Record<string, (home: Home & { kind: "sqlite" }, use: (save: Save) =
     const { Notes } = await import(`${at}/ideal/programs/Notes.ts`);
     return Effect.flatMap(Process.make(Notes, { id: "n" }), (p: any) => use((id, text) => p.send.save({ text }, { id }))).pipe(Effect.provide(JournalSql.layer.pipe(Layer.provide(sqlite(home.file)))));
   },
+  candidate: async (home, use) => {
+    const { Process } = await import("./synthesis/kalfa/index.ts");
+    const JournalSql = await import("./synthesis/kalfa/JournalSql.ts");
+    const { Notes } = await import("./synthesis/programs/Notes.ts");
+    return Effect.flatMap(Process.make(Notes, { id: "n" }), (p) => use((id, text) => p.send.save({ text }, { id }))).pipe(Effect.provide(JournalSql.layer.pipe(Layer.provide(sqlite(home.file))))) as any;
+  },
 };
 const name = process.argv[2]!;
 const folder = mkdtempSync(join(tmpdir(), "atlas-notes-"));

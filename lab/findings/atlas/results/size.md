@@ -11,6 +11,7 @@
 | service | 729 / 717 / 576 | 63 / 63 / 56 | 792 / 780 / 632 |
 | atom | 222 / 224 / 167 | none | 222 / 224 / 167 |
 | ideal | 492 / 527 / 420 | 65 / 68 / 61 | 557 / 595 / 481 |
+| candidate | 622 / 688 / 554 | 65 / 68 / 61 | 687 / 756 / 615 |
 
 ### Libraries: written / same formatter / without types
 
@@ -24,6 +25,7 @@
 | service | 6 / 6 / 6 | 53 / 53 / 49 | 20 / 20 / 20 |
 | atom | 6 / 6 / 6 | 76 / 79 / 77 | 15 / 19 / 12 |
 | ideal | 10 / 10 / 7 | 53 / 53 / 53 | none |
+| candidate | 4 / 5 / 5 | 46 / 52 / 52 | none |
 
 ### Programs: written / same formatter / without types
 
@@ -37,3 +39,4 @@
 | service | 57 / 53 / 52 | none | 33 / 33 / 30 | 33 / 32 / 32 |
 | atom | 38 / 38 / 38 | none | 38 / 38 / 36 | 32 / 38 / 38 |
 | ideal | 43 / 50 / 50 | none | 36 / 36 / 34 | 32 / 40 / 40 |
+| candidate | 35 / 44 / 44 | none | 31 / 40 / 38 | 26 / 29 / 29 |
