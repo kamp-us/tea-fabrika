@@ -61,6 +61,10 @@ const people = [
   "other words",
   "other files",
   "squashed",
+  "squashed with our last words",
+  "one left out",
+  "our first push left out",
+  "two in another order",
   "merged",
   "a merge with our words and files",
 ] as const;
@@ -73,6 +77,7 @@ const classes = [
   ...["none", "some", "all"].flatMap((each) => ["landed: " + each, "settled: " + each]),
   "one push",
   "two pushes",
+  "two commits that hold the same",
   "made by us",
   "taken over",
   "taken over with no commit",
@@ -85,8 +90,9 @@ const classes = [
 ];
 
 // Plants: trust the last settled commit alone; pass over the parent, the tree or the words of a commit; take a commit with two parents; take a branch
-// that was taken over; take one with no commit of ours; walk on past as many commits as the rows name; go by the
-// commits also on a host that cannot promise where a branch moves from.
+// that was taken over; take one with no commit of ours; take our commits in any order, or with one left out; take a push that does not stand on its own
+// parent; stop at
+// the first of two commits that hold the same; go by the commits also on a host that cannot promise where a branch moves from.
 it.effect.prop(
   "S2 property: a branch without a change is a leftover only when each commit on it is one that a push of ours made, back to where that push began",
   {
@@ -95,16 +101,23 @@ it.effect.prop(
     missing: oneOf("none", "none", "one", "two", "all"),
     settled: oneOf("none", "some", "all"),
     two: flag,
+    /** The third commit has the files and the message of the first, so neither can be told from what it holds alone. */
+    twins: flag,
     /** Whether a person made the branch and a push of ours took it over. */
     taken: oneOf("no", "no", "no", "yes"),
-    person: oneOf("nothing", "nothing", "nothing", "nothing", ...people),
+    // Those that few draws of commits fit come more than once.
+    person: oneOf(
+      ...(["nothing", "nothing", "nothing", "nothing"] as const),
+      ...(["one left out", "one left out", "our first push left out"] as const),
+      ...people,
+    ),
     answered: oneOf("yes", "yes", "no"),
     /** One read of a commit that goes wrong, and which one. */
     fault: oneOf("none", "none", "none", "no text", "host down"),
     at: from(0, 3),
     lease: oneOf("exact", "exact", "exact", "loose"),
   },
-  ({ commits, missing, settled, two, taken, person, answered, fault, at, lease }) =>
+  ({ commits, missing, settled, two, twins, taken, person, answered, fault, at, lease }) =>
     Effect.gen(function* () {
       const w = yield* world;
       const { ticket, before, now } = yield* stopped(w);
@@ -116,8 +129,11 @@ it.effect.prop(
 
       // What the bot makes of the edit, one commit on the other. The last ones may never reach the branch.
       const made: Effect.Success<ReturnType<World["write"]>>[] = [];
-      for (let n = 1; n <= commits; n++)
-        made.push(yield* w.write({ parents: [made.at(-1)?.id ?? base], message: "work " + n }));
+      for (let n = 1; n <= commits; n++) {
+        const { tree, message } = (n === 3 && twins && made[0]) || { message: "work " + n };
+        const on = made.at(-1)?.id ?? base;
+        made.push(yield* w.write({ parents: [on], message, ...(tree ? { tree } : {}) }));
+      }
       const landed = Math.max(0, commits - { none: 0, one: 1, two: 2, all: commits }[missing]);
       const known = { none: 0, some: Math.floor(landed / 2), all: landed }[settled];
       const writer = yield* w.writer(branch);
@@ -151,15 +167,23 @@ it.effect.prop(
 
       // ---- what a person did to it since
       const parentOf = (n: number) => made[n - 1]?.id ?? base;
-      const again = Effect.fnUntraced(function* (on: CommitId, sameFiles: boolean) {
+      const there = made.slice(0, landed);
+      const again = Effect.fnUntraced(function* (on: CommitId, sameFiles = true, these = there) {
         let head = on;
-        for (const { tree, message } of made.slice(0, landed))
+        for (const { tree, message } of these)
           head = (yield* w.write({ parents: [head], message, ...(sameFiles ? { tree } : {}) })).id;
         return head;
       });
       const fits =
         last !== undefined &&
-        (person !== "moved it back" || landed > 1) &&
+        // On the start, that one is our first commit again.
+        (person !== "squashed with our last words" || !twins || landed !== 3) &&
+        (!["moved it back", "squashed with our last words", "two in another order"].includes(
+          person,
+        ) ||
+          landed > 1) &&
+        (person !== "one left out" || landed > 2) &&
+        (person !== "our first push left out" || (cut > 0 && landed > cut)) &&
         (person !== "our last commit once more on top" || landed === commits);
       const did: Person = fits ? person : "nothing";
       if (last && did !== "nothing") {
@@ -171,11 +195,19 @@ it.effect.prop(
           "moved it to the start": Effect.succeed(base),
           "a commit on top": w.write({ parents: [id], message: "mine" }),
           "our last commit once more on top": w.write({ parents: [id], tree, message }),
-          "a commit below": again(mine.id, true),
+          "a commit below": again(mine.id),
           rebased: again(mine.id, false),
           "other words": w.write({ parents: [parent], tree, message: "mine" }),
           "other files": w.write({ parents: [parent], message }),
           squashed: w.write({ parents: [base], tree, message: "all of it" }),
+          "squashed with our last words": w.write({ parents: [base], tree, message }),
+          // The last one stays, so the files on the branch are the ones we made.
+          "one left out": again(base, true, there.toSpliced(at % (landed - 1), 1)),
+          "our first push left out": again(base, true, there.slice(cut)),
+          "two in another order": again(base, true, [
+            ...there.slice(0, -2),
+            ...there.slice(-2).toReversed(),
+          ]),
           merged: w.write({ parents: [id, mine.id], message: "merge" }),
           "a merge with our words and files": w.write({
             parents: [parent, mine.id],
@@ -222,11 +254,12 @@ it.effect.prop(
         met.add("person: " + did).add("commits: " + commits);
         met.add("landed: " + (landed === commits ? "all" : landed ? "some" : "none"));
         if (landed) met.add("settled: " + (known === landed ? "all" : known ? "some" : "none"));
+        if (isOurs && twins && left > 2) met.add("two commits that hold the same");
         met.add(cut ? "two pushes" : "one push").add(answered === "yes" ? "answered" : "no answer");
         met.add(!isTaken ? "made by us" : landed ? "taken over" : "taken over with no commit");
       }
     }).pipe(local),
-  depth(160, 800),
+  depth(300, 1200),
 );
 it("S2 the law above met every class of branch", () => {
   expect(classes.filter((each) => !met.has(each))).toEqual([]);
