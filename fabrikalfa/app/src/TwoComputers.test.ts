@@ -13,6 +13,7 @@ import * as fc from "fast-check";
 import { leftOut } from "./LeftOut.test-support.ts";
 import { ciSettings, paying } from "./Programs.ts";
 import { known, look, word } from "./TwoComputers.answer.test-support.ts";
+import { insideOf } from "./TwoComputers.box.test-support.ts";
 import { projectFile, type Saved, wronglyLeftOut } from "./TwoComputers.project.test-support.ts";
 import { prompts } from "./TwoComputers.prompt.test-support.ts";
 import {
@@ -670,6 +671,74 @@ it("R2: the last line counts every step, and says so when one did not run", () =
         expect(lastLine("abc", results)).toBe(
           `installed check · abc · ${count("passed")} passed · ${count("the product is wrong")} wrong · ${count("not run")} not run · the check ${stopped ? `stopped in ${stopped}` : "did not stop"}`,
         );
+      },
+    ),
+  ));
+
+// ---------------------------------------------------------------- the box of the laws with real files
+const BOX = "/top/.local/share/tmp/box";
+/** The links of a drawn disk, and where each leads. The last leads to nothing. */
+const LINKS: Readonly<Record<string, string>> = { in: BOX + "/near", out: "/top/.local", lost: "" };
+/** Goes along a path as a system does, one name at a time. Gives nothing for a link that leads nowhere. */
+const along = (path: string, last: "follow" | "keep") => {
+  let now: readonly string[] = [];
+  const names = path.split("/").filter((name) => name && name !== ".");
+  for (const [n, name] of names.entries()) {
+    const to = n < names.length - 1 || last === "follow" ? LINKS[name] : undefined;
+    if (to === "") return undefined;
+    if (to !== undefined) now = to.split("/").filter(Boolean);
+    else now = name === ".." ? now.slice(0, -1) : [...now, name];
+  }
+  return "/" + now.join("/");
+};
+const drawnDisk = async (path: string) => {
+  const real = along(path, "follow");
+  // What is new is not there yet.
+  const there = real !== undefined && !path.split("/").includes("new");
+  return { link: path.slice(path.lastIndexOf("/") + 1) in LINKS, ...(there && { real }) };
+};
+const place = (path: string, through = false) => insideOf(BOX, path, drawnDisk, through);
+// Plants: look at the first letters of the path; do not follow a link above it, or the last one; allow `..`.
+it("D1: a law with real files changes nothing outside of its box", async () => {
+  const real = BOX + "/near/.local/share/kalfa-check/run-00000001";
+  const outside = {
+    // This one was run, and it renamed a folder of a person.
+    "a path that was cut at the first /share/": real.slice(0, real.indexOf("/share/")),
+    "the box itself": BOX,
+    "above the box": "/top/.local/share/tmp",
+    "beside it, with the same beginning": BOX + "-other/near",
+    "through a link that leads out": BOX + "/out/share",
+    "through a link that leads nowhere": BOX + "/lost/new",
+    "up and out": BOX + "/near/../../kept",
+    "no whole path": "near/.local",
+  };
+  for (const [name, path] of Object.entries(outside))
+    await expect(place(path), name).rejects.toThrow("not inside the box");
+  // The link itself is in the box, and what would be written through it is not.
+  expect(await place(BOX + "/out")).toBe(BOX + "/out");
+  await expect(place(BOX + "/out", true)).rejects.toThrow("not inside the box");
+  await expect(place(BOX + "/lost", true)).rejects.toThrow("not inside the box");
+});
+it("D1: a path is changed only where a system would find it, and that is inside the box", () =>
+  check(
+    fc.asyncProperty(
+      fc.constantFrom(BOX, BOX, BOX + "-other", "/top", ""),
+      fc.array(fc.constantFrom("near", "in", "out", "lost", "..", ".", "a"), { maxLength: 5 }),
+      fc.boolean(),
+      fc.boolean(),
+      async (from, names, isNew, through) => {
+        const path = [from, ...names, ...(isNew ? ["new"] : [])].join("/");
+        const really = along(path, through ? "follow" : "keep");
+        const found = await place(path, through).catch(() => undefined);
+        if (found !== undefined) {
+          expect(found).toBe(really);
+          expect(found.startsWith(BOX + "/")).toBe(true);
+        } else if (
+          from === BOX &&
+          names.length &&
+          names.every((name) => name === "near" || name === "a")
+        )
+          throw new Error("It refused a plain path of the box: " + path);
       },
     ),
   ));

@@ -3,36 +3,23 @@
 // that say otherwise. Without `tmux` here, the whole run is not made and the last law says so.
 import { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
-import {
-  chmod,
-  mkdir,
-  mkdtemp,
-  readdir,
-  readFile,
-  realpath,
-  rename,
-  rm,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 
 import { leftOut } from "./LeftOut.test-support.ts";
+import { type InBox, openBox } from "./TwoComputers.box.test-support.ts";
 import { tickets } from "./TwoComputers.project.test-support.ts";
 import { cleanUp, installedCheck } from "./TwoComputers.run.test-support.ts";
 import { here, Made, plain, run, ssh, there } from "./TwoComputers.test-support.ts";
 
 const APP = join(import.meta.dirname, "..");
 const FOLDER = ".local/share/kalfa-check";
-let box: string;
-const at = (...path: readonly string[]) => join(box, ...path);
-const program = async (path: string, text: string) => {
-  await writeFile(path, text);
-  await chmod(path, 0o755);
-};
+// Every change on disk of these laws goes through the box. Do not import another way to make one here.
+const box = await openBox();
+const { at, make, write, program, remove, move, link } = box;
+const HOMES = ["near", "far"] as const;
 /** Any way to send a signal from here throws. */
 const armed = `
 import { ChildProcess } from "node:child_process";
@@ -87,8 +74,7 @@ let tmuxHere = false;
 const before = { ...process.env };
 const kills = [process.kill, ChildProcess.prototype.kill] as const;
 beforeAll(async () => {
-  box = await realpath(await mkdtemp(join(tmpdir(), "box-")));
-  for (const folder of ["near", "far", "bin", "farbin"]) await mkdir(at(folder));
+  for (const folder of [...HOMES, "bin", "farbin"]) await make(at(folder));
   await program(
     at("bin/ssh"),
     line(at("settings-"), at("far"), at("farbin"), at("lost"), at("signal"), at("may")),
@@ -99,7 +85,7 @@ beforeAll(async () => {
     at("farbin/login"),
     `#!/bin/sh\ncase "$2" in *node) echo ${process.execPath};; esac\n`,
   );
-  await writeFile(at("armed.mjs"), armed);
+  await write(at("armed.mjs"), armed);
   Object.assign(process.env, {
     HOME: at("near"),
     PATH: `${at("bin")}:${process.env["PATH"]}`,
@@ -126,20 +112,23 @@ beforeEach(async () => {
     process.env["KALFA_CHECK_" + name] = value;
   // No prompt is open, so tmux has no server.
   if (!tmuxHere) await program(at("bin/tmux"), "#!/bin/sh\nexit 1\n");
-  await rm(at("lost"), { force: true });
-  for (const home of ["near", "far"]) await rm(at(home, FOLDER), { recursive: true, force: true });
+  await remove(at("lost"));
+  for (const home of HOMES) {
+    await remove(at(home));
+    await make(at(home));
+  }
 });
 // S1: no law, and nothing that a law runs, asked the other computer for a signal either.
 afterEach(async () => {
   const asked = await readFile(at("signal"), "utf8").catch(() => undefined);
-  await rm(at("signal"), { force: true });
+  await remove(at("signal"));
   expect(asked, "a signal was sent through ssh").toBeUndefined();
 });
 afterAll(async () => {
   Object.assign(process.env, before);
   process.kill = kills[0];
   ChildProcess.prototype.kill = kills[1];
-  await rm(box, { recursive: true });
+  await box.end();
 });
 
 const told = (ended: Promise<unknown>) =>
@@ -151,47 +140,52 @@ const far = () => there(ssh("far-mac"));
 
 // Plants: `mkdir -p`; look only at the name.
 it("S2: a folder that this run did not make is refused, here and there, and nothing runs in it", async () => {
-  const mark = "11111111-2222";
-  const made = async (home: string, run: string): Promise<Made> => {
-    const real = at(home, FOLDER, run);
-    await mkdir(real, { recursive: true });
-    await writeFile(join(real, "mark"), mark);
-    return { run, mark, real };
+  const mark = "11111111-2222-4333-8444-555555555555";
+  type Way = (dir: InBox, mark: InBox, other: (...names: string[]) => InBox) => Promise<unknown>;
+  const ways: Record<string, Way> = {
+    "nothing is there": remove,
+    "a file": async (dir) => {
+      await remove(dir);
+      await write(dir, mark);
+    },
+    "a link to a folder with the right mark": async (dir, _, other) => {
+      await remove(dir);
+      await make(other());
+      await write(other("mark"), mark);
+      await link(other(), dir);
+    },
+    "no mark": (_, file) => remove(file),
+    "the mark of another run": (_, file) => write(file, "another"),
   };
-  const ways: Record<string, (one: Made) => Promise<unknown>> = {
-    "nothing is there": ({ real }) => rm(real, { recursive: true }),
-    "a file": async ({ real }) => {
-      await rm(real, { recursive: true });
-      await writeFile(real, mark);
-    },
-    "a link to a folder with the right mark": async ({ real, run }) => {
-      await rm(real, { recursive: true });
-      await mkdir(real + "-other");
-      await writeFile(join(real + "-other", "mark"), mark);
-      await symlink(run + "-other", real);
-    },
-    "no mark": ({ real }) => rm(join(real, "mark")),
-    "the mark of another run": ({ real }) => writeFile(join(real, "mark"), "another"),
+  const refused = async (name: string, run: string, home: "near" | "far", change: Way) => {
+    const dir = at(home, FOLDER, run);
+    await make(dir);
+    await write(at(home, FOLDER, run, "mark"), mark);
+    const one: Made = { run, mark, real: dir };
+    const use = async () =>
+      home === "near" ? here.folder(one) : far().inside(one, "A try", "touch used");
+    expect(await told(use()), name).toBe("passed");
+    await remove(at(home, FOLDER, run, "used"));
+    await change(dir, at(home, FOLDER, run, "mark"), (...names) =>
+      at(home, FOLDER, run + "-other", ...names),
+    );
+    expect([await told(use()), existsSync(join(dir, "used"))], `${name}, ${home}`).toEqual([
+      "the check stopped",
+      false,
+    ]);
+    return () => told(home === "near" ? here.make(run) : far().make(one));
   };
   for (const [n, [name, change]] of Object.entries(ways).entries())
-    for (const home of ["near", "far"]) {
-      const one = await made(home, `run-0000000${n}`);
-      const use = async () =>
-        home === "near" ? here.folder(one) : far().inside(one, "A try", "touch used");
-      expect(await told(use()), name).toBe("passed");
-      await change(one);
-      await rm(join(one.real, "used"), { force: true }).catch(() => undefined);
-      expect([await told(use()), existsSync(join(one.real, "used"))], `${name}, ${home}`).toEqual([
-        "the check stopped",
-        false,
-      ]);
+    for (const home of HOMES) {
+      const again = await refused(name, `run-0000000${n}`, home, change);
       // It is not made over what is there either.
-      if (n > 0) {
-        const again = home === "near" ? here.make(one.run) : far().make(one);
-        expect(await told(again), `${name}, ${home}`).toBe("the check stopped");
-      }
+      if (n > 0) expect(await again(), `${name}, ${home}`).toBe("the check stopped");
     }
-  for (const home of ["near", "far"]) await rm(at(home, FOLDER), { recursive: true });
+  for (const home of HOMES)
+    await refused("its own folder, moved with a link above it", "run-00000009", home, async () => {
+      await move(at(home, ".local"), at(home, "moved"));
+      await link(at(home, "moved"), at(home, ".local"));
+    });
 });
 
 /** A program that answers as \`kalfa\` does and says its environment. It writes a file when its input has ended. */
@@ -213,19 +207,24 @@ const pretended = async (force = "") => {
   process.env["KALFA_CHECK_FORCE_STOP"] = force;
   const check = installedCheck({ tmux: false });
   await check.begin();
-  const { here: near, there: other } = check.folders();
-  for (const { real } of [near, other]) {
-    await mkdir(join(real, "install"));
-    await program(join(real, "install/kalfa"), pretend);
-    for (const home of ["a", "b", "project"]) await mkdir(join(real, home));
+  const { here: near } = check.folders();
+  const { run } = near;
+  const [onNear, onFar] = HOMES.map(
+    (home) =>
+      (...names: string[]) =>
+        at(home, FOLDER, run, ...names),
+  ) as [typeof at, typeof at];
+  for (const on of [onNear, onFar]) {
+    await make(on("install"));
+    await program(on("install/kalfa"), pretend);
+    for (const home of ["a", "b", "project"]) await make(on(home));
   }
-  return { ...check, near: near.real, other: other.real };
+  return { ...check, run, onNear, onFar };
 };
 const clean = (run: string) => {
   process.env["KALFA_CHECK_CLEAN"] = run;
   return cleanUp();
 };
-const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const said = (ended: Promise<unknown>) =>
   ended.then(
     (value) => `passed: ${value}`,
@@ -243,8 +242,8 @@ it("S5: a program gets the home of its run and nothing of this person, and stops
   const receiver = await check.start("a", "up");
   await receiver.synced();
   for (const [one, home] of [
-    [project, join(check.other, "project")],
-    [receiver, join(check.near, "a")],
+    [project, check.onFar("project")],
+    [receiver, check.onNear("a")],
   ] as const) {
     const env = envOf(one.said());
     expect(env.HOME).toBe(home);
@@ -262,11 +261,11 @@ it("S5: a program gets the home of its run and nothing of this person, and stops
 // Plant: start the project without a look at what it left out.
 it("F3: a project that leaves out a script which it should load is wrong, and the listed ones are normal", async () => {
   const check = await pretended();
-  const first = join(check.other, "project/first");
-  await writeFile(first, leftOut.map((one) => JSON.stringify(one)).join("\n"));
+  const first = check.onFar("project/first");
+  await write(first, leftOut.map((one) => JSON.stringify(one)).join("\n"));
   await (await check.start("project", "project serve")).stop();
   const other = { ...leftOut[0], program: "/packs/fabrika/tickets/file_ticket" };
-  await writeFile(first, JSON.stringify(other));
+  await write(first, JSON.stringify(other));
   await expect(check.start("project", "project serve")).rejects.toMatchObject({
     name: "the product is wrong",
     message: expect.stringContaining(other.program),
@@ -278,45 +277,43 @@ it("F3: a project that leaves out a script which it should load is wrong, and th
 // Plant: remove by the first letters of the name.
 it("S4: the clean-up removes the run's two folders and leaves a stranger's beside them; while a program of the run runs, it removes nothing", async () => {
   const check = await pretended();
-  const beside = [check.near, check.other].map((path) => path + "-stranger");
-  for (const path of beside) {
-    await mkdir(path);
-    await writeFile(join(path, "kept"), "theirs");
+  const stranger = check.run + "-stranger";
+  for (const home of HOMES) {
+    await make(at(home, FOLDER, stranger));
+    await write(at(home, FOLDER, stranger, "kept"), "theirs");
   }
   const project = await check.start("project", "project serve");
   expect(await told(check.clean())).toBe("the check stopped");
-  expect([check.near, check.other].map((path) => existsSync(path))).toEqual([true, true]);
+  expect([check.onNear(), check.onFar()].map((path) => existsSync(path))).toEqual([true, true]);
   await project.stop();
   await check.clean();
-  for (const path of [check.near, check.other])
-    expect(await readdir(dirname(path))).toEqual([
-      path.slice(path.lastIndexOf("/") + 1) + "-stranger",
-    ]);
-  for (const path of beside) expect(await readFile(join(path, "kept"), "utf8")).toBe("theirs");
-  for (const path of beside) await rm(path, { recursive: true });
+  for (const home of HOMES) {
+    expect(await readdir(at(home, FOLDER))).toEqual([stranger]);
+    expect(await readFile(at(home, FOLDER, stranger, "kept"), "utf8")).toBe("theirs");
+  }
 });
 // Plants: do not look at the name; do not look at the mark.
 it("S4: the clean-up of a run that stopped early takes that run alone, by its name and its mark", async () => {
   const check = await pretended();
   const other = await pretended();
-  const [name, theirs] = [nameOf(check.near), nameOf(other.near)];
+  const [name, theirs] = [check.run, other.run];
   expect(await check.leave()).toContain(`KALFA_CHECK_CLEAN=${name} `);
   for (const run of ["", "..", name + "/../" + theirs, "run-*"])
     expect(await told(clean(run)), run).toBe("the check stopped");
-  await writeFile(join(other.near, "mark"), "another");
+  await write(other.onNear("mark"), "another");
   expect(await told(clean(theirs))).toBe("the check stopped");
   await clean(name);
-  for (const home of ["near", "far"]) expect(await readdir(at(home, FOLDER))).toEqual([theirs]);
+  for (const home of HOMES) expect(await readdir(at(home, FOLDER))).toEqual([theirs]);
 });
 // Plants: read ssh's code as one of kalfa; keep the program's input open.
 it("a lost ssh is a fault of the check, and the program there ends by itself", async () => {
   const check = await pretended();
   const project = await check.start("project", "project serve");
-  await writeFile(at("lost"), "");
+  await write(at("lost"), "");
   await expect.poll(() => project.running()).toBe(false);
   await expect(project.stop()).rejects.toMatchObject({ name: "the check stopped" });
-  await expect.poll(() => existsSync(join(check.other, "project/ended"))).toBe(true);
-  await rm(at("lost"));
+  await expect.poll(() => existsSync(check.onFar("project/ended"))).toBe(true);
+  await remove(at("lost"));
   await check.clean();
 });
 // Plant: do not ask if the person named it.
@@ -340,7 +337,7 @@ it("S3: a process that is another program by now is not asked for a signal", asy
   const project = await check.start("project", "project serve");
   await psFrom(1);
   expect(await told(check.force("agents", project))).toBe("the check stopped");
-  for (const file of ["farbin/ps", "looks"]) await rm(at(file));
+  for (const file of ["farbin/ps", "looks"]) await remove(at(file));
   expect(project.running()).toBe(true);
   await project.stop();
   await check.clean();
@@ -351,23 +348,23 @@ it("S3: a force stop there ends this run's own program", async ({ skip }) => {
     skip(
       "It sends a real signal to a process of its own. KALFA_CHECK_FORCE_STOP=agents allows it.",
     );
-  await writeFile(at("may"), "");
+  await write(at("may"), "");
   try {
     const check = await pretended("agents");
     const project = await check.start("project", "project serve");
     // Another program by the second look, in the same breath as the stop.
     await psFrom(2);
     expect(await told(check.force("agents", project))).toBe("the check stopped");
-    for (const file of ["farbin/ps", "looks"]) await rm(at(file));
+    for (const file of ["farbin/ps", "looks"]) await remove(at(file));
     expect(project.running()).toBe(true);
     // The first line that the far shell says is the process.
     expect(project.process()).toMatch(/^\d+$/u);
     await check.force("agents", project);
     await expect.poll(() => project.running()).toBe(false);
-    expect(existsSync(join(check.other, "project/ended"))).toBe(false);
+    expect(existsSync(check.onFar("project/ended"))).toBe(false);
     await check.clean();
   } finally {
-    await rm(at("may"));
+    await remove(at("may"));
   }
 });
 
@@ -377,7 +374,7 @@ it("B1: a run that may not begin makes no folder, here or there", async () => {
     const check = installedCheck({ tmux: false });
     expect(await said(check.step(check.begin))).toMatch(why);
     expect(await check.leave()).toBeUndefined();
-    expect(["near", "far"].map((home) => existsSync(at(home, FOLDER)))).toEqual([false, false]);
+    expect(HOMES.map((home) => existsSync(at(home, FOLDER)))).toEqual([false, false]);
   };
   process.env["KALFA_CHECK_ADDRESS"] = "10.255.255.1";
   await stops(/^the check stopped: KALFA_CHECK_ADDRESS is no address/u);
@@ -387,7 +384,7 @@ it("B1: a run that may not begin makes no folder, here or there", async () => {
     `#!/bin/sh\n[ "$1" = status ] && echo " M a.ts"\nexec /usr/bin/git "$@"\n`,
   );
   await stops(/^the check stopped: The checkout has changes/u);
-  await rm(at("bin/git"));
+  await remove(at("bin/git"));
   const other = await readFile(at("farbin/ioreg"), "utf8");
   await program(at("farbin/ioreg"), '#!/bin/sh\nexec /usr/sbin/ioreg "$@"\n');
   await stops(/^the check stopped: The project computer must be another one than this/u);
@@ -397,7 +394,7 @@ it("B1: a run that may not begin makes no folder, here or there", async () => {
 it("B2: two builds that differ in one letter are not one build", async () => {
   const check = await pretended();
   expect(await told(check.sameBuild())).toBe("passed");
-  await writeFile(join(check.other, "install/kalfa"), pretend + " ");
+  await write(check.onFar("install/kalfa"), pretend + " ");
   expect(await told(check.sameBuild())).toBe("the check stopped");
   await check.clean();
 });
@@ -414,88 +411,162 @@ it("S6: no name or address of the settings of ssh is told, however a run or its 
     "door.lan",
     "far-mac",
   ];
-  await writeFile(
-    at("settings-far-mac"),
-    "user mary\nhostname studio.lan\nproxyjump anna@gate:22\n",
-  );
-  await writeFile(
+  await write(at("settings-far-mac"), "user mary\nhostname studio.lan\nproxyjump anna@gate:22\n");
+  await write(
     at("settings-gate"),
     "user anna\nhostname gate.lan\nproxycommand ssh -W %h:%p door\n",
   );
-  await writeFile(at("settings-door"), "hostname door.lan\n");
+  await write(at("settings-door"), "hostname door.lan\n");
   const quiet = (text: string) => {
-    for (const word of [...words, box]) expect(text).not.toContain(word);
+    for (const word of [...words, box.path]) expect(text).not.toContain(word);
     return text;
   };
   const check = await pretended();
-  const run = nameOf(check.near);
+  const { run } = check;
   quiet(await said(check.step(async () => Promise.reject(new Error(words.join(" "))))));
   // A program that still runs is told with its whole command, which holds a home.
   const receiver = await check.start("a", "up");
   expect(quiet(await said(clean(run)))).toContain("Programs of this run still run");
   await receiver.stop();
   // The stand-in then says what a real ssh says.
-  await writeFile(
+  await write(
     at("lost"),
     "ssh: connect to host 10.1.2.3 port 22: Connection refused by studio.lan",
   );
   expect(quiet(await said(clean(run)))).toContain("ssh did not get through");
   const next = installedCheck({ tmux: false });
   expect(quiet(await said(next.step(next.begin)))).toContain("ssh did not get through");
-  await rm(at("lost"));
+  await remove(at("lost"));
   process.env["KALFA_CHECK_PROJECT"] = "no-such-mac";
   const bad = installedCheck({ tmux: false });
   expect(await said(bad.step(bad.begin))).toBe(
     "the check stopped: ssh cannot read its settings for the project computer. Try `ssh -G` with its name.",
   );
-  for (const name of ["far-mac", "gate", "door"]) await rm(at("settings-" + name));
+  for (const name of ["far-mac", "gate", "door"]) await remove(at("settings-" + name));
   await clean(run);
 });
 // Plant: start the programs by the path with the link in it.
 it("S4: with a link in this home, a program that runs keeps its files", async () => {
-  await rename(at("near/.local"), at("near/dotfiles")).catch(() => mkdir(at("near/dotfiles")));
-  await symlink("dotfiles", at("near/.local"));
+  await make(at("near/dotfiles"));
+  await link(at("near/dotfiles"), at("near/.local"));
   const check = await pretended();
   const receiver = await check.start("a", "up");
   expect(await said(check.clean())).toMatch(/^the check stopped: Programs of this run still run/u);
-  expect([receiver.running(), existsSync(check.near)]).toEqual([true, true]);
+  expect([receiver.running(), existsSync(check.onNear())]).toEqual([true, true]);
   await receiver.stop();
   await check.clean();
-  await rm(at("near/.local"));
-  await rm(at("near/dotfiles"), { recursive: true });
 });
 // Plants: trust the record alone; stop at a folder that is gone; remove what has no mark.
 it("S4: a clean-up after half a step gets to the end, and says what was not there", async () => {
-  const cut = async (change: (far: string) => Promise<unknown>) => {
+  const cut = async (
+    change: (check: Awaited<ReturnType<typeof pretended>>) => Promise<unknown>,
+  ) => {
     const check = await pretended();
-    await change(check.other);
-    return nameOf(check.near);
+    await change(check);
+    return check.run;
   };
   // The folder there was made, and ssh was lost before it said so.
-  const untold = await cut(async (far) => {
-    const path = at("near", FOLDER, nameOf(far), "record.json");
-    const { there: _, ...rest } = JSON.parse(await readFile(path, "utf8"));
-    await writeFile(path, JSON.stringify(rest));
+  const untold = await cut(async ({ onNear }) => {
+    const { there: _, ...rest } = JSON.parse(await readFile(onNear("record.json"), "utf8"));
+    await write(onNear("record.json"), JSON.stringify(rest));
   });
   expect(await said(clean(untold))).toBe("passed: undefined");
-  // It was cut before the mark, or an earlier clean-up was cut after the folder there went.
-  const empty = async (far: string) => {
-    await rm(far, { recursive: true });
-    await mkdir(far);
-  };
-  for (const change of [empty, (far: string) => rm(far, { recursive: true })])
-    expect(await said(clean(await cut(change)))).toBe(
-      "passed: The project computer had no folder of this run.",
-    );
-  for (const home of ["near", "far"]) expect(await readdir(at(home, FOLDER))).toEqual([]);
+  // An earlier clean-up was cut after the folder there went, or the run before it wrote the mark.
+  for (const empty of [false, true]) {
+    const run = await cut(async ({ onFar }) => {
+      await remove(onFar());
+      if (empty) await make(onFar());
+    });
+    expect(await said(clean(run))).toBe("passed: The project computer had no folder of this run.");
+  }
+  for (const home of HOMES) expect(await readdir(at(home, FOLDER))).toEqual([]);
   // Something of somebody else stays, until they take it away.
-  const taken = await cut((far) => writeFile(join(far, "mark"), "another"));
+  const taken = await cut(({ onFar }) => write(onFar("mark"), "another"));
   expect(await said(clean(taken))).toMatch(
     /^the check stopped: On the project computer something else/u,
   );
   expect(await readdir(at("far", FOLDER))).toEqual([taken]);
-  await rm(at("far", FOLDER, taken), { recursive: true });
+  await remove(at("far", FOLDER, taken));
   expect(await said(clean(taken))).toMatch(/^passed/u);
+});
+
+/** Every path below a folder, with what a file holds. */
+const all = async (path: string) => {
+  const names = (await readdir(path, { recursive: true })).toSorted();
+  return Promise.all(
+    names.map(async (name) => [name, await readFile(join(path, name), "utf8").catch(() => "")]),
+  );
+};
+// Plants: take any run or mark as one of a run; follow a link in the folder.
+it("S4: nothing outside of the run's own folder is removed or changed, whatever a run or its record says it is", async () => {
+  const mark = "11111111-2222-4333-8444-555555555555";
+  const [mine, theirs] = ["run-00000001", "run-00000002"];
+  for (const home of HOMES) {
+    // Theirs has no mark, and there is an empty one, and folders above that a wrong name could reach.
+    for (const name of [theirs, mine, "empty", "../above"]) await make(at(home, FOLDER, name));
+    await write(at(home, FOLDER, theirs, "kept"), "theirs");
+    await write(at(home, FOLDER, mine, "mark"), mark);
+    await link(at(home, FOLDER, theirs), at(home, FOLDER, mine, "out"));
+  }
+  const kept = () => Promise.all(HOMES.map((home) => all(at(home))));
+  const before = await kept();
+  const runs = [
+    "",
+    ".",
+    "..",
+    "../above",
+    "empty",
+    "*",
+    "-rf",
+    theirs,
+    `${mine}/..`,
+    `${mine}/../${theirs}`,
+    `${mine}; rm -rf ../above`,
+  ];
+  for (const run of runs)
+    for (const word of ["", mark, "' || true; '"])
+      for (const home of HOMES) {
+        const one = { run, mark: word, real: join(at(home, FOLDER), run) };
+        const tries =
+          home === "near"
+            ? [() => here.remove(one), () => here.folder(one)]
+            : [
+                () => far().remove(one),
+                () => far().find(one),
+                () => far().inside(one, "A try", "touch used"),
+              ];
+        for (const [n, use] of tries.entries()) {
+          const ended = await told(use());
+          expect(await kept(), `${home}, ${n}, ${JSON.stringify([run, word])}`).toEqual(before);
+          // A look at what has no mark says so, and changes nothing.
+          expect(ended, `${home}, ${n}, ${JSON.stringify([run, word])}`).toBe(
+            run === theirs && word === mark && n === 1 && home === "far"
+              ? "passed"
+              : "the check stopped",
+          );
+        }
+      }
+  // A record that somebody changed leads to no other folder either.
+  const own = (home: string) => ({ run: mine, mark, real: at(home, FOLDER, mine) });
+  const records = [
+    ...runs.map((run) => ({ here: { ...own("near"), run } })),
+    ...runs.map((run) => ({ here: own("near"), there: { ...own("far"), run, mark: "" } })),
+    { here: { ...own("near"), real: at("near", FOLDER) } },
+    { here: own("near"), there: { ...own("far"), real: at("far", FOLDER) } },
+  ];
+  for (const record of records) {
+    await write(
+      at("near", FOLDER, mine, "record.json"),
+      JSON.stringify({ host: "far-mac", ...record }),
+    );
+    expect(await told(clean(mine)), JSON.stringify(record)).toBe("the check stopped");
+    await remove(at("near", FOLDER, mine, "record.json"));
+    expect(await kept(), JSON.stringify(record)).toEqual(before);
+  }
+  await here.remove(own("near"));
+  await far().remove(own("far"));
+  for (const [n, home] of HOMES.entries())
+    expect(await all(at(home))).toEqual(before[n]!.filter(([name]) => !name!.includes(mine)));
 });
 
 it("S1: the real build is set up, restarted and stopped with no signal from here, and its saved file is read from a copy", async () => {
@@ -507,7 +578,7 @@ it("S1: the real build is set up, restarted and stopped with no signal from here
   await check.stopAll();
   expect(tickets(await check.saved())).toEqual([]);
   await check.clean();
-  for (const home of ["near", "far"]) expect(await readdir(at(home, FOLDER))).toEqual([]);
+  for (const home of HOMES) expect(await readdir(at(home, FOLDER))).toEqual([]);
 });
 
 /** The check itself, as a person starts it, with every way to send a signal set to throw. */
@@ -534,14 +605,14 @@ const whole = async () => {
   );
   const text = out.toString("utf8") + errors;
   expect(["main", "worker"].map((where) => existsSync(at("armed-" + where)))).toEqual([true, true]);
-  for (const name of ["far-mac", box]) expect(text).not.toContain(name);
+  for (const name of ["far-mac", box.path]) expect(text).not.toContain(name);
   return text;
 };
 // Plant: count only failures.
 it("R2: a run that stops early shows the steps that did not run, and counts them in its last line", async () => {
-  await writeFile(at("lost"), "");
+  await write(at("lost"), "");
   const text = await whole();
-  await rm(at("lost"));
+  await remove(at("lost"));
   expect(text.match(/^not run · \d /gmu)).toHaveLength(8);
   expect(text.trim().split("\n").at(-1)).toMatch(
     /^installed check · no commit · 0 passed · 0 wrong · 8 not run · the check stopped in 1$/u,
@@ -553,5 +624,5 @@ it("S1: a whole run passes with no signal from here", async ({ skip }) => {
   expect(text.trim().split("\n").at(-1), text).toMatch(
     /^installed check · [0-9a-f]{40} · 9 passed · 0 wrong · 0 not run · the check did not stop$/u,
   );
-  for (const home of ["near", "far"]) expect(await readdir(at(home, FOLDER))).toEqual([]);
+  for (const home of HOMES) expect(await readdir(at(home, FOLDER))).toEqual([]);
 });
