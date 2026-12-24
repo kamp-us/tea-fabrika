@@ -30,3 +30,6 @@ subscription.
 | an Effect author reads the programs | Opus 5.6 | 12.12 |
 | the atlas | Opus 5.6 | 10.17 |
 | can a weaker agent change Notes | Opus 5.6, with smaller models as subjects | 22.57 |
+| candidate component | Opus 5.6 | 11.41 |
+| the new page on the product's Ledger | Opus 5.6 | 11.44 |
+| the process tree as libraries | Opus 5.6 | 8.55 |
