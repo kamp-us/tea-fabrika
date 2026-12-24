@@ -147,6 +147,14 @@ const queueOf = (tx: Reads, prefix?: Prefix) =>
 
 /** Where an entry stands, and the row that says so. */
 type Standing = Pick<Fact, "state" | "merged" | "account"> & { readonly at: Revision };
+/**
+ * Where an entry stands that no row speaks of, such as one whose request was refused: that says nothing of what became of the change. An end comes
+ * from a last row alone, which a reading of the host backs, so this type has none.
+ */
+interface Untold {
+  readonly state: Exclude<Fact["state"], "over" | "withdrawn" | "merged">;
+  readonly at: string | undefined;
+}
 const isOver = ({ state }: Standing) => !mayMerge(state);
 /**
  * The one further on. Of two alike that may still merge the last sighting, so that it can be told which of two entries was seen last. Each
@@ -224,11 +232,8 @@ export function queueFacts(tx: Reads, prefix?: Prefix) {
         .flatMap((one) => Option.toArray(Option.fromUndefinedOr(standing(one, entry, queue))))
         .sort(furthest);
       if (!asked && (!now || isOver(now))) return [];
-      const isBroken = known.some((one) => one.broken && open.has(one)) || isHidden(entry);
-      const { at, ...rest } = now ?? {
-        state: isBroken ? ("unknown" as const) : ("over" as const),
-        at: before?.revision,
-      };
+      const untold: Untold = { state: "unknown", at: before?.revision };
+      const { at, ...rest } = now ?? untold;
       // What a stop did not name, it left there.
       const theirs = asked ? (before ? before.theirs : !owed.has(entry)) : isTheirs(entry);
       const fact = {
