@@ -353,7 +353,8 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
         Effect.tapErrorTag("ContainerRefused", ({ reason }) =>
           tell(origin, refuse, { _tag: "separation", why: words[reason] }, prompt),
         ),
-        Effect.tapErrorTag("NotForChat", () =>
+        // Both are a no by the image. Which of the two it was is for the computer's person alone.
+        Effect.tapErrorTag(["NotForChat", "NotStopped"], () =>
           tell(origin, refuse, { _tag: "separation", why: words.chat }, prompt),
         ),
         Effect.tapErrorTag("NoSession", () => tell(origin, refuse, { _tag: "access" }, prompt)),

@@ -24,6 +24,8 @@ export const lines = {
   claude:
     "agents.harnesses names Claude Code in a way that this kalfa does not start. Write its command exactly as the README does.",
   chat: "The image in agents.image is not the one that this kalfa was reviewed with, so Claude does not start in it. Another build of the same files is another image. Agents with other harnesses are not affected.",
+  unstopped:
+    "Claude does not start, since the image in agents.image is not the one that this kalfa was reviewed with. Nobody saw the older program of that agent stop, so it may still run. The stop is tried again when that agent is asked again, and works only while the container service runs.",
   failed:
     "Something failed in the agents process. A prompt that waits is tried again by itself. If this line comes back, start the agents process again.",
 } as const;
@@ -75,12 +77,15 @@ export const saying = (line: Line) => {
       if (loud.length === 0) return Effect.void;
       const refused = loud.find(isRefused);
       if (refused) return trouble(refused);
+      if (loud.some(isNotStopped)) return once(lines.unstopped);
       return once(loud.some(isNotForChat) ? lines.chat : lines.failed);
     },
   };
 };
 /** The start check of a chat said no. */
 const isNotForChat = Schema.is(Schema.Struct({ _tag: Schema.Literal("NotForChat") }));
+/** It said no by the image, and nobody saw what an earlier process left running there stop. */
+const isNotStopped = Schema.is(Schema.Struct({ _tag: Schema.Literal("NotStopped") }));
 /** The project did not answer, or an agent of it is not up yet. `away`, `other` and `stuck` say it when that is news: only the socket knows. */
 const isUnreachable = Schema.is(
   Schema.Struct({

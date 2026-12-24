@@ -36,7 +36,8 @@ Each refusal has a sentence for the person who asked. **In an installed project 
 
 - **It is not the reviewed chat image.** The sentence: "The agent did not start: its image is not the one for a chat, which
   keeps a login safe. Once this project's agents run in that image, it goes on by itself." The line on the computer says that
-  the image in `agents.image` is not the reviewed one.
+  the image in `agents.image` is not the reviewed one. A container of that session that still runs is stopped first,
+  where the container service runs. Where nobody sees it stop, the line says that the older program may still run.
 - **The image is not there, or has another digest.** The sentence: "The agent did not start: the approved agent image is
   not in the container service, which may run over another data folder. It tries again by itself." Build it again, or give the digest it has now.
 - **The image has no adapter at that path**, as our own image alone. The turn is refused, and only the private log says that

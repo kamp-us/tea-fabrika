@@ -466,6 +466,8 @@ Type `stop` to stop it. A turn that runs is cut, and its container stops. The se
 
 Before Claude Code starts, and again at each start and reopening of a session, the process checks the image and then the files in it. If one is not as reviewed, nothing of Claude starts, and a line with state `waiting` says so. Agents with other harnesses are not affected. Write Claude's command exactly as above: any other command that names Claude Code by its path in the image is refused at the start. A script that gets there in another way is not seen, and starts it without this check.
 
+An earlier agents process may have left a session's container running. Where the image in `agents.image` is not the reviewed one, the process stops that container before it refuses. It never starts the container service for this. Where it does not see the container stop, as when the service is down, a line says that the older program may still run. The stop is tried again when that agent is asked again, a minute or more later.
+
 The process and the project read their rows only when they start. After a change to `kalfa.toml`, stop it with the others, run `kalfa project configure`, and start it again.
 
 Every agent is started by its command alone, Claude Code always in a folder of its image, and speaks the Agent Client Protocol over its standard input and output. The process gives it no login yet.

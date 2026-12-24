@@ -1,5 +1,5 @@
 /**
- * The one reader of the container tool's JSON. A shape it does not know is a refusal. The shapes are the ones that
+ * This package's one reader of the container tool's JSON. A shape it does not know is a refusal. The shapes are the ones that
  * container 1.8.0 gave on a Mac, kept in `fixtures/container-1.8.0.json`.
  */
 import { Effect, Predicate, Schema } from "effect";

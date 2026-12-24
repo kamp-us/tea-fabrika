@@ -3,6 +3,7 @@ import { type Containers, type Guest, HOME, Refused, Spec } from "@kalfa/contain
 import { ProjectId } from "@kalfa/identity";
 import { EntryId, type Ledger, type Transaction } from "@kalfa/ledger";
 import { Cause, Clock, Duration, Effect, Option, Schema, Semaphore } from "effect";
+import { ChildProcessSpawner } from "effect/process";
 
 import { NotForChat } from "../internal/chat.ts";
 import { bad, read, write } from "../ledger/history.ts";
@@ -10,6 +11,7 @@ import { every } from "../program/attempts.ts";
 import type { Origin } from "../program/work.ts";
 import { NoSession, type SessionId } from "../values.ts";
 import { digestOf, originOf, owns } from "./binding.ts";
+import { NotStopped, stopLeft } from "./stop.ts";
 
 /** Where one private session works: two folders on its own volume, and one way to run a program there. */
 export interface SessionHome<E = Refused> {
@@ -28,7 +30,10 @@ export type Finished =
   | { readonly _tag: "kept"; readonly why: Leftover | Refused["reason"] | "open" };
 
 export interface Homes {
-  /** From `@kalfa/container`, made once for the process by whoever calls this. */
+  /**
+   * From `@kalfa/container`, made once for the process by whoever calls this. A refusal by image runs the `container`
+   * command beside it, by that name, whatever tool these were made with.
+   */
   readonly containers: Containers;
   /**
    * The approved image, `name@sha256:...`, and how large one session may be. `memory` has to be above 256M, which
@@ -60,8 +65,9 @@ export interface Homes {
 /** What starts in a home: a harness that the caller gave, or a chat. */
 export interface Start<A> {
   /**
-   * Asked before anything is made or started. After its no, a container that this home has already is stopped. It gives what
-   * looks at the container right after its start test, before any other program, and that says what may start.
+   * Asked before anything is made or started. After its no, a container that this home has already is stopped, and where
+   * nobody sees it stop the no is `NotStopped`. It gives what looks at the container right after its start test, before any
+   * other program, and that says what may start.
    */
   readonly admit: Effect.Effect<
     (guest: Guest) => Effect.Effect<A, NotForChat | Refused>,
@@ -144,6 +150,7 @@ export const makeHomes = Effect.fnUntraced(function* (
     Effect.orDie,
   );
 
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const locks = new Map<string, Semaphore.Semaphore>();
   /** An open guest holds its container's name, so a second open would wait for as long as the session lives. With this lock
    * and the guests below nobody but a session keeps one open. */
@@ -155,26 +162,24 @@ export const makeHomes = Effect.fnUntraced(function* (
   /** The guests that sessions hold. */
   const live = new Map<string, Guest>();
 
-  const refusals = new Map<
-    string,
-    { readonly until: number; readonly cause: Cause.Cause<Refused | NotForChat> }
-  >();
+  type No = Refused | NotForChat | NotStopped;
+  const refusals = new Map<string, { readonly until: number; readonly cause: Cause.Cause<No> }>();
   /** Within the pause it fails the same way again, and the container tool is not asked. */
   const paced = Effect.fnUntraced(function* <A, E, R>(
     digest: string,
-    open: Effect.Effect<A, E | Refused | NotForChat, R>,
+    open: Effect.Effect<A, E | No, R>,
   ) {
     const last = refusals.get(digest);
     if (last && (yield* Clock.currentTimeMillis) < last.until)
       return yield* Effect.failCause(last.cause);
     refusals.delete(digest);
-    const keep = (cause: Cause.Cause<Refused | NotForChat>) =>
+    const keep = (cause: Cause.Cause<No>) =>
       Effect.map(Clock.currentTimeMillis, (now) => {
         refusals.set(digest, { until: now + Duration.toMillis(PAUSE), cause });
       });
     return yield* open.pipe(
       Effect.tapError((error) =>
-        Schema.is(Refused)(error) || Schema.is(NotForChat)(error)
+        Schema.is(Refused)(error) || Schema.is(NotForChat)(error) || Schema.is(NotStopped)(error)
           ? keep(Cause.fail(error))
           : Effect.void,
       ),
@@ -219,7 +224,7 @@ export const makeHomes = Effect.fnUntraced(function* (
       const look = yield* admit.pipe(
         Effect.tapError(() =>
           Effect.flatMap(placed(digest), (home) =>
-            home ? containers.stop(specOf(digest, home.project)) : Effect.void,
+            home ? stopLeft(spawner, fields(digest, home.project)) : Effect.void,
           ),
         ),
       );
@@ -332,7 +337,7 @@ export const makeHomes = Effect.fnUntraced(function* (
     }).pipe(
       Effect.catchTag("ContainerRefused", ({ reason }) => Effect.succeed(kept(reason))),
       // A start was refused within the minute, so nobody looked at the work.
-      Effect.catchTag("NotForChat", () => Effect.succeed(kept("unread"))),
+      Effect.catchTag(["NotForChat", "NotStopped"], () => Effect.succeed(kept("unread"))),
       alone(digest),
     );
   });
