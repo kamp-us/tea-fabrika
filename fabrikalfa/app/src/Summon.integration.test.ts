@@ -11,7 +11,7 @@ import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 import { inject } from "vitest";
 
-import { installed } from "../../../kalfa/os/src/InstalledRoom.test-support.ts";
+import { installed, sized } from "../../../kalfa/os/src/InstalledRoom.test-support.ts";
 import { serve } from "./LeftOut.test-support.ts";
 
 const Row = Schema.Struct({ stream: Schema.String, type: Schema.String, body: Schema.Json });
@@ -40,6 +40,7 @@ const access = [
   "lint = { counts = true }",
   "",
 ].join("\n");
+const harness = '[agents.harnesses]\nclaude_code = ["/opt/agent"]\n';
 
 it("S11 scenario: a person summons an agent at the installed prompt, finds it again after a kill, and stops it", async () => {
   const temp = await realpath(await mkdtemp(join(tmpdir(), "summon-")));
@@ -69,9 +70,12 @@ it("S11 scenario: a person summons an agent at the installed prompt, finds it ag
     await setUp(mini, a, b);
     const give = (name: string, text: string) => writeFile(join(mini, name), text, { mode: 0o600 });
     await give("start.fab", "from /packs/fabrika use ci\nsummon ci as ci\n");
-    await give("kalfa.toml", access);
-    const digest = createHash("sha256").update(access).digest("hex");
-    await step(mini, `project configure start.fab kalfa.toml ${"c".repeat(40)} ${digest}`);
+    const configure = async (text: string) => {
+      await give("kalfa.toml", text);
+      const digest = createHash("sha256").update(text).digest("hex");
+      await step(mini, `project configure start.fab kalfa.toml ${"c".repeat(40)} ${digest}`);
+    };
+    await configure(access + harness);
     // The scripts it leaves out come first, then the pack's own `ci`. Then the project is ready.
     const open = async (args: string) => {
       const project = await serve({ service }, mini, args);
@@ -96,6 +100,12 @@ it("S11 scenario: a person summons an agent at the installed prompt, finds it ag
     const room = prompt(a, own);
     room.type("#hello scout");
     await room.see("#  hello scout");
+    // In a window its prompt and its history name it by its path, and not by the random id it was saved under.
+    const named = prompt(a, own, a, sized(100, 24));
+    await named.see(own + "> ");
+    named.press("\x1b[5~");
+    await named.see("Posting in " + own);
+    await named.close();
 
     // 2. The project dies and comes back. The same line finds the same agent.
     await project.kill();
@@ -169,6 +179,19 @@ it("S11 scenario: a person summons an agent at the installed prompt, finds it ag
 
     // 6. No turn was asked for: of an agent only its request and its receipt are saved.
     expect(saved("agents/*")).toEqual(["requested", "summoned", "requested", "summoned"]);
+
+    // 7. The project takes its harnesses away. Nobody summons an agent any more, and B still ends the one from before.
+    await configure(access);
+    project = await open("project serve");
+    const later = await service(b, "up");
+    const last = prompt(b);
+    last.type(line.replace("scout", "kite"));
+    await last.see("This project has no agents.");
+    last.type("stop @scout");
+    await last.see("scout stopped by you");
+    await last.close();
+    await later.stop();
+    await project.stop();
   } finally {
     close();
     await rm(temp, { recursive: true, force: true });

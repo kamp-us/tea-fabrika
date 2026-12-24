@@ -16,10 +16,10 @@ import * as Ref from "@kalfa/git/Ref";
 import * as Repository from "@kalfa/git/Repository";
 import * as Tree from "@kalfa/git/Tree";
 import { AgentId, Sender } from "@kalfa/identity";
-import { Ledger, Revision, StorageFailed } from "@kalfa/ledger";
+import { EntryId, Ledger, RemoteLedger, Revision, StorageFailed } from "@kalfa/ledger";
 import { Asker, BranchHosts, TurnRefused } from "@kalfa/os";
-import { Process, Program } from "@kalfa/program";
-import { ProcessLedger } from "@kalfa/program/ledger";
+import { Journal, Process, Program } from "@kalfa/program";
+import { InboxLedger, JournalLedger, ProcessLedger } from "@kalfa/program/ledger";
 import {
   Array,
   Context,
@@ -32,17 +32,19 @@ import {
   Option,
   Redacted,
   References,
+  Result,
   Schema,
+  Semaphore,
   Stream,
   Tracer,
 } from "effect";
 import * as FileSystem from "effect/FileSystem";
 
 import { gitSettings } from "./Changes.test-support.ts";
-import { type Builders, editing, NoBuilder, rulesOf } from "./Edits.ts";
+import { type Builders, checksOn, editing, NoBuilder, rulesOf } from "./Edits.ts";
 import { briefs } from "./RoleBriefs.test-support.ts";
 import { target } from "./SessionFiles.test-support.ts";
-import { agent, project, request } from "./Tracker.test-support.ts";
+import { agent, key, project, request } from "./Tracker.test-support.ts";
 import type { tracker } from "./Tracker.ts";
 import { fact, operations, setup, startJob } from "./Work.test-support.ts";
 
@@ -82,6 +84,7 @@ export type Hitch =
   | "late"
   | "ours"
   | "bundle"
+  | "unknown"
   | keyof typeof UNCARRIED;
 /** What our own Git says of a commit whose files no edit can carry. The files in memory are all plain text. */
 const UNCARRIED = {
@@ -129,6 +132,64 @@ const readAnswer = Schema.decodeUnknownSync(
     data: Schema.Struct({ result: Schema.Struct({ value: Schema.Json }) }),
   }),
 );
+
+/** The real program of a check, at the name and version that every stand-in process of it has. */
+const verifying = "/packs/fabrika/work/verify";
+const checking = {
+  name: verifying,
+  version: "v",
+  program: Result.getOrThrow(
+    Program.bind(
+      { declaration: verify.declaration, implementation: verify.implementation },
+      { name: verifying },
+    ),
+  ),
+};
+
+/**
+ * Runs a read of the ledger again only once a stream that it looked at has a new row. Until then it can only say the same, so it says that. The
+ * streams are the ones the read itself asked for, so none is left out.
+ */
+const unlessSame = <A, E>(
+  ledger: Ledger["Service"],
+  read: (ledger: Ledger["Service"]) => Effect.Effect<A, E>,
+) => {
+  let last: { readonly heads: ReadonlyMap<string, number>; readonly answer: A } | undefined;
+  return Effect.gen(function* () {
+    const before = last;
+    if (
+      before &&
+      (yield* Effect.orDie(
+        ledger.transaction((tx) =>
+          [...before.heads].every(([stream, head]) => tx.head(stream).revision === head),
+        ),
+      ))
+    )
+      return before.answer;
+    const heads = new Map<string, number>();
+    const answer = yield* read({
+      ...ledger,
+      transaction: (step) =>
+        ledger.transaction((tx, prefix) => {
+          const seen = <R>(stream: string, found: R) => {
+            if (!heads.has(stream)) heads.set(stream, tx.head(stream).revision);
+            return found;
+          };
+          return step(
+            {
+              ...tx,
+              get: (stream, id) => seen(stream, tx.get(stream, id)),
+              read: (stream, from) => seen(stream, tx.read(stream, from)),
+              head: (stream) => seen(stream, tx.head(stream)),
+            },
+            prefix,
+          );
+        }),
+    });
+    last = { heads, answer };
+    return answer;
+  });
+};
 
 /** The container's own no, which no law may tell from another fault there. */
 export class Closed extends Schema.TaggedError<Closed>()("Closed", {}) {}
@@ -235,7 +296,8 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
   const calls: string[] = [];
   let stop:
     | {
-        readonly at: number;
+        /** A call by its place, or by its place among the calls of one name. */
+        readonly at: number | { readonly name: string; readonly nth: number };
         readonly when: "before" | "after";
         readonly hit: Deferred.Deferred<void>;
       }
@@ -244,7 +306,12 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
   const port = <A, E, R>(name: string, run: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
     Effect.suspend(() => {
       calls.push(name);
-      const here = stop && calls.length === stop.at ? stop : undefined;
+      const isAt =
+        stop &&
+        (typeof stop.at === "number"
+          ? calls.length === stop.at
+          : name === stop.at.name && calls.filter((call) => call === name).length === stop.at.nth);
+      const here = isAt ? stop : undefined;
       if (!here) return run;
       const over = Effect.andThen(Deferred.succeed(here.hit, undefined), Effect.never);
       return here.when === "before" ? over : Effect.andThen(Effect.exit(run), over);
@@ -290,7 +357,8 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
   /** The turns whose session was asked to go on, and the sessions whose worktree was looked at. */
   const resumed: string[] = [];
   const looked: string[] = [];
-  const hitches: Hitch[] = [];
+  /** How the next reads go, one each. Nothing in a place is a read that goes well. */
+  const hitches: (Hitch | undefined)[] = [];
   const script = {
     /** The role briefs in the build that the next life runs. */
     briefs,
@@ -517,6 +585,9 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
         return encoder.encode(`kalfa: ${hitch}\n`);
       case "bundle":
         return encoder.encode("no bundle\n");
+      // It ends in a commit that our repository never had, on another one that it never had.
+      case "unknown":
+        return encoder.encode(`# v2 git bundle\n-${"e".repeat(40)}\n${"f".repeat(40)} ${WORK}\n\n`);
       case "late":
       case "ours":
         fetching = hitch;
@@ -540,7 +611,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
   let fetching: "late" | "ours" | undefined;
   let uncarried: (typeof UNCARRIED)[keyof typeof UNCARRIED] | undefined;
   /** The calls of our own Git that fail once, in a span as real ones do. A diff fails only when its commits were read before. */
-  const broken = new Set<"diff" | "moveRef">();
+  const broken = new Set<"diff" | "moveRef" | "check">();
   const compared = new Set<string>();
   const said = new Repository.GitUnavailable({
     reason: new Repository.Exited({ code: 1, stderr: MARK }),
@@ -633,17 +704,125 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
     });
 
   // ---- the service
+  /** The checks whose end is saved, a yes or a no, in the order they were saved. */
+  const verdicts: string[] = [];
   const ledger: Ledger["Service"] = {
     ...db.ledger,
-    transaction: (step) => port("ledger", db.ledger.transaction(step)),
+    transaction: (step) =>
+      port(
+        "ledger",
+        Effect.suspend(() => {
+          let made: string[] = [];
+          return db.ledger
+            .transaction((tx, prefix) => {
+              made = [];
+              return step(
+                {
+                  ...tx,
+                  append: (stream, id, entry) => {
+                    if (entry.type !== "verified" && entry.type !== "failed")
+                      return tx.append(stream, id, entry);
+                    if (broken.delete("check"))
+                      return Result.fail(
+                        new StorageFailed({ cause: Redacted.make(MARK) }) as never,
+                      );
+                    made.push((entry.body as { readonly request: string }).request);
+                    return tx.append(stream, id, entry);
+                  },
+                },
+                prefix,
+              );
+            })
+            .pipe(Effect.tap(() => Effect.sync(() => verdicts.push(...made))));
+        }),
+      ),
   };
   const messages = new Map<string, Schema.Json>();
   /** The step that took each message in. */
   const steps = new Map<string, typeof Process.Id.Type>();
+  const actors = new Map<string, Actor>();
   const answers: { readonly id: string; readonly answer: Schema.Json }[] = [];
+  /** The checks that were answered before the project saved how they ended. */
+  const unsaved: string[] = [];
   const uses: string[] = [];
+  /** The use of the check tool that the real program made for each check. */
+  const checks = new Map<string, string>();
+  const alone = yield* Semaphore.make(1);
+  /** The answers that a process was sent and did not take in yet. */
+  const mail = new Map<Actor, (readonly [string, Schema.Json])[]>();
+  /**
+   * Runs the real `verify` on its own journal, as one life of its process, with its mail and with one more message if there is one. It hands
+   * each open check to its host. The answers wait for the next one of these, since a life costs far more than a message.
+   */
+  const verifies = (by: Actor, ...more: readonly (readonly [string, Schema.Json])[]) =>
+    Stream.suspend(() => {
+      const all = [...(mail.get(by) ?? []), ...more];
+      mail.delete(by);
+      return Stream.fromIterable(
+        all.map(([id, message]) =>
+          Program.deliver(message as never, { id: Program.DeliveryId.make(id), metadata: {} }),
+        ),
+      );
+    }).pipe(
+      checking.program(),
+      Stream.runDrain,
+      Effect.provideService(verify.Check, {
+        contract: verify.check,
+        call: ({ id, token }) => Effect.sync(() => void checks.set(id, token.id)),
+      }),
+      Effect.provide(
+        Layer.effect(
+          Journal,
+          Effect.map(Journal, (journal) =>
+            Journal.of({ open: () => journal.open(by.name + "#" + by.id) }),
+          ),
+        ).pipe(
+          Layer.provide(JournalLedger.layer()),
+          Layer.provide(Layer.succeed(RemoteLedger, db.ledger)),
+        ),
+      ),
+      Effect.orDie,
+      alone.withPermit,
+      Effect.uninterruptible,
+    );
+  /** Saves a check as the project saves one that a process was sent, and has the process take it in. */
+  const sends = Effect.fnUntraced(function* (by: Actor, id: string, message: Schema.Json) {
+    const [{ actsFor }] = origin.senders;
+    const reader = { _tag: "human", id: actsFor };
+    const send = { issuer: origin.recipient, local: id };
+    const to = { name: by.name, id: by.id, computer: origin.computer, room: origin.room };
+    const stream = InboxLedger.streamOf(by.name);
+    const entry = EntryId.make(id);
+    const { revision, position } = yield* db.ledger.append(stream, entry, {
+      type: "addressed",
+      body: { send, to, senders: [reader], message },
+    });
+    yield* db.ledger.append("os/sends", sentAs(id), {
+      type: "decision",
+      body: {
+        send,
+        to,
+        project,
+        home: origin.computer,
+        requester: reader,
+        senders: [reader],
+        fingerprint: "0".repeat(64),
+        decision: { _tag: "accepted", stream, entry, revision, position },
+      },
+    });
+    yield* verifies(by, [id, message]);
+  }, Effect.orDie);
+  /** The process turns a message away, and its project saves that. */
+  const refuse = (id: string) =>
+    Effect.suspend(() => {
+      script.ended.add(id);
+      return db.ledger.append("os/refusals", sentAs(id), { type: "refused", body: {} });
+    }).pipe(Effect.orDie);
+  const sentAs = (id: string) => key({ issuer: origin.recipient, local: EntryId.make(id) });
   /** The id of a request's one use of its tool. A new life is handed the same one. */
   const useOf = (id: string) => {
+    const real = checks.get(id);
+    if (real) return real;
     if (!uses.includes(id)) uses.push(id);
     return "00000000-0000-4000-8000-" + String(uses.indexOf(id)).padStart(12, "0");
   };
@@ -675,6 +854,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
       Effect.provideService(BranchHosts, hosted),
       Effect.provideContext(digest),
     );
+    const kept = unlessSame(db.ledger, (ledger) => checksOn(ledger, checking));
     return yield* install({
       ledger,
       turns: {
@@ -709,6 +889,13 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
             ? Asker.Held()
             : Asker[script.asker]({ message });
         }),
+      // The app's own read, over the rows and journals that the project itself keeps.
+      waiting: Effect.gen(function* () {
+        // The process never took in a message that is gone.
+        for (const id of checks.keys()) if (script.ended.has(id)) yield* refuse(id);
+        for (const by of mail.keys()) yield* verifies(by);
+        return yield* kept;
+      }),
       bind: (_name, _version, id) =>
         Effect.succeed({
           recipient: origin.recipient,
@@ -720,6 +907,11 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
                 // The program takes the answer of one use once.
                 if (!answers.some((other) => other.id === id)) {
                   const { data } = readAnswer(message);
+                  const by = actors.get(id);
+                  if (by && checks.has(id)) {
+                    if (!verdicts.includes(id)) unsaved.push(id);
+                    mail.set(by, [...(mail.get(by) ?? []), ["answer:" + id, message]]);
+                  }
                   answers.push({ id, answer: data.result.value });
                   yield* Deferred.succeed(told.get(id)!, data.result.value);
                 }
@@ -729,7 +921,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
         }),
     })({
       edit: { name: "/packs/fabrika/work/edit", version: "v" },
-      verify: { name: "/packs/fabrika/work/verify", version: "v" },
+      verify: checking,
     });
   });
   type Kind = "write" | "fix" | "check";
@@ -758,11 +950,14 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
       saved = data,
     }: Ask) {
       const delivery = Program.DeliveryId.make(id);
+      const message = (toJson[kind] as (input: unknown) => Schema.Json)({
+        _tag: kind,
+        data: saved,
+      });
+      actors.set(id, by);
+      if (kind === "check" && !checks.has(id)) yield* sends(by, id, message);
       const token = { tool: kind === "check" ? "verify.check" : "edit.write", id: useOf(id) };
-      messages.set(
-        id,
-        (toJson[kind] as (input: unknown) => Schema.Json)({ _tag: kind, data: saved }),
-      );
+      messages.set(id, message);
       steps.set(id, by.id);
       if (!told.has(id)) told.set(id, yield* Deferred.make<Schema.Json>());
       yield* (
@@ -792,11 +987,23 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
       id: Process.Id.make("00000000-0000-4000-8000-" + String(n + 5).padStart(12, "0")),
       pid: Process.Pid.make("pid-" + (n + 5)),
     };
-    yield* fact(db.ledger, step, {
-      _tag: "starting",
+    const common = {
+      process: step.name,
       id: step.id,
-      parent: { id: made.owner.id },
+      place: origin.computer,
+      program: verifying,
+      journal: step.name + "#" + step.id,
+      parent: { id: made.owner.id, pid: made.owner.pid, process: made.owner.name },
+    };
+    yield* fact(db.ledger, step, {
+      ...common,
+      _tag: "starting",
+      version: checking.version,
+      room: origin.room,
+      shutdown: 1,
+      request: JSON.stringify([made.owner.id, "start"]),
     });
+    yield* fact(db.ledger, step, { ...common, _tag: "started", pid: step.pid });
     return { ...made, step, made };
   });
   const send = request("reword");
@@ -826,9 +1033,11 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
     const slot = yield* op.current(1);
     if (slot?.holder !== made.owner.id || slot.version !== 3) return yield* Effect.die("not taken");
   });
-  const rows = Stream.runCollect(db.ledger.read("edits/" + project, Revision.make(0))).pipe(
-    Effect.map(Array.map(({ body }) => body as { readonly _tag: string })),
-  );
+  const kinds = (stream: string) =>
+    Stream.runCollect(db.ledger.read(stream + "/" + project, Revision.make(0))).pipe(
+      Effect.map(Array.map(({ body }) => body as { readonly _tag: string })),
+    );
+  const rows = kinds("edits");
   return {
     env,
     op,
@@ -883,20 +1092,28 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
     open,
     script,
     hitches,
+    refuse,
     broken,
     paid,
     issued,
     turns,
     answers,
+    unsaved,
     calls,
     rows,
+    /** The checks that said no. */
+    failures: kinds("checks"),
+    verdicts,
     together: () => together,
     /** How many prompts arrived, paid for or not. */
     sent: () => [...turns.values()].filter(({ sent }) => sent).length,
     refs: git.readRefs(Ref.RefName.make("refs/kalfa")),
     showParent: (to: string) => void (parentShown = to),
     /** Ends the next life at its `at`th call. */
-    stopAt: Effect.fnUntraced(function* (at: number, when: "before" | "after") {
+    stopAt: Effect.fnUntraced(function* (
+      at: number | { name: string; nth: number },
+      when: "before" | "after",
+    ) {
       const hit = yield* Deferred.make<void>();
       calls.length = 0;
       stop = { at, when, hit };

@@ -19,6 +19,7 @@ import { Socket } from "effect/socket";
 import { sockets } from "./AgentsCalls.ts";
 import { DOLLARS, SAYS } from "./AgentsProcess.agent.test-support.ts";
 import {
+  approve,
   fillBook,
   MENTIONS,
   Order,
@@ -40,6 +41,7 @@ const usual = {
   lacks: false,
   broken: false,
   fill: null,
+  harness: null,
   other: false,
 } satisfies Omit<typeof Order.Type, "side">;
 
@@ -132,6 +134,12 @@ const world = Effect.gen(function* () {
     open,
     until,
     prompts,
+    /** The harness that got each prompt, by the name it writes down itself. */
+    harnesses: () =>
+      text("prompts")
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => line.slice(line.indexOf(" ") + 1)),
     agents,
     /** What each prompt said, and what the person who asked last saw of the agent's room. */
     texts: () => text("texts").split("\n").filter(Boolean),
@@ -942,3 +950,77 @@ for (const [fill, what, prompts, answers] of [
       }).pipe(Effect.scoped),
     90_000,
   );
+
+// The project installs its agents as the installed one does, and both sides read the harnesses from the one file of the project.
+// Plants: the slot gives the host that says no; the project names another harness than the summon did; the slot answers a step of another
+// version of the agent program.
+for (const [who, moment, other = "claude_code", harness = "my_own"] of [
+  ["nobody", ""],
+  ["nobody", "", "my_own", "claude_code"],
+  ["the agents process", "in the hand-over"],
+  ["the project", "in the hand-over"],
+  ["both sides", "in the hand-over"],
+  ["the project", "before its agent takes the answer"],
+  ["both sides", "before the agent takes the answer"],
+] as const)
+  it.live(
+    `T17 through the installed slot, with ${other} and ${harness} approved and ${who} killed ${moment}`.trimEnd() +
+      ": the question reaches the harness its agent was summoned with, once, and its one answer is what the project's rows keep",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* world;
+        approve(w.folder, [other, harness]);
+        const early = moment === "in the hand-over";
+        let agents = yield* w.open("agents", { harness });
+        const gate = moment === "" ? null : early ? "admit" : "send";
+        let project = yield* w.open("project", { harness, gate });
+        if (!early) yield* w.prompted;
+        yield* w.answer;
+        if (gate) yield* w.handing;
+        if (who === "the agents process" || who === "both sides") yield* agents.kill;
+        if (who === "the project" || who === "both sides") yield* project.kill;
+        yield* w.free;
+        if (who === "the agents process" || who === "both sides")
+          agents = yield* w.open("agents", { harness });
+        if (who === "the project" || who === "both sides")
+          project = yield* w.open("project", { harness });
+        yield* w.saves("the end", over);
+        yield* looks;
+        yield* project.kill;
+        yield* agents.kill;
+        expect(w.harnesses()).toEqual([harness]);
+        expect(yield* w.saved).toEqual(whole);
+        expect(w.taken()).toEqual(["ended"]);
+      }).pipe(Effect.scoped),
+    90_000,
+  );
+
+// The second question is a job's own first one. A later one of the same job waits for `resume` (step 5 of the ticket): without it the
+// agents process refuses it after a restart.
+it.live(
+  "T17 through the installed slot, with the agents process killed between two questions of two jobs: each reaches the same harness once, and both answers stay",
+  () =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      const harness = "my_own";
+      approve(w.folder, ["claude_code", harness]);
+      const first = yield* w.open("agents", { harness });
+      const project = yield* w.open("project", { harness, other: true });
+      yield* w.answer;
+      yield* w.saves("the first answer", over);
+      yield* first.kill;
+      yield* w.again;
+      const agents = yield* w.open("agents", { harness });
+      yield* w.saves("the second answer", ({ answers }) => answers.length > 1);
+      yield* looks;
+      yield* project.kill;
+      yield* agents.kill;
+      expect(w.harnesses()).toEqual([harness, harness]);
+      expect(yield* w.saved).toEqual({
+        told: [...whole.told, ...whole.told],
+        answers: ["ended", "ended"],
+      });
+      expect(w.taken()).toEqual(["ended", "ended"]);
+    }).pipe(Effect.scoped),
+  90_000,
+);

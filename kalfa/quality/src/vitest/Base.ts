@@ -1,11 +1,11 @@
 /**
  * The test settings a package's vitest.config.ts merges with `mergeConfig(base, ...)`: the global setup (main Vitest
- * makes the run folder and removes it when the run ends), the setup file (a fresh home inside the run folder and one
- * seed for both property engines), one time limit for every test and every hook, only the test files a change reaches
- * inside a turbo run below full depth, and the integration split: the
- * default config never collects a `*.integration.test.*` file, and `integration(config)` is the config that collects
- * only those. `mutation(config)` is the config a mutation run uses: the package's own, less its integration and visual
- * laws. Importing it runs nothing.
+ * makes the run folder and removes it when the run ends), the setup file (a fresh home inside the run folder, one
+ * seed for both property engines, and a law's first failure on stderr before the search for a smaller case), one time
+ * limit for every test and every hook, only the test files a change reaches inside a turbo run below full depth, and
+ * the integration split: the default config never collects a `*.integration.test.*` file, and `integration(config)` is
+ * the config that collects only those. `mutation(config)` is the config a mutation run uses: the package's own, less
+ * its integration and visual laws. Importing it runs nothing.
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -47,6 +47,8 @@ export const base = defineConfig({
   test: {
     globalSetup: [join(import.meta.dirname, "GlobalSetup.ts")],
     setupFiles: [join(import.meta.dirname, "Setup.ts")],
+    // The setup file swaps `effect/Arbitrary`, and Vitest can swap a module only inside a package that it loads itself.
+    server: { deps: { inline: ["@effect/vitest"] } },
     // Vitest's own exclude plus every integration law, so a bare `vitest run` or a folder path in any package starts
     // no workerd, process or port (ticket 3275). Integration laws run through `integration(config)` alone.
     exclude: [...configDefaults.exclude, INTEGRATION_GLOB],
