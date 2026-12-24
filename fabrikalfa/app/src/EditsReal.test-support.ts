@@ -9,17 +9,7 @@ import * as GitProcess from "@kalfa/git/process";
 import * as Repository from "@kalfa/git/Repository";
 import type * as Worktree from "@kalfa/git/Worktree";
 import { Ledger } from "@kalfa/ledger";
-import {
-  Config,
-  Context,
-  Deferred,
-  Duration,
-  Effect,
-  Layer,
-  Schema,
-  type Scope,
-  Stream,
-} from "effect";
+import { Config, Context, Duration, Effect, Layer, Schema, type Scope, Stream } from "effect";
 import { Digest } from "effect/crypto";
 import * as FileSystem from "effect/FileSystem";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -27,6 +17,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { gitSettings } from "./Changes.test-support.ts";
 import { buildingOn, Closed, MARK, type Real } from "./Edits.test-support.ts";
 import { filling } from "./SessionFill.ts";
+import { type Ending, fitting, orUnfit } from "./WorktreeGit.test-support.ts";
 
 type Origin = Parameters<Real["work"]>[0];
 const LIMIT: Worktree.Limit = { bytes: 1_000_000, time: Duration.minutes(1) };
@@ -70,23 +61,6 @@ git checkout -q -f -B work "$(git rev-list --max-parents=0 HEAD)"
 git clean -q -fdx
 `;
 
-/**
- * The oldest Git that opens a worktree or takes from it, as `@kalfa/git/Worktree` says in words: the first with `--attr-source`. Each script that
- * needs it passes that option.
- */
-const NEEDS = { major: 2, minor: 41 };
-
-/** Ends the law, and says why. */
-class Unfit extends Context.Service<Unfit, Deferred.Deferred<never>>()(
-  "@kampus/fabrikalfa/test/Unfit",
-) {}
-/** Runs a law, and ends it at once when this computer cannot run it. The project only logs a fault of its agent's side and waits, so nobody would hear of it. */
-export const orUnfit = <A, E, R>(law: Effect.Effect<A, E, R>) =>
-  Effect.gen(function* () {
-    const unfit = yield* Deferred.make<never>();
-    return yield* Effect.raceFirst(Effect.provideService(law, Unfit, unfit), Deferred.await(unfit));
-  });
-
 /** Runs programs as an agent does in its home: `shell` a script that must end well, `read` one program within a limit. */
 export const shells = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -126,38 +100,16 @@ export const shells = Effect.gen(function* () {
     if (code !== 0) return yield* Effect.die(new Error(`${script}\nended with ${code}: ${error}`));
     return new TextDecoder().decode(out);
   });
-  const unfit = yield* Unfit;
-  /** Asks the Git that this command would find, which is not the one of the test's own `PATH`. */
-  const newEnough = Effect.fnUntraced(function* ([program, ...args]: Parameters<
-    Worktree.Read<Closed>
-  >[0]) {
-    const ask = "command -v git && git version";
-    const { out } = yield* start([program, ...args.slice(0, args.indexOf("-c") + 1), ask], {});
-    const [at, found] = new TextDecoder().decode(out).split("\n");
-    const [, version, major, minor] = /^git version ((\d+)\.(\d+).*)/.exec(found ?? "") ?? [];
-    if (
-      Number(major) > NEEDS.major ||
-      (Number(major) === NEEDS.major && Number(minor) >= NEEDS.minor)
-    )
-      return;
-    const why = new Error(
-      `this law works in an agent's worktree on this computer, which needs Git ${NEEDS.major}.${NEEDS.minor} or newer, and found ${version === undefined ? "no Git" : `Git ${version} at ${at}`}. It looks in ${args.find((arg) => arg.startsWith("PATH="))}`,
-    );
-    yield* Deferred.die(unfit, why);
-    return yield* Effect.die(why);
-  });
-  const read =
-    (env: Record<string, string>): Worktree.Read<Closed> =>
-    (args, { bytes, time }, stdin) =>
-      Effect.andThen(
-        args.some((arg) => arg.includes("--attr-source=")) ? newEnough(args) : Effect.void,
-        start(args, { env: { ...HOSTILE, ...env }, ...(stdin ? { stdin } : {}) }),
-      ).pipe(
+  const fits = yield* fitting;
+  const read = (env: Record<string, string>) =>
+    fits<Closed>((args, { bytes, time }, stdin) =>
+      start(args, { env: { ...HOSTILE, ...env }, ...(stdin ? { stdin } : {}) }).pipe(
         Effect.timeoutOrElse({ duration: time, orElse: () => Effect.fail(new Closed()) }),
         Effect.flatMap(({ out, code }) =>
           code === 0 && out.length <= bytes ? Effect.succeed(out) : Effect.fail(new Closed()),
         ),
-      );
+      ),
+    );
   return { shell, read };
 });
 
@@ -267,5 +219,5 @@ export type World = Effect.Success<typeof world>;
 
 /** Runs a law with real programs, on the real disk and in real time. */
 export const really = <A, E>(
-  law: Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope | Unfit>,
+  law: Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope | Ending>,
 ) => orUnfit(law.pipe(Effect.scoped)).pipe(Effect.provide(NodeServices.layer));

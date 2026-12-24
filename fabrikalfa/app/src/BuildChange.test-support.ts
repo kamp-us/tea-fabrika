@@ -44,7 +44,7 @@ import {
 } from "./CI.test-support.ts";
 import { type Closed, TESTS } from "./Edits.test-support.ts";
 import { type Builders, installEdits, NoBuilder, rulesOf } from "./Edits.ts";
-import { AFRESH, orUnfit, TWO, world } from "./EditsReal.test-support.ts";
+import { AFRESH, TWO, world } from "./EditsReal.test-support.ts";
 import { configured, silence } from "./Land.test-support.ts";
 import { scene as folder } from "./LocalHosts.test-support.ts";
 import { Place, projectHosts } from "./LocalHosts.ts";
@@ -69,6 +69,7 @@ import { target } from "./SessionFiles.test-support.ts";
 import { idOf } from "./TicketHistory.ts";
 import { ticketHosts } from "./Tickets.ts";
 import { TicketAdmission, tracker } from "./Tracker.ts";
+import { orUnfit } from "./WorktreeGit.test-support.ts";
 
 const ROOT = "/packs/fabrika";
 type Pack = Effect.Success<ReturnType<typeof buildPacks>>;

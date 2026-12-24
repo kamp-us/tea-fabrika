@@ -52,7 +52,6 @@ import {
   Target,
 } from "./CI.test-support.ts";
 import type { Closed } from "./Edits.test-support.ts";
-import { orUnfit } from "./EditsReal.test-support.ts";
 import { Place } from "./LocalHosts.ts";
 import { localPrograms } from "./LocalPrograms.ts";
 import type { ReviewAgents } from "./Reviewer.ts";
@@ -62,6 +61,7 @@ import { briefs } from "./RoleBriefs.test-support.ts";
 import { history } from "./TicketHistory.ts";
 import { plan, request } from "./Tracker.test-support.ts";
 import { TicketAdmission, tracker } from "./Tracker.ts";
+import { orUnfit } from "./WorktreeGit.test-support.ts";
 
 /** Where a life ends: before the prompt is sent, right after it, or once a row of this kind is saved. `never` works until it is told to stop. */
 const Stop = Schema.Literals(["take", "send", "sent", "verdict", "looked", "never"]);
