@@ -43,6 +43,7 @@ type Codec<A> = Schema.Codec<A, any, never, never>;
 export interface EventDef<A> {
   (payload: A): Entry;
   readonly name: string;
+  readonly schema: Codec<A>;
   readonly is: (entry: Entry) => boolean;
   /** Decodes a stored entry. Throws when the shape does not fit. */
   readonly decode: (entry: Entry) => A;
@@ -61,6 +62,7 @@ export const event = <A>(
   // A function's `name` is read-only, so it is defined, not assigned.
   Object.defineProperty(make, "name", { value: name });
   return Object.assign(make, {
+    schema,
     is: (entry: Entry) => names.has(entry.name),
     decode: (entry: Entry) => decode(entry.payload),
   }) as EventDef<A>;
