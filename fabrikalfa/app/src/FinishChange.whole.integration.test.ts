@@ -1,6 +1,6 @@
 // F2 of ticket 3847: the same script with the real programs on the real hosts. The build host, the queue process and the project are three
 // processes over one bare Git repository. Around the script stands a job that does what `land` will do. Only the reviewer's agent is a stand-in.
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
 import { expect, it } from "@effect/vitest";
@@ -19,9 +19,10 @@ import * as Git from "@kalfa/git/process";
 import { Repository } from "@kalfa/git/Repository";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
 import { ChangeHosts } from "@kalfa/os";
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer, Option, Schema } from "effect";
 import { ChildProcess } from "effect/process";
 
+import { become } from "./ChangeReads.test-support.ts";
 import { gitSettings } from "./Changes.test-support.ts";
 import { FILE, jobs, law, repository, scene, until } from "./LocalHosts.test-support.ts";
 import { Place } from "./LocalHosts.ts";
@@ -124,6 +125,13 @@ const whole = Effect.fnUntraced(function* (file = FILE) {
   /** What the job told so far, its ending too. */
   const told = () =>
     JSON.parse(sees("events") ?? "[]") as { _tag: string; name: string; data: Schema.Json }[];
+  /** The same without what this stand-in for `land` says of its own reservation and pushes. */
+  const heard = () => told().filter(({ name }) => name !== "held" && name !== "pushed");
+  /** The kinds of the rows that the reviews saved, in order. */
+  const reviews = () =>
+    (JSON.parse(sees("rows") ?? "[]") as readonly { readonly type: string }[]).map(
+      ({ type }) => type,
+    );
   /** The job as the job list shows it. */
   const listed = () =>
     JSON.parse(sees("list") ?? "null") as {
@@ -143,6 +151,26 @@ const whole = Effect.fnUntraced(function* (file = FILE) {
       return step === undefined || step === "checks"
         ? []
         : [step + "." + input + " " + (names[commit] ?? commit)];
+    });
+  };
+  /** What the scripts of a project that died had asked about this commit. Nobody else may open its file, so this reads a copy. */
+  const scripted = (commit: CommitId) => {
+    for (const end of ["", "-wal"])
+      if (existsSync(at("project.db" + end)))
+        copyFileSync(at("project.db" + end), at("dead.db" + end));
+    const db = new DatabaseSync(at("dead.db"));
+    const rows = db
+      .prepare("SELECT body FROM ledger_entries WHERE stream LIKE 'inbox/flow/%' ORDER BY position")
+      .all();
+    db.close();
+    return rows.flatMap(({ body }) => {
+      const { message } = JSON.parse(String(body)) as {
+        readonly message?: { readonly _tag: string; readonly data?: { readonly commit?: string } };
+      };
+      // One that begins with `@` is a host's answer to a program.
+      return message?.data?.commit === commit && !message._tag.startsWith("@")
+        ? [message._tag]
+        : [];
     });
   };
   /** The ending of the job, once it came, and time after it for one call too many and for the last list. */
@@ -183,6 +211,14 @@ const whole = Effect.fnUntraced(function* (file = FILE) {
     repository,
     number: ChangeRequest.ChangeNumber.make(1),
   });
+  /** Somebody closes the change on the host's own page, without a merge. */
+  const close = Effect.suspend(() => {
+    const db = new DatabaseSync(s.place.changes, { timeout: 5_000 });
+    return Effect.ensuring(
+      become(fromNodeSqlite(db), change, { _tag: "Closed" }),
+      Effect.sync(() => db.close()),
+    );
+  });
   const queued = () => entries().map(({ _tag, entry }) => [_tag, entry.commit]);
   /** Waits until the queue process put the results of the build on the commit. */
   const checked = (commit: CommitId) =>
@@ -209,12 +245,16 @@ const whole = Effect.fnUntraced(function* (file = FILE) {
     lines,
     listed,
     told,
+    heard,
     calls,
+    reviews,
+    scripted,
     ending,
     pushed,
     outside,
     approves,
     checked,
+    close,
     put,
   };
 });
@@ -444,3 +484,135 @@ for (const who of [
       ),
     240_000,
   );
+
+// Somebody covers c1 while it is in CI. Its review is left to `deliver`, which has saved its end, and the script did not hear of that yet.
+// The gap is about 10 seconds, the time a script takes to hear of its steps.
+// Plant: let the review's host say `newer` to a job that heard of the newer commit.
+const covered = Effect.gen(function* () {
+  const s = yield* whole();
+  const project = yield* s.life({});
+  const c1 = yield* s.pushed(1);
+  yield* s.comes("the build of c1", () => s.builds()[0]);
+  return {
+    s,
+    project,
+    c1,
+    /** Lets the builds end, and waits for the moment that the review goes quiet. */
+    quiet: Effect.gen(function* () {
+      s.put("release");
+      yield* s.comes(
+        "the review left to `deliver`",
+        () => s.reviews().includes("left") || undefined,
+      );
+      expect(s.heard()).toEqual([]);
+    }),
+  };
+});
+it.live(
+  "F2 a project that dies after the review of a covered commit went quiet, and before the script hears of the newer one, still lands the newer one",
+  () =>
+    law(
+      Effect.gen(function* () {
+        const { s, project, c1, quiet } = yield* covered;
+        const c2 = s.outside();
+        yield* quiet;
+        yield* project.kill({ killSignal: "SIGKILL" });
+        // Nothing but the saved rows can move the job on from here.
+        expect([s.scripted(c1), s.scripted(c2)]).toEqual([
+          ["check", "check", "observe", "check"],
+          [],
+        ]);
+        s.approves(1);
+        yield* s.life({ first: false });
+        yield* s.comes("the turn for c2", () => s.lines("paid")[0]);
+        const { name, data } = yield* s.ending;
+        const main = s.bare("rev-parse", "main");
+        expect([name, data]).toEqual(["landed", { commit: main }]);
+        expect([s.builds(), s.lines("paid"), s.queued()]).toEqual([
+          [c1, c2],
+          [c2],
+          [["Merged", c2]],
+        ]);
+        s.put("stop");
+      }),
+    ),
+  240_000,
+);
+
+for (const what of ["fails its checks", "is closed with its change"] as const)
+  it.live(
+    `F2 a newer commit that ${what} after the review of the covered one went quiet is told to the job, and nothing is paid or queued`,
+    () =>
+      law(
+        Effect.gen(function* () {
+          const { s, c1, quiet } = yield* covered;
+          const isRed = what === "fails its checks";
+          const c2 = isRed ? s.outside(BRANCH, "good", null) : s.outside();
+          yield* quiet;
+          if (isRed) {
+            const red = yield* s.comes("the failed build", () => s.heard()[0]);
+            // A person reads why, and the job stays for its builder.
+            expect(red).toMatchObject({ _tag: "event", name: "red" });
+            expect(red.data).toEqual({ why: expect.stringContaining("tests") });
+            yield* Effect.sleep("15 seconds");
+            expect(s.heard()).toEqual([red]);
+          } else {
+            yield* s.close;
+            expect(yield* s.ending).toMatchObject({ name: "stopped", data: {} });
+          }
+          const calls = s.calls({ [c1]: "c1", [c2]: "c2" });
+          expect(calls.slice(0, 5)).toEqual([
+            "ci.check c1",
+            "merger.observe c1",
+            "reviewer.check c1",
+            "ci.observe c2",
+            "ci.check c2",
+          ]);
+          expect(calls.filter((call) => call.startsWith("merger.ready"))).toEqual([]);
+          expect([s.lines("paid"), s.queued()]).toEqual([[], []]);
+          s.put("stop");
+        }),
+      ),
+    240_000,
+  );
+
+// Plant: `passed` to `@merger.ready` in place of `@merger.observe`.
+it.live(
+  "F2 a commit that a person queues by hand during its review lands, the job ends with that merge, and `deliver` queued nothing",
+  () =>
+    law(
+      Effect.gen(function* () {
+        const s = yield* whole();
+        s.put("release");
+        yield* s.life({});
+        const c1 = yield* s.pushed(1);
+        yield* s.comes("the turn for c1", () => s.lines("paid")[0]);
+        yield* s.checked(c1);
+        const byHand = yield* s.hostAs(ada);
+        const rules = Context.get(byHand, Local.RefRules);
+        const rule = Option.getOrThrow(yield* rules.read(repository, s.place.target));
+        yield* Context.get(byHand, CodeHost.QueueWriter).write(
+          Write.Write.queue({
+            request: "by hand",
+            change: s.change,
+            expected: c1,
+            terms: { rule, ci: [".github/**", ".kalfa/kalfa.toml"] },
+          }),
+        );
+        const { name, data } = yield* s.ending;
+        const main = s.bare("rev-parse", "main");
+        expect([name, data]).toEqual(["landed", { commit: main }]);
+        expect(s.entries().map(({ _tag, entry }) => [_tag, entry.request])).toEqual([
+          ["Merged", "by hand"],
+        ]);
+        expect(s.calls({ [c1]: "c1" })).toEqual([
+          "ci.check c1",
+          "merger.observe c1",
+          "reviewer.check c1",
+        ]);
+        expect(s.lines("paid")).toEqual([c1]);
+        s.put("stop");
+      }),
+    ),
+  240_000,
+);
