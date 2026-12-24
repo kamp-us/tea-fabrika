@@ -210,7 +210,7 @@ export const program = <const Name extends string, I extends Shapes, E extends S
   const post = <K extends keyof I & string>(process: string, id: string, input: K, body: I[K]["Type"]) =>
     Effect.flatMap(
       encodeInput(input, body),
-      (encoded) => workflow.execute({ process, id, input, body: encoded }, { discard: true })
+      (encoded) => workflow.execute({ process, id, input, body: encoded }, { discard: true, detached: true })
     )
 
   /** Say an event. It becomes part of the step's stored result. */
@@ -266,7 +266,7 @@ export const connect = <A extends AnyProgram, B extends AnyProgram>(
     connections.routes.push({
       from: { program: from.program.name, process: from.process, event: from.event },
       deliver: (payload, id) =>
-        to.program.workflow.execute({ process: to.process, id, input: to.input, body: payload }, { discard: true }).pipe(
+        to.program.workflow.execute({ process: to.process, id, input: to.input, body: payload }, { discard: true, detached: true }).pipe(
           Effect.asVoid
         )
     })
