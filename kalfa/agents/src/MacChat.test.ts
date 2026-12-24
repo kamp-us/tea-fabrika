@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { inspect } from "node:util";
 
 import { expect, it } from "@effect/vitest";
-import { type Guest, Refused } from "@kalfa/container";
+import { type Guest, Refused, type Spec } from "@kalfa/container";
 import { Deferred, Effect, Fiber, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -398,7 +398,7 @@ const OWN = (name: string) => ({
   list: ["list", "--all", "--format", "json"],
   stop: ["stop", name],
 });
-/** What can keep the stop from being seen to work. */
+/** What can keep the stop from being seen to work, in a home whose container has this name and these labels. */
 const TROUBLE = {
   "the service is down": (cli) => {
     cli.up = false;
@@ -407,10 +407,14 @@ const TROUBLE = {
     cli.fault = () => "cannot start";
   },
   "the list fails": (cli) => {
-    cli.fault = ([first]) => (first === "list" ? { code: 1 } : undefined);
+    cli.fault = ([first]) => (first === "list" ? { code: 1, out: "[]" } : undefined);
   },
   "the list has another shape": (cli) => {
     cli.fault = ([first]) => (first === "list" ? { code: 0, out: '[{"id":1}]' } : undefined);
+  },
+  "the list is longer than we read": (cli) => {
+    const out = "[" + " ".repeat(4 * 1024 * 1024) + "]";
+    cli.fault = ([first]) => (first === "list" ? { code: 0, out } : undefined);
   },
   "the list hangs": (cli) => {
     cli.fault = ([first]) => (first === "list" ? "hang" : undefined);
@@ -421,15 +425,34 @@ const TROUBLE = {
   "the stop hangs": (cli) => {
     cli.fault = ([first]) => (first === "stop" ? "hang" : undefined);
   },
+  /** No command takes long enough to be a hang, and all of them together do. */
+  "every command is slow": (cli) => {
+    cli.slow = "12 seconds";
+    cli.fault = ([first]) => (first === "stop" ? { code: 0 } : undefined);
+  },
   "the tool says it stopped, and it runs on": (cli) => {
     cli.fault = ([first]) => (first === "stop" ? { code: 0 } : undefined);
+  },
+  "its state is one that is neither running nor stopped": (cli, { name, labels }) => {
+    const one = { id: name, configuration: { labels }, status: { state: "stopping" } };
+    cli.fault = ([first]) => ({ code: 0, out: first === "list" ? JSON.stringify([one]) : "" });
   },
   "its name is somebody else's": (cli) => {
     cli.labels = { "kalfa.session": "another", "kalfa.project": "another" };
   },
-} as const satisfies Record<string, (cli: World["box"]["cli"]) => void>;
+  "its name is another session's": (cli, { labels }) => {
+    cli.labels = { ...labels, "kalfa.session": "another" };
+  },
+  "its name is another project's": (cli, { labels }) => {
+    cli.labels = { ...labels, "kalfa.project": "another" };
+  },
+} as const satisfies Record<
+  string,
+  (cli: World["box"]["cli"], own: { name: string; labels: Spec["labels"] }) => void
+>;
 
-// Plants: take a stop that was not seen for one that worked; start the service; ask the container package, which starts it; no limit of time; no look at the labels.
+// Plants: take a stop that was not seen for one that worked; start the service; ask the container package, which starts it; no limit
+// of time, or one for each command; no limit of length; no look at one of the labels; take only `running` for a program that runs.
 it.effect.prop(
   "P3 a stop that nobody saw work is a refusal that says so, in bounded time: nothing starts, no service either, and it is tried again",
   { ...inputs, what: Schema.Literals(Object.keys(TROUBLE) as (keyof typeof TROUBLE)[]) },
@@ -441,7 +464,7 @@ it.effect.prop(
       const { name } = f.job.home;
       const { cli } = f.box;
       select(f, newer);
-      TROUBLE[what](cli);
+      TROUBLE[what](cli, f.box.specOf(name)!);
       const now = yield* f.life();
       yield* now.moved;
       const calls = f.box.calls.length;
@@ -457,6 +480,7 @@ it.effect.prop(
       expect(errors()).toContain("NotStopped");
       expect(f.box.running(name)).toBe(true);
       const { list, stop } = OWN(name);
+      // What is not ours is not touched, and nothing follows a list that said nothing.
       const allowed =
         what.startsWith("its name") || what.startsWith("the list") ? [list] : [list, stop];
       for (const command of cli.commands) expect(allowed).toContainEqual(command);
@@ -466,7 +490,7 @@ it.effect.prop(
       // Within the minute it fails the same way, and the tool is left alone. After it the stop is tried again.
       const asked = cli.commands.length;
       f.errors.length = 0;
-      Object.assign(cli, { up: true, fault: undefined, labels: undefined });
+      Object.assign(cli, { up: true, fault: undefined, labels: undefined, slow: undefined });
       expect((yield* again)._tag).toBe("Failure");
       expect(cli.commands).toHaveLength(asked);
       expect(errors()).toContain("NotStopped");
@@ -478,7 +502,7 @@ it.effect.prop(
       expect(f.started).toHaveLength(1);
       expect(f.box.count("open")).toBe(1);
     }).pipe(Effect.provide(services)),
-  { arbitrary: { runs: 40 } },
+  { arbitrary: { runs: 80 } },
 );
 
 // Plant: stop without the home's lock.

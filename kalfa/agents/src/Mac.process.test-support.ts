@@ -27,7 +27,7 @@ import {
   Schema,
   Stream,
 } from "effect";
-import { ChildProcess } from "effect/process";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { HarnessFailed, NoSession } from "./index.ts";
 import { ending, homeOf, keys, type Point, seen } from "./Mac.test-support.ts";
@@ -114,6 +114,16 @@ export interface Given {
   /** Puts something of the caller's between this side and the container tool. */
   readonly over?: (real: Containers) => Containers;
 }
+
+/** A refusal runs the `container` command itself, by that name. In a law it is the tool of this run. */
+const asTool = (tool: string) => (real: ChildProcessSpawner.ChildProcessSpawner["Service"]) =>
+  ChildProcessSpawner.make((command) =>
+    real.spawn(
+      ChildProcess.isStandardCommand(command) && command.command === "container"
+        ? ChildProcess.make(tool, command.args, command.options)
+        : command,
+    ),
+  );
 
 /** One more process of the project's side over this folder. */
 export const side = Effect.fnUntraced(function* (dir: string, given: Given) {
@@ -317,7 +327,11 @@ export const side = Effect.fnUntraced(function* (dir: string, given: Given) {
         }),
       mayUse: () => Effect.succeed(true),
     },
-  ).pipe(Effect.provideService(Process, processes), Effect.provideContext(world));
+  ).pipe(
+    Effect.updateService(ChildProcessSpawner.ChildProcessSpawner, asTool(given.tool)),
+    Effect.provideService(Process, processes),
+    Effect.provideContext(world),
+  );
   const call = (op: TurnOperation) =>
     host.provider
       .call(op)

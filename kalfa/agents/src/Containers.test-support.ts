@@ -3,7 +3,7 @@
  * volume is made by `make` alone, and an open guest holds its name. It proves nothing about a real container.
  */
 import { type Containers, type Guest, Refused, type Spec } from "@kalfa/container";
-import { Effect, PlatformError, Semaphore, Sink, Stream } from "effect";
+import { type Duration, Effect, PlatformError, Semaphore, Sink, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 export type Moment = `${"before" | "after"} ${"make" | "open" | "remove"}`;
@@ -54,6 +54,8 @@ export const computer = () => {
     fault: undefined as ((args: readonly string[]) => Answer | undefined) | undefined,
     /** What the container of this name says it is labeled with, where that is not what it was made with. */
     labels: undefined as Spec["labels"] | undefined,
+    /** How long every command takes to end. */
+    slow: undefined as Duration.Input | undefined,
   };
   const answer = (args: readonly string[]): Answer => {
     const [first, name = ""] = args;
@@ -85,13 +87,14 @@ export const computer = () => {
         return yield* PlatformError.badArgument({ module: "Tool", method: "spawn" });
       const hangs = reply === "hang";
       const code = ChildProcessSpawner.ExitCode(hangs ? 0 : reply.code);
+      const late = cli.slow === undefined ? Effect.void : Effect.sleep(cli.slow);
       const text = (of: string | undefined) =>
         hangs ? Stream.never : Stream.make(new TextEncoder().encode(of ?? ""));
       const stdout = text(hangs ? undefined : reply.out);
       return ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(1),
-        exitCode: hangs ? Effect.never : Effect.succeed(code),
-        exitStatus: hangs ? Effect.never : Effect.succeed({ _tag: "Exited", code }),
+        exitCode: hangs ? Effect.never : Effect.as(late, code),
+        exitStatus: hangs ? Effect.never : Effect.as(late, { _tag: "Exited", code }),
         isRunning: Effect.succeed(hangs),
         kill: () => Effect.void,
         stdin: Sink.drain,
