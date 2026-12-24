@@ -5,7 +5,8 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const tea = realpathSync(join(here, "../../../kalfa/program/node_modules/@demlik/tea"));
+// Pass the unpacked package folder (from `npm pack @demlik/tea@0.40.1`) as the first argument, or install the monorepo.
+const tea = realpathSync(process.argv[2] ?? join(here, "../../../kalfa/program/node_modules/@demlik/tea"));
 const entries = ["dist/index.js", "dist/effect/index.js", "dist/persistence/index.js", "dist/mem/index.js"];
 
 const seen = new Map();
