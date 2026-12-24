@@ -28,3 +28,5 @@ subscription.
 | second opinion ideal | Opus 5.6 | 5.90 |
 | second opinion workflow | Opus 5.6 | 5.91 |
 | an Effect author reads the programs | Opus 5.6 | 12.12 |
+| the atlas | Opus 5.6 | 10.17 |
+| can a weaker agent change Notes | Opus 5.6, with smaller models as subjects | 22.57 |
