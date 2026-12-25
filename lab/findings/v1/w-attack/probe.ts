@@ -176,3 +176,35 @@ export const otherUndo = RpcGroup.make(
 );
 export const both = otherUndo.merge(UndoContract.inputs);
 export const bothTurned = UndoContract.inputs.merge(otherUndo);
+
+// ---- Gate, next version: the same name and input, and the answer is now text ----
+export const GateNext = Program.make("gate", {
+  inputs: RpcGroup.make(
+    Rpc.make("save", { payload: { n: Schema.Int }, success: Schema.String, error: Odd }),
+  ),
+  outputs: { list: Schema.Array(Schema.Int), tries: Schema.Int },
+});
+export const gateNextLayer = GateNext.toLayer(
+  Effect.gen(function* () {
+    const list = yield* State.make("list", {
+      schema: Schema.Array(Schema.Int),
+      defaultValue: () => [],
+    });
+    const tries = yield* State.make("tries", {
+      schema: Schema.Int,
+      defaultValue: () => 0,
+      reversible: false,
+    });
+    return {
+      outputs: { list: State.get(list), tries: State.get(tries) },
+      reads: {},
+      inputs: {
+        save: ({ n }: { readonly n: number }) =>
+          Effect.as(
+            State.update(list, (all) => [...all, n]),
+            `saved ${n}`,
+          ),
+      },
+    };
+  }) as never,
+);

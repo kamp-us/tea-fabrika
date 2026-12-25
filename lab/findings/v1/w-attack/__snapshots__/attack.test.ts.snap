@@ -79,6 +79,35 @@ exports[`Undo over a family > U1: keys "a/b" and "a%2Fb" 1`] = `
 }
 `;
 
+exports[`Undo over a family > U3: one step over a plain state and a family member is taken back whole after a reopen, and put again 1`] = `
+{
+  "button": "Ready",
+  "end": [
+    100,
+    100,
+  ],
+  "gone": "{"_id":"Exit","_tag":"Failure","cause":{"_id":"Cause","reasons":[{"_tag":"Fail","error":{"_tag":"NoAccount","id":"a"}}]}}",
+  "mid": [
+    0,
+    0,
+  ],
+  "redone": "{"_id":"Exit","_tag":"Success","value":"redone"}",
+  "undone": "{"_id":"Exit","_tag":"Success","value":"undone"}",
+}
+`;
+
+exports[`a contract that changes with a record saved > M2: the answer was a number, the next version says text. The old message, a new message, and the open 1`] = `
+{
+  "fresh": "{"_id":"Exit","_tag":"Success","value":"saved 4"}",
+  "list": [
+    2,
+    4,
+  ],
+  "old": "{"_id":"Exit","_tag":"Failure","cause":{"_id":"Cause","reasons":[{"_tag":"Die","defect":{"_tag":"SchemaError","message":"Expected string"}}]}}",
+  "opened": true,
+}
+`;
+
 exports[`guards: what a middleware may do inside the step > G3b: a swallowed failure turned into a value that does not fit the success schema 1`] = `"{"_id":"Exit","_tag":"Failure","cause":{"_id":"Cause","reasons":[{"_tag":"Fail","error":{"_tag":"Unanswerable","input":"save","problem":"SchemaError(Expected number)","kept":false}}]}}"`;
 
 exports[`guards: what a middleware may do inside the step > G3b: a swallowed failure turned into a value that does not fit the success schema 2`] = `"{"_id":"Exit","_tag":"Success","value":4}"`;

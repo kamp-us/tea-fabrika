@@ -4,7 +4,18 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Vault, vaultLayer } from "../candidate2/guards.ts";
 import { Bank, BankLive } from "../candidate2/pages.ts";
 import { flat, folder, open, rows } from "../test/kit.ts";
-import { both, bothTurned, fault, Gate, gateLayer, mode, Probe, probeLayer } from "./probe.ts";
+import {
+  both,
+  bothTurned,
+  fault,
+  Gate,
+  gateLayer,
+  GateNext,
+  gateNextLayer,
+  mode,
+  Probe,
+  probeLayer,
+} from "./probe.ts";
 
 afterEach(() => {
   fault.die = false;
@@ -224,6 +235,30 @@ describe("the contract", () => {
   });
 });
 
+describe("a contract that changes with a record saved", () => {
+  it("M2: the answer was a number, the next version says text. The old message, a new message, and the open", async () => {
+    const dir = folder();
+    let p = await start(dir, Gate, gateLayer);
+    expect(await p.ask("save", { n: 2 }, "m")).toBe(2);
+    await p.kill();
+    const seen = await start(dir, GateNext, gateNextLayer).then(
+      async (next) => {
+        p = next;
+        const out = {
+          opened: true,
+          old: await p.how("save", { n: 2 }, "m"),
+          fresh: await p.how("save", { n: 4 }, "m2"),
+          list: await p.tryRead("list"),
+        };
+        await p.kill();
+        return out;
+      },
+      (error) => ({ opened: false, why: flat(error).slice(0, 300) }),
+    );
+    expect(seen).toMatchSnapshot();
+  });
+});
+
 describe("Undo over a family", () => {
   const two = async (a: string, b: string) => {
     const dir = folder();
@@ -253,6 +288,23 @@ describe("Undo over a family", () => {
   };
   it("U0 control and U2: plain keys, undo after a reopen, redo after another", async () => {
     expect(await two("a", "b")).toEqual(good);
+  });
+  it("U3: one step over a plain state and a family member is taken back whole after a reopen, and put again", async () => {
+    const dir = folder();
+    let p = await start(dir, Bank, BankLive);
+    await p.ask("open", { id: "a", amount: 100 });
+    const button = await p.read("nextUndo");
+    await p.kill();
+    p = await start(dir, Bank, BankLive);
+    const undone = await p.how("undo", { edit: button.edit });
+    const mid = [await p.read("total"), await p.query("balance", { id: "a" })];
+    // `ids` went back too: a transfer from `a` now finds no account.
+    const gone = await p.how("transfer", { from: "a", to: "a", amount: 1 });
+    const redo = await p.read("nextRedo");
+    const redone = redo._tag === "Ready" ? await p.how("redo", { edit: redo.edit }) : flat(redo);
+    const end = [await p.read("total"), await p.query("balance", { id: "a" })];
+    await p.kill();
+    expect({ button: button._tag, undone, mid, gone, redone, end }).toMatchSnapshot();
   });
   it.each([
     ["a/b", "a%2Fb"],
