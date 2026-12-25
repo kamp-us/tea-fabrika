@@ -1,8 +1,9 @@
 // The image that a chat runs in, with the real Claude Code and the real adapter. The container has no network: the login is
 // made up and marked, and every server, the model and the client are ours (`ClaudeChat.guest.test-support.ts`). So this says
 // nothing about a real login, about Anthropic's servers or about what a real model does. Without `KALFA_CONTAINER_TOOL` it
-// runs on Docker, and then it says nothing about Apple's tool. With `KALFA_CHAT_IMAGE`, as `name:tag@sha256:...`, the laws
-// run on that image, which is there already, and build nothing.
+// runs on Docker, and then it says nothing about Apple's tool. They run on an image that they build, and never on one that is
+// given: that takes an allowed list, and `ClaudeReviewed.test-support.ts`.
+import "./ClaudeChat.given.test-support.ts";
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -16,6 +17,7 @@ import {
   brought,
   client,
   faults,
+  inContainer,
   loosened,
   memory,
   named,
@@ -32,15 +34,10 @@ import {
   type Seen,
   STRANGER,
 } from "./ClaudeChat.guest.test-support.ts";
-import { buildChat, foundChat } from "./ClaudeImage.test-support.ts";
+import { buildChat } from "./ClaudeImage.test-support.ts";
 
 const path = (name: string) => fileURLToPath(new URL(name, import.meta.url));
-const given = process.env["KALFA_CHAT_IMAGE"];
-const image = !able
-  ? ""
-  : given === undefined
-    ? await buildChat("kalfa-chat-test:1")
-    : await foundChat(given);
+const image = able ? await buildChat("kalfa-chat-test:1") : "";
 const law = it.live.runIf(able);
 
 /** Runs these cases one after the other in a container of their own, and says what each one did. */
@@ -51,11 +48,7 @@ const drive = (cases: ReadonlyArray<Case>) =>
     const said = await new Promise<string>((resolve, reject) => {
       const child = execFile(
         tool,
-        // Root is the world around the session here. The session has its own user, as in a real one.
-        "run --rm --interactive --user 0 --cap-add SYS_PTRACE --network none --tmpfs /session --tmpfs /tmp"
-          .split(" ")
-          .concat("--name", `kalfa-chat-test-${process.pid}-${count++}`, image)
-          .concat("node", "--input-type=module-typescript", "--eval", world),
+        inContainer(`kalfa-chat-test-${process.pid}-${count++}`, image, world),
         { maxBuffer: 1 << 30 },
         (error, stdout, stderr) =>
           error ? reject(new Error(`the world broke: ${stderr.slice(-2000)}`)) : resolve(stdout),

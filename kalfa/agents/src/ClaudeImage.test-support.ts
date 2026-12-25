@@ -46,16 +46,6 @@ const digestOf = async (name: string) => {
   return digest;
 };
 
-/** The name of an image that is here already, given as `name@digest`. Nothing is built, and another digest is a failure. */
-export const foundChat = async (image: string) => {
-  const [name = "", digest] = image.split("@");
-  const found = await digestOf(name);
-  if (found !== digest)
-    throw new Error(`${name} is ${found}, and not ${digest ?? "named by a digest"}`);
-  process.stdout.write(`the laws run on ${name}@${found}, and nothing is built\n`);
-  return name;
-};
-
 /**
  * The image under this name, as `name@digest`, over a base of its own from the container package. With `agent`, a file
  * of ours stands in for the adapter, and nothing is asked of npm.
