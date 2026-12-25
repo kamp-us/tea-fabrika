@@ -10,7 +10,7 @@ The kernel was closer than the three reports said. It has `process.events` (publ
 `process.store.said(after)` (places, internal, never ends). What was missing is an end.
 
 ```ts
-const { events, next } = yield* process.said(from); // from 0: all of it. Then said(next): only what is new.
+const { events, next } = yield * process.said(from); // from 0: all of it. Then said(next): only what is new.
 // events: [{ at: 4, index: 0, tag: "wrote", saved: { n: 3 }, event: { _tag: "wrote", n: 3 } }]
 ```
 
@@ -31,20 +31,20 @@ field of my call, which reads events with the same code. I left that alone.
 
 ## The numbers
 
-| Thing                                                  | Before                                | After                                       |
-| ------------------------------------------------------ | ------------------------------------- | ------------------------------------------- |
-| Kernel, lines added and removed                        |                                       | `Process.ts` 26, 5. `Store.ts` 8, 5         |
-| Kernel's suite on the copy                             | 155 pass, 2 skip                      | 155 pass, 2 skip                            |
-| The judge, candidate 2                                 | 129 of 129                            | 129 of 129                                  |
-| The door's `events`                                    | 2 lines, reads the file past the program | 4 lines, asks the process                |
-| The door's whole file                                  | 56 lines and the test kit             | 76 lines and no test kit                    |
-| `listen/`: the body that carries events                | 24 lines                              | 19 lines                                    |
-| `listen/`: its 36 tests                                | 36 pass                               | 35 pass, 1 changes its answer for the better |
+| Thing                                   | Before                                   | After                                        |
+| --------------------------------------- | ---------------------------------------- | -------------------------------------------- |
+| Kernel, lines added and removed         |                                          | `Process.ts` 26, 5. `Store.ts` 8, 5          |
+| Kernel's suite on the copy              | 155 pass, 2 skip                         | 155 pass, 2 skip                             |
+| The judge, candidate 2                  | 129 of 129                               | 129 of 129                                   |
+| The door's `events`                     | 2 lines, reads the file past the program | 4 lines, asks the process                    |
+| The door's whole file                   | 56 lines and the test kit                | 76 lines and no test kit                     |
+| `listen/`: the body that carries events | 24 lines                                 | 24 lines, simpler ones                       |
+| `listen/`: its 36 tests                 | 36 pass                                  | 35 pass, 1 changes its answer for the better |
 
 **What it removes for a door** is the dependence, not lines. The door is 20 lines longer because the test kit had been
 opening the program for it, which is 24 lines and nothing to do with `said`.
 
-**What it removes in `listen/`**: the "read until this place" logic, the lookup of renamed events, and the walk over
+**What it removes in `listen/`** is logic, and no lines: the "read until this place" logic, the lookup of renamed events, and the walk over
 steps. What stays on internals: the live loop, which needs to be told when something new was said. A place on
 `process.events` would be the next piece. The kernel's `Connection.ts` reads `store.said` in the same way. I did not
 change it.
@@ -70,18 +70,18 @@ each time, as the study's port does, pays the full price each time.
 
 ## The attacks (`attack.test.ts`, each on the kernel call and on the library)
 
-| Attack                                         | What happens, the same on both                                                         |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Control, and `said(next)`                      | All, then only what is new. The same events as on the disk                             |
-| A reopen between two calls                     | Nothing twice, nothing lost. Places stand                                              |
-| The same message id again                      | Nothing is said again                                                                  |
-| A step that failed, and one that was refused   | Its events are not there. It takes a place                                             |
-| A step that died                               | Its events are not there. The copy has stopped and still answers                       |
-| An event today's code cannot read              | In its place, `event` is `Unreadable`, `saved` is the old form. A renamed one has its new name |
-| A copy that was taken over                     | Answers with the truth, with what the newer copy said                                  |
-| A place beyond the end                         | A defect that says so, at once                                                         |
-| -1, 1.5, `NaN`, infinity                       | A defect at once. On the kernel call the text is a raw schema error, hard to read      |
-| 200 messages while a reader asks again and again | Every event once, in order                                                           |
+| Attack                                           | What happens, the same on both                                                                 |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Control, and `said(next)`                        | All, then only what is new. The same events as on the disk                                     |
+| A reopen between two calls                       | Nothing twice, nothing lost. Places stand                                                      |
+| The same message id again                        | Nothing is said again                                                                          |
+| A step that failed, and one that was refused     | Its events are not there. It takes a place                                                     |
+| A step that died                                 | Its events are not there. The copy has stopped and still answers                               |
+| An event today's code cannot read                | In its place, `event` is `Unreadable`, `saved` is the old form. A renamed one has its new name |
+| A copy that was taken over                       | Answers with the truth, with what the newer copy said                                          |
+| A place beyond the end                           | A defect that says so, at once                                                                 |
+| -1, 1.5, `NaN`, infinity                         | A defect at once. On the kernel call the text is a raw schema error, hard to read              |
+| 200 messages while a reader asks again and again | Every event once, in order                                                                     |
 
 **The smallest input that still breaks it**: a process that starts over in an emptied folder and has already said as
 much as before. The place then exists, so nothing is refused, and the first events are missed in silence. The test of
@@ -101,6 +101,7 @@ is enough.
 ## My guesses that were wrong
 
 - **15 to 25 lines**: 34, about half of it words and types.
+- **10 lines less in `Listen.ts`**: none. The shorter reading was paid back by a line that remembers what was read.
 - **A library of 15 lines**: 42 with its comments.
 - **2 to 5 times slower than the kit**: about 10 times. I blamed the decoding of events. It is the ledger's read.
 - **The form of the events would make the judge fail**: it was wrong and the judge passed.
@@ -114,7 +115,8 @@ Right: the suite, the taken-over copy, silence from failed and dead steps, defec
 Sure of the answers in the attacks and of the suite. Fairly sure that it belongs in the kernel, about 3 to 1, for the
 reason above. Sure that a door must send the saved form.
 
-WIDE
+I also ran 750 older tests (`w-*`, `test/`, `late/`) on the copy: 740 pass, 2 skip and 8 fail. The same 8 fail on the
+lab's kernel as it is, and `late/RESULTS.md` already names them. The rest of `study/` and `x/` was not run on the copy.
 
 ## What this cannot tell us
 
