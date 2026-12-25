@@ -1,0 +1,258 @@
+{
+  "100 notes, depth 0": {
+    "notes": 115,
+    "depthAfter": 32,
+    "seedMs": 9,
+    "buildMs": 0,
+    "save": {
+      "median": 9,
+      "min": 2.3,
+      "max": 12.2
+    },
+    "pin": {
+      "median": 3.4,
+      "min": 2.2,
+      "max": 18.1
+    },
+    "undo": {
+      "median": 4.2,
+      "min": 3.1,
+      "max": 7
+    },
+    "redo": {
+      "median": 7.6,
+      "min": 6.5,
+      "max": 13.7
+    },
+    "reopenMs": 11.9,
+    "firstReadMs": 0.8,
+    "firstStepAfterReopenMs": 4.2,
+    "secondStepAfterReopenMs": 9.9,
+    "bytesPerSave": 560,
+    "recordBytes": 30057
+  },
+  "100 notes, depth 100": {
+    "notes": 130,
+    "depthAfter": 132,
+    "seedMs": 9,
+    "buildMs": 270,
+    "save": {
+      "median": 3.1,
+      "min": 2,
+      "max": 5.3
+    },
+    "pin": {
+      "median": 2.3,
+      "min": 2,
+      "max": 7.6
+    },
+    "undo": {
+      "median": 2.8,
+      "min": 2.6,
+      "max": 10.8
+    },
+    "redo": {
+      "median": 4.4,
+      "min": 2.5,
+      "max": 12
+    },
+    "reopenMs": 18.6,
+    "firstReadMs": 0.5,
+    "firstStepAfterReopenMs": 2.8,
+    "secondStepAfterReopenMs": 7.1,
+    "bytesPerSave": 606,
+    "recordBytes": 131691
+  },
+  "100 notes, depth 1000": {
+    "notes": 145,
+    "depthAfter": 1032,
+    "seedMs": 9,
+    "buildMs": 2571,
+    "save": {
+      "median": 2,
+      "min": 1.7,
+      "max": 2.7
+    },
+    "pin": {
+      "median": 1.9,
+      "min": 1.8,
+      "max": 4
+    },
+    "undo": {
+      "median": 2.4,
+      "min": 2.2,
+      "max": 4.3
+    },
+    "redo": {
+      "median": 2,
+      "min": 1.9,
+      "max": 2.1
+    },
+    "reopenMs": 37.5,
+    "firstReadMs": 0.4,
+    "firstStepAfterReopenMs": 4.8,
+    "secondStepAfterReopenMs": 2,
+    "bytesPerSave": 611,
+    "recordBytes": 1457407
+  },
+  "100 notes, depth 10000": {
+    "notes": 160,
+    "depthAfter": 10032,
+    "seedMs": 9,
+    "buildMs": 17121,
+    "save": {
+      "median": 2.5,
+      "min": 1.6,
+      "max": 16.4
+    },
+    "pin": {
+      "median": 1.5,
+      "min": 1.4,
+      "max": 7.7
+    },
+    "undo": {
+      "median": 2.7,
+      "min": 2,
+      "max": 8.1
+    },
+    "redo": {
+      "median": 1.7,
+      "min": 1.6,
+      "max": 3.1
+    },
+    "reopenMs": 307.2,
+    "firstReadMs": 0.7,
+    "firstStepAfterReopenMs": 4.6,
+    "secondStepAfterReopenMs": 1.9,
+    "bytesPerSave": 618,
+    "recordBytes": 13496661
+  },
+  "1000 notes, depth 0": {
+    "notes": 1015,
+    "depthAfter": 32,
+    "seedMs": 6,
+    "buildMs": 0,
+    "save": {
+      "median": 5.6,
+      "min": 4.1,
+      "max": 11.2
+    },
+    "pin": {
+      "median": 5.2,
+      "min": 4.3,
+      "max": 17.5
+    },
+    "undo": {
+      "median": 7.4,
+      "min": 7.3,
+      "max": 7.5
+    },
+    "redo": {
+      "median": 7,
+      "min": 4.4,
+      "max": 10.8
+    },
+    "reopenMs": 6.3,
+    "firstReadMs": 1,
+    "firstStepAfterReopenMs": 7.9,
+    "secondStepAfterReopenMs": 8,
+    "bytesPerSave": 567,
+    "recordBytes": 144252
+  },
+  "1000 notes, depth 100": {
+    "notes": 1030,
+    "depthAfter": 132,
+    "seedMs": 6,
+    "buildMs": 399,
+    "save": {
+      "median": 4.8,
+      "min": 3.9,
+      "max": 8.8
+    },
+    "pin": {
+      "median": 4.4,
+      "min": 3.9,
+      "max": 7.3
+    },
+    "undo": {
+      "median": 6.8,
+      "min": 4.8,
+      "max": 19.3
+    },
+    "redo": {
+      "median": 7.4,
+      "min": 6.2,
+      "max": 22.5
+    },
+    "reopenMs": 11.6,
+    "firstReadMs": 1.6,
+    "firstStepAfterReopenMs": 8.9,
+    "secondStepAfterReopenMs": 8.5,
+    "bytesPerSave": 612,
+    "recordBytes": 310744
+  },
+  "1000 notes, depth 1000": {
+    "notes": 1045,
+    "depthAfter": 1032,
+    "seedMs": 6,
+    "buildMs": 5504,
+    "save": {
+      "median": 4.9,
+      "min": 4,
+      "max": 13
+    },
+    "pin": {
+      "median": 6.3,
+      "min": 4.3,
+      "max": 11.1
+    },
+    "undo": {
+      "median": 4.2,
+      "min": 4.2,
+      "max": 4.9
+    },
+    "redo": {
+      "median": 4.3,
+      "min": 4.2,
+      "max": 5.6
+    },
+    "reopenMs": 31.1,
+    "firstReadMs": 0.9,
+    "firstStepAfterReopenMs": 4.4,
+    "secondStepAfterReopenMs": 5.7,
+    "bytesPerSave": 618,
+    "recordBytes": 1468668
+  },
+  "1000 notes, depth 10000": {
+    "notes": 1060,
+    "depthAfter": 10032,
+    "seedMs": 6,
+    "buildMs": 49421,
+    "save": {
+      "median": 4.8,
+      "min": 4.2,
+      "max": 39
+    },
+    "pin": {
+      "median": 4.7,
+      "min": 4.1,
+      "max": 16
+    },
+    "undo": {
+      "median": 4.4,
+      "min": 4.3,
+      "max": 6
+    },
+    "redo": {
+      "median": 4.4,
+      "min": 4,
+      "max": 4.6
+    },
+    "reopenMs": 297.8,
+    "firstReadMs": 0.9,
+    "firstStepAfterReopenMs": 5.9,
+    "secondStepAfterReopenMs": 5.2,
+    "bytesPerSave": 625,
+    "recordBytes": 13496585
+  }
+}

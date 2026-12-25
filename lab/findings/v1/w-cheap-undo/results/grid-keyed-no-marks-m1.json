@@ -1,0 +1,34 @@
+{
+  "10000 notes, depth 0": {
+    "notes": 10015,
+    "depthAfter": 32,
+    "seedMs": 65,
+    "buildMs": 0,
+    "save": {
+      "median": 47.4,
+      "min": 32.3,
+      "max": 81.7
+    },
+    "pin": {
+      "median": 45,
+      "min": 38.3,
+      "max": 58.3
+    },
+    "undo": {
+      "median": 39.2,
+      "min": 31.8,
+      "max": 50.9
+    },
+    "redo": {
+      "median": 36.9,
+      "min": 31.5,
+      "max": 39.8
+    },
+    "reopenMs": 57.5,
+    "firstReadMs": 18,
+    "firstStepAfterReopenMs": 59.3,
+    "secondStepAfterReopenMs": 59.9,
+    "bytesPerSave": 544,
+    "recordBytes": 1768791
+  }
+}

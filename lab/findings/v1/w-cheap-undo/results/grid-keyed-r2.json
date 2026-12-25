@@ -1,0 +1,66 @@
+{
+  "10000 notes, depth 0": {
+    "notes": 10015,
+    "depthAfter": 32,
+    "seedMs": 55,
+    "buildMs": 0,
+    "save": {
+      "median": 46.7,
+      "min": 34.5,
+      "max": 75.8
+    },
+    "pin": {
+      "median": 42.9,
+      "min": 35.8,
+      "max": 64.8
+    },
+    "undo": {
+      "median": 35.3,
+      "min": 33.7,
+      "max": 48.3
+    },
+    "redo": {
+      "median": 35.7,
+      "min": 32.6,
+      "max": 46.5
+    },
+    "reopenMs": 43,
+    "firstReadMs": 10.1,
+    "firstStepAfterReopenMs": 45.6,
+    "secondStepAfterReopenMs": 52.5,
+    "bytesPerSave": 608,
+    "recordBytes": 1771442
+  },
+  "10000 notes, depth 1000": {
+    "notes": 10030,
+    "depthAfter": 1032,
+    "seedMs": 55,
+    "buildMs": 40945,
+    "save": {
+      "median": 49.6,
+      "min": 36.5,
+      "max": 62.9
+    },
+    "pin": {
+      "median": 38.9,
+      "min": 34.9,
+      "max": 42.6
+    },
+    "undo": {
+      "median": 33.8,
+      "min": 33.2,
+      "max": 35.5
+    },
+    "redo": {
+      "median": 36.1,
+      "min": 32.8,
+      "max": 45.1
+    },
+    "reopenMs": 77,
+    "firstReadMs": 9.2,
+    "firstStepAfterReopenMs": 40,
+    "secondStepAfterReopenMs": 48.5,
+    "bytesPerSave": 625,
+    "recordBytes": 3259415
+  }
+}
