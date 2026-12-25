@@ -7,6 +7,7 @@ model=$1; task=$2; to=${3:?folder}; book=${4:-open}; id=$(basename "$to")
 kit=${model%%-*}; src=$BENCH/src-$kit
 mkdir -p "$to"; case $model in *-bare) cp "$here/tasks/no-readme.md" "$to/README.md";; *) cp "$src/README.md" "$to/";; esac
 for d in kalfa lib libs program programs state store-sql host; do [ ! -e "$src/$d" ] || cp -r "$src/$d" "$to/"; done
+case $model in *-v2) python3 "$here/v2.py" "$to";; esac
 cp "$here/kit/common/"* "$here/kit/$kit/"*.ts "$to/"
 case $kit in construct|beside|owner) nm=$BENCH/nm-kalfa;; today) nm=$BENCH/src-today/node_modules;; *) nm=$BENCH/node_modules;; esac
 ln -sfn "$nm" "$to/node_modules"
@@ -17,7 +18,7 @@ case $task in base|*-base) ;; *)
   tail=tail; head=head
   if [ "$book" = closed ]; then tail=tail-closed; elif [ "$task" = slip ]; then tail=tail-slip; fi
   [ ! -e "$here/tasks/$tail-$task.md" ] || tail=$tail-$task
-  case $task in broken-*) head=head-broken; tail=tail-broken;; esac
+  case $task in broken-*) head=head-broken; tail=tail-broken;; terse-*) head=head-broken; tail=tail-terse;; esac
   text=$here/tasks/$task.md; [ ! -e "$to/.task" ] || text=$to/.task
   cat "$here/tasks/$head.md" "$text" "$here/tasks/$tail.md" "$here/tasks/rules.md" > "$to/TASK.md"; sed -i "s#{{folder}}#$to#g" "$to/TASK.md"; rm -f "${to:?}/.task";;
 esac

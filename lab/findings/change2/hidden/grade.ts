@@ -16,9 +16,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 const here = import.meta.dirname;
 const bench = process.env.BENCH!;
-const [arm, task, folder] = process.argv.slice(2) as [string, string, string];
-/** An arm without a README has the same model. */
-const model = arm.replace("-bare", "");
+const [arm, asked, folder] = process.argv.slice(2) as [string, string, string];
+/** A `terse-*` task is the same fault, told in fewer words. */
+const task = asked.replace("terse-", "broken-");
+/** An arm without a README, or with the second one, has the same model. */
+const model = arm.replace(/-(bare|v2)$/, "");
 // `slip` starts from another Notes, so it has its own unchanged program and its own old data.
 const from = task === "slip" ? `${model}-slip` : model;
 // `setting` has a settings file and a `world.ts` that provides it.

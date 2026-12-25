@@ -3,22 +3,22 @@
  "round": 2,
  "model": "construct",
  "task": "states",
- "done": false,
- "turns": 17,
- "seconds": 1348.837,
- "dollars": 0.1275,
+ "done": true,
+ "turns": 20,
+ "seconds": 1364.295,
+ "dollars": 0.1556,
  "strayWrites": 0,
  "tokens": {
-  "input": 34,
-  "output": 24406,
-  "cacheWrite": 71374,
-  "cacheRead": 1616997
+  "input": 40,
+  "output": 26956,
+  "cacheWrite": 76343,
+  "cacheRead": 1991045
  },
  "refusals": [],
- "checks": 3,
+ "checks": 4,
  "ownRuns": [],
  "outside": [],
- "answer": "The legacy data opens and migrates: note 1 reads as `active`, and archived note 2 stays hidden. One more case matters. Undo history saved by the old program holds patches on the `archived` field, so I'll check what an undo of a pre-upgrade archive does.",
+ "answer": "Changed `programs/Notes.ts`: a note has `state` (\"active\", \"done\", \"archived\"). New `finish` input (emits `finished` or `missing`). `find` lists active and done notes; `archive` works on both. Saved `archived: boolean` data is read through a schema that maps it to the new state, and is written in the new shape. `programs/Brief.ts` now takes and stores active and done notes. Undo and redo cover `finish` through the existing wrapper.\n\nI believe it is right. `./check` passes. I also checked data saved by the old programs, using a throwaway copy that I removed afterwards.\n\nUnclear in the README: no way to migrate a saved shape, only renames. I found the decode-both-shapes approach by reading the kernel. Also, `./check` writes snapshots outside this folder.\n",
  "steps": [
   {
    "tool": "Read",
@@ -206,6 +206,39 @@
   },
   {
    "result": "== types\ntypes ok\n== try.ts\nold save  -> [{\"event\":\"saved\",\"data\":{\"note\":{\"id\":1,\"text\":\"read a.ts again\",\"archived\":false}}}]\nold save  -> [{\"event\":\"saved\",\"data\":{\"note\":{\"id\":2,\"text\":\"write b.ts\",\"archived\":false}}}]\nold archv -> [{\"event\":\"archived\",\"data\":{\"note\":{\"id\":2,\"text\":\"write b.ts\",\"archived\":true}}}]\nlegacy find-> [{\"event\":\"found\",\"data\":{\"text\":\"\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"state\":\"active\"}]}}]\nlegacy fin -> [{\"event\":\"finished\",\"data\":{\"note\":{\"id\":1,\"text\":\"read a.ts again\",\"state\":\"done\"}}}]\nlegacy undo-> [{\"event\":\"undone\",\"data\":{\"states\":[\"notes\"]}}]\nlegacy find-> [{\"event\":\"found\",\"data\":{\"text\":\"\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"state\":\"active\"}]}}]\nlegacy undo2-> [{\"event\":\"undone\",\"data\":{\"states\":[\"notes\"]}}]\nlegacy find-> [{\"event\":\"found\",\"data\":{\"text\":\"\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"state\":\"active\"},{\"id\":2,\"text\":\"write b.ts\",\"state\":\"active\"}]}}]"
+  },
+  {
+   "say": "Undo of a pre-upgrade archive also works here (note 2 comes back as `active`). Now I'll remove the throwaway old-program copy and backups from the folder, keep `try.ts` to the main scenario, and run the check again."
+  },
+  {
+   "tool": "Bash",
+   "input": {
+    "command": "cd <ws> && rm -rf old orig && python3 - <<'EOF'\np=\"try.ts\"\ns=open(p).read()\nstart=s.index(\"// Saved data from the programs before this change\")\nend=s.index(\"const world = await open(folder);\")\ns=s[:start]+s[end:]\ns=s.replace('import { open as openOld } from \"./old/world.ts\";\\n','')\nopen(p,\"w\").write(s)\nEOF\n./check 2>&1 | tail -30; ls",
+    "description": "Remove scratch copies and rerun the check",
+    "timeout": 300000
+   }
+  },
+  {
+   "result": "== types\ntypes ok\n== try.ts\nsave   -> [{\"event\":\"saved\",\"data\":{\"note\":{\"id\":1,\"text\":\"read a.ts again\",\"state\":\"active\"}}}]\nsave   -> [{\"event\":\"saved\",\"data\":{\"note\":{\"id\":2,\"text\":\"write b.ts\",\"state\":\"active\"}}}]\nsave   -> [{\"event\":\"saved\",\"data\":{\"note\":{\"id\":3,\"text\":\"tidy a.ts\",\"state\":\"active\"}}}]\nfinish -> [{\"event\":\"finished\",\"data\":{\"note\":{\"id\":1,\"text\":\"read a.ts again\",\"state\":\"done\"}}}]\nfinish -> [{\"event\":\"missing\",\"data\":{\"id\":1}}]\nfinish -> [{\"event\":\"missing\",\"data\":{\"id\":99}}]\narchive-> [{\"event\":\"archived\",\"data\":{\"note\":{\"id\":2,\"text\":\"write b.ts\",\"state\":\"archived\"}}}]\narchive-> [{\"event\":\"missing\",\"data\":{\"id\":2}}]\nfind   -> [{\"event\":\"found\",\"data\":{\"text\":\"\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"state\":\"done\"},{\"id\":3,\"text\":\"tidy a.ts\",\"state\":\"active\"}]}}]\nundo   -> [{\"event\":\"undone\",\"data\":{\"states\":[\"notes\"]}}]\nfind   -> [{\"event\":\"found\",\"data\":{\"text\":\"\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"state\":\"done\"},{\"id\":2,\"text\":\"write b.ts\",\"state\":\"active\"},{\"id\":3,\"text\":\"tidy a.ts\",\"state\":\"active\"}]}}]\nredo   -> [{\"event\":\"redone\",\"data\":{\"states\":[\"notes\"]}}]\nfind   -> [{\"event\":\"found\",\"data\":{\"text\":\"\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"state\":\"done\"},{\"id\":3,\"text\":\"tidy a.ts\",\"state\":\"active\"}]}}]\nchanged-> [{\"event\":\"matched\",\"data\":{\"path\":\"a.ts\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"state\":\"done\"},{\"id\":3,\"text\":\"tidy a.ts\",\"state\":\"active\"}]}}]\nbrief has said [{\"event\":\"matched\",\"data\":{\"path\":\"a.ts\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"state\":\"done\"},{\"id\":3,\"text\":\"tidy a.ts\",\"state\":\"active\"}]}}]\nfind   -> [{\"event\":\"found\",\"data\":{\"text\":\"a.ts\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"state\":\"done\"},{\"id\":3,\"text\":\"tidy a.ts\",\"state\":\"active\"}]}}]\nold active  -> {\"id\":1,\"text\":\"x\",\"state\":\"active\"}\nold archived-> {\"id\":2,\"text\":\"y\",\"state\":\"archived\"}\nnew done    -> {\"id\":3,\"text\":\"z\",\"state\":\"done\"}\nencode done -> {\"id\":3,\"text\":\"z\",\"state\":\"done\"}\nexit code 0\nREADME.md\nTASK.md\ncheck\nkalfa\nlib\nnode_modules\npackage.json\nprograms\nstore.ts\ntry.ts\ntsconfig.json\nwiring.ts\nworld-api.ts\nworld.ts"
+  },
+  {
+   "tool": "Bash",
+   "input": {
+    "command": "cd <ws> && cat > ANSWER.md <<'EOF'\nChanged `programs/Notes.ts`: a note has `state` (\"active\", \"done\", \"archived\"). New `finish` input (emits `finished` or `missing`). `find` lists active and done notes; `archive` works on both. Saved `archived: boolean` data is read through a schema that maps it to the new state, and is written in the new shape. `programs/Brief.ts` now takes and stores active and done notes. Undo and redo cover `finish` through the existing wrapper.\n\nI believe it is right. `./check` passes. I also checked data saved by the old programs, using a throwaway copy that I removed afterwards.\n\nUnclear in the README: no way to migrate a saved shape, only renames. I found the decode-both-shapes approach by reading the kernel. Also, `./check` writes snapshots outside this folder.\nEOF\nwc -w ANSWER.md",
+    "description": "Write the short answer file"
+   }
+  },
+  {
+   "result": "120 ANSWER.md"
+  },
+  {
+   "tool": "SubagentHandback",
+   "input": {
+    "message": "done"
+   }
+  },
+  {
+   "result": "{\"success\":true,\"message\":\"Report delivered to your caller.\"}"
   }
  ]
 }

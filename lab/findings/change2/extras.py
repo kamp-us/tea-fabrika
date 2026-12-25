@@ -69,9 +69,16 @@ QUIET = {  # `beside` has no refusal at the start, so its people see something e
     "field": ("Notes does not work.", "it starts, and then every `find` and every `save` fails with this error:\n\n```\n@kalfa/program/Process/Stopped\n```\n"),
     "ids": ("Two notes have one id.", "new notes get ids that old notes already have, so archiving one can put away another. There is no error."),
 }
+BROKEN["owner"] = {
+    "name": [(r'const notes = State\.make\(Notes, "notes"', 'const cards = State.make(Notes, "cards"', 1), (r"State\.(get|update)\(notes", r"State.\1(cards", 3)],
+    "field": BROKEN["beside"]["field"],
+    "ids": [(r"const noteIds = Sequence\.make\(Notes, \"note-ids\"\)", 'const cardIds = Sequence.make(Notes, "card-ids")', 1), (r"Sequence\.next\(noteIds\)", "Sequence.next(cardIds)", 1)],
+}
 for forms in BROKEN.values():
     forms["two"] = forms["name"] + forms["field"]
     forms["lib"] = forms["ids"]
+terse = task.startswith("terse-")  # The same fault, but the task says only to get Notes to start.
+task = task.replace("terse-", "broken-")
 if task == "broken-lib":  # A library whose author did not think of a rename.
     lib = ws / "lib/Sequence.ts"
     text = lib.read_text()
@@ -115,4 +122,4 @@ try {
         said = out.stdout.split("the programs did not start: ", 1)[1].strip()
         headline, symptom = "Notes does not start.", f"it stops at the start with this error:\n\n```\n{said}\n```\n"
     here = Path(__file__).parent
-    (ws / ".task").write_text((here / f"tasks/{task}.md").read_text().replace("{{headline}}", headline).replace("{{symptom}}", symptom))
+    (ws / ".task").write_text((here / f"tasks/{'broken-terse' if terse else task}.md").read_text().replace("{{headline}}", headline).replace("{{symptom}}", symptom))
