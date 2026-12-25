@@ -179,6 +179,15 @@ describe("experiment 5: two programs, one contract", () => {
     await one.kill();
     await two.kill();
   });
+  it("two programs of two NAMES and one contract, each on its own record: one caller, the same answers", async () => {
+    const caller = async (book: Started) =>
+      `${await book.how("add", { text: "a" })} ${flat(await book.query("count"))}`;
+    const one = await start(folder(), ...pad());
+    const two = await start(folder(), ...pad({ name: "jotter" }));
+    expect(await caller(one)).toBe(await caller(two));
+    await one.kill();
+    await two.kill();
+  });
   it("but the program's NAME is on the record: a program of another name with the same contract cannot open it, unless it says the old name", async () => {
     const dir = folder();
     const p = await start(dir, ...pad());
