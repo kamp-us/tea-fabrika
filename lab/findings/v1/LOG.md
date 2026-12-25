@@ -863,3 +863,14 @@ fifteen minutes ahead of the real clock. The commits carry the real times.
 **Found, 09:52.** Right for the cases: 10 of 10, by 1 to 8 of the 37 cases each. The client's script catches all 10,
 one more than I said. Over three applications: 34 faults in a first build, 34 caught by the hidden checks, 31 by
 the client's script. [`study/mutants/`](./study/mutants/REPORT.md).
+
+## 09:55. Faults planted in candidate 2's wiring, the layer where the two APIs differ
+
+The kernel faults were crude. The wiring is where candidate 2 is itself and not the rival, and its guards are for
+cases a well-behaved program never reaches.
+
+**Guess, before I run it.** Four single faults in a copy of the wiring (`candidate2/kalfa.ts` and
+`author/kalfa.ts`), under the same 258 tests. A question's argument that is no longer checked: not caught. The
+default for an answer that does not fit, `refuse`, turned into `stop`: not caught. An answer that does not fit
+let through unchecked: not caught. A bug in a handler no longer turned into a refusal: not caught. So none of
+four, since no study program has a bug or sends a bad argument. What would prove me wrong: any one caught.

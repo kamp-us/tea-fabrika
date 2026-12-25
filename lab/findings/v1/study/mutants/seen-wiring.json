@@ -1,0 +1,26 @@
+{
+  "a question's argument is not checked": {
+    "tests": 258,
+    "passed": 258,
+    "failed": 0,
+    "first failures": []
+  },
+  "the default for an answer that does not fit is `stop`, not `refuse`": {
+    "tests": 258,
+    "passed": 258,
+    "failed": 0,
+    "first failures": []
+  },
+  "an answer that does not fit its schema is let through": {
+    "tests": 258,
+    "passed": 258,
+    "failed": 0,
+    "first failures": []
+  },
+  "a handler's bug is not turned into a refusal": {
+    "tests": 258,
+    "passed": 258,
+    "failed": 0,
+    "first failures": []
+  }
+}
