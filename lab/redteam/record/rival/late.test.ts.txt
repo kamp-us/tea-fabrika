@@ -1,0 +1,38 @@
+import { it } from "@effect/vitest"
+import { Effect, Schema } from "effect"
+import { TestClock } from "effect/testing"
+import { Command, Component, UiSchema } from "effect/ui"
+import { expect } from "vitest"
+import { type Journal, Process } from "../kalfa/index.ts"
+import * as Undo from "../lib/Undo.ts"
+import { life } from "../test/kit.ts"
+
+const Msg = UiSchema.TaggedEnum({ save: { text: Schema.String }, archive: {}, titled: { title: Schema.String } })
+class Title extends Command.Service<Title>()("N/Title", { args: {}, success: Msg, mode: "queue" }) {
+  static readonly layer = this.toLayer(Effect.succeed(() => Effect.as(Effect.sleep("10 seconds"), Msg.titled({ title: "a title" }))))
+}
+const Plain = Component.define({ name: "N", model: Schema.Struct({ text: Schema.String, title: Schema.String, archived: Schema.Boolean }), message: Msg }).logic({
+  init: () => ({ text: "", title: "", archived: false }),
+  update: {
+    save: ($: any, { text }: any) => $.evolve({ text: () => text }).run(Title.make({})),
+    archive: ($: any) => $.evolve({ archived: () => true }),
+    titled: ($: any, { title }: any) => $.evolve({ title: () => title })
+  }
+} as any)
+it.effect("a late answer beside undo, on the rival: three changes, three undos", () => Effect.gen(function*() {
+  const store: Journal.MemoryStore = new Map()
+  yield* life(store, Effect.gen(function*() {
+    const p: any = yield* (Process.make as any)(Undo.of(Plain as any), { id: "n" })
+    yield* p.send(Msg.save({ text: "tea" }))
+    yield* p.send(Msg.archive())
+    yield* TestClock.adjust("11 seconds")
+    yield* p.idle
+    const seen: Array<unknown> = []
+    for (let n = 0; n < 3; n++) { const [e] = yield* p.send(Undo.Message.undo()); const { undo: _, ...m } = yield* p.model; seen.push([e.what, m]) }
+    expect(seen).toEqual([
+      ["titled", { text: "tea", title: "", archived: true }],
+      ["archive", { text: "tea", title: "", archived: false }],
+      ["save", { text: "", title: "", archived: false }]
+    ])
+  }).pipe(Effect.provide(Title.layer)) as any)
+}) as any)

@@ -155,3 +155,26 @@ it.effect("G2: a connection with one route that never fired reads the sender's w
     yield* start({ a: "one", b: "two" }, 0);
     expect([yield* start({ a: "one" }, 0), yield* start({ a: "one", b: "two" }, 0)]).toEqual([1, 500]);
   }));
+
+it.effect("U1, found by the newcomer with all tests green: an answer that lands on a value a person changed meanwhile, and neither change can be undone", () =>
+  life(new Store.Disk(), Effect.gen(function* () {
+    // The most natural way to write "save, then ask a slow service for a title": the answer updates the note.
+    const undo = Undo.make("doc");
+    const note = State.make("note", { schema: Schema.Struct({ text: Schema.String, title: Schema.String, archived: Schema.Boolean }) });
+    const title = Command.make("title", { payload: {}, success: Schema.String, run: () => Effect.as(Effect.sleep("10 seconds"), "a title"), onSuccess: (title) => Effect.as(State.update(note, (all) => all && { ...all, title }), []) });
+    const impl = Program.implement(Program.make("notes", { inputs: { save: { text: Schema.String }, archive: {} } }).pipe(Program.include(Undo.Protocol)), {
+      uses: [note, undo, title],
+      handlers: {
+        save: ({ text }) => Effect.as(Effect.andThen(State.set(note, { text, title: "", archived: false }), Command.request(title, {})), []),
+        archive: () => Effect.as(State.update(note, (all) => all && { ...all, archived: true }), []),
+        ...undo.handlers,
+      },
+    });
+    const p = yield* Process.make(impl, { id: "n" });
+    yield* p.send("save", { text: "tea" });
+    yield* p.send("archive", {});
+    yield* pass(1);
+    const said = [yield* p.send("undo", {}), yield* p.send("undo", {}), yield* p.send("undo", {})].map(([event]) => event!._tag);
+    expect(said).toEqual(["cannot-undo", "cannot-undo", "nothing-to-undo"]);
+    expect(yield* p.query(State.get(note))).toEqual({ text: "tea", title: "a title", archived: true });
+  })));

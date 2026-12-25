@@ -1,0 +1,63 @@
+/** The same three libraries, as far as they can be written, on the rival candidate's surface. */
+import { it } from "@effect/vitest"
+import { Effect, Schema } from "effect"
+import { type Component, UiSchema } from "effect/ui"
+import { expect } from "vitest"
+import { type Journal, Process } from "../kalfa/index.ts"
+import { extend, forwardOnly } from "../kalfa/Library.ts"
+import * as Undo from "../lib/Undo.ts"
+import { Message, Plain } from "../programs/Notes.ts"
+import { life } from "../test/kit.ts"
+
+// Permission. The program's own messages are not touched: `as` wraps one with who sends it.
+const Forbidden = UiSchema.TaggedEnum({ forbidden: { who: Schema.String, input: Schema.String } })
+const permission = <Name extends string, Props, Model, Msg extends { readonly _tag: string }, Events, R>(
+  self: Component.Members<Name, Props, Model, Msg, Events, R, never, {}>, owner: string
+) => {
+  const PMsg = UiSchema.TaggedEnum({ grant: { who: Schema.String, to: Schema.String, inputs: Schema.Array(Schema.String) }, as: { who: Schema.String, message: self.definition.message as unknown as Schema.Codec<Msg, any> } })
+  return { Message: PMsg, program: extend(self, {
+    model: { grants: forwardOnly(Schema.Record(Schema.String, Schema.Array(Schema.String))) },
+    init: { grants: {} },
+    message: PMsg, events: Forbidden,
+    update: (message: any, { inner, model }: any): any => {
+      const may = (who: string, input: string) => who === owner || (model.grants[who] ?? []).includes(input)
+      const no = (who: string, input: string) => ({ model, events: [Forbidden.forbidden({ who, input })] })
+      if (message._tag === "grant") return may(message.who, "grant") ? { model: { ...model, grants: { ...model.grants, [message.to]: message.inputs } }, events: [] } : no(message.who, "grant")
+      if (message._tag === "as") return may(message.who, message.message._tag) ? inner(message.message) : no(message.who, message.message._tag)
+      return no("", message._tag)
+    }
+  } as any) }
+}
+// Announce: says an event of its own from outside the program.
+const Milestone = UiSchema.TaggedEnum({ milestone: { count: Schema.Int } })
+const announce = <Name extends string, Props, Model, Msg extends { readonly _tag: string }, Events, R>(self: Component.Members<Name, Props, Model, Msg, Events, R, never, {}>, what: Msg["_tag"], every: number) =>
+  extend(self, {
+    model: { uses: forwardOnly(Schema.Int) }, init: { uses: 0 }, events: Milestone,
+    update: (message, { inner, model }): any => {
+      const after = inner(message as Msg)
+      if ((message as Msg)._tag !== what) return after
+      const count = (model as any).uses + 1
+      return { model: { ...after.model, uses: count }, events: count % every === 0 ? [...after.events, Milestone.milestone({ count })] : after.events }
+    }
+  })
+
+it.effect("both wrap Notes from outside, Undo is checked too, and undo leaves the grants", () => Effect.gen(function*() {
+  const { Message: P, program } = permission(Undo.of(announce(Plain, "save", 2)), "owner")
+  const store: Journal.MemoryStore = new Map()
+  yield* life(store, Effect.gen(function*() {
+    const notes: any = yield* (Process.make as any)(program, { id: "n" })
+    const as = (who: string, message: any) => notes.send((P as any).as({ who, message }))
+    expect(yield* as("guest", Message.save({ text: "x" }))).toMatchObject([{ _tag: "forbidden", input: "save" }])
+    yield* notes.send((P as any).grant({ who: "owner", to: "guest", inputs: ["save"] }))
+    yield* as("guest", Message.save({ text: "one" }))
+    expect(yield* as("guest", Message.save({ text: "two" }))).toMatchObject([{ _tag: "saved" }, { _tag: "milestone", count: 2 }])
+    expect(yield* as("guest", Undo.Message.undo())).toMatchObject([{ _tag: "forbidden", input: "undo" }])
+    expect(yield* as("owner", Undo.Message.undo())).toMatchObject([{ _tag: "undone" }])
+  }) as any)
+}) as any)
+
+it("a library that needs outside work cannot be written with `extend`: what it returns has no place for a Command", () => {
+  const source: string = extend.toString()
+  expect(source).toContain("commands = next.commands") // only the program's own
+  expect(source).not.toContain("after.commands")
+})
