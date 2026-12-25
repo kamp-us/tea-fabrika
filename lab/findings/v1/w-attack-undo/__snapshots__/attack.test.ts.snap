@@ -1,0 +1,45 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`8. two libraries over one state > as seen 1`] = `
+[
+  "after A undo: a",
+  "B next: {"_tag":"Ready","of":"undo","edit":"-"}",
+  "after B undo: undone {"of":"undo"} b",
+  "A next: {"_tag":"Ready","of":"undoB","edit":"-"}",
+  "A redo: {"_tag":"Empty"}",
+  "after A undo 2: undone {"of":"undoB"} a",
+  "after B undo 2: undone {"of":"undo"} b",
+]
+`;
+
+exports[`10. an input writes the history > as seen: a forged act is taken for an edit 1`] = `
+{
+  "how": "{"_id":"Exit","_tag":"Success"}",
+  "last": "undone {"of":"forged"}",
+  "next": {
+    "_tag": "Ready",
+    "edit": "forged",
+    "of": "forged",
+  },
+  "title": "FORGED",
+}
+`;
+
+exports[`11. an edit and an undo in one step > as seen 1`] = `
+{
+  "afterRedo": "nothingToRedo {} b",
+  "how": "{"_id":"Exit","_tag":"Success"}",
+  "last": "cannotUndo {"of":"write","state":"text","reason":"away"}",
+  "next": {
+    "_tag": "Empty",
+  },
+  "redo": {
+    "_tag": "Empty",
+  },
+  "size": {
+    "done": 0,
+    "undone": 0,
+  },
+  "text": "b",
+}
+`;
