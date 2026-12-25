@@ -28,8 +28,10 @@ export const state = <S extends Schema.Codec<any, any>>(
 export const implement = <P extends Program.Any, H>(program: P, handlers: H): any => {
   const all = of(program)
   all.closed = true
-  return (program as any).toLayer(Effect.as(claiming((names) => all.states.forEach((state) => names.claim(state))), handlers))
+  return (program as any).toLayer(Effect.as(claimAll(program), handlers))
 }
+/** Tells the kernel's set every state the program owns. It needs no layer and runs nothing of the program. */
+export const claimAll = (program: Program.Any) => claiming((names) => of(program).states.forEach((state) => names.claim(state)))
 
 /** Reading and writing that also ask for the owner, as `Program.emit` does already. So a handler of another program does not compile. */
 export const owner = <const P extends Program.Any>(program: P) => ({

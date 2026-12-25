@@ -17,7 +17,7 @@ for (const file of ["kit.ts", "conformance/adapter.ts"]) {
     writeFileSync(`${tests}/${file}`, readFileSync(`${tests}/${file}`, "utf8").replaceAll("findings/construction/", "redteam/construction-mended/"))
   } catch {}
 }
-const suites = { "the author's tests": [`${kernel}/examples`, `${kernel}/test/kernel`], "the breaks": [`${tests}/breaks`], "the mends, and the rival": [`${tests}/mends`, `${tests}/rival`], ...(process.argv.includes("--suite") ? { "the shared suite": [`${tests}/conformance`] } : {}) }
+const suites = { "the author's tests": [`${kernel}/examples`, `${kernel}/test/kernel`], "the breaks": [`${tests}/breaks`], "the mends, and the rival": [`${tests}/mends`, `${tests}/rival`, `${tests}/accept`], ...(process.argv.includes("--suite") ? { "the shared suite": [`${tests}/conformance`] } : {}) }
 for (const [name, folders] of Object.entries(suites)) {
   const { stdout } = spawnSync("npx", ["vitest", "run", ...folders, "--testTimeout", "240000"], { encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } })
   console.log(`\n${name}\n${stdout.split("\n").filter((line) => /^\s+(×|Tests)/.test(line)).join("\n")}`)
