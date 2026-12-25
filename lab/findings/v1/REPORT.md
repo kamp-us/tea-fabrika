@@ -25,6 +25,7 @@ run. Everything here runs: `node findings/v1/setup.mjs`, then `npx vitest run fi
 | 11. What the workers found                     | [`w-*/`](#11-what-the-workers-found)               | each folder's own                                     |
 | 12. A matched study, and three futures         | [`study/`](./study/RESULTS.md)                     | `study/`, each folder's own                           |
 | 13. Thirty late probes of ten wanted behaviors | [`late/`](./late/RESULTS.md)                       | `late/`, each folder's own                            |
+| 14. Eleven gaps and a saved reply              | [`x/`](./x/RESULTS.md)                             | `x/`, each folder's own                               |
 
 ## 1. One complete Notes program
 
@@ -682,3 +683,40 @@ What it changes in this report:
 the probes, and what they said is at the end of the results file.
 
 **To run it.** From `lab/`: `npx vitest run findings/v1/late/ --maxWorkers=2`. Seven tests are red on purpose.
+
+## 14. Eleven gaps and a saved reply
+
+**The answer.** In the second window eleven workers each took one gap that the sections above left open, and I ran
+one probe of my own. Nine gaps close in the lab with small code, and each closure leaves a named hole. The table,
+my twelve guesses (3 right, 6 half right, 3 wrong) and the limits are in [`x/RESULTS.md`](./x/RESULTS.md).
+
+What it changes in this report:
+
+- **A saved reply (sections 2 and 12).** A later version that changes the shape of a reply opens an old record with
+  no word. The old message id then gives an undeclared `SchemaError`, for good, on both APIs. A state and a waiting
+  message are refused at open, an announcement is marked `Unreadable`, and a reply has neither. It also has no
+  migration ([`study/shape/`](./study/shape/REPORT.md), 20 tests). The study's changes were small because replies
+  belong to the kernel: this is where that stops.
+- **The kernel patches (section 11).** The four small patches join in one kernel with no conflict: 55 lines added,
+  10 removed, type-checked ([`x/join/`](./x/join/REPORT.md)). Two old tests are wrong for the new rules.
+- **A read that can fail (sections 8 and 12).** One type line lets a read fail with its declared error, and the
+  kernel needs no line. It removes the hand-made `NoNote` from three hosts
+  ([`x/read-fail/`](./x/read-fail/REPORT.md)).
+- **The rival's migration (sections 7 and 12).** 26 lines pass the kernel's migration through. With them the two
+  APIs read the same for one layout change and for two ([`x/rival-migrate/`](./x/rival-migrate/REPORT.md)).
+- **Who sent a message (section 11).** A list that each receiving host adds to. The last name is true, and the
+  names before it are the sending host's word ([`x/senders/`](./x/senders/REPORT.md)).
+- **Outside work (section 6).** The worker as a service that a preview swaps: 2 changed lines. A preview's worker
+  must stay silent and never pretend ([`x/outside-service/`](./x/outside-service/REPORT.md)). Undo leaves a result
+  alone when outside facts live in a state that does not go back ([`x/undo-result/`](./x/undo-result/REPORT.md)).
+- **Undo across an upgrade (section 3).** The rename breaks a held Undo in the library, not the kernel, and about
+  20 lines mend it ([`x/undo-rename/`](./x/undo-rename/REPORT.md)).
+- **One program hears another (section 6).** A library of 117 lines with the place saved in the hearing step. The
+  host's listening shrinks from 16 lines to 6 ([`x/listen/`](./x/listen/REPORT.md)).
+- **The name of a thing (section 3).** The message id plus a part number is the only id of four that survives a
+  preview and a replay. The kernel must hand a step its message id: 4 lines ([`x/ids/`](./x/ids/REPORT.md)).
+
+**How sure.** I ran every folder's tests after the merge and read every report. No second agent attacked these
+rows. Each is one run of a few minutes.
+
+**To run it.** From `lab/`: `npx vitest run findings/v1/x/ findings/v1/study/shape/ --maxWorkers=2`.

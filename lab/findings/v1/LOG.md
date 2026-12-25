@@ -416,3 +416,38 @@ field is honest about it.
 field or a changed type: the open works, and `m1` again is an undeclared `SchemaError`, for good, on both builds. A
 field taken out is cut from the old reply. A default gives `held: 0` for a person who held one slot. The program is
 not stopped. 18 tests in [`study/shape/`](./study/shape/REPORT.md).
+
+## 08:19. Found: the first wave, against my guesses
+
+All in [`x/RESULTS.md`](./x/RESULTS.md). Right: `read-fail` (10 lines, and the refusal is 4), `outside-service`
+(a rejected preview sends 0, and a job a pretend worker called done is never done), `ids` (the message id is the
+only one with no clash and no change). Half: `join` (no conflict at all, where I said one), `senders` (the page
+cannot lie, the forwarder's host can), `undo-result` (the state that does not go back is the only whole answer but
+not the smallest, and the mixed page is mended by a second state), `undo-rename` (about 20 lines, not one lookup),
+`rival-migrate` (26 lines, not under 10, and the swap is shorter as I said), `split-res` (a lean on a second
+stacked change only). Wrong: `listen` (10 lines leave the host, not 40, for a library of 117), `split-notes` (no
+split, and the small gap goes the other way), and my own reply-shape probe above.
+
+**The second maintainers.** Both pass everything. Reservations with candidate 2 first: candidate 2 in 1 try, the
+rival in 3 (a new field of the one model with a value in `init` does not open an old record, then the default
+wants an `Effect`). I replayed the first attempt from its commit: 16 of 33
+([`study/reservations/replay/NOTE.md`](./study/reservations/replay/NOTE.md)). Notes with the rival first: 1 try
+each. So my guess that the extra try follows the version done first holds for Notes and fails for reservations.
+
+**The first builds of the two new applications.** All four pass every hidden start check and the client's script:
+inbox 114 tests, outline 76 ([`study/inbox/first.test.ts`](./study/inbox/first.test.ts),
+[`study/outline/first.test.ts`](./study/outline/first.test.ts)). Tries: inbox 1 and 1, outline 2 compiles on
+candidate 2 (the author's own slip in the host file) and 1 on the rival. Program lines: inbox 219 on candidate 2
+and 189 on the rival, outline 244 and 188. My guess of a read that trips candidate 2's author was wrong: no author
+tripped on the API. The rival's outline is shorter by 23 percent, where I said a third.
+
+## 08:18. Four maintainers for the new applications, on Opus
+
+The owner asked for a slower pace and Opus sessions alone from 08:08. So the four maintainers (each application in
+each order) are Opus, from revision `e50aa5b0d`. The first study's maintainers were another model, so tries and
+times do not compare across the two halves of the study. Within a pair they do.
+
+**Guess.** Inbox: both pass, and at least one maintainer trips on the rival's one model and an old record, as the
+second reservations maintainer did, because every old build must become attempt 1. Outline: both pass in one try
+each, since the removed branches are new data with a plain default. The lost-reply steps of both changes pass with
+no work on either API.
