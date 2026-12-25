@@ -69,9 +69,6 @@ room. A connection starts with the next one, so `brief` knows your notes once yo
 The first path has a note, the second has none, and the third line about a path says that nothing is new. **You type the path and
 a name for the change yourself.** That stands in for `watch`.
 
-**Today `brief` can hear a new note up to 10 seconds late,** and until then it answers from the notes it knew before. That is a
-fault in kalfa and not in these programs.
-
 ## Change a program
 
 Leave the project running while you write. Give the changed program a new name and keep the old one: a job whose program version
