@@ -27,9 +27,11 @@ export const words = {
   reachable: untested,
   failed:
     "The agent did not start: the container tool gave no usable answer. It tries again by itself.",
-  /** The one that is no refusal of a container: the start check of a chat said no. */
+  /** The two that are no refusal of a container: the start check of a chat said no. */
   chat: "The agent did not start: its image is not the one for a chat, which keeps a login safe. Once this project's agents run in that image, it goes on by itself.",
-} as const satisfies Readonly<Record<Refused["reason"] | "chat", string>>;
+  taken:
+    "The agent did not start: its session held a chat with Claude, and it is not set to run Claude now. With Claude's command in its settings again, it goes on by itself.",
+} as const satisfies Readonly<Record<Refused["reason"] | "chat" | "taken", string>>;
 /** One of the sentences above, so nothing else can reach a person through it. */
 export const Sentence = Schema.Literals([...new Set(Object.values(words))]);
 export type Sentence = typeof Sentence.Type;

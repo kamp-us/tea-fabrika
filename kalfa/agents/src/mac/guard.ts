@@ -6,7 +6,7 @@ import { Cause, Effect, Equal, Redacted, Schema, type Scope } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
 import { Agents } from "../Agents.ts";
-import { check, WORK } from "../internal/chat.ts";
+import { check, type NotForChat, WORK } from "../internal/chat.ts";
 import { fixed, type Row, type Streams } from "../internal/client.ts";
 import { type AgentsUnavailable, unavailable } from "../ledger/history.ts";
 import { Work } from "../program/agent.ts";
@@ -54,7 +54,10 @@ export interface Local extends Homes {
           ) => Effect.Effect<void, NoSession | Refused>;
           readonly chat?: never;
         }
-      /** Claude Code for a chat. It starts in the reviewed image alone, by one line, so there is nothing else to give. */
+      /**
+       * Claude Code for a chat. It starts in the reviewed image alone, by one line, so there is nothing else to give. A home
+       * that it opened takes no other harness, and no other image opens it.
+       */
       | { readonly chat: true; readonly harness?: never; readonly signIn?: never }
     >
   >;
@@ -93,6 +96,7 @@ const later =
       ),
     );
 const hidden = Effect.withTracerEnabled(false);
+const wordsFor = ({ part }: NotForChat) => (part === "home" ? words.taken : words.chat);
 /** The check, with the project in this process. */
 export const guard = Effect.fnUntraced(function* <D extends Program.Declaration, S>(
   book: Ledger["Service"],
@@ -136,15 +140,9 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
     Effect.as(undefined),
     Effect.catchTag("NotForChat", Effect.succeed),
   );
-  const rowOf = (name: string | undefined) =>
-    name === undefined ? undefined : harnesses.get(name);
   const homes = yield* makeHomes(book, local, {
-    /** A name that is no row now may have been a chat's. */
-    barred: (name) => {
-      const row = rowOf(name);
-      return row && !row.chat ? undefined : no;
-    },
-    chats: (name) => rowOf(name)?.chat === true,
+    unreviewed: no,
+    chats: (name) => name !== undefined && harnesses.get(name)?.chat === true,
     failure: host.failure,
   });
   const ready = new Map<string, ReturnType<Turns<D, S>["open"]>>();
@@ -375,12 +373,12 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
         Effect.tapErrorTag("ContainerRefused", ({ reason }) =>
           tell(origin, refuse, { _tag: "separation", why: words[reason] }, prompt),
         ),
-        Effect.tapErrorTag("NotForChat", () =>
-          tell(origin, refuse, { _tag: "separation", why: words.chat }, prompt),
+        Effect.tapErrorTag("NotForChat", (no) =>
+          tell(origin, refuse, { _tag: "separation", why: wordsFor(no) }, prompt),
         ),
         // The person hears the first no. That nobody saw the stop is for the computer's person alone.
         Effect.tapErrorTag("NotStopped", ({ first }) => {
-          const why = words[first._tag === "NotForChat" ? "chat" : first.reason];
+          const why = first._tag === "NotForChat" ? wordsFor(first) : words[first.reason];
           return tell(origin, refuse, { _tag: "separation", why }, prompt);
         }),
         Effect.tapErrorTag("NoSession", () => tell(origin, refuse, { _tag: "access" }, prompt)),

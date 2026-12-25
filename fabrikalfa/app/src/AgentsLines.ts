@@ -35,6 +35,8 @@ export const lines = {
   chat: "The image in agents.image is not the one that this kalfa was reviewed with, so Claude does not start in it. Another build of the same files is another image. Agents with other harnesses are not affected.",
   still,
   unlisted,
+  taken:
+    "A session of this agent held a chat with Claude, and its row in agents.harnesses is not Claude's command now, so nothing starts in it and its files stay. Put Claude's command back in that row, then configure the project and start it again, as the README says.",
   failed:
     "Something failed in the agents process. A prompt that waits is tried again by itself. If this line comes back, start the agents process again.",
 } as const;
@@ -92,14 +94,19 @@ export const saying = (line: Line) => {
         // Where the container package said no first, its own line says why, and nothing of the reviewed image is claimed.
         return isRefused(unseen.first)
           ? Effect.andThen(trouble(unseen.first), once(left))
-          : once(`${unreviewed} ${left}`);
+          : once(`${isTaken(unseen.first) ? lines.taken : unreviewed} ${left}`);
       }
+      if (loud.some(isTaken)) return once(lines.taken);
       return once(loud.some(isNotForChat) ? lines.chat : lines.failed);
     },
   };
 };
 /** The start check of a chat said no. */
 const isNotForChat = Schema.is(Schema.Struct({ _tag: Schema.Literal("NotForChat") }));
+/** A chat opened this home, and what should start in it now is no chat. */
+const isTaken = Schema.is(
+  Schema.Struct({ _tag: Schema.Literal("NotForChat"), part: Schema.Literal("home") }),
+);
 /** A chat's no by the image, and nobody saw what an earlier process left running there stop. `first` is that no. */
 const isNotStopped = Schema.is(
   Schema.Struct({

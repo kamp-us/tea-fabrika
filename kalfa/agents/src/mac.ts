@@ -94,8 +94,8 @@ const joined = Effect.fnUntraced(function* <D extends Program.Declaration, S, R>
    * closes a session that has nothing to do, so a kept job needs `reopen` before its next prompt. Right after a turn that
    * takes up to a minute, for a cost that comes late. Ask again whenever you like: a removal that was cut goes on, and a home
    * that is `lost` stays on the list, since nobody can prove what was in it. One stays for `image` while the approved image is
-   * not there: the container service may run over another data folder, and the files may be in the right one. A chat's home
-   * stays as `unread` while the selected image is not the reviewed one, since that image alone may open it. Where a chat's home
+   * not there: the container service may run over another data folder, and the files may be in the right one. A home that a chat
+   * opened stays as `unread` while the selected image is not the reviewed one, since that image alone may open it. Where one
    * stays for its image or its files, what an earlier process left running there is stopped first, and only the private log
    * hears a stop that nobody saw. Jobs may finish at the same time, but each opens a container for a moment, so limit how many
    * do. `NoSession` for a job without a home, and for another caller. Like `home`, it does not ask who may, and it tells the

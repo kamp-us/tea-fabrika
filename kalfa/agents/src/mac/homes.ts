@@ -122,30 +122,36 @@ const PAUSE = Duration.minutes(1);
 /**
  * `making` is saved before anything is made: from there a removal knows of the home, whatever was made of it. A home of an
  * older version has only `began`. `began` is saved before a container first opens: from there a volume that is missing is
- * lost, and none is made. `filled` is saved after `fill`: from there the files are the agent's. `removing` is saved once
+ * lost, and none is made. `chat` is saved before a chat makes or opens the home: from there the home is a chat's, whatever its
+ * row says later, until it is removed. An older version does not read it. `filled` is saved after `fill`: from there the files
+ * are the agent's. `removing` is saved once
  * nothing in the home is needed: from there nothing starts or reads in it, and only its removal goes on. `removed` is saved
  * after the removal, or when nothing of the home is found where the image of today's settings is. A wrong data folder with
  * that image is not noticed.
  */
 const Placed = Schema.Struct({ project: ProjectId });
 const Empty = Schema.Struct({});
-const rows = { making: Placed, began: Placed, filled: Empty, removing: Empty, removed: Empty };
+const rows = {
+  making: Placed,
+  began: Placed,
+  chat: Empty,
+  filled: Empty,
+  removing: Empty,
+  removed: Empty,
+};
 const streamOf = (kind: keyof typeof rows) => "agents/homes/" + kind;
 
 export const makeHomes = Effect.fnUntraced(function* (
   book: Ledger["Service"],
   { containers, spec: { image, size, cpus, memory }, fill, unpublished }: Homes,
   {
-    barred,
+    unreviewed,
     chats,
     failure,
   }: {
-    /**
-     * The no of a home that may not be opened now, by the harness its sessions run in. A chat's home holds a person's talk,
-     * so no image that the check does not accept may open it.
-     */
-    readonly barred: (harness: string | undefined) => NotForChat | undefined;
-    /** Whether that harness is a chat now. */
+    /** The no of the selected image, where that is not the reviewed one. */
+    readonly unreviewed: NotForChat | undefined;
+    /** Whether the harness of this name is a chat now. */
     readonly chats: (harness: string | undefined) => boolean;
     /** The private log. */
     readonly failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>;
@@ -224,6 +230,16 @@ export const makeHomes = Effect.fnUntraced(function* (
     );
   });
 
+  /**
+   * Whether this home is a chat's: it has the row, or `chat` says that its harness is one now. Such a home holds a person's
+   * talk, so no image but the reviewed one may open it. The row is saved before a chat opens it there, and is never taken
+   * back. It is asked under the lock, and a row that cannot be read or saved fails, so nothing is opened.
+   */
+  const chatsHome = Effect.fnUntraced(function* (digest: string, chat: boolean) {
+    if (yield* get("chat", digest)) return true;
+    if (chat && !unreviewed) yield* save("chat", digest, {});
+    return chat;
+  });
   /** What starts or reads asks this under the lock. Else a removal can begin after the answer. */
   const standing = Effect.fnUntraced(function* <A, E, R>(
     digest: string,
@@ -293,6 +309,13 @@ export const makeHomes = Effect.fnUntraced(function* (
     { chat, admit, signIn }: Start<A>,
   ) {
     const digest = yield* digestOf(origin);
+    /** A home that a chat opened takes no other program. */
+    const own = Effect.gen(function* () {
+      if (!(yield* chatsHome(digest, chat)) || chat) return;
+      const taken = new NotForChat({ part: "home" });
+      yield* stopBefore(digest, taken);
+      return yield* taken;
+    });
     return yield* Effect.gen(function* () {
       if (live.has(digest)) return yield* new Unready();
       const look = yield* admit;
@@ -313,7 +336,7 @@ export const makeHomes = Effect.fnUntraced(function* (
       live.set(digest, guest);
       return found;
     }).pipe(
-      (opened) => standing(digest, paced(digest, opened)),
+      (opened) => standing(digest, Effect.andThen(own, paced(digest, opened))),
       // Before the no is the answer. If nobody sees it stop, that is the answer.
       Effect.tapError((error) =>
         chat && byImage(error) ? stopBefore(digest, error) : Effect.void,
@@ -336,14 +359,14 @@ export const makeHomes = Effect.fnUntraced(function* (
     return yield* Effect.gen(function* () {
       if (live.has(digest)) return false;
       if (yield* get("removing", digest)) return true;
-      const no = barred(session.harness);
-      if (no) yield* stopOnly(digest, began.project, no);
+      const mine = yield* chatsHome(digest, chats(session.harness));
+      if (mine && unreviewed) yield* stopOnly(digest, began.project, unreviewed);
       else
         yield* paced(digest, Effect.scoped(containers.open(specOf(digest, began.project)))).pipe(
           Effect.asVoid,
           Effect.catch(
             Effect.fnUntraced(function* (error) {
-              if (!chats(session.harness) || !byImage(error)) return yield* Effect.fail(error);
+              if (!mine || !byImage(error)) return yield* Effect.fail(error);
               yield* stopOnly(digest, began.project, error);
             }),
           ),
@@ -358,20 +381,22 @@ export const makeHomes = Effect.fnUntraced(function* (
     if (!began || !(yield* get("filled", digest)) || !(yield* owns(book, digest, origin)))
       return yield* new NoSession();
     if (yield* get("removing", digest)) return yield* new NoSession();
-    const no = barred(yield* harnessOf(book, digest));
+    const harness = yield* harnessOf(book, digest);
     return {
       folder: folderOf(digest),
       scratch: SCRATCH,
       read: (...args) => {
         const now = (guest: Guest) => guest.read(...args);
-        const opened = no
-          ? Effect.fail(
-              new Refused({
-                reason: "image",
-                detail: "a chat's home is not opened in an image that was not reviewed",
-              }),
-            )
-          : Effect.scoped(Effect.flatMap(containers.open(specOf(digest, began.project)), now));
+        const opened = Effect.gen(function* () {
+          if ((yield* chatsHome(digest, chats(harness))) && unreviewed)
+            return yield* new Refused({
+              reason: "image",
+              detail: "a chat's home is not opened in an image that was not reviewed",
+            });
+          return yield* Effect.scoped(
+            Effect.flatMap(containers.open(specOf(digest, began.project)), now),
+          );
+        });
         const held = <E>(otherwise: Effect.Effect<Uint8Array, E>) =>
           Effect.suspend((): Effect.Effect<Uint8Array, E | Refused> => {
             const guest = live.get(digest);
@@ -413,8 +438,7 @@ export const makeHomes = Effect.fnUntraced(function* (
     return yield* Effect.gen(function* () {
       if (live.has(digest)) return kept("open");
       if (!(yield* get("removing", digest))) {
-        const harness = yield* harnessOf(book, digest);
-        const no = barred(harness);
+        const mine = yield* chatsHome(digest, chats(yield* harnessOf(book, digest)));
         const judged = paced(
           digest,
           enter(digest, project, () => Effect.void),
@@ -425,10 +449,10 @@ export const makeHomes = Effect.fnUntraced(function* (
         // No agent program ran in a home that was never filled, so there is no work in it.
         const why = !(yield* get("filled", digest))
           ? undefined
-          : yield* (no ? Effect.fail(no) : judged).pipe(
+          : yield* (mine && unreviewed ? Effect.fail(unreviewed) : judged).pipe(
               // A chat's home stays, so what an earlier process left running in it ends here.
               Effect.tapError((error) =>
-                (no || chats(harness)) && byImage(error)
+                mine && byImage(error)
                   ? stopBefore(digest, error).pipe(
                       Effect.catchTag("NotStopped", (unseen) => failure(Cause.fail(unseen))),
                     )

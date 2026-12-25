@@ -470,6 +470,10 @@ An earlier agents process may have left a session's container running. The proce
 
 No session of a chat is opened in an image that is not the reviewed one, since it holds what a person said. A turn of a chat that was cut there, or whose image is not in the container service or whose volume is gone, is ended only once the process sees the session's container stopped. Until then the turn stays open. The end of such a job keeps its files.
 
+A session that a chat has opened stays a chat's until the home of its job is removed. The process saves that before the chat opens it. Whatever its row in `[agents.harnesses]` says later, no other image opens it and no other program starts in it: put Claude's command back in that row to go on with it. A session that an older kalfa ran Claude's command in is not saved as a chat's until a chat opens it. Change its row to another command before that, and it is opened as that command's.
+
+**Going back to an older kalfa is not safe for a session that held a chat.** The older one does not read what was saved, so it can open the session in any image and start another program in it.
+
 The process and the project read their rows only when they start. After a change to `kalfa.toml`, stop it with the others, run `kalfa project configure`, and start it again.
 
 Every agent is started by its command alone, Claude Code always in a folder of its image, and speaks the Agent Client Protocol over its standard input and output. The process gives it no login yet.

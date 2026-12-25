@@ -56,9 +56,12 @@ const answers = (["arm64", "x64"] as const).map(
     ) + END,
 );
 
-/** The container is not the one for a chat. `part` says which look said so, and never what it saw. */
+/**
+ * The container is not the one for a chat, or with `home`: a chat opened this home, and what should start in it now is no
+ * chat. `part` says which look said so, and never what it saw.
+ */
 export class NotForChat extends Schema.TaggedError<NotForChat>()("NotForChat", {
-  part: Schema.Literals(["image", "files"]),
+  part: Schema.Literals(["image", "files", "home"]),
 }) {}
 
 declare const checked: unique symbol;
