@@ -1,0 +1,41 @@
+{
+  "commit": "d666e82e0656c83b0bdc39f9246c8027ee2e514e",
+  "results": {
+    "observed, with the wrapper": {
+      "compiles": true,
+      "run": {
+        "ended": "Failure",
+        "draft": "milk",
+        "notes": 0,
+        "pins": 0,
+        "nextId": 7
+      }
+    },
+    "observed, without the wrapper": {
+      "compiles": true,
+      "run": {
+        "ended": "Failure",
+        "draft": "milk",
+        "notes": 1,
+        "pins": 1,
+        "nextId": 8
+      }
+    },
+    "writers, with the wrapper": {
+      "compiles": true,
+      "run": {
+        "ended": "Failure",
+        "draft": "milk",
+        "notes": 0,
+        "pins": 0,
+        "nextId": 7
+      }
+    },
+    "writers, without the wrapper": {
+      "compiles": false,
+      "firstError": "TS2322: Type '(args_0: { text: string; }) => Effect<{ id: number; text: string; archived: boolean; }, \"empty draft\", Notebook>' is not assignable to type 'Closed | ((...args: never[]) => Closed)'.",
+      "errors": 6,
+      "run": "Error: Service not found: notes/Scratchpad"
+    }
+  }
+}
