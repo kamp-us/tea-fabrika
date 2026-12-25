@@ -274,3 +274,11 @@ any of five builds. Going back either works whole or is refused at open, by name
 So the one difference: candidate 2 closes the way back as soon as the new code has read its new state, the rival
 only once the new feature is used. What this cannot show: a way back that works, which neither API has, and what an
 operator does with the refusal. 7 tests in `study/back/`.
+
+## 07:29. The fortieth session: the Notes change by a second maintainer, in the other order
+
+The first Notes maintainer did candidate 2 first and needed two tries there and one on the rival, and said the order
+explains it. My guess before the run: in the other order the tries swap, so the rival takes the extra try or both
+take one, and all checks pass again. What would prove the order story wrong: candidate 2 second and still two tries
+for the same reason, a read that cannot fail. Same brief, same pinned revision `5e1d79542`, the order turned, its own
+folder `study/notes/maintainer2/`.
