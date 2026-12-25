@@ -687,3 +687,35 @@ answer in one map a step takes 2.1 ms with 100 kept and 17.6 with 2,000, and 10,
 seconds. I then wrote that the kernel lacks a state with one saved entry for each key. That was wrong: it has
 `State.family`. With the family a step takes about 1 ms at 100, 2,000 and 10,000 kept, and the same five stories
 pass. [`x/answers/`](./x/answers/REPORT.md).
+
+## 09:06. The third wave is back, and a fourth and last of two workers
+
+All three pushed before 09:00. I ran their tests after the merge: 486 pass and 2 are expected to fail, and the
+types are clean. The three sessions are archived at 2.77, 2.24 and 2.12.
+
+**`said`, against my guess.** Under 30 kernel lines: wrong, 34 in and 10 out. It takes the test kit out of the
+hand-made door: right, and the judge passes. It replaces under a third of the listening library: half, it removes
+logic and no lines. A counterexample at an unreadable announcement or a taken-over copy: wrong, both hold. What I
+did not guess is the finding that matters: the judge passes a wrong door. The kernel's public announcements come
+out in another form than the record for six of eight kinds of value, and no study program announces such a value.
+
+**`door-rpc-rival`, against my guess.** Over 90 lines: wrong, 65 against candidate 2's 61. The author must declare
+each question's argument: right, and a second time, with nothing that checks the copy. It passes the judge: right.
+The rival is no longer the simpler one at the door: right for a program that others call, and the worker closes
+most of the gap with 27 lines in a copy of the rival.
+
+**`read-wire`, against my guess.** Upstream's door cuts an extra field and refuses a wrong type, so the mend in the
+wiring is not needed behind it: right. The cost is paid at the door in the same order: right, 7.6 ms at the door
+for 10,000 rows against 0.5 ms inside. A declared failure crosses typed in under 10 lines: right, in none. The leak
+of a bug's text is under 5 lines: wrong, 20. Not guessed: an input that fails with a failure it did not declare
+stops the whole process for every caller.
+
+**The fourth wave** ([brief](./x/BRIEF4.md)), guesses first.
+
+- **`answers-lib`.** The library is under 40 lines and needs no kernel line beyond the message id while inputs
+  answer nothing. The form where a resend is answered from the state needs a kernel line or a wrapper at the door.
+  It matches `version` on the shape rows. Its smallest counterexample is a declared failure: nothing of a failed
+  step is kept, so its answer cannot be kept, and a resend runs the step again.
+- **`events-forms`.** The cause is one spread of the value into an object with the name. The worker refuses a
+  non-record announcement at construction, in under 10 lines, and one test of the kernel's suite changes. Every
+  other way in and out keeps all eight kinds, except at most one.
