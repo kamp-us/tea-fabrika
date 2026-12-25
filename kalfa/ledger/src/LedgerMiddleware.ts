@@ -112,7 +112,7 @@ interface Filled {
 
 /** The metadata a writer sent, as the checks read it: a plain record made from the text step 6 keeps, or none when step 6 would refuse it. */
 const record = (slots: Checks.Parts["slots"]): Option.Option<Metadata> =>
-  Option.map(Checks.metadataText(slots), Checks.parsedMetadata);
+  Option.map(Checks.metadataText(slots), Checks.metadataOf);
 
 /** The entry with `slot` set to `value`, or with no `slot` when the value is none. Nothing else changes. */
 const withSlot = (entry: NewEntry, slot: string, value: Option.Option<Schema.Json>): NewEntry => ({

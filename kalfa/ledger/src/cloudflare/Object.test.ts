@@ -688,6 +688,15 @@ const BAD_CALLS = [
   { call: "append", value: { stream: 1 } },
   { call: "append", value: { stream: "a", id: "x", type: "T", body: "{", metadata: "{}" } },
   { call: "append", value: { stream: "a", id: "x", type: "T", body: "{}", metadata: "[1]" } },
+  // A number too big for JavaScript parses to Infinity, so `JSON.parse` alone takes it and only the full check refuses it.
+  {
+    call: "append",
+    value: { stream: "a", id: "x", type: "T", body: '{"a":1e400}', metadata: "{}" },
+  },
+  {
+    call: "append",
+    value: { stream: "a", id: "x", type: "T", body: "{}", metadata: '{"a":1e400}' },
+  },
   { call: "append", value: null },
   // Calls whose body and metadata parse, so only the wire's own decode tells them apart: one part each of the wrong kind.
   { call: "append", value: { stream: 1, id: "x", type: "T", body: "{}", metadata: "{}" } },

@@ -18,6 +18,7 @@ import {
   conditionTexture,
   defectText,
   ENTRY_KEYS,
+  holdsJson,
   holdsRecord,
   equalVariants,
   flows,
@@ -498,9 +499,9 @@ export const suite = <E>(name: string, subject: RemoteSubject<E>, options: Suite
     );
 
     // Plant: keep the text `JSON.stringify` gave of the metadata with no read back (z), so a `toJSON` that turns into a number on the last read is kept as `5`, and
-    // every later read of its stream dies.
+    // every later read of its stream dies; keep the body's text with no read back, so `JSON.rawJSON("1e999")` is kept as text that parses to Infinity.
     it.effect.prop(
-      "B4 a part that changes as it is read: a body or metadata that is another value at a later read ends as BadEntry for that part or as a kept entry, never a defect, and its stream still reads, with metadata a record",
+      "B4 a part that changes as it is read: a body or metadata that is another value at a later read, or a raw number written as another value than the one checked, ends as BadEntry for that part or as a kept entry, never a defect, and its stream still reads, with a body that is JSON and metadata a record",
       { texture: changeTexture },
       ({ texture }) =>
         fresh(
@@ -555,6 +556,22 @@ export const suite = <E>(name: string, subject: RemoteSubject<E>, options: Suite
                 wrong.push(`${change.id}: the metadata read is no record`);
               }
 
+              if (!held.every((entry) => holdsJson(entry.body))) {
+                wrong.push(`${change.id}: the body read is no JSON`);
+              }
+
+              if (change.ends === "refused" && kept) {
+                wrong.push(`${change.id}: kept, not BadEntry for its part`);
+              }
+
+              if (Predicate.isObject(change.ends)) {
+                const reads = JSON.stringify(held.map((entry) => entry[change.part]));
+
+                if (reads !== JSON.stringify([change.ends.reads])) {
+                  wrong.push(`${change.id}: reads back as ${reads}`);
+                }
+              }
+
               const next = answered(yield* Effect.exit(send(ledger, stream, "e2", PLAIN)));
 
               if (next !== said.placed(held.length + 1, log.position + 1)) {
@@ -567,7 +584,7 @@ export const suite = <E>(name: string, subject: RemoteSubject<E>, options: Suite
             // The message names the first case that broke, since a long list prints as a count.
             expect(
               wrong,
-              `each change is kept or BadEntry for its part, never a defect, its stream reads with metadata a record, and the next append takes the next place; first: ${wrong[0] ?? "none"}`,
+              `each change is kept or BadEntry for its part, never a defect, its stream reads with a body that is JSON and metadata a record, and the next append takes the next place; first: ${wrong[0] ?? "none"}`,
             ).toEqual([]);
 
             for (const part of ["body", "metadata"] as const) {

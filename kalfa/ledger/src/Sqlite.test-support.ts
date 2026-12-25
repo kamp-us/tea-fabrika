@@ -466,6 +466,18 @@ interface Bad {
 /** The bad rows of (b), each with the drawn secret in the text it holds where it holds text. */
 export const badRows = (secret: string): ReadonlyArray<Bad> => [
   { id: "body is no JSON", change: { set: "body", value: `{${secret}` }, read: true, found: true },
+  {
+    id: "body holds a number too big",
+    change: { set: "body", value: '{"a":1e400}' },
+    read: true,
+    found: true,
+  },
+  {
+    id: "metadata holds a number too big",
+    change: { set: "metadata", value: '{"a":1e400}' },
+    read: true,
+    found: true,
+  },
   { id: "metadata is a list", change: { set: "metadata", value: "[1]" }, read: true, found: true },
   { id: "metadata is null", change: { set: "metadata", value: "null" }, read: true, found: true },
   {
