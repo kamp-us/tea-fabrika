@@ -160,6 +160,36 @@ for (const [name, make] of [
       await back.close();
     });
 
+    it("a declared failure that gets a new required field: the old refusal cannot be given again", async () => {
+      class Taken2 extends Schema.TaggedError<Taken2>()("Taken", {
+        by: Schema.String,
+        since: Schema.Number,
+      }) {}
+      const later = make(Hold, (hold) => hold, {
+        schema: Taken2,
+        make: (by) => new Taken2({ by, since: 7 }),
+      });
+      const ben = { room: "a", hour: 9, who: "ben" };
+      const dir = fresh();
+      const old = await v.first(dir);
+      await old.send("m1", "claim", ada);
+      const refused = await old.send("m2", "claim", ben);
+      expect(refused).toEqual({ failed: { tag: "Taken", data: { by: "ada" } } });
+      await old.close();
+      const next = await later(dir);
+      // Control: a new refusal has the new field.
+      expect(await next.send("m3", "claim", ben)).toEqual({
+        failed: { tag: "Taken", data: { by: "ada", since: 7 } },
+      });
+      const again = JSON.stringify(await told(next.send("m2", "claim", ben)));
+      writeFileSync(
+        join(import.meta.dirname, `seen-failure-${name.replace(/ /g, "-")}.txt`),
+        `${again.slice(0, 300)}\n`,
+      );
+      expect(again).not.toEqual(JSON.stringify(refused));
+      await told(next.close());
+    });
+
     it("record what each later version says", async () => {
       const table: Record<string, unknown> = {};
       for (const later of ["more", "maybe", "less", "other", "mended"] as const) {

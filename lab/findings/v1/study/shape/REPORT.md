@@ -4,7 +4,7 @@
 sends an old message id again gets an undeclared `SchemaError` in place of its first reply, for good. It is the
 same on candidate 2 and on the rival, because the kernel reads the saved reply through today's schema
 ([`Process.ts`](../../../../candidates/joined/kalfa/Process.ts), `replyOf`). My guess was wrong: I said the old
-reply comes back unchecked.** Run: `npx vitest run findings/v1/study/shape/` from `lab/`, 18 tests, 9 for each
+reply comes back unchecked.** Run: `npx vitest run findings/v1/study/shape/` from `lab/`, 20 tests, 10 for each
 build. The builds are the study's two reservations programs with one thing open, the reply of `claim`
 ([`c2.ts`](./c2.ts), [`rival.ts`](./rival.ts), [`open.ts`](./open.ts)).
 
@@ -35,6 +35,10 @@ and the hold made by `m1` is there. Going back to the first version gives the fi
   first reply".
 - **Nothing mends it but the schema.** There is no migration for a reply, as there is for a state.
 
+**A declared failure is the same.** The first version refuses a claim with `Taken { by }` and saves that. A later
+version gives `Taken` a required `since`. The old refusal sent again is a `SchemaError` (missing key `since`) and not
+`Taken`. A new refusal has the field (the control).
+
 **The smallest counterexample.** One required field added to one reply: 1 line of the program.
 
 **Three ways out, none of them chosen here.** (1) Look at saved replies at open and refuse by name, as for a state.
@@ -44,7 +48,6 @@ old shape, which its types deny. (3) A named failure that every input can give, 
 caller at least learns that the message ran. The cheapest rule for authors today: a reply may only grow by optional
 fields. Nothing checks that rule.
 
-**What this cannot tell us.** One input, one kind of reply, two builds. A declared failure whose fields change was
-not run: I expect the same and did not test it. The cost of a check at open was not measured. The first window's
+**What this cannot tell us.** One input, one kind of reply, two builds. The cost of a check at open was not measured. The first window's
 `Unanswerable` work ([`../../Flawed.ts`](../../Flawed.ts)) is about a handler that gives a wrong value now. This
 is about a right value saved before.

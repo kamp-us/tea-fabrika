@@ -21,12 +21,16 @@ export class Closed extends Schema.TaggedError<Closed>()("Closed", { hour: Schem
 export class NotHeld extends Schema.TaggedError<NotHeld>()("NotHeld", {}) {}
 export class NotYours extends Schema.TaggedError<NotYours>()("NotYours", { by: Schema.String }) {}
 
+/** The failure `claim` gives for a slot someone else holds: open too, for the second half of the test. */
+export type Refusal = { readonly schema: Schema.Top; readonly make: (by: string) => any };
+
 export const make = <S extends Schema.Top>(
   success: S,
   answer: (hold: Hold, holds: ReadonlyArray<Hold>) => S["Type"],
+  taken: Refusal = { schema: Taken, make: (by) => new Taken({ by }) },
 ) => {
   const inputs = RpcGroup.make(
-    Rpc.make("claim", { payload: Hold, success, error: Schema.Union([Taken, Closed]) }),
+    Rpc.make("claim", { payload: Hold, success, error: Schema.Union([taken.schema, Closed]) }),
     Rpc.make("cancel", { payload: Hold, success: Slot, error: Schema.Union([NotHeld, NotYours]) }),
   );
   const reads = RpcGroup.make(
@@ -76,7 +80,8 @@ export const make = <S extends Schema.Top>(
           claim: Effect.fnUntraced(function* ({ room, hour, who }) {
             if (!isOpen(hour)) return yield* new Closed({ hour });
             const held = (yield* State.get(holds)).find(same(room, hour));
-            if (held !== undefined && held.who !== who) return yield* new Taken({ by: held.who });
+            if (held !== undefined && held.who !== who)
+              return yield* Effect.fail(taken.make(held.who));
             if (held === undefined) {
               yield* State.update(holds, (all) => [...all, { room, hour, who }]);
               yield* Reservations.emit("claimed", { room, hour, who });

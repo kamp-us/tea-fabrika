@@ -26,9 +26,13 @@ const isOpen = (hour: number) => Number.isInteger(hour) && hour >= FIRST_HOUR &&
 const holdOf = (holds: ReadonlyArray<Hold>, room: string, hour: number) =>
   holds.find((hold) => hold.room === room && hold.hour === hour);
 
+/** The failure `claim` gives for a slot someone else holds: open too, for the second half of the test. */
+export type Refusal = { readonly schema: Schema.Top; readonly make: (by: string) => any };
+
 export const make = <S extends Schema.Top>(
   success: S,
   answer: (hold: Hold, holds: ReadonlyArray<Hold>) => S["Type"],
+  taken: Refusal = { schema: Taken, make: (by) => new Taken({ by }) },
 ) =>
   Machine.make("reservations", {
     model: R.fields,
@@ -38,12 +42,11 @@ export const make = <S extends Schema.Top>(
       claim: R.input({
         payload: Hold.fields,
         success,
-        error: Schema.Union([Taken, Closed]),
+        error: Schema.Union([taken.schema, Closed]),
         run: ({ holds }, { room, hour, who }) => {
           if (!isOpen(hour)) return Machine.fail(new Closed({ hour }));
           const held = holdOf(holds, room, hour);
-          if (held !== undefined && held.who !== who)
-            return Machine.fail(new Taken({ by: held.who }));
+          if (held !== undefined && held.who !== who) return Machine.fail(taken.make(held.who));
           const hold = { room, hour, who };
           // Claiming your own slot again: the same answer, nothing new.
           if (held !== undefined) return { answer: answer(hold, holds) };

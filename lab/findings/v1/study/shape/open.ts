@@ -13,8 +13,12 @@ const events = (dir: string) => async () =>
   said(dir).flatMap((event) => Object.entries(event).map(([tag, data]) => ({ tag, data })));
 
 /** The rival's `open`, as its author wrote it. */
-export const rival = <S extends Schema.Top>(success: S, answer: Answer<S>): Open => {
-  const reservations = Rival.make(success, answer);
+export const rival = <S extends Schema.Top>(
+  success: S,
+  answer: Answer<S>,
+  taken?: Rival.Refusal,
+): Open => {
+  const reservations = Rival.make(success, answer, taken);
   const failed = (error: unknown): Reply => {
     const { _tag, ...fields } = { ...(error as Record<string, unknown>) };
     const tag = typeof _tag === "string" ? _tag : "Unknown";
@@ -42,8 +46,12 @@ export const rival = <S extends Schema.Top>(success: S, answer: Answer<S>): Open
 };
 
 /** Candidate 2's `open`, as its author wrote it. */
-export const c2 = <S extends Schema.Top>(success: S, answer: Answer<S>): Open => {
-  const { Reservations, ReservationsLive } = C2.make(success, answer);
+export const c2 = <S extends Schema.Top>(
+  success: S,
+  answer: Answer<S>,
+  taken?: C2.Refusal,
+): Open => {
+  const { Reservations, ReservationsLive } = C2.make(success, answer, taken);
   const failure = (error: unknown, depth = 0): Reply | undefined => {
     if (typeof error !== "object" || error === null || depth > 6) return undefined;
     const { _tag: tag, ...data } = error as { readonly _tag?: unknown };
