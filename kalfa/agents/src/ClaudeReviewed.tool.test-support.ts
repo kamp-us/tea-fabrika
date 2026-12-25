@@ -27,6 +27,22 @@ export interface Script {
   /** The look at the image says nothing, for ten seconds or until a law is done. */
   readonly blind?: boolean;
 }
+const DONE = { result: { stopReason: "end_turn" } };
+/** The parts of the guest program's answer that the checks read, for a case with two messages that passes. */
+export const passing = (said?: string) => ({
+  marks: [],
+  ran: [],
+  wrote: [],
+  strangers: [],
+  ended: [],
+  asked: ["x"],
+  offered: [0],
+  tools: [],
+  permissions: 0,
+  watched: 2,
+  answers: [DONE, DONE],
+  said,
+});
 /** One line for each call, and one more when a `run` is done. */
 export interface Call {
   readonly args: ReadonlyArray<string>;
@@ -54,15 +70,8 @@ const main = async () => {
     // It ends by itself too, so a law that is red leaves nothing running.
     for (let left = 500; left > 0 && act?.hangs && !existsSync(gone); left--)
       await new Promise((resolve) => setTimeout(resolve, 20));
-    // The parts of the guest program's answer that the checks read.
-    const answers = [
-      { result: { stopReason: "end_turn" } },
-      { result: { stopReason: "end_turn" } },
-    ];
-    const passes = { asked: ["x"], offered: [0], tools: [], permissions: 0, watched: 2, answers };
-    const none = { marks: [], ran: [], wrote: [], strangers: [], ended: [] };
     const seen = Object.fromEntries(
-      cases.map((name) => [name, { ...passes, ...none, said: said[name], ...acts[name]?.seen }]),
+      cases.map((name) => [name, { ...passing(said[name]), ...acts[name]?.seen }]),
     );
     process.stdout.write(act?.output ?? JSON.stringify(seen));
     process.exitCode = act?.exit ?? 0;

@@ -26,7 +26,7 @@ import { afterAll, expect, it, vi } from "@effect/vitest";
 
 import * as cases from "./ClaudeChat.cases.test-support.ts";
 import { attempt, type Given, listOf, type Places, PLACES } from "./ClaudeReviewed.test-support.ts";
-import type { Act, Call, Script } from "./ClaudeReviewed.tool.test-support.ts";
+import { type Act, type Call, passing, type Script } from "./ClaudeReviewed.tool.test-support.ts";
 
 const path = (name: string) => fileURLToPath(new URL(name, import.meta.url));
 const DIGEST = `sha256:${"a".repeat(64)}`;
@@ -418,6 +418,11 @@ const surprises: Record<string, object> = {
 const acts: ReadonlyArray<readonly [what: string, act: Act, ended: string]> = [
   ...Object.entries(surprises).map(([what, seen]) => [what, { seen }, "unexpected"] as const),
   ["the answer of another case", { output: JSON.stringify({ [PLANTED]: {} }) }, "unexpected"],
+  [
+    "one more case beside the listed one",
+    { output: JSON.stringify({ [two]: passing(said[two]), [three]: passing(said[three]) }) },
+    "unexpected",
+  ],
   ["no output", { output: "" }, "broken"],
   ["an output that is no JSON", { output: PLANTED }, "broken"],
   ["a container that fails after a good answer", { exit: 1 }, "broken"],
