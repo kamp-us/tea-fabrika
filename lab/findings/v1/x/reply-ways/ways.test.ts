@@ -7,7 +7,17 @@ import { join } from "node:path";
  */
 import { afterAll, describe, expect, it } from "vitest";
 
-import { type Desk, fresh, type Hold, open, told, type Version, type Way, ways } from "./kit.ts";
+import {
+  clean,
+  type Desk,
+  fresh,
+  type Hold,
+  open,
+  told,
+  type Version,
+  type Way,
+  ways,
+} from "./kit.ts";
 import { type Change, dated, first, later, silent } from "./versions.ts";
 
 const ada: Hold = { room: "a", hour: 9, who: "ada" };
@@ -22,10 +32,12 @@ const start = async (way: Way, dir: string, version: Version) => {
 };
 afterAll(async () => {
   for (const copy of copies) await copy.stop();
+  clean();
 });
 
 /** What a caller is told for the old reply and the old failure, or why the program did not open. */
-const across = async (way: Way, change: Change) => {
+type Seen = { m1: Record<string, unknown>; m2: Record<string, unknown> } | "not opened";
+const across = async (way: Way, change: Change): Promise<Seen> => {
   const dir = fresh();
   const old = await start(way, dir, first);
   expect(told(await old.exit("m1", ada))).toEqual({ ok: ada });
@@ -47,14 +59,14 @@ const across = async (way: Way, change: Change) => {
     return seen;
   } catch (error) {
     if ((error as { readonly _tag?: unknown })._tag !== "NotOpened") throw error;
-    return { closed: String(error).replace(/\s+/g, " ") };
+    return "not opened";
   }
 };
 
 /** One word for what the caller is told. */
-const word = (seen: Awaited<ReturnType<typeof across>>, message: "m1" | "m2"): string => {
-  if (seen.closed !== undefined) return "not opened";
-  const answer = seen[message]!;
+const word = (seen: Seen, message: "m1" | "m2"): string => {
+  if (seen === "not opened") return seen;
+  const answer = seen[message];
   if ("defect" in answer) return "defect";
   if (answer["fails"] === "ReplyUnreadable") return `ReplyUnreadable, ${answer["outcome"]}`;
   if (message === "m2")
@@ -254,5 +266,25 @@ describe("version: a second migration on top, and a version with none", () => {
         saved: ada,
       });
     }
+  });
+
+  it("the trap: a migration written after the new shape was in use loses the replies that were well", async () => {
+    const dir = fresh();
+    const { outcomes: _, ...bare } = later["a changed type"];
+    for (const [version, id, hour] of [
+      [first, "m1", 9],
+      [bare, "m3", 10],
+    ] as const) {
+      const desk = await start("version", dir, version);
+      await desk.exit(id, { ...ada, hour });
+      await desk.stop();
+    }
+    // Both replies are saved with no version, so both count as the oldest shape.
+    const desk = await start("version", dir, later["a changed type"]);
+    expect(told(await desk.exit("m1", ada))).toEqual({ ok: { ...ada, hour: "9:00" } });
+    expect(told(await desk.exit("m3", { ...ada, hour: 10 }))).toMatchObject({
+      fails: "ReplyUnreadable",
+      saved: { hour: "10:00" },
+    });
   });
 });

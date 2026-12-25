@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { Effect, Exit, Layer, ManagedRuntime, Schema, Scope } from "effect";
 
 import * as Disk from "../../../../candidates/joined/test/disk.ts";
-import { fresh, kernelOf, type Way, ways } from "./kit.ts";
+import { clean, fresh, kernelOf, type Way, ways } from "./kit.ts";
 
 const count = Number(process.argv[2] ?? 10_000);
 const Slot = { room: Schema.String, hour: Schema.Number, who: Schema.String };
@@ -82,3 +82,4 @@ for (const [name, all] of Object.entries(times)) {
     `${count} replies, ${name}: median ${sorted[3]!.toFixed(1)} ms (${sorted[0]!.toFixed(1)} to ${sorted[6]!.toFixed(1)})`,
   );
 }
+clean();

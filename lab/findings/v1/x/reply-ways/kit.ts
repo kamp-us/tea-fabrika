@@ -1,6 +1,6 @@
 /** The same small program on any of the kernels, with the shape of its reply and of its failure open. */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -17,7 +17,15 @@ if (!existsSync(join(here, "kernels"))) execFileSync("sh", [join(here, "build.sh
 export const kernelOf = async (way: Way): Promise<typeof Lab> =>
   way === "today" ? Lab : import(join(here, "kernels", way, "index.ts"));
 
-export const fresh = () => mkdtempSync(join(tmpdir(), "reply-ways-"));
+const folders: Array<string> = [];
+export const fresh = () => {
+  const made = mkdtempSync(join(tmpdir(), "reply-ways-"));
+  folders.push(made);
+  return made;
+};
+export const clean = () => {
+  for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+};
 export const Hold = Schema.Struct({ room: Schema.String, hour: Schema.Number, who: Schema.String });
 export type Hold = typeof Hold.Type;
 

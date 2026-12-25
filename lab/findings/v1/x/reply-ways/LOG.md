@@ -19,3 +19,9 @@ fourth, `version` (a version number kept with each reply, and a migration, with 
 
 Proved wrong by: a kernel test that fails on `named`; an open on `refuse` that costs under 50 ms at 10,000 replies; a
 suite that stays green on `saved`; a mend that lets `refuse` open after a changed type.
+
+## What happened
+
+Six kernels, two more than planned: `saved-fit` and `look`. The kernel's suite ran on each and on the control. The
+guesses are marked in [`REPORT.md`](./REPORT.md). The first draft of the scan listed each different misfit, which could
+have been 10,000 lines in one message, so it names the first of each input and counts the rest.
