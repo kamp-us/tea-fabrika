@@ -18,11 +18,18 @@ afterAll(() =>
   writeFileSync(join(import.meta.dirname, "seen.json"), `${JSON.stringify(seen, null, 2)}\n`),
 );
 
-type How = "kernel" | "door, no migration" | "door, a migration";
+type How =
+  | "kernel"
+  | "late, no migration"
+  | "late, a migration"
+  | "door, no migration"
+  | "door, a migration";
 const settings: Record<How, Setting> = {
   kernel: { library: false },
   "door, no migration": { migrations: false },
   "door, a migration": {},
+  "late, no migration": { late: true, migrations: false },
+  "late, a migration": { late: true },
 };
 const across = async (
   how: How,
@@ -57,20 +64,39 @@ const across = async (
 
 const no = "not opened";
 const outdated = { fails: "StepRefused", reason: "outdated" };
+const lost = { fails: "AnswerLost", id: "m1", ran: "yes" };
 const cut = { ok: { room: "a", hour: 9 } };
-const table: Partial<Record<Change, readonly ["m1" | "m2", unknown, unknown, unknown]>> = {
-  same: ["m1", { ok: ada }, { ok: ada }, { ok: ada }],
-  "a new required field": ["m1", outdated, no, { ok: { ...ada, held: -1 } }],
-  "a field taken out": ["m1", cut, no, cut],
-  "a changed type": ["m1", outdated, no, { ok: { ...ada, hour: "9:00" } }],
+const table: Partial<Record<Change, readonly ["m1" | "m2", ...ReadonlyArray<unknown>]>> = {
+  same: ["m1", { ok: ada }, { ok: ada }, { ok: ada }, { ok: ada }, { ok: ada }],
+  "a new required field": [
+    "m1",
+    outdated,
+    no,
+    { ok: { ...ada, held: -1 } },
+    lost,
+    { ok: { ...ada, held: -1 } },
+  ],
+  "a field taken out": ["m1", cut, no, cut, lost, cut],
+  "a changed type": [
+    "m1",
+    outdated,
+    no,
+    { ok: { ...ada, hour: "9:00" } },
+    lost,
+    { ok: { ...ada, hour: "9:00" } },
+  ],
   "a changed declared failure": [
     "m2",
     outdated,
     { fails: "AnswerLost", id: "m2", ran: "maybe" },
     { fails: "AnswerLost", id: "m2", ran: "maybe" },
+    { fails: "AnswerLost", id: "m2", ran: "no" },
+    { fails: "Taken", by: "ada", since: 0 },
   ],
   "a default for the new field": [
     "m1",
+    { ok: { ...ada, held: 0 } },
+    { ok: { ...ada, held: 0 } },
     { ok: { ...ada, held: 0 } },
     { ok: { ...ada, held: 0 } },
     { ok: { ...ada, held: 0 } },
@@ -80,9 +106,17 @@ const table: Partial<Record<Change, readonly ["m1" | "m2", unknown, unknown, unk
     { ok: ada },
     { ok: ada },
     { ok: { ...ada, hour: 540 } },
+    { ok: ada },
+    { ok: { ...ada, hour: 540 } },
   ],
 };
-const hows: ReadonlyArray<How> = ["kernel", "door, no migration", "door, a migration"];
+const hows: ReadonlyArray<How> = [
+  "kernel",
+  "door, no migration",
+  "door, a migration",
+  "late, no migration",
+  "late, a migration",
+];
 for (const [index, how] of hows.entries())
   describe(how, () => {
     const row = (name: string, got: unknown) => void ((seen[name] ??= {})[how] = got);
@@ -101,21 +135,33 @@ for (const [index, how] of hows.entries())
 
     it("no reply any more", async () => {
       const gone = { claim: { 1: State.migration(Hold, () => undefined) } };
-      const setting = how === "door, a migration" ? { migrations: gone } : settings[how];
+      const setting = how.endsWith(", a migration")
+        ? { ...settings[how], migrations: gone }
+        : settings[how];
       const got = await across(how, first, later["the reply taken out"], setting, "m1");
       row("no reply any more", got);
-      expect(got).toEqual([outdated, no, { ok: undefined }][index]);
+      expect(got).toEqual(
+        [outdated, no, { ok: undefined }, { ok: undefined }, { ok: undefined }][index],
+      );
     });
 
     it("a reply where there was none", async () => {
       const made = {
         claim: { 1: State.migration(Schema.Void, () => ({ room: "?", hour: -1, who: "?" })) },
       };
-      const setting = how === "door, a migration" ? { migrations: made } : settings[how];
+      const setting = how.endsWith(", a migration")
+        ? { ...settings[how], migrations: made }
+        : settings[how];
       const got = await across(how, silent, first, setting, "m1");
       row("a reply where there was none", String(JSON.stringify(got)));
       expect(got).toEqual(
-        [{ ok: undefined }, no, { ok: { room: "?", hour: -1, who: "?" } }][index],
+        [
+          { ok: undefined },
+          no,
+          { ok: { room: "?", hour: -1, who: "?" } },
+          lost,
+          { ok: { room: "?", hour: -1, who: "?" } },
+        ][index],
       );
     });
 
