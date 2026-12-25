@@ -5,6 +5,8 @@ const Text = Schema.NonEmptyString;
 const Note = Schema.Struct({ id: Schema.Int, text: Text, archived: Schema.Boolean });
 type Note = typeof Note.Type;
 const notes = State.make("notes", { schema: Schema.Array(Note), defaultValue: () => [] });
+/** The last number given, here or by the job whose notes came over. Its archived notes stay there, so their numbers are not seen here. */
+const last = State.make("last", { schema: Schema.Int, defaultValue: () => 0 });
 
 const say = (lines: readonly string[]) => ({ _tag: "notice" as const, text: lines.join(" · ") });
 const events = {
@@ -17,8 +19,9 @@ const events = {
     ),
   ),
   archived: Program.say(Note, ({ id, text }) => say([`archived note ${id}`, text])),
-  /** Every active note, after each line that this program took. It leaves no line in the room: it is for other programs. */
-  kept: Program.say(Schema.Struct({ notes: Schema.Array(Note) }), () => "quiet"),
+  /** Every active note and the last number given, after each line that this program took. It leaves no line in the room: it is for
+   * other programs. */
+  kept: Program.say(Schema.Struct({ notes: Schema.Array(Note), last: Schema.Int }), () => "quiet"),
   missing: Program.say(Schema.Struct({ id: Schema.Int }), ({ id }) =>
     say([`no active note ${id}`]),
   ),
@@ -30,7 +33,7 @@ export const declaration = Program.make("notes2", {
   outputs: {},
   startup: { actions: [] },
   inputs: {
-    take: Schema.Struct({ notes: Schema.Array(Note) }).annotate({
+    take: Schema.Struct({ notes: Schema.Array(Note), last: Schema.Int }).annotate({
       actions: ["save"],
       description: "Take over the notes of another job, once.",
     }),
@@ -53,6 +56,7 @@ export const declaration = Program.make("notes2", {
 const tell = Program.gen(function* () {
   yield* Program.emit(declaration, "kept", {
     notes: (yield* notes).filter((note) => !note.archived),
+    last: yield* last,
   });
 });
 export const implementation = Program.implement(declaration, {
@@ -60,18 +64,17 @@ export const implementation = Program.implement(declaration, {
     take: (from) =>
       Program.gen(function* () {
         if ((yield* notes).length === 0) yield* notes.set(from.notes);
-        yield* Program.emit(declaration, "found", { text: "", notes: yield* notes });
+        yield* last.set(Math.max(yield* last, from.last));
+        const active = (yield* notes).filter((note) => !note.archived);
+        yield* Program.emit(declaration, "found", { text: "", notes: active });
         yield* tell;
       }),
     save: ({ text }) =>
       Program.gen(function* () {
         const before = yield* notes;
-        const note: Note = {
-          id: Math.max(0, ...before.map(({ id }) => id)) + 1,
-          text,
-          archived: false,
-        };
+        const note: Note = { id: (yield* last) + 1, text, archived: false };
         yield* notes.set([...before, note]);
+        yield* last.set(note.id);
         yield* Program.emit(declaration, "saved", note);
         yield* tell;
       }),

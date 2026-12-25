@@ -17,8 +17,9 @@ const events = {
     ),
   ),
   archived: Program.say(Note, ({ id, text }) => say([`archived note ${id}`, text])),
-  /** Every active note, after each line that this program took. It leaves no line in the room: it is for other programs. */
-  kept: Program.say(Schema.Struct({ notes: Schema.Array(Note) }), () => "quiet"),
+  /** Every active note and the last number given, after each line that this program took. It leaves no line in the room: it is for
+   * other programs. */
+  kept: Program.say(Schema.Struct({ notes: Schema.Array(Note), last: Schema.Int }), () => "quiet"),
   missing: Program.say(Schema.Struct({ id: Schema.Int }), ({ id }) =>
     say([`no active note ${id}`]),
   ),
@@ -47,8 +48,10 @@ export const declaration = Program.make("notes", {
 });
 /** Tells whoever listens which notes are active now. */
 const tell = Program.gen(function* () {
+  const all = yield* notes;
   yield* Program.emit(declaration, "kept", {
-    notes: (yield* notes).filter((note) => !note.archived),
+    notes: all.filter((note) => !note.archived),
+    last: all.length,
   });
 });
 export const implementation = Program.implement(declaration, {

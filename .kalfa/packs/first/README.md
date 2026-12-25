@@ -89,7 +89,8 @@ with one more input, `take`, for the notes of an older job.
    ln -sfn ~/first-kalfa-2 ~/first-project/kalfa
    ```
 
-Then start the changed program beside the old one and move the active notes over. Archived notes stay with the old job:
+Then start the changed program beside the old one and move the active notes over. Archived notes stay with the old job.
+The new job goes on with the old one's numbers, so no number comes twice in it:
 
 ```text
 notes3 as better
