@@ -151,7 +151,9 @@ already, in a costly form.**
 31. **Ten more wanted behaviors, each probed three ways in fifteen minutes: two hold, four hold in part, four are
     missing, and every plain control was a few lines.** Missing: an id on a task and on a paragraph, a preview's
     outside work kept local, the first sender across a forward. In part: a typed read that fails, Undo and work that
-    ran outside, an Undo across a rename. None needs a new idea ([the late probes](./v1/late/RESULTS.md)).
+    ran outside, an Undo across a rename. The controls used no lab code, so this shows
+    the plain cost and not the cost in the kernel. Ten reviewers let each row stand, each with a change
+    ([the late probes](./v1/late/RESULTS.md)).
 
 How sure: high on 1, 2 and 4, each rests on tests that an independent session reran. High that the numbers in 5 are
 right for the lab's bridge, medium on the sizing in the product. Fairly sure of 3. On 6, the two checkers give 70%

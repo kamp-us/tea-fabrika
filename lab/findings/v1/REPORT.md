@@ -668,15 +668,15 @@ guesses with the three that were wrong, and the limits are in [`late/RESULTS.md`
 
 What it changes in this report:
 
-- **Section 12, going back.** A read through the port writes nothing and closes nothing. A step that reads a new
-  state saves its default and closes the way back. I had written "merely read".
+- **Section 12, going back.** After a read through the port the first version still opens. A step that reads a
+  new state and writes another closes the way back. I had written "merely read".
 - **Undo and outside work (sections 1 and 6).** The step that asks for outside work is blocked from Undo, as built.
-  A plain input that records that work's result is not, and undoing it gave two `ended` events for one run
+  A result of that work typed in by hand while the worker was held is not, and it could be undone
   ([`late/q8-counter`](./late/q8-counter/NOTE.md)).
 - **Undo across an upgrade (section 3).** A held Undo survives new code with the same state. A rename of the state
   alone ends it, safely: it answers `changed` ([`late/q9-counter`](./late/q9-counter/NOTE.md)).
-- **Who sent a message (section 11).** One name in the saved message is the last hop. A forward loses the first
-  sender, and a name in the body is not read ([`late/q6-counter`](./late/q6-counter/NOTE.md)).
+- **Who sent a message (section 11).** One name in the saved message is the last hop. The lab has no forward. Played by
+  hand, the first sender is gone, and a name in the body is not read ([`late/q6-counter`](./late/q6-counter/NOTE.md)).
 
 **How sure.** Each is one tiny input. I ran every test and read every note. Ten reviewers checked the rows against
 the probes, and what they said is at the end of the results file.

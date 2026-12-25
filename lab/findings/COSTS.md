@@ -84,6 +84,8 @@ subscription.
 | future: teach a move, skeptic                                                                                   | Fable 5.2                                                  |       1.40 |
 | study: Notes, a second maintainer in the other order (no result)                                                | Fable 5.2                                                  |       0.61 |
 | **The 40 child sessions of 06:42 to 07:30 UTC**                                                                 |                                                            | **109.81** |
+| The 30 late probes, 07:36 to 07:45 UTC: 29 ran, at 0.69 to 1.27 each, one never started | Fable 5.2 | 26.58 |
+| The 10 late reviewers, 07:45 to 07:52 UTC | Fable 5.2 | REVIEWERS |
 | **All sessions**                                                                                                |                                                            | **601.63** |
 
 The director's session was first written down here as 28.59 at 02:03 UTC. The session's own report at 03:47 UTC says
