@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 
 import type { ContentBlock } from "@agentclientprotocol/sdk";
 import { expect, it } from "@effect/vitest";
+import { AgentName, HumanId } from "@kalfa/identity";
 import { type Cause, Effect, Schema } from "effect";
 
 import { OPENING, REVIEW, right as files, textOf } from "./Chat.test-support.ts";
@@ -51,19 +52,19 @@ const words = { before: Before, command: Command, long: Schema.Boolean };
 const wordsOf = (draw: { before: string; command: string; long: boolean }) =>
   draw.before + draw.command + (draw.long ? "word ".repeat(200_000) : "");
 
-const Name = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,64}$/u));
 const text = (text: string): ContentBlock => ({ type: "text", text });
 
-// Plants: take any text; look for the words anywhere; allow a second part; look at the first part alone.
+// Plants: take any text; look for the words anywhere; allow a second part; look at the first part alone; let a name be of any
+// length; ignore the case of letters, which lets the Kelvin sign in as a K too.
 it.effect.prop(
   "W1 only one text that begins with the project's words has the shape, whoever asks and whatever follows",
-  { ...bad, asker: Name, person: Name, more: Schema.String },
+  { ...bad, asker: HumanId, name: AgentName, person: HumanId, more: Schema.String },
   (draw) =>
     Effect.sync(() => {
       const behind = `mentioned you in a room of a project. The message follows.\n${draw.more}`;
       const good = [
         `${draw.asker} ${behind}`,
-        `${draw.asker}, an agent of ${draw.person}, ${behind}`,
+        `${draw.name}, an agent of ${draw.person}, ${behind}`,
       ];
       for (const one of good) {
         expect(opens([text(one)])).toBe(true);
@@ -84,6 +85,10 @@ it.effect.prop(
         for (const other of others.slice(2)) expect(opens([other])).toBe(false);
         expect(opens([{ type: "text", text: one, annotations: { priority: 1 } }])).toBe(false);
       }
+      for (const no of ["a".repeat(65), "\u212a"])
+        for (const one of [no, `${no}, an agent of ada,`, `ada, an agent of ${no},`])
+          expect(opens([text(`${one} ${behind}`)]), one).toBe(false);
+      expect(opens([text(OPENING.toUpperCase())])).toBe(false);
       expect(opens([])).toBe(false);
       expect(opens([text(textOfBad(draw))]), draw.how).toBe(false);
     }),

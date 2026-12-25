@@ -55,7 +55,7 @@ while (my $line = <STDIN>) {
   } elsif (!-e "$kept/$session") {
     answer($id, '"error":{"code":-32002,"message":"no such conversation"}');
   } elsif ($method eq "session/prompt") {
-    my ($hex) = $line =~ /"text":"([0-9a-f]*)"/; my $text = pack("H*", $hex);
+    my ($hex) = $line =~ /"text":"(?:[^"]*\\\\n)?([0-9a-f]*)"/; my $text = pack("H*", $hex);
     open(my $file, ">>", "$kept/$session"); print $file "$text\\n"; close $file;
     if ($text =~ /^listen (.*)/s) {
       my $word = $1;
@@ -344,7 +344,7 @@ export const side = Effect.fnUntraced(function* (dir: string, given: Given) {
     const origin = originOf(session);
     const { reference } = yield* host.issue(origin, {
       _tag: "prompt",
-      // A chat is sent only what begins with the project's words. The script here reads hex alone.
+      // A chat is sent only what begins with the project's words. The script here reads the hex behind them.
       text: (given.chat ? OPENING : "") + Buffer.from(text).toString("hex"),
     });
     origins.set(reference, origin);
