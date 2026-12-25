@@ -1,0 +1,45 @@
+{
+  "target": "E_reopenForgetsRedo",
+  "mode": "enumerate",
+  "seed": 1,
+  "length": 4,
+  "reopenEach": false,
+  "rules": "seen",
+  "histories": 150,
+  "moves": 330,
+  "ms": 2026,
+  "disagreeing": 1,
+  "shrunk": [
+    {
+      "kind": "nextRedo",
+      "firstAt": 150,
+      "count": 1,
+      "from": ["save milk", "undo", "reopen"],
+      "history": ["save milk", "undo", "reopen"],
+      "misses": [
+        {
+          "at": 2,
+          "op": "reopen",
+          "field": "nextRedo",
+          "program": "{\"_tag\":\"Empty\"}",
+          "model": "{\"_tag\":\"Ready\",\"of\":\"save\"}"
+        }
+      ]
+    }
+  ],
+  "first": [
+    {
+      "n": 150,
+      "history": ["save milk", "undo", "reopen"],
+      "misses": [
+        {
+          "at": 2,
+          "op": "reopen",
+          "field": "nextRedo",
+          "program": "{\"_tag\":\"Empty\"}",
+          "model": "{\"_tag\":\"Ready\",\"of\":\"save\"}"
+        }
+      ]
+    }
+  ]
+}

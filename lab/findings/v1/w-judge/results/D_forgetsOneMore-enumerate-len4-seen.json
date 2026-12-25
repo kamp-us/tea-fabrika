@@ -1,0 +1,45 @@
+{
+  "target": "D_forgetsOneMore",
+  "mode": "enumerate",
+  "seed": 1,
+  "length": 4,
+  "reopenEach": false,
+  "rules": "seen",
+  "histories": 114,
+  "moves": 222,
+  "ms": 1365,
+  "disagreeing": 1,
+  "shrunk": [
+    {
+      "kind": "nextUndo",
+      "firstAt": 114,
+      "count": 1,
+      "from": ["save milk", "save milk", "undo"],
+      "history": ["save milk", "save milk", "undo"],
+      "misses": [
+        {
+          "at": 2,
+          "op": "undo",
+          "field": "nextUndo",
+          "program": "{\"_tag\":\"Empty\"}",
+          "model": "{\"_tag\":\"Ready\",\"of\":\"save\"}"
+        }
+      ]
+    }
+  ],
+  "first": [
+    {
+      "n": 114,
+      "history": ["save milk", "save milk", "undo"],
+      "misses": [
+        {
+          "at": 2,
+          "op": "undo",
+          "field": "nextUndo",
+          "program": "{\"_tag\":\"Empty\"}",
+          "model": "{\"_tag\":\"Ready\",\"of\":\"save\"}"
+        }
+      ]
+    }
+  ]
+}

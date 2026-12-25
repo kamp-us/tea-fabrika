@@ -43,6 +43,24 @@ describe("the real program against my rules: three questions, no proven bug", ()
     expect(await fields([...history, "redo", "redo"], notesLayer(), Model.asSeen)).toEqual([]);
   });
 
+  it.each([
+    [
+      "length 25, seed 8, history 244",
+      ["save tea", "save tea", "save tea", "archive 1", "archive 3", "undo", "undo", "archive 1"],
+    ],
+    [
+      "length 25, seed 9, history 429",
+      ["save tea", "save tea", "save tea", "archive 2", "undo", "undo", "archive 1"],
+    ],
+  ] as ReadonlyArray<readonly [string, ReadonlyArray<Op>]>)(
+    "QUESTION 1, a late corner (%s): the fifth form of the rule as seen agrees, and the redo list still works after",
+    async (_, history) => {
+      expect(
+        await fields([...history, "redo", "redo", "undo"], notesLayer(), Model.asSeen),
+      ).toEqual([]);
+    },
+  );
+
   it("QUESTION 3 (wider alphabet, seed 5, history 32 of 2,000): a kept UNDO button, sent to redo after its edit was undone, redoes it. My rule said `changed`", async () => {
     process.env.CROSS = "mine";
     const history: ReadonlyArray<Op> = ["save milk tea", "hold A", "undo", "crossRedo A"];

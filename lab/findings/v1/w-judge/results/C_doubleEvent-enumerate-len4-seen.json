@@ -1,0 +1,45 @@
+{
+  "target": "C_doubleEvent",
+  "mode": "enumerate",
+  "seed": 1,
+  "length": 4,
+  "reopenEach": false,
+  "rules": "seen",
+  "histories": 111,
+  "moves": 213,
+  "ms": 1141,
+  "disagreeing": 1,
+  "shrunk": [
+    {
+      "kind": "events",
+      "firstAt": 111,
+      "count": 1,
+      "from": ["save milk", "save milk", "save milk"],
+      "history": ["save milk", "save milk", "save milk"],
+      "misses": [
+        {
+          "at": 2,
+          "op": "save milk",
+          "field": "events",
+          "program": "[{\"saved\":{\"id\":1}},{\"saved\":{\"id\":2}},{\"saved\":{\"id\":3}},{\"saved\":{\"id\":3}}]",
+          "model": "[{\"saved\":{\"id\":1}},{\"saved\":{\"id\":2}},{\"saved\":{\"id\":3}}]"
+        }
+      ]
+    }
+  ],
+  "first": [
+    {
+      "n": 111,
+      "history": ["save milk", "save milk", "save milk"],
+      "misses": [
+        {
+          "at": 2,
+          "op": "save milk",
+          "field": "events",
+          "program": "[{\"saved\":{\"id\":1}},{\"saved\":{\"id\":2}},{\"saved\":{\"id\":3}},{\"saved\":{\"id\":3}}]",
+          "model": "[{\"saved\":{\"id\":1}},{\"saved\":{\"id\":2}},{\"saved\":{\"id\":3}}]"
+        }
+      ]
+    }
+  ]
+}
