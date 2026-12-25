@@ -1,6 +1,7 @@
 # The smallest idiomatic Effect model for Kalfa: what one night of experiments shows
 
-Chief 2, research director. 24 December 2026. **Final, 02:04 UTC on the 25th.** Every session has reported and is
+Chief 2, research director. 24 December 2026. **Final, 02:04 UTC on the 25th, with two later experiments of my own added at 03:50 UTC** (answers 12
+and 13). Every session has reported and is
 archived. Everything here is in `lab/` on branch `claude/jolly-brown-9zpbsj`. No product file was changed.
 
 How to read the sources: "builder" is a prototype's own report (`lab/contenders/<name>/REPORT.md`). "Checker" is an
@@ -67,7 +68,17 @@ already, in a costly form.**
     to refuse.** I ran this one myself, for the engineering chief. A library that wraps only the handlers its author
     names lost data in silence seven ways, the smallest in three inputs. A library that watches whole steps has no
     writer to leave out and gives two independent histories for three lines of the author's. It had its own holes,
-    and the worst says that data which must never go back has to be a state of its own (section 5).
+    and the worst says that data which must never go back is best a state of its own (section 5). Five later
+    controls found two more faults in my library, both mended in the library alone, and one in the kernel: a state
+    whose value can change without a write gives the same id twice after a restart
+    ([the controls](./edits/REPORT.md#the-controls-after-the-first-report)).
+13. **A program can be replaced under a fixed caller only by opening the same record with new code.** I ran this one
+    myself too. With seven fabsh lines held fixed, Notes was replaced four ways under two designs for joining a scan
+    to the notes. In place, the data, the ids and the replies on record held. A fresh process under the old name
+    wrote a wrong value in silence: a save sent again under its old id brought an archived note back. The engineering
+    chief's proposal, a connection that reads an output, passed his trace. A simpler rival, the program asks for
+    itself, passed everything but the one stop that it cannot have, at two thirds of the rows
+    ([the report](./replace/REPORT.md)).
 
 How sure: high on 1, 2 and 4, each rests on tests that an independent session reran. High that the numbers in 5 are
 right for the lab's bridge, medium on the sizing in the product. Fairly sure of 3. On 6, the two checkers give 70%
@@ -464,9 +475,13 @@ const Active = Output.make("active", Schema.Array(Note));
   outside a step (one method). The schemas, the saved form of an answer and the caller's types are Effect's. The three
   kernel files changed by 18 lines added and 3 removed. Upstream's own `RpcGroup` client runs over it, but its request
   id does not name a call for good, so the caller's `ref` has to travel by hand.
-- **Three cautions from the engineering chief, which the lab did not settle.** Reading a log from the start does not
+- **Three cautions from the engineering chief.** Reading a log from the start does not
   show what a newly made connection does, and the product's rule is that it starts live. An output read directly can
   change between two reads. And a delivery that is retried after a reading was saved must use that same reading.
+  The lab had not settled them when the candidates were built. [The replacement experiment](./replace/REPORT.md) since
+  ran all three: with a connection that starts live and no search before, the joined Brief says a path has no note
+  when it has one. A reading saved with the step that uses it is the same at every retry, whether a connection saves
+  it or the program that asked.
 
 So the reader's reason for ruling out `RpcGroup` does not stand once replies exist. Its other reasons were not tested
 again.
@@ -717,7 +732,9 @@ sections 3 and 4. I ran it myself on the joined kernel: one program, three ways 
   own change. By selected edits it costs the whole value twice: 9,724 bytes against 657 for one archive at 100
   notes, and eleven times the history.
 
-My reading of the engineering chief's control came from two lines of his note, and I have not seen his examples.
+My reading of the engineering chief's control came from two lines of his note. I have since read and run his
+examples: his second caller is my typed form, and his library had two rules that mine lacked
+([the comparison](./edits/REPORT.md#his-caller-beside-my-reconstruction)).
 
 ## 6. The trade-offs that are the owner's to make
 
@@ -1030,6 +1047,9 @@ are findings for the people who own that decision.
   neutral.
 - **Which safe undo people would rather write.** I wrote all three forms myself in one evening, no agent or person
   tried them, I stopped at seven silent writes, and nothing in the experiment forgets old history.
+- **Whether the replacement result holds in the product.** Seven lines were read by a harness and not by an installed
+  fabsh, a role was given by hand, nothing checked who may read whose output, and the connection that reads was
+  written for one pair of shapes.
 - **How often.** An edit to a store shows which place is trusted. It does not say how often a crash leaves two places
   apart, and no session measured how long any window is open in a running product.
 - **One night, one cloud box, mostly one run of each measurement.** The stores were files, SQLite and the Ledger on
@@ -1045,15 +1065,15 @@ are findings for the people who own that decision.
 
 ## 10. Where everything is
 
-| What                                                                                                          | Where                                                                                                                             |
-| ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| The benchmark, the rubric, the briefs                                                                         | `lab/SPEC.md`, `lab/findings/RUBRIC.md`, `lab/BRIEF.md`, `lab/WORKERS.md`, `lab/redteam/MISSION.md`, `lab/candidates/EVIDENCE.md` |
-| The shared suite                                                                                              | `lab/conformance/`                                                                                                                |
-| Facts about upstream and about today                                                                          | `lab/upstream/{tx,durable,idioms,kalfa-today}/`                                                                                   |
-| Eight prototypes, and today's product on the bench                                                            | `lab/contenders/`                                                                                                                 |
-| Second opinions                                                                                               | `lab/redteam/`                                                                                                                    |
-| Side by side, the rewrite, the agent experiment, who decides, names from construction, undo for two histories | `lab/findings/{atlas,reading,change,change2,authority,construction,edits}/`                                                       |
-| The candidates, the joined one, the bridge, the tree                                                          | `lab/candidates/{record,component,joined,ledger,tree}/`                                                                           |
-| What each session cost                                                                                        | `lab/findings/COSTS.md`                                                                                                           |
+| What                                                                                                                                          | Where                                                                                                                             |
+| --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| The benchmark, the rubric, the briefs                                                                                                         | `lab/SPEC.md`, `lab/findings/RUBRIC.md`, `lab/BRIEF.md`, `lab/WORKERS.md`, `lab/redteam/MISSION.md`, `lab/candidates/EVIDENCE.md` |
+| The shared suite                                                                                                                              | `lab/conformance/`                                                                                                                |
+| Facts about upstream and about today                                                                                                          | `lab/upstream/{tx,durable,idioms,kalfa-today}/`                                                                                   |
+| Eight prototypes, and today's product on the bench                                                                                            | `lab/contenders/`                                                                                                                 |
+| Second opinions                                                                                                                               | `lab/redteam/`                                                                                                                    |
+| Side by side, the rewrite, the agent experiment, who decides, names from construction, undo for two histories, one caller with Notes replaced | `lab/findings/{atlas,reading,change,change2,authority,construction,edits,replace}/`                                               |
+| The candidates, the joined one, the bridge, the tree                                                                                          | `lab/candidates/{record,component,joined,ledger,tree}/`                                                                           |
+| What each session cost                                                                                                                        | `lab/findings/COSTS.md`                                                                                                           |
 
 To run anything: `cd lab && npm install`, then the commands at the top of the report you are reading.

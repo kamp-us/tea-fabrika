@@ -1,6 +1,6 @@
 # Undo for two histories and one shared save
 
-Run by the research director, alone, on the joined kernel. Sources at commit `6ad759c` of `claude/jolly-brown-9zpbsj`. 46 tests, all pass, three runs in a row.
+Run by the research director, alone, on the joined kernel. The first pass is at commit `6ad759c` of `claude/jolly-brown-9zpbsj`, 46 tests. [The controls asked for after it](#the-controls-after-the-first-report) are at `300b2ac`, 22 more tests. All 68 pass, two runs in a row.
 
 ## The answer
 
@@ -8,10 +8,10 @@ Run by the research director, alone, on the joined kernel. Sources at commit `6a
 
 1. **History on selected edits, as an ordinary Effect library, loses data in silence.** It needs nothing of Kalfa but `get` and `set`. I found seven silent wrong writes. The smallest is three inputs: type `milk`, save with the draft writer left out, undo. The text is gone from the notes and from the draft, and the library says `undone`.
 2. **It becomes safe only with something that is not the library's own.** Either a look at the whole step (`Step.after`), which turns all seven into refusals and leaves one hole. Or writes that say in their type which state they write, which turns the smallest ones into compile errors. The first is Kalfa's to give. The second holds only if the kernel's own `set` carries the name.
-3. **History on whole steps has no writer to leave out.** It is 194 formatted lines over four calls of the kernel's `Step`, and the author adds three lines. It had three holes of its own, all found here, and one question it forces on the author. They are below.
+3. **History on whole steps has no writer to leave out.** It was 194 formatted lines over four calls of the kernel's `Step`, and is 263 after the controls. The author adds three lines. It had three holes of its own, all found here, and one question it forces on the author. They are below. The controls found two more faults in it, both mended in the library alone.
 4. **Draft 7, sections 3 and 4, was wrong in one thing and thin in another.** The `Undo` shown there is one stack. It cannot give Notes and the scratchpad a history each. And "a step's changes as a value" was listed as one promise among many. This experiment says it is the one thing a safe undo cannot do without.
 
-How sure: high on what the tests pin, since each line of the table below is a test. Low on which of the two safe forms people would rather write. I did not see the engineering chief's own examples, so my reading of his control may not be his.
+How sure: high on what the tests pin, since each line of the table below is a test. Low on which of the two safe forms people would rather write. For this first pass I had not seen the engineering chief's own examples. I have now, and [the comparison](#his-caller-beside-my-reconstruction) corrects one thing in point 1.
 
 ## The program
 
@@ -162,17 +162,161 @@ Not measured: time. The marks read and print every state a command is over at ea
 
 The histories are saved states, so all of it: the past, what can be redone, and the refusals. Tested with a cut and a fresh process in the archive case, the twins, redo after a new edit, the two histories in the other order, and two processes of one program opened again in the other order. Two processes keep their own histories under the same names and never mix.
 
+## The controls after the first report
+
+Asked for in [this reply](https://github.com/kamp-us/tea-fabrika/issues/4078#issuecomment-8052989641). Tests in
+[`test/controls.test.ts`](./test/controls.test.ts). No kernel file changed. **REPRODUCED** means the predicted fault was
+there. **SILENT** means a wrong value was saved with no refusal.
+
+| Control                                             | Predicted                                                                  | Found                                                                                                                                  | After the mend  |
+| --------------------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| 1. Redo after an abandoned save                     | both redos empty                                                           | **REPRODUCED.** The first redo was refused, the second said `redone` and typed `bread` over a draft the abandoned save had cleared     | both empty      |
+| 2. The notes' undo command taken away               | refused with both commands, the pinned note removed with the draft's alone | **REPRODUCED, SILENT.** The same draft line took the save back, note and pin                                                           | refused in both |
+| 3. His caller beside mine                           |                                                                            | one thing in my first answer was too broad                                                                                             | below           |
+| 4a. Deletion: a failure between saving and clearing | draft `milk`, no note, no pin, the id not taken, in both of his callers    | **his first caller: FALSE without the wrapper, SILENT.** His second: refused by the compiler. This kernel: holds with and without undo |                 |
+| 4b. A private counter                               | a cached instance moves on with no recorded write                          | **REPRODUCED, SILENT.** Id 1 is given twice                                                                                            |                 |
+| 5. Pick the fields while watching the whole step    | open                                                                       | **yes**, in 12 library lines, with one limit                                                                                           |                 |
+
+### 1. Redo after an abandoned save
+
+The trace, through Desk, with a fresh open before the redos:
+
+```text
+type milk, save, type milk, type bread, undoDraft, undoDraft, undoNotes, copy
+        (fresh open)
+redoDraft, redoDraft
+```
+
+The copy keeps the restored draft `milk` and takes the fresh id 2, as predicted. With the library as it was, the copy gave
+up only the redo it wrote over itself, the save. The two typings stayed. The first redo was refused, since the draft did
+not hold what that typing started from. The second fit by coincidence: it started from `milk`, and `milk` was there.
+
+The mend is the one predicted: a new edit gives up every redo it wrote over, and every redo made on top of one that is
+given up, read in replay order. It is `remaining` in [`lib/Scoped.ts`](./lib/Scoped.ts), 12 lines, and a redo that is
+refused now takes its dependents with it too. The old behavior is kept behind `dependents: false` so the failing trace
+still runs. The control holds in all three settings: an archive that was undone is still redone after new typing, over a
+fresh open. All 46 earlier tests pass with the mend.
+
+### 2. The same save, with one command taken away
+
+Two fresh programs, the exact line `edits.over([draft], { shared: "refuse" })` in both, then `type milk`, `save`, a fresh
+open and `undoDraft`.
+
+- With the notes' command: `cannotUndo`, reason `shared`.
+- Without it ([`draftOnly`](./after/stepwide.ts)): `undone`, and the note and its pin are gone.
+
+The cause is what the reply named. `shared: "refuse"` asked whether some other command was over the state, so taking a
+command out of the program made the one that stayed stronger.
+
+The mend is a rule that asks no other command. `edits.over([notes, pins], { restores: [draft] })` starts from an edit to
+notes or pins and may also put the draft back. `edits.over([draft], { restores: [] })` starts from and puts back the
+draft alone. An edit with a reversible change outside a command's set is refused whole, and the command does not step
+over it to an earlier edit. Checked on save, copy and redo: the notes' command takes a save back and redoes it, the
+draft's reaches neither, and a copy is not seen by the draft's command at all.
+
+What it costs: the draft's command can no longer take back a clear hidden inside copy, which the plain form could. That
+is a refusal where there was a correct undo. The first failing caller is kept as a test.
+
+### His caller beside my reconstruction
+
+[`writers/Notes.mts`, lines 81 to 125, at `d666e82e`](https://github.com/kamp-us/tea-fabrika/blob/d666e82e0656c83b0bdc39f9246c8027ee2e514e/lab/findings/notes-undo/writers/Notes.mts#L81-L125)
+against [`after/recorded.ts`](./after/recorded.ts) and [`lib/Typed.ts`](./lib/Typed.ts).
+
+|                                     | His caller                                                                                            | My reconstruction                                                                            |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| What the author writes              | `edits.record(save)`, `edits.with(draft).record(saveFromScratchpad)`, `draft.record(type)`: six wraps | the same six, each with a name: `edits.record("save", save)`                                 |
+| How a handler writes                | through a service that only the wrapper gives                                                         | **plain form:** the kernel's `set`. **Typed form:** a write that names its state in its type |
+| A writer left out                   | does not compile                                                                                      | plain: SILENT. Typed: does not compile                                                       |
+| The notebook                        | one record, with the notes and pins picked out of it                                                  | three states and a counter. One record is a separate file                                    |
+| Who may undo a save                 | the edit keeps its owner, so the draft's command is told to use the other                             | asked which commands exist. Wrong, see control 2                                             |
+| A new edit and the redos            | gives up dependents, by state name                                                                    | gave up only what it wrote over. Wrong, see control 1                                        |
+| What undo says                      | a returned value                                                                                      | an event                                                                                     |
+| What makes a handler all-or-nothing | the wrapper's transaction                                                                             | the kernel's step                                                                            |
+
+**The correction.** Point 1 of the answer says a library on selected edits loses data in silence. That is true of a
+library over plain writes, which is what I built first. It is not true of his second caller: its handlers cannot write
+at all unless the wrapper hands them the writer, so the seven cases that start from a missing wrapper do not compile
+there. His second caller is my typed form, and he had it first. Both of his rules that my whole-step library lacked,
+the owner of an edit and dependent redos, are now in it.
+
+What his form still depends on, and mine does not: the wrapper is also the transaction. See the next control.
+
+### 4a. The deletion control
+
+The handler bodies are fixed. A failure that nobody catches is put between saving the note and clearing the draft, and
+each caller runs with its `record` wrapper and without it. [`controls/wrapper.mjs`](./controls/wrapper.mjs) reads his
+two callers from Git at `d666e82e`, changes them in a temporary folder and throws them away. Results in
+[`results/wrapper.json`](./results/wrapper.json).
+
+| Caller                       | Compiles         | Draft                                 | Notes | Pins  | Next id |
+| ---------------------------- | ---------------- | ------------------------------------- | ----- | ----- | ------- |
+| His first, with the wrapper  | yes              | `milk`                                | 0     | 0     | 7       |
+| His first, **without**       | **yes**          | `milk`                                | **1** | **1** | **8**   |
+| His second, with the wrapper | yes              | `milk`                                | 0     | 0     | 7       |
+| His second, without          | **no**, 6 errors | does not run: the writer is not there |       |       |         |
+
+**The guarantee that goes away with the wrapper is all-or-nothing.** In his first caller it goes in silence: the note,
+the pin and the id stay, and the draft is not cleared. In his second the same deletion is refused twice, by the compiler
+and at run time, because the wrapper also hands out the writers. So the prediction that both keep `milk`, no note and
+id 7 is false for the first and never gets to run for the second.
+
+On this kernel the question has another answer. The step is the transaction, so there is no wrapper to take away. With
+no undo at all, by whole steps, by selected edits and by the strong form, the failed save keeps nothing: no step is
+saved, the draft is `milk`, and no id is taken. Two more things that the table above does not have:
+
+- **The process stops, and the message stays.** A fresh open runs the same save again, whole, and it takes id 1. The
+  failure was not forgotten. A message that fails every time would stop the process at every open, which is the checker's
+  finding `Q1`.
+- **There is no direct call to compare.** A handler needs the step in its type, and only the host gives one
+  ([`test/types.ts`](./test/types.ts), case 7).
+
+### 4b. The private counter
+
+[`controls/Pair.ts`](./controls/Pair.ts): two notebooks in one program share one generator of ids. Save in the left one,
+look at the saved step, quit, open again and save in the right one first. The lab's counter starts at 1, where the
+request's starts at 7.
+
+| The generator                                                      | The first step saves | The next step saves | Ids, with a quit before the last |
+| ------------------------------------------------------------------ | -------------------- | ------------------- | -------------------------------- |
+| An ordinary state write (`Sequence`)                               | `ids/next` set to 2  | `ids/next` set to 3 | 1, 2, **3**                      |
+| A private `TxRef` behind a codec, called only as `yield* ids.next` | `ids` set to **1**   | nothing for `ids`   | 1, 2, **1**                      |
+
+The prediction holds. The kernel decodes the state once and keeps the instance. The instance counts on in memory, so
+the ids are right as long as the process lives. No write is recorded, because nothing called `set`. The one write that
+is recorded, at the first read, has the value from before the id was taken. After a quit the other notebook gets id 1
+again, with no refusal. The first difference is the first saved step.
+
+What it says about the kernel: a state whose value can change without `set` is a state the record does not know. The
+kernel freezes plain values, and a class with a private field goes through.
+
+### 5. Picking the fields while watching the whole step
+
+Yes. A step's change to a record is kept as small operations with paths. A library that watches whole steps can keep the
+operations under `/notes` and `/pins` and drop the one under `/next`, for both directions. It is
+`Scoped.make("edits", { fields: { book: ["/notes", "/pins"] } })`, and 12 lines in the watcher. With it, the one-record
+program that falsified whole steps is right: an undone save does not give its id back, the next save takes id 3, and redo
+works. The first save of a fresh record goes back too.
+
+The limit: when one step changes more than 64 places and the operations are longer than the value, the kernel keeps the
+whole value and there are no paths to pick from. Emptying a book of 70 notes in one step is such a change. The library
+marks that edit and refuses its undo, reason `whole`. A refusal, not a loss.
+
+So the first report's "data that must never go back is a state of its own" is too strong. It can be a field, at the cost
+of this limit.
+
 ## What this changes in the recommendation
 
 - **Stronger:** a step's changes as a value, with the right to refuse, is what a safe undo needs from Kalfa. It moves from one promise among many to the one a userland library cannot replace.
-- **New:** data that must never go back is a state of its own. A program kept as one record cannot have a safe step-wide undo.
+- **New, and softened by control 5:** data that must never go back is best a state of its own. A program kept as one record can have a safe step-wide undo if the library picks fields, with one limit.
+- **New, from control 4b:** a state's value must not be able to change without a write. A class that hides a counter behind a codec does, and the record never hears of it.
+- **New, from controls 1 and 2:** an undo library needs two rules that mine lacked and the engineering chief's had. An edit knows what it may put back without asking which other commands exist, and a new edit gives up the redos that depend on what it wrote over.
 - **New, for the kernel:** tell a library that steps passed without it. The place of the last step that wrote each state would do.
 - **Changed:** the lab's `Undo` should be made over states, as here, and not be one stack.
 - **Open, and the owner's or the engineering chief's:** typed writes in the kernel. They give the earliest error and cost every `set` a name in its type.
 
 ## What this cannot tell us
 
-- **Whether my control is the engineering chief's.** I built `edits.record(copy)` and `edits.with(draft).record(save)` from two lines of his note. His examples are kept apart, and I have not seen them.
+- **Whether my seven silent writes hold against the engineering chief's own callers.** I ran his checks and one control on them. I did not run my seven cases against his code.
 - **What "two live instances" meant.** I read it two ways, two histories in one program and two processes of one program, and ran both.
 - **Which safe form people would rather write.** No agent or person tried them. One author, one evening.
 - **A long history.** Nothing here forgets. The joined kernel's own `Undo` does, and this library does not.
@@ -185,7 +329,8 @@ The histories are saved states, so all of it: the past, what can be redone, and 
 ```sh
 pnpm install --frozen-lockfile      # at the root
 cd lab && npm install && node candidates/joined/setup.mjs && node findings/edits/setup.mjs
-npx vitest run findings/edits       # 46 tests, about 6 seconds
+npx vitest run findings/edits       # 68 tests, about 5 seconds
+node findings/edits/controls/wrapper.mjs   # the deletion control on the engineering chief's callers; needs commit d666e82e fetched
 npx tsc --noEmit -p findings/edits  # the type errors that must be there
 ```
 
