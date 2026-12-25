@@ -76,4 +76,3 @@ describe("identity is the name alone", () => {
     }
   })
 })
-void Schema

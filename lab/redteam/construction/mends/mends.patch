@@ -1,0 +1,169 @@
+--- a/kalfa/Names.ts
++++ a/kalfa/Names.ts
+@@ -24,8 +24,23 @@
+   readonly families = new Map<string, { readonly schema: Schema.Codec<any, any>; readonly made: WeakSet<Base.Any>; readonly annotations: Context.Context<never> }>()
+   readonly retired = new Set<string>()
+   readonly #clashes: Array<string> = []
++  readonly #fresh = new Map<string, Json>()
+   #closed = false
+ 
++  /** What a state holds before the first write of this life: saved under its name, or an old one, or made fresh, once. */
++  first(name: string, saved: Saved): Json | undefined {
++    const state = this.states.get(name)
++    if (state === undefined) return undefined
++    for (const old of [name, ...state.renamedFrom]) if (saved.has(old)) return saved.get(old)
++    if (!this.#fresh.has(name)) {
++      this.#fresh.set(name, Schema.encodeSync(Schema.toCodecJson(state.schema) as Schema.Codec<any, any>)(state.defaultValue()) as Json)
++    }
++    return this.#fresh.get(name)
++  }
++  schemaOf(name: string): Schema.Codec<any, any> | undefined {
++    return this.states.get(name)?.schema ?? this.#familyOf(name)?.schema
++  }
++
+   #open(name: string): void {
+     if (this.#closed) throw new Error(`"${name}" was made after its program was constructed: make it there`)
+   }
+@@ -84,6 +99,7 @@
+     }
+     const nowOf = (name: string) => (Object.hasOwn(renamed, name) ? renamed[name]! : name)
+     const present = new Set<string>()
++    const missing: Array<string> = []
+     for (const [name, value] of saved) {
+       const now = nowOf(name)
+       if (present.has(now)) problems.push(`"${name}" and another saved state are both "${now}" now`)
+@@ -95,17 +111,17 @@
+       const schema = this.states.get(now)?.schema ?? this.#familyOf(now)?.schema
+       if (schema === undefined) {
+         const older = Object.keys(renamed).filter((old) => renamed[old] === now)
+-        problems.push(`no state is named "${name}", and one is saved${older.length > 0 ? ` (its old names: ${older.join(", ")})` : ""}`)
++        missing.push(`no state is named "${name}", and one is saved${older.length > 0 ? ` (its old names: ${older.join(", ")})` : ""}`)
+         continue
+       }
+       const read = Schema.decodeUnknownExit(Schema.toCodecJson(schema) as Schema.Codec<any, any>)(value, strict)
+       if (Exit.isFailure(read)) problems.push(`the saved value of "${name}" does not fit its schema: ${String(read.cause)}`)
+     }
++    const born = [...this.states.keys()].filter((key) => !present.has(key)).map((state) => ({ state, patch: { set: this.first(state, saved)! } }))
++    // A rename leaves one saved name with no home and one home with nothing saved. With no such home, nothing can read as fresh.
++    const empty = born.length > 0 || [...this.families.keys()].some((prefix) => ![...present].some((name) => name.startsWith(prefix)))
++    if (empty) problems.push(...missing)
+     if (problems.length > 0) return { problems }
+-    const born = [...this.states.values()].filter(({ key }) => !present.has(key)).map((state) => ({
+-      state: state.key,
+-      patch: { set: Schema.encodeSync(Schema.toCodecJson(state.schema) as Schema.Codec<any, any>)(state.defaultValue()) as Json }
+-    }))
+     // An old name this process never used is no fact about it.
+     const kept = Object.entries(renamed).filter(([old]) => saved.has(old) || Object.hasOwn(before, old))
+     return { problems: undefined, renamed: Object.fromEntries(kept), born }
+--- a/kalfa/Process.ts
++++ a/kalfa/Process.ts
+@@ -154,13 +154,17 @@
+     }
+ 
+     let names = new Names()
++    /** The fiber that constructs the program, while it does, and what was read meanwhile. */
++    let constructing: Fiber.Fiber<unknown, unknown> | undefined
++    const readEarly = new Map<string, Json | undefined>()
+     const decoded = new Map<string, { readonly from: Json; readonly value: unknown }>()
+     type Draft = Map<string, Json | undefined>
+     const valueOf = (draft: Draft | undefined, key: string) =>
+-      draft?.has(key) === true ? draft.get(key) : current.states.get(key)
++      draft?.has(key) === true ? draft.get(key) : current.states.get(key) ?? names.first(key, current.states)
+     const read = <A>(state: State<A>, draft?: Draft): Effect.Effect<A> => {
+       if (!names.owns(state)) return Effect.die(new Error(`the state "${state.key}" was not made while this process was constructed`))
+       const from = valueOf(draft, state.key)
++      if (constructing !== undefined) readEarly.set(state.key, from)
+       if (from === undefined) return Effect.sync(state.defaultValue)
+       const known = decoded.get(state.key)
+       if (known !== undefined && known.from === from) return Effect.succeed(known.value as A)
+@@ -176,7 +180,7 @@
+     const live = (kept: () => void, ready: Effect.Effect<unknown>) =>
+       Effect.gen(function*() {
+         const scope = yield* Scope.Scope
+-        const log = yield* store.look(program.name, savedArgs)
++        let log = yield* store.look(program.name, savedArgs)
+         current = { states: log.states, cursor: log.cursor }
+         // The program is constructed again for each life, and its states are made while it is.
+         names = new Names()
+@@ -211,7 +215,7 @@
+               modify: (state, f) =>
+                 Effect.flatMap(read(state, draft), (value) => {
+                   const [result, next] = f(value)
+-                  return Effect.flatMap(encodeWith(state.schema, next), (encoded) =>
++                  return Effect.flatMap(encodeWhole(state.schema, next), (encoded) =>
+                     writing(() => (draft.set(state.key, encoded), result)))
+                 }),
+               put: (change) => {
+@@ -219,8 +223,10 @@
+                 const name = Object.hasOwn(renamed, change.state) ? renamed[change.state]! : change.state
+                 if (!names.knows(name)) return refuse(`unknown:${name}`)
+                 const now = valueOf(draft, name)
+-                if ("ops" in change.redo && Patch.print(now) !== change.from) return refuse(`moved:${name}`)
+-                return Effect.asVoid(writing(() => draft.set(name, Patch.apply(change.redo, now))))
++                if (Patch.print(now) !== change.from) return refuse(`moved:${name}`)
++                const next = Patch.apply(change.redo, now)
++                if (next !== undefined && Exit.isFailure(Schema.decodeUnknownExit(codec(names.schemaOf(name)!))(next, strict))) return refuse(`misfit:${name}`)
++                return Effect.asVoid(writing(() => draft.set(name, next)))
+               },
+               emit: (tag, event) => Effect.asVoid(writing(() => events.push({ tag, event })))
+             })
+@@ -265,6 +271,13 @@
+         /** A step of the process's own background work. */
+         const own = <A, E, R>(body: Effect.Effect<A, E, R>) =>
+           Effect.gen(function*() {
++            if ((yield* Effect.withFiber((self) => Effect.succeed(self))) === constructing) {
++              return yield* Effect.die(new Error(`${id}: a step was asked for in the body of construction: fork it, and it runs when the process is open`))
++            }
++            return yield* turn(body)
++          })
++        const turn = <A, E, R>(body: Effect.Effect<A, E, R>) =>
++          Effect.gen(function*() {
+             const { exit, refused, wrote } = yield* run(body)
+             if (refused !== undefined) return yield* Effect.die(new StepRefused({ reason: refused }))
+             const answer = yield* exit
+@@ -280,16 +293,26 @@
+ 
+         // Background work that construction starts can read, and its steps wait until the process is ours.
+         yield* lock.take(1)
+-        const handlers = yield* build(own, scope, names)
+-        const checked = names.check(log.states, log.renamed)
+-        if (checked.problems !== undefined) return yield* Effect.fail(new NotOpened({ process: id, problems: checked.problems }))
+-        const renamed = checked.renamed
+-        const claimed = yield* log.claim(checked.born, renamed).pipe(
+-          Effect.as(true),
+-          Effect.catchTag("TakenOver", () => Effect.succeed(false))
+-        )
+-        // Another copy wrote between the look and the claim: look again.
+-        if (!claimed) return "again" as const
++        constructing = yield* Effect.withFiber((self) => Effect.succeed(self))
++        readEarly.clear()
++        const handlers = yield* build(own, scope, names).pipe(Effect.ensuring(Effect.sync(() => (constructing = undefined))))
++        let renamed: Readonly<Record<string, string>>
++        while (true) {
++          const checked = names.check(log.states, log.renamed)
++          if (checked.problems !== undefined) return yield* Effect.fail(new NotOpened({ process: id, problems: checked.problems }))
++          renamed = checked.renamed
++          const claimed = yield* log.claim(checked.born, renamed).pipe(
++            Effect.as(true),
++            Effect.catchTag("TakenOver", () => Effect.succeed(false))
++          )
++          if (claimed) break
++          // Another copy wrote between the look and the claim: look again. The names stand, so nothing is constructed again,
++          // unless construction read a value that has changed since.
++          log = yield* store.look(program.name, savedArgs)
++          current = { states: log.states, cursor: log.cursor }
++          decoded.clear()
++          for (const [key, from] of readEarly) if (!Patch.same(from, valueOf(undefined, key))) return "again" as const
++        }
+         yield* lock.release(1)
+ 
+         /** One message is one entry, whatever its step ends with, save a defect: that keeps nothing. */
+@@ -445,5 +468,8 @@
+ const codec = (schema: Schema.Top) => Schema.toCodecJson(schema) as unknown as Codec
+ const encodeWith = (schema: Schema.Top, value: unknown): Effect.Effect<Json> =>
+   Effect.orDie(Schema.encodeUnknownEffect(codec(schema))(value)) as Effect.Effect<Json>
++/** The first member of a union that holds all of the value, and not the first that holds some. A value with more than its schema is cut as before. */
++const encodeWhole = (schema: Schema.Top, value: unknown): Effect.Effect<Json> =>
++  Effect.catch(Schema.encodeUnknownEffect(codec(schema))(value, strict) as Effect.Effect<Json, unknown>, () => encodeWith(schema, value))
+ const decodeWith = (schema: Schema.Top, value: Json): Effect.Effect<unknown> =>
+   Effect.orDie(Schema.decodeUnknownEffect(codec(schema))(value)) as Effect.Effect<unknown>
