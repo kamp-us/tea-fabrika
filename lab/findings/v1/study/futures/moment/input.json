@@ -1,0 +1,104 @@
+{
+  "about": "A shared whiteboard: a text of paragraphs, edited in revisions, with a log of what people did. Synthetic.",
+  "revisions": [
+    {
+      "rev": 1,
+      "paragraphs": [
+        "Goal: ship the notebook this week.",
+        "Storage: keep notes in one list.",
+        "Open: who reviews the release?"
+      ]
+    },
+    {
+      "rev": 2,
+      "paragraphs": [
+        "Goal: ship the notebook this week.",
+        "Storage: keep notes in one list.",
+        "Storage: keep one file for each note.",
+        "Open: who reviews the release?"
+      ]
+    },
+    {
+      "rev": 3,
+      "paragraphs": [
+        "Goal: ship the notebook this week.",
+        "Storage: keep one file for each note.",
+        "Open: who reviews the release?"
+      ]
+    },
+    {
+      "rev": 4,
+      "paragraphs": [
+        "Goal: ship the notebook this week.",
+        "Storage: keep one file for each note.",
+        "Open: who reviews the release?",
+        "Undo: keep the last 50 edits."
+      ]
+    },
+    {
+      "rev": 5,
+      "paragraphs": [
+        "Goal: ship the notebook this week.",
+        "Undo: keep the last 50 edits.",
+        "Storage: keep one file for each note.",
+        "Open: who reviews the release?"
+      ]
+    },
+    {
+      "rev": 6,
+      "paragraphs": [
+        "Goal: ship the notebook this week.",
+        "Undo: keep the last 50 edits.",
+        "Storage: keep one file for each note.",
+        "Review: ada reviews the release."
+      ]
+    }
+  ],
+  "log": [
+    {
+      "rev": 2,
+      "by": "ada",
+      "kind": "suggestion",
+      "quote": "Storage: keep one file for each note.",
+      "note": "suggested beside the old line"
+    },
+    {
+      "rev": 3,
+      "by": "ben",
+      "kind": "accepted",
+      "quote": "Storage: keep one file for each note.",
+      "note": "the old line was removed"
+    },
+    {
+      "rev": 4,
+      "by": "ben",
+      "kind": "suggestion",
+      "quote": "Undo: keep the last 50 edits.",
+      "note": "not accepted by anyone yet"
+    },
+    {
+      "rev": 5,
+      "by": "cy",
+      "kind": "moved",
+      "quote": "Undo: keep the last 50 edits.",
+      "note": "moved up, no change of words"
+    },
+    {
+      "rev": 6,
+      "by": "ada",
+      "kind": "answered",
+      "quote": "Open: who reviews the release?",
+      "note": "replaced by the answer"
+    }
+  ],
+  "questions": [
+    "At which revision was the storage decision accepted, and by whom?",
+    "Is 'Undo: keep the last 50 edits.' a suggestion or an accepted change at revision 6?",
+    "What is still open at revision 6?"
+  ],
+  "then": [
+    "A paragraph moves: at revision 7 the storage line goes to the end.",
+    "A paragraph appears twice: at revision 8 the line 'Storage: keep one file for each note.' is also added under a new heading 'Appendix'.",
+    "A paragraph disappears: at revision 9 both storage lines are removed."
+  ]
+}

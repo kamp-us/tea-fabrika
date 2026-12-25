@@ -1,0 +1,33 @@
+{
+  "about": "Teach a new collaborator one move by doing it once, then see if the move still does the right thing when the list changed. Synthetic.",
+  "list": [
+    { "id": 1, "label": "inbox", "items": ["reply to dana", "book the room"] },
+    { "id": 2, "label": "today", "items": ["write the report"] },
+    { "id": 3, "label": "later", "items": ["clean the desk"] }
+  ],
+  "demonstration": "Move the item 'book the room' from 'inbox' to the end of 'today'. Done once, by hand, as these steps: select section 1, select its item 2, cut, select section 2, paste at the end.",
+  "meant": "Move the item named 'book the room' from the section labeled 'inbox' to the end of the section labeled 'today'.",
+  "variants": [
+    { "name": "control", "change": "none" },
+    {
+      "name": "order",
+      "change": "the sections are in the order later, today, inbox, and inbox's items are 'book the room', 'reply to dana'"
+    },
+    {
+      "name": "duplicate label",
+      "change": "a second section labeled 'today' is added at the end, with no items"
+    },
+    { "name": "target removed", "change": "the item 'book the room' is not in the list any more" },
+    {
+      "name": "target moved already",
+      "change": "'book the room' is already the last item of 'today'"
+    },
+    { "name": "renamed", "change": "the section 'today' is now labeled 'now'" }
+  ],
+  "count": [
+    "right moves",
+    "wrong edits (something else changed)",
+    "refusals (it said it could not)",
+    "times a person must step in"
+  ]
+}

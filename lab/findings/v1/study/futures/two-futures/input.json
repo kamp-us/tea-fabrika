@@ -1,0 +1,30 @@
+{
+  "about": "A working notebook and two proposed changes to its program, tried side by side while the original is still in use. Synthetic.",
+  "notebook": "lab/findings/v1/candidate2/pages.ts, the program Notes (save, archive, find, undo)",
+  "start": [
+    { "id": "m1", "input": "save", "payload": { "text": "buy milk" } },
+    { "id": "m2", "input": "save", "payload": { "text": "call the plumber" } }
+  ],
+  "proposals": {
+    "A, by ada": "a note may be pinned: a new input `pin { id }`, and pinned notes come first in `active`",
+    "B, by ben": "saving a note also asks an outside spell checker (a fake, an inert recorder that counts each request) and keeps its answer on the note"
+  },
+  "while both previews are open": [
+    { "in": "preview A", "id": "a1", "input": "pin", "payload": { "id": 2 } },
+    { "in": "preview B", "id": "b1", "input": "save", "payload": { "text": "pay rent" } },
+    {
+      "in": "the original, by cy",
+      "id": "m3",
+      "input": "save",
+      "payload": { "text": "water the plants" }
+    },
+    { "in": "the original, by cy", "id": "m4", "input": "archive", "payload": { "id": 1 } }
+  ],
+  "then": ["adopt proposal A", "reject proposal B", "restart everything", "read the notebook"],
+  "questions": [
+    "Does cy's edit (m3, m4) survive the adoption?",
+    "Is the pin made in preview A there after adoption, or must it be done again?",
+    "How many requests did the spell checker's recorder see, from the preview and from anything after?",
+    "After the restart, is anything of proposal B left?"
+  ]
+}
