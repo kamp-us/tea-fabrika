@@ -40,10 +40,17 @@ ranks the levels, so "best" is the director's word, not a finding. "Lacks" is ri
 
 ## What ran
 
-Not run. `lab/` had no `node_modules` and the install plus four setup scripts did not fit before 07:51 UTC. I read
-the three test files, `builder/teach.ts` (`alreadyDone`, the variants table) and checked the control's ids by hand.
+From `lab/`, after `npm install` and the four setup scripts (the root `pnpm install` was skipped for time):
+
+```sh
+npx vitest run findings/v1/late/q3-counter findings/v1/late/q3-example findings/v1/late/q3-control
+```
+
+Seen: 3 files, 9 tests, 8 passed, 1 failed. The one failure is `q3-example/same-words.test.ts` line 39, "expected
+[ …(2) ] to not deeply equal [ …(2) ]". That matches all three notes: example 2 of 3, control 2 of 2, counter 4 of 4.
+I also read `builder/teach.ts` (`alreadyDone`, the variants table) and checked the control's ids by hand.
 
 ## What this review cannot show
 
-It cannot show that the tests pass and fail as the notes say, or that an id on each item would fix level d: nobody
-built or ran that.
+It cannot show that an id on each item would fix level d in the lab's code, or that level d is the best level:
+nobody built the first, and I did not check the second.
