@@ -87,7 +87,35 @@ subscription.
 | The 30 late probes, 07:36 to 07:45 UTC: 29 ran, at 0.69 to 1.27 each, one never started                         | Fable 5.2                                                  |      26.58 |
 | The 10 late reviewers, 07:45 to 07:48 UTC, at 0.80 to 1.11 each                                                 | Fable 5.2                                                  |       9.02 |
 | The 6 late follow-ups, 07:50 to 07:52 UTC, at 0.58 to 0.80 each                                                 | Fable 5.2                                                  |       4.23 |
-| **All sessions**                                                                                                |                                                            | **641.46** |
+| x: a read that can fail                                                                                         | Fable 5.2                                                  |       2.33 |
+| x: the first sender across a forward                                                                            | Fable 5.2                                                  |       2.44 |
+| x: outside work as a service a preview can swap                                                                 | Fable 5.2                                                  |       1.97 |
+| x: Undo and the result of outside work                                                                          | Fable 5.2                                                  |       1.93 |
+| x: Undo across a rename and a migration                                                                         | Fable 5.2                                                  |       2.62 |
+| x: one program hears another                                                                                    | Fable 5.2                                                  |       3.88 |
+| x: an id that survives a move, a copy and a preview                                                             | Fable 5.2                                                  |       2.41 |
+| x: the kernel's migration for the rival                                                                         | Fable 5.2                                                  |       2.19 |
+| x: a change that splits the APIs, reservations                                                                  | Fable 5.2                                                  |       2.84 |
+| x: a change that splits the APIs, notes                                                                         | Fable 5.2                                                  |       2.16 |
+| study: the spec of the build inbox and its withheld change                                                      | Fable 5.2                                                  |       1.28 |
+| study: the spec of the outline and its withheld change                                                          | Fable 5.2                                                  |       1.17 |
+| study: reservations, second maintainer, candidate 2 first                                                       | Fable 5.2                                                  |       1.91 |
+| study: Notes, second maintainer, the rival first                                                                | Fable 5.2                                                  |       2.07 |
+| study: inbox, author on candidate 2                                                                             | Fable 5.2                                                  |       1.74 |
+| study: inbox, author on the rival                                                                               | Fable 5.2                                                  |       1.77 |
+| study: inbox, client author                                                                                     | Fable 5.2                                                  |       1.93 |
+| study: inbox, tester                                                                                            | Fable 5.2                                                  |       2.85 |
+| study: outline, author on candidate 2                                                                           | Fable 5.2                                                  |       1.59 |
+| study: outline, author on the rival                                                                             | Fable 5.2                                                  |       1.68 |
+| study: outline, client author                                                                                   | Fable 5.2                                                  |       1.97 |
+| study: outline, tester                                                                                          | Fable 5.2                                                  |       2.93 |
+| x: every kernel patch in one kernel                                                                             | Fable 5.2                                                  |       3.99 |
+| study: inbox, maintainer, candidate 2 first                                                                     | Opus 5.6                                                   |       1.61 |
+| study: inbox, maintainer, the rival first                                                                       | Opus 5.6                                                   |       1.67 |
+| study: outline, maintainer, candidate 2 first                                                                   | Opus 5.6                                                   |       1.38 |
+| study: outline, maintainer, the rival first                                                                     | Opus 5.6                                                   |       1.50 |
+| **The 27 archived child sessions of the second window, 08:00 to 08:30 UTC**                                     |                                                            |  **57.81** |
+| **All sessions**                                                                                                |                                                            | **699.27** |
 
 The director's session was first written down here as 28.59 at 02:03 UTC. The session's own report at 03:47 UTC says
 98.02 for the whole session, and two hours of one session's work do not explain the gap. The later reading is the one
@@ -118,3 +146,15 @@ subscription and no charge.
 after an hour of work with a large context. The figure seems to move only when a turn ends, and this turn has run
 since 05:41 UTC. So the director's true figure is higher by an amount this file cannot give. Read it from the
 session's record after the turn ends.
+
+**The second window, 07:58 to 09:58 UTC.** The owner set it with the same goal. 23 sessions were started on the
+first model between 08:00 and 08:07 UTC: 11 experiments, 2 spec writers, 2 second maintainers and 8 for the first
+builds of two new study applications. All 23 finished early, pushed and are archived: 51.65. At about 08:08 UTC the
+owner asked for a slower pace and Opus sessions alone. After that, 8 Opus sessions were started in three small
+groups: 4 study maintainers (archived, 6.16) and 4 follow-up experiments, whose costs are added below when they
+end. The most at once was 23. No session reports overage, so these are list-price estimates of work done under the
+subscription and no charge. The Opus maintainers cost 1.38 to 1.67 each and took about 4 minutes.
+
+**The director's row is stale.** The session's own record still says 124.08 at 08:34 UTC, the same figure as at
+06:15 UTC, after more than two hours of work. So the record did not move, and the true figure is higher by an
+amount I cannot read. The total above carries the stale figure.
