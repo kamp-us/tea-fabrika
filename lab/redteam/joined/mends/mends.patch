@@ -1,0 +1,102 @@
+--- a/forms/Owned.ts
++++ a/forms/Owned.ts
+@@ -17,6 +17,7 @@
+   return {
+     state: <S extends Schema.Codec<any, any>>(name: string, options: State.Options<S>): State.State<S["Type"]> => {
+       if (implemented) throw new Error(`"${name}" was declared after "${program.name}" was implemented: its file was loaded too late`)
++      if (/^[~/]|\/\/|\/$/.test(name)) throw new Error(`"${name}" cannot be a name: ~ and // are the kernel's`)
+       if (states.has(name)) throw new Error(`two states of "${program.name}" are named "${name}"`)
+       const made = State.describe(name, options)
+       states.set(name, made)
+--- a/kalfa/Construction.ts
++++ a/kalfa/Construction.ts
+@@ -99,6 +99,14 @@
+ }
+ /** @internal Why a saved value does not fit, or nothing. */
+ export const misfit = (schema: Schema.Top, value: Json): string | undefined => {
++  // A saved value is never changed in place, so one that was read well needs no second look when an open tries again.
++  if (typeof value === "object" && value !== null && fitted.get(value) === schema) return undefined
++  const why = unfit(schema, value)
++  if (why === undefined && typeof value === "object" && value !== null) fitted.set(value, schema)
++  return why
++}
++const fitted = new WeakMap<object, Schema.Top>()
++const unfit = (schema: Schema.Top, value: Json): string | undefined => {
+   const exit = Schema.decodeUnknownExit(codec(schema))(value, strict)
+   return Exit.isFailure(exit) ? String(Cause.squash(exit.cause)).replace(/\s+/g, " ").slice(0, 300) : undefined
+ }
+@@ -179,7 +187,9 @@
+         return `${gone.call} kept "${name}" before, and does not now. This is for the author of that library: renamedFrom where it has a new name, State.retire in the library if it is gone`
+       }
+       const kind = gone.call.slice(0, gone.call.indexOf("(") + 1)
+-      const heir = mine.find((library) => library.call.startsWith(kind) && !Object.values(libraries).some((before) => before.name === library.name))
++      const heirs = mine.filter((library) => library.call.startsWith(kind) && !Object.values(libraries).some((before) => before.name === library.name))
++      const names = [...new Set(heirs.map(({ name }) => name))]
++      const heir = names.length === 1 ? { name: names[0]! } : undefined
+       return `${gone.call} is not here, and what it kept is saved. Another name now? Write  yield* State.rename("${gone.name}", "${heir?.name ?? "the new name"}")  in the program. Gone on purpose? Write  yield* State.retire("${gone.name}")`
+     }
+     const fresh = (what === "state" ? [...this.states.keys(), ...this.families.keys()] : [...this.commands.keys()]).filter((now) => !saved.has(now) && !this.libraries.has(now))
+--- a/kalfa/Process.ts
++++ a/kalfa/Process.ts
+@@ -201,7 +201,10 @@
+ 
+     /** The message waits for its step: whoever sent it, if they are still here. */
+     const waiting = new Map<number, Deferred.Deferred<Store.Record>>()
+-    const log = yield* store.open([program.name, ...program.renamedFrom], savedArgs, (record) => {
++    const log = yield* store.open([program.name, ...program.renamedFrom], savedArgs, (first) => {
++      const exit = Schema.decodeUnknownExit(codec(program.argsSchema))(first, strict)
++      return Exit.isSuccess(exit) ? toSaved(program.argsSchema, exit.value) : first
++    }, (record) => {
+       const waiter = record._tag === "opened" ? undefined : waiting.get(record.cursor)
+       if (waiter === undefined) return
+       waiting.delete(record.cursor)
+@@ -266,9 +269,12 @@
+       const writing = <B>(definition: State<any>["definition"] | undefined, write: () => B): Effect.Effect<B> =>
+         Effect.sync(() => {
+           if (phase === "over") throw new Error(`${id}: a write after its step was over`)
+-          if (phase === "watchers" && definition?.reversible === true) throw new Error(`a watcher wrote "${definition.name}", which is not its own: a watcher's state is not reversible`)
++          writable(definition)
+           return write()
+         })
++      const writable = (definition: State<any>["definition"] | undefined) => {
++        if (phase === "watchers" && definition?.reversible === true) throw new Error(`a watcher wrote "${definition.name}", which is not its own: a watcher's state is not reversible`)
++      }
+       const step = Step.CurrentStep.of({
+         modify: (state, f) =>
+           Effect.flatMap(reader.read(state), (value) =>
+@@ -280,6 +286,7 @@
+         remove: (state) => Effect.andThen(owned(state, () => undefined), writing(state.definition, () => void draft.set(state.name, undefined))),
+         apply: (changes) =>
+           Effect.suspend(() => {
++            for (const { state } of changes) writable(names.of(Construction.nowOf(log.about().renamed, state)))
+             const next = new Map<string, Json | undefined>()
+             for (const change of changes) {
+               const name = Construction.nowOf(log.about().renamed, change.state)
+@@ -300,6 +307,7 @@
+         emit: (tag, event) => writing(undefined, () => void events.push({ tag, event })),
+         request: (command, payload) =>
+           writing(undefined, () => {
++            if (phase === "watchers") throw new Error(`a watcher asked for "${command}", and no other watcher would see it: ask in a handler`)
+             draft.set(`${requests}${cursor}.${asked.length}`, { command, payload, ...spread(about.root !== undefined, { root: about.root! }) })
+             asked.push({ command, payload })
+           })
+--- a/kalfa/Store.ts
++++ a/kalfa/Store.ts
+@@ -143,7 +143,7 @@
+     )
+ 
+   /** What this copy holds of the steps. It reads on, and it writes only at the place it has read up to. */
+-  const open = (names: ReadonlyArray<string>, args: Json, onKept: (record: Record) => void) =>
++  const open = (names: ReadonlyArray<string>, args: Json, today: (first: Json) => Json, onKept: (record: Record) => void) =>
+     Effect.gen(function*() {
+       const me: string = crypto.randomUUID()
+       const states = new Map<string, Json>()
+@@ -173,7 +173,7 @@
+       if (last > 0) {
+         const birth = yield* recordAt(1)
+         if (birth._tag !== "opened" || !names.includes(birth.program)) return yield* new Unreadable({ reason: `${id} is a process of "${(birth as { readonly program?: string }).program}", and not of "${names[0]}"` })
+-        if (!Patch.same(birth.args, args)) return yield* new Unreadable({ reason: `${id} was started with other arguments, and they stand for its whole life` })
++        if (!Patch.same(today(birth.args), args)) return yield* new Unreadable({ reason: `${id} was started with other arguments, and they stand for its whole life` })
+         base = (yield* recordAt(last)).base
+         if (base !== undefined) {
+           const chunks = yield* ledger.read(snapshots, revision(base.from - 1)).pipe(
