@@ -848,6 +848,15 @@ at four applications and eight maintainer runs, 10 tries each, on changes of abo
 ([`study/RESULTS2.md`](./study/RESULTS2.md)). Served over a wire the rival loses its lead in lines, and a copy of 27
 lines gets most of it back. So a choice between them should rest on something other than these counts.
 
+**What the study cannot see, and one probe that can.** The study's programs are all well behaved. Seven faults
+planted in the guards of the two APIs' own layers fail none of its 258 one-door tests
+([`study/mutants`](./study/mutants/REPORT.md)). A matched probe plants seven bugs in one program on both APIs
+([`study/wrong`](./study/wrong/REPORT.md), 11 tests, two kernels). On five the two APIs act the same, and one of the
+five is a question's wrong answer that both hand out as right. On two, an announcement or a saved value that does
+not fit, candidate 2 refuses one caller and the rival stops the application, until 6 lines mend the rival's layer.
+On the patched kernel copy no bug of the seven ends an application on either API. So the kernel's rule for a step
+that dies matters more to a proposal than the choice between the two authoring APIs.
+
 **What I would run next, in this order.** The three mends for an old id on one kernel copy and the same ten rows. The joined
 kernel with the step time in the process and one chosen replay time, with the lab's whole suite mended to state the
 new rules. A second transport for the door. A study change that touches a library and old saved data at once.
