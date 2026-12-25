@@ -12,3 +12,14 @@
 - Wrong if: the pass-through needs more than 30 lines, or the kernel refuses a migration on the rival's state (for
   example because the rival's saved value is not a plain schema), or a second migration is just as short on the
   rival.
+
+## What happened
+
+- 08:02. Setup done. Patched a copy of `Machine.ts`: `migrations` to the state, `renamedFrom` to the program.
+- 08:03. First run: the rival's change, both second migrations and the control all green on the first try. The one
+  red group was a record from the hand-kept layout: refused at open. Marked `it.fails`.
+- 08:03. Attack tests. One guess wrong: a migration that returns an extra old key opens, and the key is dropped.
+- 08:04. Added `m.migration`, 5 lines, so `old` is typed from the old fields as it is on candidate 2.
+- Decided without asking: the second change is "one list again, each note with its words", because it keeps every
+  reply the same and brings back a key name with a new shape. `renamedFrom` is the program's, since the rival's
+  one state has a fixed name.

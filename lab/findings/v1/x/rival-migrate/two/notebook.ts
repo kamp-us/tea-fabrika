@@ -21,23 +21,17 @@ export const notebook = make("notebook", {
   model: m.fields,
   init: () => ({ notes: [] }),
   migrations: {
-    1: {
-      from: { notes: Schema.Array(Note) },
-      to: ({ notes }: { notes: ReadonlyArray<typeof Note.Type> }) => ({
-        byId: Object.fromEntries(
-          notes.map(({ id, text }) => [String(id), { text, words: wordsOf(text) }]),
-        ),
-      }),
-    },
-    2: {
-      from: { byId: Schema.Record(Schema.String, Kept) },
-      to: ({ byId }: { byId: Readonly<Record<string, typeof Kept.Type>> }) => ({
-        notes: Object.keys(byId)
-          .map(Number)
-          .sort((a, b) => a - b)
-          .map((id) => ({ id, ...byId[String(id)]! })),
-      }),
-    },
+    1: m.migration({ notes: Schema.Array(Note) }, ({ notes }) => ({
+      byId: Object.fromEntries(
+        notes.map(({ id, text }) => [String(id), { text, words: wordsOf(text) }]),
+      ),
+    })),
+    2: m.migration({ byId: Schema.Record(Schema.String, Kept) }, ({ byId }) => ({
+      notes: Object.keys(byId)
+        .map(Number)
+        .sort((a, b) => a - b)
+        .map((id) => ({ id, ...byId[String(id)]! })),
+    })),
   },
   events: { saved: Schema.Struct({ id: Schema.Number }) },
   inputs: {

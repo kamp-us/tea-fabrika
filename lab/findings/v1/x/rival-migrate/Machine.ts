@@ -81,6 +81,11 @@ export const model = <const F extends Fields>(fields: F) => {
   type M = Schema.Struct<F>["Type"];
   return {
     fields,
+    /** One migration, with `old` typed by the fields the author's part had before. */
+    migration: <const P extends Fields>(
+      from: P,
+      to: (old: Schema.Struct<P>["Type"]) => unknown,
+    ) => ({ from, to }),
     input: <
       const P extends Fields,
       S extends Schema.Top,

@@ -27,14 +27,11 @@ export const notebook = make("notebook", {
   model: m.fields,
   init: () => ({ byId: {} }),
   migrations: {
-    1: {
-      from: { notes: Schema.Array(Note) },
-      to: ({ notes }: { notes: ReadonlyArray<typeof Note.Type> }) => ({
-        byId: Object.fromEntries(
-          notes.map(({ id, text }) => [String(id), { text, words: wordsOf(text) }]),
-        ),
-      }),
-    },
+    1: m.migration({ notes: Schema.Array(Note) }, ({ notes }) => ({
+      byId: Object.fromEntries(
+        notes.map(({ id, text }) => [String(id), { text, words: wordsOf(text) }]),
+      ),
+    })),
   },
   events: { saved: Schema.Struct({ id: Schema.Number }) },
   inputs: {
