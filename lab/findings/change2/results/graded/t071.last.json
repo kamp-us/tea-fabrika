@@ -1,0 +1,53 @@
+{
+  "model": "beside",
+  "task": "broken-field",
+  "types": true,
+  "typeErrors": "",
+  "passes": true,
+  "changedOutside": [],
+  "checks": [
+    {
+      "check": "today: save, find, archive, missing, restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "old data: kept, usable, survives a restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    { "check": "today: found reaches brief", "ok": true, "kind": "", "message": "", "noise": "" },
+    {
+      "check": "undo: takes back a save, redo puts it back",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "broken: archived old notes stay archived, and ids stay their own",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "broken: undo and redo of new steps on old data",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "broken: every note says it is not pinned",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    }
+  ]
+}

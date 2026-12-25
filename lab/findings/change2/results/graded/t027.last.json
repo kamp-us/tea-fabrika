@@ -1,0 +1,48 @@
+{
+  "model": "record",
+  "task": "library",
+  "types": false,
+  "typeErrors": "lib/Tally.ts(20,66): error TS2375: Type 'Effect<void, never, Write<`Tally/${string}`>>' is not assignable to type 'Effect<void, never, never>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n  Type 'Write<`Tally/${string}`>' is not assignable to type 'never'.\nlib/Tally.ts(23,70): error TS2375: Type 'Effect<number, never, Read<`Tally/${string}`>>' is not assignable to type 'Effect<number, never, never>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n  Type 'Read<`Tally/${string}`>' is not assignable to type 'never'.\n",
+  "passes": true,
+  "changedOutside": ["lib"],
+  "checks": [
+    {
+      "check": "today: save, find, archive, missing, restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "old data: kept, usable, survives a restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    { "check": "today: found reaches brief", "ok": true, "kind": "", "message": "", "noise": "" },
+    {
+      "check": "undo: takes back a save, redo puts it back",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "library: counts, after a restart too",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "library: undo turns no count back, and takes back the save",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    { "check": "library: works on old data", "ok": true, "kind": "", "message": "", "noise": "" },
+    { "check": "library: its state is its own", "ok": true, "kind": "", "message": "", "noise": "" }
+  ]
+}

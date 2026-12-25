@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { Effect, Schema } from "effect"
 import { expect, it } from "vitest"
-import { Program, State } from "../kalfa/index.ts"
+import { Process, Program, State } from "../kalfa/index.ts"
 import { all, folder, one, P, plain, rows, undo, undoable } from "../breaks/kit.ts"
 
 const edit = (dir: string, sql: string) => {
@@ -51,4 +51,10 @@ it("a message that is too big is refused before it is taken in", async () => {
   const p = await one(dir, P, plain())
   expect(String(await p.exit("save", { text: "x".repeat(5_000_000) }))).toContain("too big")
   expect(rows(dir, "inbox/p").length).toBe(0)
+})
+
+it("a process that stopped tells the author's own error, also when a test runner reads it from a bare copy", () => {
+  const bare = Object.assign(Object.create(null), { message: "my real bug" })
+  for (const cause of [new Error("my real bug"), bare]) expect(new Process.Stopped({ process: "p", cause }).message).toBe("p stopped: my real bug")
+  expect(new Process.Stopped({ process: "p", cause: Object.create(null) }).message).toBe("p stopped: {}")
 })

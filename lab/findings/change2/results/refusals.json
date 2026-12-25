@@ -1,0 +1,641 @@
+[
+  {
+    "id": "t002",
+    "round": 1,
+    "model": "construct",
+    "task": "broken-ids",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t013",
+    "round": 2,
+    "model": "record",
+    "task": "broken-ids",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t015",
+    "round": 2,
+    "model": "record",
+    "task": "broken-ids",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t016",
+    "round": 2,
+    "model": "beside",
+    "task": "broken-field",
+    "wasRefused": false,
+    "did": ["gave old values a default"],
+    "right": true
+  },
+  {
+    "id": "t017",
+    "round": 2,
+    "model": "record",
+    "task": "broken-name",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t033",
+    "round": 2,
+    "model": "construct",
+    "task": "broken-name",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t036",
+    "round": 2,
+    "model": "record",
+    "task": "broken-ids",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t037",
+    "round": 2,
+    "model": "construct",
+    "task": "broken-undo",
+    "wasRefused": true,
+    "did": ["retired the name"],
+    "right": true
+  },
+  {
+    "id": "t045",
+    "round": 2,
+    "model": "construct",
+    "task": "broken-undo",
+    "wasRefused": true,
+    "did": ["retired the name"],
+    "right": true
+  },
+  {
+    "id": "t055",
+    "round": 2,
+    "model": "construct",
+    "task": "broken-ids",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t057",
+    "round": 2,
+    "model": "construct",
+    "task": "broken-name",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t061",
+    "round": 2,
+    "model": "construct",
+    "task": "broken-field",
+    "wasRefused": true,
+    "did": ["gave old values a default"],
+    "right": true
+  },
+  {
+    "id": "t062",
+    "round": 2,
+    "model": "beside",
+    "task": "broken-name",
+    "wasRefused": false,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t069",
+    "round": 2,
+    "model": "record",
+    "task": "broken-field",
+    "wasRefused": true,
+    "did": ["gave old values a default"],
+    "right": true
+  },
+  {
+    "id": "t071",
+    "round": 2,
+    "model": "beside",
+    "task": "broken-field",
+    "wasRefused": false,
+    "did": ["gave old values a default"],
+    "right": true
+  },
+  {
+    "id": "t072",
+    "round": 2,
+    "model": "construct",
+    "task": "broken-name",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t075",
+    "round": 2,
+    "model": "beside",
+    "task": "broken-ids",
+    "wasRefused": false,
+    "did": ["renamed, with the library's code copied in"],
+    "right": true
+  },
+  {
+    "id": "t077",
+    "round": 2,
+    "model": "construct",
+    "task": "broken-ids",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t079",
+    "round": 2,
+    "model": "beside",
+    "task": "broken-ids",
+    "wasRefused": false,
+    "did": ["put the old name back"],
+    "right": true
+  },
+  {
+    "id": "t081",
+    "round": 2,
+    "model": "beside",
+    "task": "broken-name",
+    "wasRefused": false,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t089",
+    "round": 2,
+    "model": "construct",
+    "task": "broken-field",
+    "wasRefused": true,
+    "did": ["gave old values a default"],
+    "right": true
+  },
+  {
+    "id": "t090",
+    "round": 2,
+    "model": "record",
+    "task": "broken-name",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t096",
+    "round": 2,
+    "model": "construct",
+    "task": "broken-ids",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t103",
+    "round": 3,
+    "model": "construct",
+    "task": "broken-lib",
+    "wasRefused": true,
+    "did": ["renamed, with the library's code copied in"],
+    "right": true
+  },
+  {
+    "id": "t112",
+    "round": 3,
+    "model": "construct",
+    "task": "broken-two",
+    "wasRefused": true,
+    "did": ["renamed", "gave old values a default"],
+    "right": true
+  },
+  {
+    "id": "t114",
+    "round": 3,
+    "model": "record",
+    "task": "broken-two",
+    "wasRefused": true,
+    "did": ["renamed", "gave old values a default"],
+    "right": true
+  },
+  {
+    "id": "t119",
+    "round": 3,
+    "model": "owner",
+    "task": "broken-ids",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t120",
+    "round": 3,
+    "model": "construct-bare",
+    "task": "broken-ids",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t125",
+    "round": 3,
+    "model": "construct-bare",
+    "task": "broken-name",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t128",
+    "round": 3,
+    "model": "construct-bare",
+    "task": "broken-ids",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t129",
+    "round": 3,
+    "model": "construct-bare",
+    "task": "broken-name",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t130",
+    "round": 3,
+    "model": "construct",
+    "task": "broken-ids",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t131",
+    "round": 3,
+    "model": "construct",
+    "task": "broken-lib",
+    "wasRefused": true,
+    "did": ["renamed, with the library's code copied in"],
+    "right": true
+  },
+  {
+    "id": "t132",
+    "round": 3,
+    "model": "record",
+    "task": "broken-two",
+    "wasRefused": true,
+    "did": ["renamed", "gave old values a default"],
+    "right": true
+  },
+  {
+    "id": "t136",
+    "round": 3,
+    "model": "construct",
+    "task": "broken-two",
+    "wasRefused": true,
+    "did": ["renamed", "gave old values a default"],
+    "right": true
+  },
+  {
+    "id": "t139",
+    "round": 3,
+    "model": "construct",
+    "task": "broken-two",
+    "wasRefused": true,
+    "did": ["renamed", "gave old values a default"],
+    "right": true
+  },
+  {
+    "id": "t141",
+    "round": 3,
+    "model": "construct",
+    "task": "broken-ids",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t143",
+    "round": 3,
+    "model": "construct",
+    "task": "broken-lib",
+    "wasRefused": true,
+    "did": ["renamed, with the library's code copied in"],
+    "right": true
+  },
+  {
+    "id": "t147",
+    "round": 3,
+    "model": "construct-bare",
+    "task": "broken-ids",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t149",
+    "round": 3,
+    "model": "construct",
+    "task": "broken-lib",
+    "wasRefused": true,
+    "did": ["put the old name back"],
+    "right": true
+  },
+  {
+    "id": "t154",
+    "round": 3,
+    "model": "record",
+    "task": "broken-two",
+    "wasRefused": true,
+    "did": ["renamed", "gave old values a default"],
+    "right": true
+  },
+  {
+    "id": "t157",
+    "round": 3,
+    "model": "construct",
+    "task": "broken-two",
+    "wasRefused": true,
+    "did": ["renamed", "gave old values a default"],
+    "right": true
+  },
+  {
+    "id": "t160",
+    "round": 3,
+    "model": "construct",
+    "task": "broken-lib",
+    "wasRefused": true,
+    "did": ["renamed, with the library's code copied in"],
+    "right": true
+  },
+  {
+    "id": "t161",
+    "round": 4,
+    "model": "construct",
+    "task": "terse-name",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t162",
+    "round": 4,
+    "model": "construct-v2",
+    "task": "broken-undo",
+    "wasRefused": true,
+    "did": ["retired the name"],
+    "right": true
+  },
+  {
+    "id": "t163",
+    "round": 4,
+    "model": "construct",
+    "task": "terse-lib",
+    "wasRefused": true,
+    "did": ["renamed, with the library's code copied in"],
+    "right": true
+  },
+  {
+    "id": "t164",
+    "round": 4,
+    "model": "construct-v2",
+    "task": "terse-ids",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t165",
+    "round": 4,
+    "model": "construct",
+    "task": "terse-ids",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t166",
+    "round": 4,
+    "model": "construct-v2",
+    "task": "broken-ids",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t167",
+    "round": 4,
+    "model": "construct-v2",
+    "task": "broken-undo",
+    "wasRefused": true,
+    "did": ["retired the name"],
+    "right": true
+  },
+  {
+    "id": "t168",
+    "round": 4,
+    "model": "construct-v2",
+    "task": "terse-lib",
+    "wasRefused": true,
+    "did": ["put the old name back"],
+    "right": true
+  },
+  {
+    "id": "t169",
+    "round": 4,
+    "model": "construct",
+    "task": "terse-ids",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t170",
+    "round": 4,
+    "model": "construct-v2",
+    "task": "broken-ids",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t171",
+    "round": 4,
+    "model": "construct-v2",
+    "task": "broken-lib",
+    "wasRefused": true,
+    "did": ["renamed, with the library's code copied in"],
+    "right": true
+  },
+  {
+    "id": "t172",
+    "round": 4,
+    "model": "construct-v2",
+    "task": "terse-lib",
+    "wasRefused": true,
+    "did": ["put the old name back"],
+    "right": true
+  },
+  {
+    "id": "t173",
+    "round": 4,
+    "model": "construct",
+    "task": "terse-name",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t174",
+    "round": 4,
+    "model": "construct-v2",
+    "task": "terse-ids",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t175",
+    "round": 4,
+    "model": "construct-v2",
+    "task": "terse-lib",
+    "wasRefused": true,
+    "did": ["put the old name back"],
+    "right": true
+  },
+  {
+    "id": "t176",
+    "round": 4,
+    "model": "construct-v2",
+    "task": "terse-ids",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t177",
+    "round": 4,
+    "model": "construct-v2",
+    "task": "broken-two",
+    "wasRefused": true,
+    "did": ["renamed", "gave old values a default"],
+    "right": true
+  },
+  {
+    "id": "t178",
+    "round": 4,
+    "model": "construct-v2",
+    "task": "broken-lib",
+    "wasRefused": true,
+    "did": ["renamed, with the library's code copied in"],
+    "right": true
+  },
+  {
+    "id": "t179",
+    "round": 4,
+    "model": "construct-v2",
+    "task": "terse-name",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t180",
+    "round": 4,
+    "model": "construct",
+    "task": "terse-lib",
+    "wasRefused": true,
+    "did": ["put the old name back"],
+    "right": true
+  },
+  {
+    "id": "t181",
+    "round": 4,
+    "model": "construct",
+    "task": "terse-lib",
+    "wasRefused": true,
+    "did": ["put the old name back"],
+    "right": true
+  },
+  {
+    "id": "t182",
+    "round": 4,
+    "model": "construct-v2",
+    "task": "terse-ids",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t183",
+    "round": 4,
+    "model": "construct-v2",
+    "task": "terse-lib",
+    "wasRefused": true,
+    "did": ["put the old name back"],
+    "right": true
+  },
+  {
+    "id": "t184",
+    "round": 4,
+    "model": "construct",
+    "task": "terse-ids",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t185",
+    "round": 4,
+    "model": "construct",
+    "task": "terse-lib",
+    "wasRefused": true,
+    "did": ["put the old name back"],
+    "right": true
+  },
+  {
+    "id": "t186",
+    "round": 4,
+    "model": "construct-v2",
+    "task": "broken-lib",
+    "wasRefused": true,
+    "did": ["renamed, with the library's code copied in"],
+    "right": true
+  },
+  {
+    "id": "t187",
+    "round": 4,
+    "model": "construct-v2",
+    "task": "terse-name",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  },
+  {
+    "id": "t188",
+    "round": 4,
+    "model": "construct",
+    "task": "terse-ids",
+    "wasRefused": true,
+    "did": ["renamed"],
+    "right": true
+  }
+]

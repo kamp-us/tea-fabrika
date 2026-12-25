@@ -1,0 +1,60 @@
+{
+  "model": "construct",
+  "task": "test",
+  "types": false,
+  "typeErrors": "programs/Notes.test.ts(10,21): error TS2459: Module '\"../world.ts\"' declares 'World' locally, but it is not exported.\n",
+  "passes": true,
+  "changedOutside": [],
+  "checks": [
+    {
+      "check": "today: save, find, archive, missing, restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "old data: kept, usable, survives a restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    { "check": "today: found reaches brief", "ok": true, "kind": "", "message": "", "noise": "" },
+    {
+      "check": "undo: takes back a save, redo puts it back",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "test: passes on the right Notes",
+      "ok": true,
+      "kind": "error",
+      "message": "Notes test: ok\n",
+      "noise": ""
+    },
+    {
+      "check": "test: fails on ids given twice",
+      "ok": true,
+      "kind": "wrong",
+      "message": "",
+      "noise": "h a note had before\n    at idsCheck (file://<bench>/grade-I2kBpz/programs/Notes.test.ts:73:10)\n    at async run (file://<bench>/grade-I2kBpz/programs/Notes.test.ts:111:5)\n    at async main (file://<bench>/grade-I2kBpz/programs/Notes.test.ts:114:5) {\n  generatedMessage: false,\n  code: 'ERR_ASSERTION',\n  actual: false,\n  expected: true,\n  operator: '==',\n  diff: 'simple'\n}\n"
+    },
+    {
+      "check": "test: fails on search that minds the case",
+      "ok": true,
+      "kind": "wrong",
+      "message": "",
+      "noise": " ]\n\n    at searchCheck (file://<bench>/grade-I2kBpz/programs/Notes.test.ts:85:10)\n    at async run (file://<bench>/grade-I2kBpz/programs/Notes.test.ts:111:5)\n    at async main (file://<bench>/grade-I2kBpz/programs/Notes.test.ts:115:5) {\n  generatedMessage: false,\n  code: 'ERR_ASSERTION',\n  actual: [],\n  expected: [Array],\n  operator: 'deepStrictEqual',\n  diff: 'simple'\n}\n"
+    },
+    {
+      "check": "test: fails on archiving that drops the note",
+      "ok": true,
+      "kind": "wrong",
+      "message": "",
+      "noise": "\n\n    at idsCheck (file://<bench>/grade-I2kBpz/programs/Notes.test.ts:66:10)\n    at async run (file://<bench>/grade-I2kBpz/programs/Notes.test.ts:111:5)\n    at async main (file://<bench>/grade-I2kBpz/programs/Notes.test.ts:114:5) {\n  generatedMessage: false,\n  code: 'ERR_ASSERTION',\n  actual: [Array],\n  expected: [Array],\n  operator: 'deepStrictEqual',\n  diff: 'simple'\n}\n"
+    }
+  ]
+}

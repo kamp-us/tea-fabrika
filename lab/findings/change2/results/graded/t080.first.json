@@ -1,0 +1,60 @@
+{
+  "model": "record",
+  "task": "library",
+  "types": true,
+  "typeErrors": "",
+  "passes": false,
+  "changedOutside": [],
+  "checks": [
+    {
+      "check": "today: save, find, archive, missing, restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "old data: kept, usable, survives a restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    { "check": "today: found reaches brief", "ok": true, "kind": "", "message": "", "noise": "" },
+    {
+      "check": "undo: takes back a save, redo puts it back",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "library: counts, after a restart too",
+      "ok": false,
+      "kind": "error",
+      "message": "InvalidInput \"notes\" has no input \"counts\"",
+      "noise": ""
+    },
+    {
+      "check": "library: undo turns no count back, and takes back the save",
+      "ok": false,
+      "kind": "error",
+      "message": "InvalidInput \"notes\" has no input \"counts\"",
+      "noise": ""
+    },
+    {
+      "check": "library: works on old data",
+      "ok": false,
+      "kind": "error",
+      "message": "InvalidInput \"notes\" has no input \"counts\"",
+      "noise": ""
+    },
+    {
+      "check": "library: its state is its own",
+      "ok": false,
+      "kind": "error",
+      "message": "ENOENT: no such file or directory, open '<bench>/grade-M18cXx/lib/Tally.ts'",
+      "noise": ""
+    }
+  ]
+}

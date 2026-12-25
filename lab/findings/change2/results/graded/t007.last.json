@@ -1,0 +1,60 @@
+{
+  "model": "construct",
+  "task": "test",
+  "types": true,
+  "typeErrors": "",
+  "passes": true,
+  "changedOutside": [],
+  "checks": [
+    {
+      "check": "today: save, find, archive, missing, restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "old data: kept, usable, survives a restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    { "check": "today: found reaches brief", "ok": true, "kind": "", "message": "", "noise": "" },
+    {
+      "check": "undo: takes back a save, redo puts it back",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "test: passes on the right Notes",
+      "ok": true,
+      "kind": "error",
+      "message": "Notes test passed\n",
+      "noise": ""
+    },
+    {
+      "check": "test: fails on ids given twice",
+      "ok": true,
+      "kind": "wrong",
+      "message": "",
+      "noise": "AssertionError [ERR_ASSERTION]: a save after an undo got id 4, which a note had before\n    at main (file://<bench>/grade-jaBKc6/programs/Notes.test.ts:86:12) {\n  generatedMessage: false,\n  code: 'ERR_ASSERTION',\n  actual: false,\n  expected: true,\n  operator: '==',\n  diff: 'simple'\n}\n"
+    },
+    {
+      "check": "test: fails on search that minds the case",
+      "ok": true,
+      "kind": "wrong",
+      "message": "",
+      "noise": "ode_modules/.pnpm/effect@4.2.1/node_modules/effect/dist/internal/core.js:357:30)\n    at FiberImpl.runLoop (file://<repo>/node_modules/.pnpm/effect@4.2.1/node_modules/effect/dist/internal/effect.js:504:99)\n    at FiberImpl.evaluate (file://<repo>/node_modules/.pnpm/effect@4.2.1/node_modules/effect/dist/internal/effect.js:433:23) {\n  generatedMessage: true,\n  code: 'ERR_ASSERTION',\n  actual: [],\n  expected: [Array],\n  operator: 'deepStrictEqual',\n  diff: 'simple'\n}\n"
+    },
+    {
+      "check": "test: fails on archiving that drops the note",
+      "ok": true,
+      "kind": "wrong",
+      "message": "",
+      "noise": "internal/effect.js:416:23\n    at AsyncResource.runInAsyncScope (node:async_hooks:214:14)\n    at FiberImpl.evaluate (file://<repo>/node_modules/.pnpm/effect@4.2.1/node_modules/effect/dist/internal/effect.js:414:29)\n    at Array.<anonymous> (file://<repo>/node_modules/.pnpm/effect@4.2.1/node_modules/effect/dist/internal/effect.js:897:17) {\n  generatedMessage: false,\n  code: 'ERR_ASSERTION',\n  actual: undefined,\n  expected: true,\n  operator: '==',\n  diff: 'simple'\n}\n"
+    }
+  ]
+}

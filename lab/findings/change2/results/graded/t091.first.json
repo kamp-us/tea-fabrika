@@ -1,0 +1,52 @@
+{
+  "model": "beside",
+  "task": "split",
+  "types": false,
+  "typeErrors": "programs/Notes.ts(45,3): error TS2322: Type '(args_0: { readonly id: number; }) => Effect<void, unknown, unknown>' is not assignable to type '(payload: { readonly id: number; }) => Effect<void, never, any>'.\n  Type 'Effect<void, unknown, unknown>' is not assignable to type 'Effect<void, never, any>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n    Type 'unknown' is not assignable to type 'never'.\nprograms/archive.ts(1,25): error TS2305: Module '\"effect\"' has no exported member 'State'.\nprograms/archive.ts(14,79): error TS18046: 'note' is of type 'unknown'.\nprograms/archive.ts(15,49): error TS18046: 'note' is of type 'unknown'.\nprograms/archive.ts(17,37): error TS2739: Type '{ archived: true; }' is missing the following properties from type '{ readonly id: number; readonly text: string; readonly archived: boolean; }': id, text\nworld.ts(24,5): error TS2379: Argument of type 'Layer<Implementation<\"brief\"> | Implementation<\"notes\"> | Ledger | RemoteLedger, StorageFailed, any>' is not assignable to parameter of type 'Layer<Implementation<\"brief\"> | Implementation<\"notes\"> | RemoteLedger, any, never>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n  Type 'any' is not assignable to type 'never'.\n",
+  "passes": false,
+  "changedOutside": [],
+  "checks": [
+    {
+      "check": "today: save, find, archive, missing, restart",
+      "ok": false,
+      "kind": "error",
+      "message": "no answer: 1",
+      "noise": "file://<bench>/grade-S1JE1p/programs/archive.ts:1\nimport { Array, Effect, State } from \"effect\"\n                        ^^^^^\nSyntaxError: The requested module 'effect' does not provide an export named 'State'\n    at ModuleJob._instantiate (node:internal/modules/esm/module_job:226:21)\n    at async ModuleJob.run (node:internal/modules/esm/module_job:335:5)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)\n    at async file://<repo>/lab/findings/change2/hidden/accept.ts:19:19\n\nNode.js v22.24.0"
+    },
+    {
+      "check": "old data: kept, usable, survives a restart",
+      "ok": false,
+      "kind": "error",
+      "message": "no answer: 1",
+      "noise": "file://<bench>/grade-S1JE1p/programs/archive.ts:1\nimport { Array, Effect, State } from \"effect\"\n                        ^^^^^\nSyntaxError: The requested module 'effect' does not provide an export named 'State'\n    at ModuleJob._instantiate (node:internal/modules/esm/module_job:226:21)\n    at async ModuleJob.run (node:internal/modules/esm/module_job:335:5)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)\n    at async file://<repo>/lab/findings/change2/hidden/accept.ts:19:19\n\nNode.js v22.24.0"
+    },
+    {
+      "check": "today: found reaches brief",
+      "ok": false,
+      "kind": "error",
+      "message": "no answer: 1",
+      "noise": "file://<bench>/grade-S1JE1p/programs/archive.ts:1\nimport { Array, Effect, State } from \"effect\"\n                        ^^^^^\nSyntaxError: The requested module 'effect' does not provide an export named 'State'\n    at ModuleJob._instantiate (node:internal/modules/esm/module_job:226:21)\n    at async ModuleJob.run (node:internal/modules/esm/module_job:335:5)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)\n    at async file://<repo>/lab/findings/change2/hidden/accept.ts:19:19\n\nNode.js v22.24.0"
+    },
+    {
+      "check": "undo: takes back a save, redo puts it back",
+      "ok": false,
+      "kind": "error",
+      "message": "no answer: 1",
+      "noise": "file://<bench>/grade-S1JE1p/programs/archive.ts:1\nimport { Array, Effect, State } from \"effect\"\n                        ^^^^^\nSyntaxError: The requested module 'effect' does not provide an export named 'State'\n    at ModuleJob._instantiate (node:internal/modules/esm/module_job:226:21)\n    at async ModuleJob.run (node:internal/modules/esm/module_job:335:5)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)\n    at async file://<repo>/lab/findings/change2/hidden/accept.ts:19:19\n\nNode.js v22.24.0"
+    },
+    {
+      "check": "split: the code moved",
+      "ok": false,
+      "kind": "error",
+      "message": "no answer: 1",
+      "noise": "file://<bench>/grade-S1JE1p/programs/archive.ts:1\nimport { Array, Effect, State } from \"effect\"\n                        ^^^^^\nSyntaxError: The requested module 'effect' does not provide an export named 'State'\n    at ModuleJob._instantiate (node:internal/modules/esm/module_job:226:21)\n    at async ModuleJob.run (node:internal/modules/esm/module_job:335:5)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)\n    at async file://<repo>/lab/findings/change2/hidden/accept.ts:19:19\n\nNode.js v22.24.0"
+    },
+    {
+      "check": "extra: no any and no cast",
+      "ok": false,
+      "kind": "error",
+      "message": "no answer: 1",
+      "noise": "file://<bench>/grade-S1JE1p/programs/archive.ts:1\nimport { Array, Effect, State } from \"effect\"\n                        ^^^^^\nSyntaxError: The requested module 'effect' does not provide an export named 'State'\n    at ModuleJob._instantiate (node:internal/modules/esm/module_job:226:21)\n    at async ModuleJob.run (node:internal/modules/esm/module_job:335:5)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)\n    at async file://<repo>/lab/findings/change2/hidden/accept.ts:19:19\n\nNode.js v22.24.0"
+    }
+  ]
+}

@@ -320,6 +320,81 @@ describe("outside work", () => {
   })
 })
 
+describe("what the checker only showed", () => {
+  it("K3 CLOSED: a waiting command whose payload gained a field with no default stops the start, and says so. With a default it goes on", async () => {
+    const seen: Array<unknown> = []
+    const make = (payload: any, run: (payload: any) => Effect.Effect<void>) => go(Effect.gen(function*() {
+      const work = yield* Command.make("work", { payload, success: Schema.Void, run, onSuccess: () => Effect.void })
+      return { go: ({ n }: any) => Command.request(work, { n } as any) }
+    }))
+    const dir = folder()
+    const a = await one(dir, Go, make({ n: Schema.Int }, () => Effect.never))
+    await a.tell("go", { n: 1 })
+    await a.kill()
+    expect(await opening(dir, make({ n: Schema.Int, to: Schema.String }, () => Effect.void), Go)).toEqual([expect.stringMatching(/"work"/)])
+    const to = Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed("me")))
+    await quiet(dir, await one(dir, Go, make({ n: Schema.Int, to }, (payload) => Effect.sync(() => void seen.push(payload)))))
+    expect(seen).toEqual([{ n: 1, to: "me" }])
+  })
+  it("K4 CLOSED: one undo takes back an input with its answer, also when a later input stands between on another state", async () => {
+    const layer = go(Effect.gen(function*() {
+      const [a, b] = [yield* State.make("a", Texts), yield* State.make("b", Texts)]
+      yield* showing(Effect.all([State.get(a), State.get(b)]))
+      const work = yield* Command.make("work", { payload: {}, success: Schema.String, run: () => Effect.as(door.wait, "answer"), onSuccess: (text) => State.update(a, (all) => [...all, text]) })
+      return { go: ({ n }: any) => (n === 0 ? Effect.andThen(State.set(a, ["asked"]), Command.request(work, {})) : State.set(b, ["other"])), ...(yield* Undo.make()) }
+    }))
+    const door = gate()
+    const dir = folder()
+    const p = await one(dir, Go, layer)
+    for (const n of [0, 1]) await p.tell("go", { n })
+    door.open()
+    await quiet(dir, p)
+    expect(await all(p)).toEqual([["asked", "answer"], ["other"]])
+    const seen = []
+    for (let i = 0; i < 2; i++) { await undo(dir, p); seen.push(await all(p)) }
+    expect(seen).toEqual([[["asked", "answer"], []], [[], []]])
+  })
+  it("V6, V7 OPEN, the same hole as F1: the parts of a key in another order, or one part more, read every member as fresh", async () => {
+    const make = (key: (n: number) => readonly [string, ...Array<string>]) => go(Effect.gen(function*() {
+      const rooms = yield* State.family("rooms", Zero)
+      yield* showing(State.get(rooms(...key(1))))
+      return { go: ({ n }: any) => State.set(rooms(...key(1)), n) }
+    }))
+    const dir = folder()
+    const a = await one(dir, Go, make((n) => ["house", String(n)]))
+    await a.tell("go", { n: 7 })
+    await a.kill()
+    for (const key of [(n: number) => [String(n), "house"] as const, (n: number) => ["house", String(n), "new"] as const]) {
+      const b = await one(dir, Go, make(key))
+      expect(await all(b)).toBe(0)
+      await b.kill()
+    }
+  })
+  it("E3 CLOSED: the author says whether a new wire hears the past. L4 CLOSED: undo never gives a number of a Sequence twice, with no word from the author", async () => {
+    const { Scope } = await import("effect")
+    const Sequence = await import("../lib/Sequence.ts")
+    const From = Program.make("from", { inputs: { say: {}, ...Undo.inputs }, events: { got: { n: Schema.Int }, ...Undo.events } })
+    const To = Program.make("to", { inputs: { hear: { n: Schema.Int } } })
+    const dir = folder()
+    const a = await one(dir, From, From.toLayer(Effect.gen(function*() {
+      const ids = yield* Sequence.make("ids")
+      const last = yield* State.make("last", Zero)
+      return From.of({ say: () => Effect.flatMap(ids.next, (n) => Effect.andThen(State.set(last, n), From.emit("got", { n }))), ...(yield* Undo.make()) })
+    })), { id: "from" })
+    await a.tell("say")
+    await a.tell("undo")
+    await a.tell("say")
+    for (const since of ["now", "first"] as const) {
+      const b = await one(dir, To, To.toLayer({ hear: () => Effect.void }), { id: since })
+      await a.run(Effect.provideService(Connection.make("wire", { from: a.p, event: "got", to: b.p, input: "hear", since }), Scope.Scope, a.scope))
+    }
+    await a.tell("say")
+    const heard = (id: string) => rows(dir, `inbox/${id}`).map(({ body }) => body.payload.n)
+    await until(() => heard("now").length >= 1 && heard("first").length >= 3)
+    expect([heard("now"), heard("first")]).toEqual([[3], [1, 2, 3]])
+  })
+})
+
 describe("saved data meets new code", () => {
   const price = (options: object) => Program.make("p", { inputs: { put: { n: Schema.Int }, ...Undo.inputs }, events: Undo.events, views: { all: Schema.Int } }).toLayer(Effect.gen(function*() {
     const price = yield* State.make("price", { ...Zero, ...options })
