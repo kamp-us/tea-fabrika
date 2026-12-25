@@ -11,7 +11,7 @@ import * as Construction from "./Construction.ts"
 import { type Answer, type Asked, codec, isAnswer, requests, strict, toSaved } from "./Construction.ts"
 import * as Patch from "./Patch.ts"
 import * as Program from "./Program.ts"
-import { CurrentProcess, type State } from "./State.ts"
+import { CurrentProcess, memberOf, type State } from "./State.ts"
 import * as Step from "./Step.ts"
 import * as Store from "./Store.ts"
 
@@ -80,6 +80,11 @@ export interface Process<P extends Program.Any> {
   ) => Effect.Effect<void, Step.StepRefused | Store.Unavailable>
   /** Reads a view, as the last step left it. It is no message, and leaves nothing on record. */
   readonly view: <const Tag extends keyof P["views"] & string>(view: Tag) => Effect.Effect<P["views"][Tag]["Type"], Stopped | Store.TakenOver | Store.Unavailable>
+  /**
+   * Reads any state by its name, in saved form, for a test or a tool. A page reads a view. A member of a family has its key after the name:
+   * `saved("told", "src/a.ts")`. A state that nobody wrote gives its first value.
+   */
+  readonly saved: (name: string, ...key: ReadonlyArray<string>) => Effect.Effect<Json, Stopped | Store.TakenOver | Store.Unavailable>
   /** Every event this process has said, from the first, and then each new one. */
   readonly events: Stream.Stream<Program.Event<P> | Unreadable, Store.Unavailable>
   /** The outside work that waits for an answer. */
@@ -420,8 +425,8 @@ const open = <P extends Program.Any>(program: P, options: Options<P, any> & { re
           if (type === "input") {
             const { input, payload } = body as unknown as InputBody
             const schema = program.inputs[nameOf(input)]
-            if (schema === undefined) problems.push(`a message "${input}" waits, and no input has that name`)
-            else if (Exit.isFailure(Schema.decodeUnknownExit(codec(schema))(payload))) problems.push(`a message "${input}" waits, and this code cannot read it`)
+            if (schema === undefined) problems.push(`a message "${input}" waits, and no input has that name. Renamed? Write  renamed: { ${input}: "the new name" }  in Program.make. Or let the code before finish it first`)
+            else if (Exit.isFailure(Schema.decodeUnknownExit(codec(schema))(payload))) problems.push(`a message "${input}" waits, and this code cannot read it. A new field? Give it a default with Schema.withDecodingDefaultKey. Or let the code before finish it first`)
           }
           if (type === "answer") {
             const { answer, request } = body as unknown as AnswerBody
@@ -612,6 +617,18 @@ const open = <P extends Program.Any>(program: P, options: Options<P, any> & { re
           yield* readable(confirm)
           return yield* atOnce(`the view "${view}"`, Context.add(inside, CurrentProcess, outside), names.views.get(view)!)
         }) as never,
+      saved: (state, ...key) =>
+        Effect.gen(function*() {
+          if (yield* Deferred.isDone(ended)) return yield* Effect.flatMap(Deferred.await(ended), Effect.fail)
+          yield* readable(confirm)
+          const name = key.length === 0 ? state : memberOf(state, key)
+          const definition = names.of(name)
+          if (definition === undefined || (definition.name === state && names.families.has(state) && key.length === 0)) {
+            const all = [...names.states.keys(), ...[...names.families.keys()].map((family) => `${family} (a family: give a key)`)]
+            return yield* Effect.die(new Error(`${id} has no state "${name}". It has: ${all.join(", ")}`))
+          }
+          return log.states.get(name) ?? toSaved(definition.schema, definition.defaultValue())
+        }),
       events: store.said(0).pipe(Stream.flatMap(({ events }) => Stream.fromIterable(events)), Stream.map(({ event, tag }) => {
         const schema = program.events[nameOf(tag)]
         const read = schema === undefined ? undefined : Schema.decodeUnknownExit(codec(schema))(event)

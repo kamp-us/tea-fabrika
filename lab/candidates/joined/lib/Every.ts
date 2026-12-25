@@ -3,7 +3,7 @@
  * work, so the time of the next round is saved with the request.
  */
 import { Clock, Duration, Effect, Schema } from "effect"
-import { Command, type Construction, type Outside, type State, type Step } from "../kalfa/index.ts"
+import { Command, type Construction, type Outside, State, type Step } from "../kalfa/index.ts"
 
 type InStep = Step.CurrentStep | State.CurrentProcess
 
@@ -15,7 +15,7 @@ const millis = (interval: Duration.Input) => Duration.toMillis(Duration.fromInpu
 /** Takes a step at the first start, and then each time the interval has passed. Time that passed while the process was down is one step. */
 export const make = <R>(name: string, interval: Duration.Input, step: Effect.Effect<void, never, R>) => {
   const every = millis(interval)
-  return Effect.gen(function*() {
+  return State.library(name, `Every.make("${name}")`, Effect.gen(function*() {
     const timer: Command.Command<{ readonly at: number }> = yield* Command.make(name, {
       payload: { at: Schema.Finite },
       success: Schema.Void,
@@ -24,7 +24,7 @@ export const make = <R>(name: string, interval: Duration.Input, step: Effect.Eff
       onSuccess: () => Effect.andThen(again, step)
     })
     const again: Effect.Effect<void, never, InStep> = Effect.flatMap(Clock.currentTimeMillis, (now) => Command.request(timer, { at: now + every }))
-  }) as Effect.Effect<void, never, Construction | Exclude<R, InStep>>
+  })) as Effect.Effect<void, never, Construction | Exclude<R, InStep>>
 }
 
 /**
@@ -43,7 +43,7 @@ export const look = <S extends Schema.Codec<any, any>, E, Needs, R>(name: string
   const every = millis(options.every)
   const saved = Schema.toCodecJson(options.success) as unknown as Schema.Codec<S["Type"], Schema.Json>
   const same = Schema.toEquivalence(options.success)
-  return Effect.gen(function*() {
+  return State.library(name, `Every.look("${name}")`, Effect.gen(function*() {
     const looking: Command.Command<{ readonly at: number; readonly last: Schema.Json }> = yield* Command.make(name, {
       payload: { at: Schema.Finite, last: Schema.Json },
       success: options.success,
@@ -67,5 +67,5 @@ export const look = <S extends Schema.Codec<any, any>, E, Needs, R>(name: string
           yield* options.onChange(now)
         })
     })
-  }) as Effect.Effect<void, never, Construction | Outside<Needs> | Exclude<R, InStep>>
+  })) as Effect.Effect<void, never, Construction | Outside<Needs> | Exclude<R, InStep>>
 }

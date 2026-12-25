@@ -58,7 +58,7 @@ const standing = (acts: ReadonlyArray<Act>, { changes, of }: Act): ReadonlyArray
 }
 
 /** Makes undo for the program that is being constructed. It gives the two handlers: `{ save, archive, ...undo }`. */
-export const make = Effect.fnUntraced(function*({ depth = 100 }: { readonly depth?: number } = {}) {
+export const make = ({ depth = 100 }: { readonly depth?: number } = {}) => State.library("undo", "Undo.make()", Effect.gen(function*() {
   const history = yield* State.make("undo/history", {
     schema: History,
     defaultValue: () => ({ done: [], undone: [], forgotten: 0 }),
@@ -119,4 +119,4 @@ export const make = Effect.fnUntraced(function*({ depth = 100 }: { readonly dept
     )
   })
   return { undo, redo }
-})
+}))
