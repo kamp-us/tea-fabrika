@@ -35,3 +35,4 @@ What would prove me wrong:
   reopen case: Front's request holds `["ada"]`, Desk's input holds `["ada","front"]`, and Front logs a dead command.
 - Made the `Chain` lie a real forward (it was a toy check at first). It lands: Desk files `["root","front"]`.
 - Three runs green, `tsc` clean. Wrong guesses are in `REPORT.md`.
+- Added one more check after the first push: the step that takes the answer reads no sender (`it.fails`).

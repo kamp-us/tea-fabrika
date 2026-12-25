@@ -186,6 +186,16 @@ describe("reopen and resend", () => {
 });
 
 describe("what the code cannot say yet", () => {
+  it.fails("the step that takes the answer still knows the person the ask was for", async () => {
+    const { d, f } = await pair({ design: "list" });
+    await f.door("ada").ask("pass", { text: "hi" });
+    await until(async () => (await f.read("answeredFor")).length === 1);
+    // It reads []: an answer's step has no sender, so a second forward from there would lose ada.
+    expect(await f.read("answeredFor")).toEqual([["ada"]]);
+    await f.kill();
+    await d.kill();
+  });
+
   it.fails("Desk's host checks the handed names: a forged list is refused", async () => {
     const { d, f } = await pair({ design: "list", forge: ["root"] });
     await f.door("eve").ask("pass", { text: "hi" });

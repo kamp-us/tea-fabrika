@@ -51,7 +51,7 @@ export const Front = Program.make("front", {
   inputs: RpcGroup.make(Rpc.make("pass", { payload: { text: Schema.String } })),
   reads: RpcGroup.make(),
   events: {},
-  outputs: { answers: Schema.Array(Filed) },
+  outputs: { answers: Schema.Array(Filed), answeredFor: Schema.Array(Names) },
 });
 /** `lie` is a forwarder whose own code tries to name someone else, in each way its code can. */
 export const frontLayer = (lie?: {
@@ -65,11 +65,20 @@ export const frontLayer = (lie?: {
         schema: Schema.Array(Filed),
         defaultValue: () => [],
       });
+      // Who the step that takes the answer is for, as that step sees it.
+      const answeredFor = yield* State.make("answeredFor", {
+        schema: Schema.Array(Names),
+        defaultValue: () => [],
+      });
       const desk = yield* Peer.make("desk", Desk, {
-        file: (row) => State.update(answers, (all) => [...all, row]),
+        file: Effect.fnUntraced(function* (row) {
+          const senders = yield* Senders;
+          yield* State.update(answers, (all) => [...all, row]);
+          yield* State.update(answeredFor, (all) => [...all, senders]);
+        }),
       });
       return {
-        outputs: { answers: State.get(answers) },
+        outputs: { answers: State.get(answers), answeredFor: State.get(answeredFor) },
         reads: {},
         inputs: {
           pass: Effect.fnUntraced(function* ({ text }) {

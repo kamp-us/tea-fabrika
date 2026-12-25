@@ -34,7 +34,7 @@ A real forward, two processes, two hosts, two folders, no kernel line changed:
 | `kalfa.ts`    | 60    | Copy of `w-sender/kalfa.ts`. `from` is a list. 13 lines differ.                                     |
 | `Peer.ts`     | 60    | Copy of `w-talk/Peer.ts`. The ask saves `{ from, body }` and gives the wire `via`. 27 lines differ. |
 | `host.ts`     | 39    | A door that writes `[...via, name]`, and the wire between two hosts.                                |
-| `programs.ts` | 89    | Front forwards `pass` to Desk's `file`. Desk writes down what each design tells it.                 |
+| `programs.ts` | 98    | Front forwards `pass` to Desk's `file`. Desk writes down what each design tells it.                 |
 
 The author's forward is one line, with no sender in it: `yield* desk.file({ text, by })`. (`by` is there only to
 test the payload design.) The line of the wiring that carries the list:
@@ -50,7 +50,7 @@ The receiving host's line: `p.ask(tag, { from: [...via, name], body }, message)`
 
 ## The numbers
 
-16 tests in `senders.test.ts`: 15 pass and 1 is `it.fails` (a wanted behavior the code lacks). Three runs in a row
+17 tests in `senders.test.ts`: 15 pass and 2 are `it.fails` (wanted behaviors the code lacks). Three runs in a row
 gave the same. `npx tsc --noEmit -p findings/v1` is clean.
 
 | Question                                         | One name (today)                           | A list each host adds to                                                                               | A name in the payload                                     |
@@ -78,6 +78,10 @@ gave the same. `npx tsc --noEmit -p findings/v1` is clean.
    Front the command dies with a warning, the ask never gets its answer, and no row of Front's record says so.
 3. **Nobody checks the handed names.** Desk's host takes `["root"]` from Front's host as it is. The `it.fails`
    test states the wanted behavior. It needs a rule the lab does not have: which hosts may speak for whom.
+
+4. **The answer forgets the person.** The step in which Front takes Desk's answer reads `Senders` as `[]`
+   (the second `it.fails` test). A forward made from there, or a reply addressed to the person, has lost ada.
+   The saved request holds `["ada"]`, so the wiring could give it to the answer's step. Not built.
 
 ## Guesses that were wrong
 
@@ -112,7 +116,6 @@ the place the name is kept.
   stamp is already a list (`kalfa/identity/README.md`); I did not compare this with it line by line.
 - Two forwards in a row, a fan-out, or a forward through a `Connection` (an event heard, not an ask). Only one
   ask through one program was built.
-- A timer's step or an answer's step that sends on. They have an empty list here, so the person is lost at the
-  first answer: Front's `onSuccess` step sees `[]`. Not tested.
+- A timer's step that sends on. Not tested.
 - Reads. `Peer` here forwards inputs only.
 - Whether the kernel change (hand the saved `from` to `Command.request`) is as small as it looks. Not tried.
