@@ -118,7 +118,8 @@ it.effect.prop(
       const now = yield* f.life();
       yield* now.moved;
       yield* minute;
-      expect(f.outcomes(reference)).toEqual(["refused"]);
+      // Its step asks again after a restart, and hears the same.
+      expect(new Set(f.outcomes(reference))).toEqual(new Set(["refused"]));
       yield* answered(f, yield* f.send());
       expect(sent()).toBe(2);
     }).pipe(Effect.provide(services)),
