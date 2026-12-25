@@ -13,10 +13,11 @@ today's product has a milder case of the same fault: the engine keeps its own ma
 ## Latest
 
 - **The snapshot fault is fixed in both candidates.** This study found that `record` and `component` trusted a snapshot
-  over their own records. Both changed after the first push here. Rerun at `9a3d949` and `04f32e6`: the records decide.
-- **Today's product: a finished step can still end its process for good.** The step's answer is saved, then the engine
-  saves a receipt. Between the two, the step's code runs again after a reopen. If that code has changed and now dies,
-  the process ends. Going back to the old code does not help.
+  over their own records. Both changed after the first push here. Rerun at `e330e90` and `04f32e6`: the records decide.
+- **Weaker than first reported: today's two marks for "done".** The window is real, but the product knows it: its own law
+  J7 and its page on recovery describe it. Ending the process is not special to it. A message whose code always dies ends
+  the process with no crash too. What the window adds: a step that is **already done** can still cause that end. See
+  [the exact finding](#fault-1-exactly).
 - **A correction to the first message sent from here.** It said crashes do not part the two places in `workflow`. True for
   crashes. But they part in normal running, with no crash at all: `redteam/workflow/two-models.test.ts`, tests 1 and 3.
 - **`tx`, `atom` and `reading` have one durable authority, and still lose answered saves when two copies are alive.** Their
@@ -41,7 +42,7 @@ code** (`changed/`), and the checkers' own tests, rerun.
 
 ## The table
 
-Places in **bold** hold progress of their own. Candidates are at `record` `9a3d949`, `component` `04f32e6`, `ledger` `76d648b`.
+Places in **bold** hold progress of their own. Candidates are at `record` `e330e90`, `component` `04f32e6`, `ledger` `76d648b`.
 
 | Model     | What decides that an input committed                                    | Read at start by                                                       | That part put back alone                                            | Every other place that holds progress                                                                                                 | Same atomic write?                                                               | Who owns recovery and upgrade                                         |
 | --------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
@@ -52,7 +53,7 @@ Places in **bold** hold progress of their own. Candidates are at `record` `9a3d9
 | service   | a `step` line that names the input                                      | `contenders/service/kernel/Process.ts:101`                             | decides                                                             | in the same log: accepted inputs, and outside answers, each a line of its own                                                         | the step is one line. The others are earlier lines                               | ours                                                                  |
 | ideal     | a `journal` line                                                        | `contenders/ideal/kalfa/Process.ts:119`                                | decides                                                             | in the same journal: outside answers                                                                                                  | the step is one line                                                             | ours                                                                  |
 | atlas     | a `journal` line                                                        | `findings/atlas/synthesis/kalfa/Process.ts:134`                        | decides                                                             | in the same journal: accepted inputs and answers. Memory: inputs that died in this life                                               | the step is one line                                                             | ours                                                                  |
-| record    | a `kalfa_record` row                                                    | `state/Journal.ts:311`                                                 | decides, with a snapshot too                                        | `kalfa_snapshot`, a copy: same                                                                                                        | no, written later, and checked at open                                           | ours                                                                  |
+| record    | a `kalfa_record` row                                                    | `state/Journal.ts:354`                                                 | decides, with a snapshot too                                        | `kalfa_snapshot`, a copy: same                                                                                                        | no, written later, and checked at open                                           | ours                                                                  |
 | component | a `steps` row                                                           | `kalfa/Process.ts:227`                                                 | decides, with a snapshot too                                        | `snapshots`, a copy: same                                                                                                             | yes, and checked at open                                                         | ours                                                                  |
 | ledger    | the newest `steps/` entry, whose cursor says which message was the last | `kalfa/Store.ts:145`                                                   | same: made again from the inbox                                     | **`inbox/`**: parted. `snapshots/`: needed, and its loss is loud                                                                      | no: accepted first, then the step                                                | ours                                                                  |
 | sql       | `kalfa_inbox.state`                                                     | `contenders/sql/kernel.ts:329`                                         | parted                                                              | **the program's tables, `sequence`, `undo_log`, `kalfa_outbox`**: each parted. Not tested here: cells, asks, deliveries               | yes, one SQL transaction. The delivery mark is not: it sits in the sender's file | ours. Tables move with upstream's Migrator, one mark for each library |
@@ -65,6 +66,9 @@ Raw output for each row: `results/parts/`. Held by `parts/*.test.ts` (17 tests).
 "Same" for `ledger` and today's journal needs care. The handlers ran again from the inbox and gave the same result because
 these handlers always do. A handler that asks the world gets a new answer. So the inbox decides **that** a message is owed,
 and the step entry decides **what came of it**. Those are two facts, and one authority for each.
+
+The ledger candidate's own report agrees (its section 4: each step entry holds the place in the inbox it answers, and an open
+goes on from there). The merged copy on `claude/jolly-brown-9zpbsj` is the same as `76d648b`.
 
 ## When two places disagree
 
@@ -157,11 +161,42 @@ That is a disagreement between undo's history and the state, not about who commi
   the record of events still says the first one. With entry 4 changed it is the other way round (`kalfa/state.test.ts`).
   A crash cannot cause that. It shows that the two are not compared.
 - **The engine's receipt decides whether the code runs again.** Killed after entry 4 or 5, a step that is done runs again,
-  and its result is thrown away. Outside work in it is done again too, unless it is recorded on its own.
+  and its result is thrown away. Outside work in it is done again too, unless it goes through a tool.
 
-**Fault 1: a finished step ends the process.** Kill before entry 6. Everything is saved: the answer, the event, the state.
-Open with code that dies on that message. It runs four times, the process is marked `ended`, and no later message is
-answered, not even with the old code back. With entry 6 kept, the same new code works.
+### Fault 1, exactly
+
+**A step that is done can still end its process, when two things both happen:**
+
+1. **The host stops between entry 4 and entry 6 of that step.** That is two commits. I made it with a kill. The product's
+   recovery page says a defect, a deploy or a hard stop can fall there. I did not test a clean stop, nor measure how long the
+   window is open.
+2. **After the reopen, the step's code dies each time it runs**, until the restarts are used up. The code may have changed. It
+   need not: the same code dies just as well when something it depends on has changed. Without the stop, code that dies does no
+   harm to a step that is done (the control in `kalfa/today.test.ts`).
+
+**The smallest test** is `kalfa/window.test.ts`: one message, one kill, one reopen. The step ran four times, since the lab's
+host allows three restarts. The count is the host's choice.
+
+**What a person sees.** The result of the step is there and stays: its state, its event, its answer. Then the process is
+gone. The next message fails with `NoProcess`, also with the old code back. While the restarts run, a sender just waits.
+
+**Why it is weaker than I first said.**
+
+- **The same end comes without the window.** Stopped before entry 3 or 4, or not stopped at all, a message whose code always
+  dies ends the process in the same way (10 cases, one result). That is the restart policy doing what its page says.
+- **The product's laws name the window.** J7 in `kalfa/program/src/internal/recovery.test.ts:1-5`: a life cut between the answer and
+  its confirmation runs the body again, and the first answer stands. `docs/explanation/about-recovery.md:6-13` and
+  `docs/reference/Program.md:145` say the same. So the second run is a choice, not an oversight.
+- **Answers from tools are kept** (law U14, same file), so a step that does outside work through tools does not do it twice.
+
+**What stays.** I found no law for a second run that **dies** after the first answer was kept. J7's second runs end well, and
+J3 is about a step with no answer yet. The recovery page says running again is harmless. Here it is not: work that is
+finished takes the process with it.
+
+**Not every death ends a process.** When a saved state does not fit the new code's schema, the restart stays owed, and the old
+code opens the process again (`contenders/today/test/t07-evolution.test.ts`, "that mistake can be taken back"). And the
+product can hold a process for a person to restart (`holdOnExhaustion`, `docs/reference/ledger.md:209`). The lab's host
+does not use that, and I did not test it.
 
 **Fault 2: an accepted message is passed over.** Kill after entry 1. Open with code whose input has another name. The first life
 dies on the message. The next life goes past it, because the reader's place is in the host's memory. One more message,
@@ -169,9 +204,10 @@ and the saved place moves past it too. The old code never gets it back. Going pa
 purpose (`kalfa/program/src/InboxLedger.test.ts:440`). That it depends on memory is the point here: if the host stops
 **before** one more message comes, the old code does get it.
 
-**A likely repair for fault 1** (believed, not tried): tea can save an answer and its receipt in one entry (`answerTo` on a
+**A likely repair for fault 1** (believed, not tried; it would close the window, not change what a dying message does): tea can save an answer and its receipt in one entry (`answerTo` on a
 message, in its log format). Kalfa already uses it for hand-offs (`kalfa/program/src/internal/process.ts:702`), and not
-for steps.
+for steps. The recovery page says no storage can write the end and the outside world at once. True, but entries 4 and 6 are both
+in our own store.
 
 ## Decision 0004 against the evidence
 
@@ -202,7 +238,8 @@ also bans too little: nothing in it would catch sql's five places, a trusted sna
 2. **Delete every durable row that code outside this repository owns.** Nothing may change. This is 0004's ban, said as a test:
    `cluster` and `workflow` fail it, the lifted `Activity` passes. Today's product fails it too: with tea's journal gone
    it does not open. sql's migration marks (upstream's Migrator) were not tried.
-3. **Kill after the step is saved, open with code that dies on that input.** The code must not run. Today's product fails.
+3. **Kill after the step is saved, open with code that dies on that input.** The code must not run. Today's product fails, on
+   purpose: its law J7 lets the code run again.
 4. **Two live copies.** No answered save is lost. `tx`, `atom` and `reading` fail.
 
 A model with an inbox needs one more line: accepted and done are two facts, each with one place, and the place of "done" may

@@ -18,6 +18,6 @@ node --no-warnings findings/authority/rows.ts                      # every row t
 | `copies/`    | two live copies on one folder                                                   |
 | `snapshots/` | a snapshot that disagrees with its records                                      |
 | `changed/`   | an accepted input under code that does not have it                              |
-| `kalfa/`     | today's product: six commits, two marks for done                                |
+| `kalfa/`     | today's product: six commits, two marks for done, and how bad the gap is        |
 | `lifted/`    | upstream's `Activity` over one record of our own                                |
 | `results/`   | raw output. `before-the-fix/` is record at `1d85a16` and component at `3919df3` |

@@ -111,6 +111,7 @@ const takesMore = (p: Awaited<ReturnType<typeof one>>, tag = "other", id?: strin
 const life = (dir: string) => rows(dir, "processes/p").map(({ type }) => type);
 
 describe("two marks for `done`: the step's answer, and the engine's receipt", () => {
+  // `window.test.ts` shows that a dying message ends the process with no stop too. New here: the step was done.
   it("a step that is done and has no receipt runs again. New code that dies on it ends the process for good, with every message already handled", async () => {
     const { dir, kept, ranBefore } = await cut(6, { dies: true });
     expect(kept).toEqual(["inbox", "input", "applied", "step_ok", "applied"]);
