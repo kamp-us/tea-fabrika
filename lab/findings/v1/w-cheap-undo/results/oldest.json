@@ -1,0 +1,26 @@
+{
+  "original": {
+    "undo": {
+      "count": 200,
+      "newest5": 17.4,
+      "oldest5": 10.6
+    },
+    "redo": {
+      "count": 200,
+      "newest5": 11.4,
+      "oldest5": 10.2
+    }
+  },
+  "keyed": {
+    "undo": {
+      "count": 200,
+      "newest5": 4.3,
+      "oldest5": 4.3
+    },
+    "redo": {
+      "count": 200,
+      "newest5": 4.7,
+      "oldest5": 5.2
+    }
+  }
+}

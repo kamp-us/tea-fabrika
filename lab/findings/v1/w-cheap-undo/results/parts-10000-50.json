@@ -1,0 +1,23 @@
+{
+  "notes": 10000,
+  "depth": 65,
+  "stepMsMedian": 46,
+  "history": {
+    "jsonBytes": 14332,
+    "decode": 0.75,
+    "encode": 0.74,
+    "between": 0.1,
+    "same": 0.04,
+    "clone": 0.15,
+    "stringify": 0.04
+  },
+  "list": {
+    "jsonBytes": 527749,
+    "decode": 6.74,
+    "encode": 6.4,
+    "between": 3.84,
+    "same": 1.14,
+    "clone": 4.14,
+    "stringify": 1.79
+  }
+}
