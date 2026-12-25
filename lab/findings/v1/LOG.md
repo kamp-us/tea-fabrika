@@ -887,3 +887,19 @@ throws no longer marked as behind. None is caught, as on candidate 2. What would
 **Found, 10:01.** Right: none of the three is seen on the rival's layer either. Two gross faults as controls are
 seen, by 93 tests on candidate 2's side alone and by 127 on the rival's side alone, so the copies were the code
 under test. [`study/mutants/`](./study/mutants/REPORT.md).
+
+## 10:04. The same four bugs in one program on both APIs
+
+The study cannot judge how an API treats a wrong program. This is the smallest matched probe that can: one bug at
+a time planted in reservations on candidate 2 and on the rival, through the study's one door.
+
+**Guess, before I write it.** Four bugs in `claim` or `holder`: the input throws, the input returns an answer that
+does not fit, the question throws, and the input fails with a failure it never declared. For the first three both
+APIs refuse that one caller, save nothing, serve the next caller and serve after a reopen: no difference. For the
+fourth both stop serving every later caller, since both hand the failure to one kernel. What would prove me wrong:
+a cell where the two differ.
+
+**Found, 10:08.** Right on all four. The two APIs treat a wrong program the same. On the lab's kernel one undeclared
+failure stops the application for every caller, also after a reopen, on both. On the patched kernel copy both
+refuse that one message and serve everybody else. This corrects my sentence of 09:57 in the 38th findings, that the
+two APIs differ here: the earlier probes compared two kernels. [`study/wrong/`](./study/wrong/REPORT.md).

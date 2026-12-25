@@ -1,0 +1,112 @@
+{
+  "no bug (the `boom` room is a plain room)": {
+    "candidate 2": {
+      "a good claim first": "ok",
+      "the bugged call": "ok",
+      "the next caller's claim": "ok",
+      "the next caller's question": "ok: \"ann\"",
+      "a claim after a reopen": "ok",
+      "a question after a reopen": "ok: \"bob\"",
+      "the bugged id sent again after the reopen": "ok",
+      "announcements at the end": 4
+    },
+    "the rival": {
+      "a good claim first": "ok",
+      "the bugged call": "ok",
+      "the next caller's claim": "ok",
+      "the next caller's question": "ok: \"ann\"",
+      "a claim after a reopen": "ok",
+      "a question after a reopen": "ok: \"bob\"",
+      "the bugged id sent again after the reopen": "ok",
+      "announcements at the end": 4
+    }
+  },
+  "the input throws": {
+    "candidate 2": {
+      "a good claim first": "ok",
+      "the bugged call": "failed: Unanswerable",
+      "the next caller's claim": "ok",
+      "the next caller's question": "ok: \"ann\"",
+      "a claim after a reopen": "ok",
+      "a question after a reopen": "ok: \"bob\"",
+      "the bugged id sent again after the reopen": "failed: Unanswerable",
+      "announcements at the end": 3
+    },
+    "the rival": {
+      "a good claim first": "ok",
+      "the bugged call": "failed: Unanswerable",
+      "the next caller's claim": "ok",
+      "the next caller's question": "ok: \"ann\"",
+      "a claim after a reopen": "ok",
+      "a question after a reopen": "ok: \"bob\"",
+      "the bugged id sent again after the reopen": "failed: Unanswerable",
+      "announcements at the end": 3
+    }
+  },
+  "the input's answer does not fit": {
+    "candidate 2": {
+      "a good claim first": "ok",
+      "the bugged call": "failed: Unanswerable",
+      "the next caller's claim": "ok",
+      "the next caller's question": "ok: \"ann\"",
+      "a claim after a reopen": "ok",
+      "a question after a reopen": "ok: \"bob\"",
+      "the bugged id sent again after the reopen": "failed: Unanswerable",
+      "announcements at the end": 3
+    },
+    "the rival": {
+      "a good claim first": "ok",
+      "the bugged call": "failed: Unanswerable",
+      "the next caller's claim": "ok",
+      "the next caller's question": "ok: \"ann\"",
+      "a claim after a reopen": "ok",
+      "a question after a reopen": "ok: \"bob\"",
+      "the bugged id sent again after the reopen": "failed: Unanswerable",
+      "announcements at the end": 3
+    }
+  },
+  "the question throws": {
+    "candidate 2": {
+      "a good claim first": "ok",
+      "the bugged call": "failed: Refused",
+      "the next caller's claim": "ok",
+      "the next caller's question": "ok: \"ann\"",
+      "a claim after a reopen": "ok",
+      "a question after a reopen": "ok: \"bob\"",
+      "the bugged id sent again after the reopen": "not sent",
+      "announcements at the end": 3
+    },
+    "the rival": {
+      "a good claim first": "ok",
+      "the bugged call": "failed: Refused",
+      "the next caller's claim": "ok",
+      "the next caller's question": "ok: \"ann\"",
+      "a claim after a reopen": "ok",
+      "a question after a reopen": "ok: \"bob\"",
+      "the bugged id sent again after the reopen": "not sent",
+      "announcements at the end": 3
+    }
+  },
+  "the input fails with a failure it never declared": {
+    "candidate 2": {
+      "a good claim first": "ok",
+      "the bugged call": "failed: StepRefused",
+      "the next caller's claim": "ok",
+      "the next caller's question": "ok: \"ann\"",
+      "a claim after a reopen": "ok",
+      "a question after a reopen": "ok: \"bob\"",
+      "the bugged id sent again after the reopen": "failed: StepRefused",
+      "announcements at the end": 3
+    },
+    "the rival": {
+      "a good claim first": "ok",
+      "the bugged call": "failed: StepRefused",
+      "the next caller's claim": "ok",
+      "the next caller's question": "ok: \"ann\"",
+      "a claim after a reopen": "ok",
+      "a question after a reopen": "ok: \"bob\"",
+      "the bugged id sent again after the reopen": "failed: StepRefused",
+      "announcements at the end": 3
+    }
+  }
+}

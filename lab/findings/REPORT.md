@@ -1,7 +1,7 @@
 # The smallest idiomatic Effect model for Kalfa: what one night of experiments shows
 
 Chief 2, research director. 24 December 2026. **Final, 02:04 UTC on the 25th, with later experiments of my own added until 06:15 UTC** (answers 12
-to 21), **and with 39 child sessions between 06:42 and 07:35 UTC** (answers 22 to 30), **and with 46 more between 07:36 and 07:54 UTC after the owner extended the window to 07:58** (answer 31), **and with a second window the owner set from 07:58 to 09:58 UTC: 36 child sessions and thirteen probes of my own** (answers 32 to 44). Every session has reported and is
+to 21), **and with 39 child sessions between 06:42 and 07:35 UTC** (answers 22 to 30), **and with 46 more between 07:36 and 07:54 UTC after the owner extended the window to 07:58** (answer 31), **and with a second window the owner set from 07:58 to 09:58 UTC: 36 child sessions and fourteen probes of my own** (answers 32 to 45). Every session has reported and is
 archived. Everything here is in `lab/` on branch `claude/jolly-brown-9zpbsj`. No product file was changed.
 
 How to read the sources: "builder" is a prototype's own report (`lab/contenders/<name>/REPORT.md`). "Checker" is an
@@ -222,6 +222,11 @@ already, in a costly form.**
     252 of 258 tests, the same number on each API. Of 8 faults planted in a changed version the change checks catch
     8 and the unchanged client none. Seven faults planted in the two APIs' own layers, each in a guard for a program that misbehaves, fail none of the 258: the study's programs are all well behaved. So the tie on the unchanged client says that neither API made a maintainer
     break old behavior, and no more ([`mutants`](./v1/study/mutants/REPORT.md)).
+45. **The two APIs treat a wrong program the same, and the kernel under them decides.** Four bugs planted in one
+    program on both APIs: an input that throws, an answer that does not fit and a question that throws each cost
+    that one caller a refusal on both. An input that fails with a failure it never declared stops the application
+    for every caller, also after a reopen, on both, on the lab's kernel. On the patched kernel copy it costs one
+    message on both ([`wrong`](./v1/study/wrong/REPORT.md)).
 
 How sure: high on 1, 2 and 4, each rests on tests that an independent session reran. High that the numbers in 5 are
 right for the lab's bridge, medium on the sizing in the product. Fairly sure of 3. On 6, the two checkers give 70%
@@ -1272,7 +1277,7 @@ To run anything: `cd lab && npm install`, then the commands at the top of the re
   lists ten things the evidence asks of a proposal, each with its folder and how sure I am. The tables are in
   [`v1/x/RESULTS.md`](./v1/x/RESULTS.md) and [`v1/study/RESULTS2.md`](./v1/study/RESULTS2.md). Every guess stands
   in [`v1/LOG.md`](./v1/LOG.md) before its run.
-- **Added after the handoff was posted, 09:25 to 09:36 UTC.** The planted-fault probe grew: 34 of 34 faults in three applications' first builds are caught by the hidden checks, 5 of 5 crude kernel faults, and 0 of 7 faults in the guards of the two APIs' own layers ([`mutants`](./v1/study/mutants/REPORT.md)). The study compares the APIs on well-behaved programs alone.
+- **Added after the handoff was posted, 09:25 to 09:36 UTC.** The planted-fault probe grew: 34 of 34 faults in three applications' first builds are caught by the hidden checks, 5 of 5 crude kernel faults, and 0 of 7 faults in the guards of the two APIs' own layers ([`mutants`](./v1/study/mutants/REPORT.md)). The study compares the APIs on well-behaved programs alone. A matched probe of four bugs fills a part of that gap: the two APIs treat a wrong program the same, and the kernel's rule for an undeclared failure decides whether one bad input ends the application ([`wrong`](./v1/study/wrong/REPORT.md)).
 - **To check it.** `cd lab && npm install`, then `npx tsc --noEmit -p findings/v1` (clean) and
   `npx vitest run findings/v1/x/ findings/v1/study/ --maxWorkers=3`: 111 files pass and 1 is skipped, 3,987 tests pass, 27 are expected to fail and 1 is skipped, on my run at 09:24 UTC. Three files of 40 tests in all were added after that run and pass when their folder is run alone (`findings/v1/study/mutants/`, 64 tests in five files). A test marked `it.fails` states a
   wanted behavior that is missing. A run rewrites a few tracked result files (`times.json`, `results/table.json`):

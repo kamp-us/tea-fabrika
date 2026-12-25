@@ -104,8 +104,7 @@ were planted in a temporary copy of each, one at a time, and the same 258 tests 
 **The judge sees none of the seven, and both controls.** I guessed that for both layers. These are each API's
 guards for a program that misbehaves, and every study program is well behaved: none has a bug, returns an answer
 that does not fit, or is asked a question with a bad argument. So the study measures the two APIs on correct
-programs alone. It says nothing about which one treats a wrong program better, and that is where this window found
-them to differ (a refusal against a stopped process, and the false answers about kept work).
+programs alone. It says nothing about which one treats a wrong program better. A matched probe of four bugs does: the two treat it the same, and the kernel under them decides ([`../wrong/`](../wrong/REPORT.md)).
 
 ## The change: the waiting list
 
