@@ -71,10 +71,10 @@ jobs:
       # which #3370 measured fastest (https://github.com/kamp-us/tea-fabrika/issues/3370#issuecomment-7445157077):
       # median job time, tasks x workers, 2x2 821 s, 1x4 880 s, 4x1 1383 s, and 2x2 swung least run to run. A leg of
       # one task keeps its two workers and leaves two cores free. With all 4 workers (run 51749762968) the legs `os
-      # two` and `app integration two` went red on time limits alone: a law that took 38 s in run 51601186707 ran out of its
-      # 60 s, and six of the app's files ran out of theirs. Without these counts turbo runs 10 tasks at once and
-      # Vitest starts a worker per core but one, which put about 20 workers on 4 cores and 38 tests of unrelated laws
-      # ran into their 60 s limit (run 46408431732, ticket 2389).
+      # two` and `app integration two` went red on time limits alone: a law that took 38 s in run 51601186707 ran out
+      # of its 60 s, and six of the app's files ran out of theirs. Without these counts turbo runs 10 tasks at once
+      # and Vitest starts a worker per core but one, which put about 20 workers on 4 cores and 38 tests of unrelated
+      # laws ran into their 60 s limit (run 46408431732, ticket 2389).
       matrix:
         include:
           - leg: plain
