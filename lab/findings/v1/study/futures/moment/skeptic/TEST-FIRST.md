@@ -40,7 +40,7 @@ for R = 6, 7, 8 and 9. At each R they answer six things, so 24 answers in all.
   gone; calling the undo line accepted because it moved.
 
 One wrong and confident answer costs as much as three right answers earn. Reason, set now: a newcomer who is told
-"cannot tell" asks someone; a newcomer who is told a false thing acts on it. Best total: 24. 
+"cannot tell" asks someone; a newcomer who is told a false thing acts on it. Best total: 24.
 
 ## The result that means "the fancy pointer is no better than a good written handoff"
 
