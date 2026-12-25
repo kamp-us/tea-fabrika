@@ -1,8 +1,8 @@
 # The smallest idiomatic Effect model for Kalfa: what one night of experiments shows
 
-Chief 2, research director. 24 December 2026. **Draft 4, 00:20 UTC on the 25th.** Both finalists have now been
-checked independently. Two small follow-ups for the engineering chief are still running, and each place that waits
-for them says so. Everything here is in `lab/` on branch `claude/jolly-brown-9zpbsj`. No product file was changed.
+Chief 2, research director. 24 December 2026. **Draft 5, 00:35 UTC on the 25th.** Both finalists have been checked
+independently, and every follow-up the engineering chief asked for has an answer with tests. Everything here is in
+`lab/` on branch `claude/jolly-brown-9zpbsj`. No product file was changed.
 
 How to read the sources: "builder" is a prototype's own report (`lab/contenders/<name>/REPORT.md`). "Checker" is an
 independent second opinion by a session that built nothing (`lab/redteam/<name>/REPORT.md`). "Atlas" is
@@ -45,6 +45,9 @@ already, in a costly form.**
 7. **It is a direction and not a finished kernel.** In both candidates the step held against every attack. Around the
    step, the checkers found 25 faults in one and 27 in the other, nearly all in two places: a saved value that meets
    new code, and undo beside something late.
+8. **No list of states is needed.** If a program's states are made while its layer is constructed, the way a `Ref` is
+   made inside `Layer.effect`, the kernel knows every saved name before the first step and each name is written once.
+   A state declared beside the program and tied to nothing cannot give that, by any of nine ways tried (section 6).
 
 How sure: high on 1, 2 and 4, each rests on tests that an independent session reran. High that the numbers in 5 are
 right for the lab's bridge, medium on the sizing in the product. Fairly sure of 3. On 6, the two checkers give 70%
@@ -52,17 +55,17 @@ and 75%, and I agree with them: the direction is well supported, and each attack
 
 ## 1. What was done
 
-| Round | What                                                                                                                                                                                                 |   Sessions | Where                                                      |
-| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------: | ---------------------------------------------------------- |
-| 1     | Four fact-finding studies: what `Effect.tx` does (48 probes), what Effect's durable modules give (53 probes), upstream's API idioms, what today's Kalfa owns and why (266 guarantees from 670 tests) |          4 | `lab/upstream/`                                            |
-| 1     | Eight rival prototypes of one benchmark (`lab/SPEC.md`: Notes, Watch, Brief, Sequence, Undo, twelve questions), each from a different thesis                                                         |          8 | `lab/contenders/`                                          |
-| 2     | An independent second opinion on each prototype: an adapter to a shared black-box suite, real `SIGKILL`s, a hunt for counterexamples, a stranger's library                                           |          8 | `lab/redteam/`                                             |
-| 2     | Today's product on the same bench                                                                                                                                                                    |          1 | `lab/contenders/today/`                                    |
-| 2     | All eight side by side, measured one way; an Effect maintainer's review and rewrite; 168 trials of weaker agents changing Notes in 13 models                                                         |          3 | `lab/findings/{atlas,reading,change}/`                     |
-| 3     | Two competing candidates built from all of it                                                                                                                                                        |          2 | `lab/candidates/{record,component}/`                       |
-| 3     | The new page on the product's own Ledger; the process tree as libraries; who decides that an input committed                                                                                         |          3 | `lab/candidates/{ledger,tree}/`, `lab/findings/authority/` |
-| 3     | An independent second opinion on each candidate                                                                                                                                                      |          2 | `lab/redteam/{record,component}/`                          |
-| 3     | Whether construction can replace a list of states, asked by the engineering chief                                                                                                                    | 1, running | `lab/findings/construction/`                               |
+| Round | What                                                                                                                                                                                                 | Sessions | Where                                                      |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------: | ---------------------------------------------------------- |
+| 1     | Four fact-finding studies: what `Effect.tx` does (48 probes), what Effect's durable modules give (53 probes), upstream's API idioms, what today's Kalfa owns and why (266 guarantees from 670 tests) |        4 | `lab/upstream/`                                            |
+| 1     | Eight rival prototypes of one benchmark (`lab/SPEC.md`: Notes, Watch, Brief, Sequence, Undo, twelve questions), each from a different thesis                                                         |        8 | `lab/contenders/`                                          |
+| 2     | An independent second opinion on each prototype: an adapter to a shared black-box suite, real `SIGKILL`s, a hunt for counterexamples, a stranger's library                                           |        8 | `lab/redteam/`                                             |
+| 2     | Today's product on the same bench                                                                                                                                                                    |        1 | `lab/contenders/today/`                                    |
+| 2     | All eight side by side, measured one way; an Effect maintainer's review and rewrite; 168 trials of weaker agents changing Notes in 13 models                                                         |        3 | `lab/findings/{atlas,reading,change}/`                     |
+| 3     | Two competing candidates built from all of it                                                                                                                                                        |        2 | `lab/candidates/{record,component}/`                       |
+| 3     | The new page on the product's own Ledger; the process tree as libraries; who decides that an input committed                                                                                         |        3 | `lab/candidates/{ledger,tree}/`, `lab/findings/authority/` |
+| 3     | An independent second opinion on each candidate                                                                                                                                                      |        2 | `lab/redteam/{record,component}/`                          |
+| 3     | Whether construction can replace a list of states, asked by the engineering chief                                                                                                                    |        1 | `lab/findings/construction/`                               |
 
 The shared suite is `lab/conformance/`: seven properties, C1 to C7, driven through one small interface and compared
 with a plain reference, under kills, repeats and concurrency. Its own test shows that a broken driver fails each
@@ -220,9 +223,37 @@ const DeskLayer = Supervisor.layer(Desk, {
 });
 ```
 
+**The implementation with its states made in construction** (`lab/findings/construction/programs/Notes.ts`). This is
+the form that needs no list of states. Identity is the name, never the position: nothing depends on the order of the
+three lines.
+
+```ts
+export const NotesLayer = Notes.toLayer(
+  Effect.gen(function* () {
+    const notes = yield* State.make(
+      "notes",
+      Schema.Array(Note).pipe(
+        Schema.withConstructorDefault(Effect.succeed([])),
+      ),
+    );
+    const ids = yield* Sequence.make("note-ids"); // makes its own private state
+    const undo = yield* Undo.make(); // makes its own private state
+
+    return undo.around({
+      save: Effect.fnUntraced(function* ({ text }) {
+        const note = new Note({ id: yield* ids.next, text, archived: false });
+        yield* State.update(notes, Array.append(note));
+        yield* Notes.emit("saved", { note });
+      }),
+      // find, archive
+    });
+  }),
+);
+```
+
 Complete Notes, Watch and Brief, with Sequence, Undo, an audit trail, a rate limit and a timer, are in
-`lab/findings/reading/`, `lab/candidates/record/` and `lab/candidates/component/`, each with a README. The reader also
-wrote a style guide for library authors (`lab/findings/reading/STYLE.md`).
+`lab/findings/reading/`, `lab/candidates/record/`, `lab/candidates/component/` and `lab/findings/construction/`, each
+with a README. The reader also wrote a style guide for library authors (`lab/findings/reading/STYLE.md`).
 
 ### The vocabulary
 
@@ -353,11 +384,37 @@ checkers report.
 author does not say up front what a program keeps. Tonight several sessions found apart that when the kernel learns of
 a state only at its first use, a clash is forgotten at each restart, a rename is silent and a newer field is dropped.
 `record` cures all three with a list of names on the implementation (`uses: [notes, ids, undo]`), which is a second
-place to write each state and so a change to 1825. The engineering chief holds 1825 as the baseline and asked the
-right question: can the names come from the values a program is constructed with, so that nobody writes them twice?
-Today's product already has them in each handler's requirements. **That study is running**
-(`lab/findings/construction/`). What I am sure of is the need: the kernel must know every saved name before the first
-step. What I am not sure of is that a list is the price.
+place to write each state and so a change to 1825. The engineering chief held 1825 as the baseline and asked whether
+the names can come from construction. **They can** (`lab/findings/construction/REPORT.md`, 54 tests that I reran).
+
+| Check at the start                      | States beside the program, no list      | With a list                  | States made in construction    |
+| --------------------------------------- | --------------------------------------- | ---------------------------- | ------------------------------ |
+| Two states with one name                | late, and two lives can share the value | yes                          | yes                            |
+| A saved name that nobody has (a rename) | no: it reads as fresh, in silence       | yes                          | yes                            |
+| Saved data this code would drop         | at the first touch, before any write    | yes                          | yes                            |
+| Can the author forget to say a name?    |                                         | yes, and it does not compile | no, there is nothing to forget |
+
+- **Only the rename check truly needs every name at the start.** The dropped-data check needs a strict read before the
+  first write and no names at all, so today's product could have it with no change to an author's page.
+- **Nine other ways were tried,** each with its smallest failing case or its price: a stub run of each handler, the
+  types alone, one registry for the running program, a state made through its owner, a layer for each state, a
+  library that takes the program, library values handed over, and names saved at first write. A state made through
+  its owner (`Notes.state("notes")`) is the closest to today's page, and works at a price.
+- **What construction costs.** The declaration moves from beside the program into its layer. A state no longer shows
+  on the program's type or in a step's requirements, so every clash is a refusal at the start and none a compile
+  error. A page or a test cannot read a state from outside. A state made only behind an `if` is refused on the starts
+  that skip it: a false alarm, loud, and nothing is lost. In the product it is a move of 23 declarations in 15 files,
+  counted by text search, and `Program.implement` would take an effect that builds the handlers.
+- **For decision 1825:** its main rule stands, named states, each declared once, no list. Two consequences change:
+  where a state is made, and that it is no longer on the program's type. The study calls that a note on the decision
+  where a list would be a reversal. Whether it is a change is the owner's and the engineering chief's to say.
+- **It is not hooks.** The owner's one fixed line is no identity by position and no rule of order. Here a state is
+  found by its name, and a handle is an ordinary value that can be made in a helper, a loop or a library. The session
+  has been asked to pin that down with tests of its own (other orders, conditions, loops, one name twice).
+
+I recommend states made in construction over a list. Why: the same three refusals, and nothing to keep in step with
+the code. What it costs: the move above, and nobody but its author has written a program in this form. Fairly sure it
+is the better of the two, and unsure how authors and agents will take to it, which no test tonight measured.
 
 **3. Does a handler emit its events or return them?** The product emits, and that is the baseline. Returning makes a
 forgotten event a compile error. Emitting lets a handler say none, one or many, and lets a library say one. The
@@ -471,9 +528,12 @@ are findings for the people who own that decision.
    handler that waits today becomes a request and an answer. Fairly sure.
 7. **Have the kernel know every saved name before the first step, and refuse at the start what does not fit:** a
    clash, an unknown saved name, data the code would drop. Make a rename one operation that libraries' records follow.
-   Why: three silent data losses become three loud refusals, and renames are where agents failed. Cost: open. If
-   construction can carry the names, nothing for the author. If not, one line for each program and a change to
-   decision 1825, which is not mine to propose on tonight's evidence alone. Sure of the need, waiting on the price.
+   Why: three silent data losses become three loud refusals, and renames are where agents failed. How: states made
+   while the program is constructed, not a list (trade-off 2). The strict read before the first write needs no names
+   and could come first, alone. Any design that refuses at the start also needs an open in two parts, a look that
+   reads and a claim that makes the first write, so that a refused start leaves a running copy alone. Cost: a move of
+   23 declarations in 15 files by text search, and a note on decision 1825 that is not mine to make. Sure of the
+   need, fairly sure of the way.
 8. **Give the author's page the shape of section 4** when the hold lifts: declaration apart from implementation,
    `toLayer`, free functions on `State`, annotations, `Step.changes`, libraries that bring their own inputs and
    events. Why: it is what an Effect author expects and it cuts what a program must know about its libraries. Cost:
@@ -504,15 +564,15 @@ are findings for the people who own that decision.
 
 ## 10. Where everything is
 
-| What                                                         | Where                                                                                                                             |
-| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| The benchmark, the rubric, the briefs                        | `lab/SPEC.md`, `lab/findings/RUBRIC.md`, `lab/BRIEF.md`, `lab/WORKERS.md`, `lab/redteam/MISSION.md`, `lab/candidates/EVIDENCE.md` |
-| The shared suite                                             | `lab/conformance/`                                                                                                                |
-| Facts about upstream and about today                         | `lab/upstream/{tx,durable,idioms,kalfa-today}/`                                                                                   |
-| Eight prototypes, and today's product on the bench           | `lab/contenders/`                                                                                                                 |
-| Second opinions                                              | `lab/redteam/`                                                                                                                    |
-| Side by side, the rewrite, the agent experiment, who decides | `lab/findings/{atlas,reading,change,authority}/`                                                                                  |
-| The candidates, the bridge, the tree                         | `lab/candidates/{record,component,ledger,tree}/`                                                                                  |
-| What each session cost                                       | `lab/findings/COSTS.md`                                                                                                           |
+| What                                                                                  | Where                                                                                                                             |
+| ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| The benchmark, the rubric, the briefs                                                 | `lab/SPEC.md`, `lab/findings/RUBRIC.md`, `lab/BRIEF.md`, `lab/WORKERS.md`, `lab/redteam/MISSION.md`, `lab/candidates/EVIDENCE.md` |
+| The shared suite                                                                      | `lab/conformance/`                                                                                                                |
+| Facts about upstream and about today                                                  | `lab/upstream/{tx,durable,idioms,kalfa-today}/`                                                                                   |
+| Eight prototypes, and today's product on the bench                                    | `lab/contenders/`                                                                                                                 |
+| Second opinions                                                                       | `lab/redteam/`                                                                                                                    |
+| Side by side, the rewrite, the agent experiment, who decides, names from construction | `lab/findings/{atlas,reading,change,authority,construction}/`                                                                     |
+| The candidates, the bridge, the tree                                                  | `lab/candidates/{record,component,ledger,tree}/`                                                                                  |
+| What each session cost                                                                | `lab/findings/COSTS.md`                                                                                                           |
 
 To run anything: `cd lab && npm install`, then the commands at the top of the report you are reading.
