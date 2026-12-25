@@ -1,7 +1,7 @@
 # The smallest idiomatic Effect model for Kalfa: what one night of experiments shows
 
 Chief 2, research director. 24 December 2026. **Final, 02:04 UTC on the 25th, with later experiments of my own added until 06:15 UTC** (answers 12
-to 21). Every session has reported and is
+to 21), **and with 39 child sessions between 06:42 and 07:35 UTC** (answers 22 to 30). Every session has reported and is
 archived. Everything here is in `lab/` on branch `claude/jolly-brown-9zpbsj`. No product file was changed.
 
 How to read the sources: "builder" is a prototype's own report (`lab/contenders/<name>/REPORT.md`). "Checker" is an
@@ -110,6 +110,42 @@ already, in a costly form.**
     I would not take it. I would move four of its parts into the candidate: keep a step's writes only after its
     handler has ended, let an output take an argument, let a library add to the declaration, and let a library watch
     by a pure fold that cannot refuse ([section 7](./v1/REPORT.md#7-a-rival-program-api)).
+22. **The candidate keeps its contract apart from its code and still wins what the rival won.** Seven of eight cases
+    need no kernel change, one needs five lines ([section 8](./v1/REPORT.md#8-the-rivals-parts-in-the-candidates-shape)).
+    A library that must refuse has a declared door upstream, `RpcMiddleware`
+    ([section 10](./v1/REPORT.md#10-a-library-that-must-refuse)).
+23. **The kernel alone is nearly flat as a list grows. A state that only grows is the expensive shape.** Undo's history
+    in one state made a save cost 47 ms at 1,000 notes. Kept as one small state for each edit, a save at 10,000 notes
+    is within twice plain with every edit kept ([section 9](./v1/REPORT.md#9-what-a-step-costs-as-the-list-grows),
+    [`w-cheap-undo`](./v1/w-cheap-undo/REPORT.md)).
+24. **One bad week has one wrong answer, and it is the copy.** After a notebook is replaced by a copy filled from what
+    the old one shows, the retry of a lost message archives the wrong note, in all six orders. An upgrade in place is
+    right in all six. A safe copy is the whole record below the program, which the host owns
+    ([`w-week`](./v1/w-week/REPORT.md), [`w-copy`](./v1/w-copy/REPORT.md)).
+25. **What I built broke under other hands, and the breaks were small to mend.** My fold library could stop the page
+    and lied three ways. My Undo block on outside work held for a held button only. Nine breaks in Undo's options,
+    none a silent wrong write through a stale patch ([`w-attack`](./v1/w-attack/REPORT.md),
+    [`w-attack-undo`](./v1/w-attack-undo/REPORT.md)). An independent judge with 21,000 histories found no proven bug in
+    Notes and three things the contract does not say ([`w-judge`](./v1/w-judge/REPORT.md)).
+26. **Every author who did not build the API named the same missing thing: who sent a message.** It is one field of
+    the saved message, set by the host, with no kernel line in the lab ([`w-sender`](./v1/w-sender/REPORT.md)). Four
+    more small things the kernel would need were written as patches of 5 to 21 lines: a step that cannot be kept is
+    one refused record, a replay that no longer reads is a declared refusal, the step's time as the clock, a view
+    with an argument ([the list](./v1/REPORT.md#11-what-the-workers-found)).
+27. **The smallest version to teach is two upstream `RpcGroup`s and events.** `outputs`, `State.family`, the Search
+    watcher and an Undo option can go, and a new author on that version missed none of them
+    ([`w-delete`](./v1/w-delete/REPORT.md), [`w-author-small`](./v1/w-author-small/REPORT.md)).
+28. **In a matched study, both APIs tied on the first build and on a stranger's change.** Two applications, each built
+    once on candidate 2 and once on the rival, then changed by a maintainer who knew neither. The unchanged client
+    works and every check passes on all four. The engineering chief's prediction did not show in either pair
+    ([the results](./v1/study/RESULTS.md)).
+29. **The three futures did not beat the plain way on their own test, except in part for two futures of a live
+    program.** A pointer into a text does not beat a written handoff with a quoted line. A move taught by doing it
+    once does not beat a saved command. A preview of a live program beats a copy and a diff on steps by hand, and
+    neither stops a preview from sending real work ([the results](./v1/study/RESULTS.md#the-three-futures)).
+30. **Nothing broke when things happened at once, and age costs disk alone.** 13,000 seeded reads, 2,900 racing
+    messages, 134 kill points. A small state opens in 20 ms after 40,000 steps
+    ([`w-races`](./v1/w-races/REPORT.md), [`w-year`](./v1/w-year/REPORT.md)).
 
 How sure: high on 1, 2 and 4, each rests on tests that an independent session reran. High that the numbers in 5 are
 right for the lab's bridge, medium on the sizing in the product. Fairly sure of 3. On 6, the two checkers give 70%
