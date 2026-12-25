@@ -6,8 +6,8 @@ import { inspect } from "node:util";
 
 import { expect, it } from "@effect/vitest";
 import { type Guest, Refused, type Spec } from "@kalfa/container";
-import { EntryId, StorageFailed } from "@kalfa/ledger";
-import { type Cause, Effect, Fiber, Redacted, Schema } from "effect";
+import { EntryId, Revision, StorageFailed } from "@kalfa/ledger";
+import { type Cause, Effect, Fiber, Redacted, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import {
@@ -1024,17 +1024,31 @@ it.effect.prop(
   ({ lost, ...draw }) =>
     Effect.gen(function* () {
       const f = yield* chat(draw);
+      /** Whether the home was marked as each container was about to be made. */
+      const marked: boolean[] = [];
+      f.parts.at = (moment) =>
+        moment === "before make"
+          ? Effect.map(
+              Effect.orDie(Stream.runCollect(f.local.read(MARK, Revision.make(0)))),
+              (rows) => void marked.push(rows.length > 0),
+            )
+          : Effect.void;
       const bad = yield* f.life(undefined, {}, unkept(f.local, lost));
       yield* bad.moved;
       const reference = yield* f.send();
       yield* reach("a failure in the private log", () => f.errors.length > 0);
       yield* look;
-      expect(f.box.calls).toEqual([]);
-      expect([f.fills, f.started, f.outcomes(reference)]).toEqual([[], [], []]);
+      // A save that was kept, with its answer lost, is read back by the next try, and that one may open.
+      if (!lost) {
+        expect(f.box.calls).toEqual([]);
+        expect([f.fills, f.started, f.outcomes(reference)]).toEqual([[], [], []]);
+      }
+      expect(marked).not.toContain(false);
       // With a book that keeps it, the same request goes on.
       const good = yield* f.life();
       yield* good.moved;
       yield* answered(f, reference);
+      expect(marked).toEqual([true]);
     }).pipe(Effect.provide(services)),
   runs,
 );
@@ -1193,12 +1207,15 @@ it.effect.prop(
         yield* life.host.finish(f.origin);
       });
       select(f, newer);
+      // A look whose stop nobody sees leaves the turn open, so there is a look again in the reviewed image.
+      f.box.cli.up = by !== "a look";
       const shut = yield* f.life();
       yield* shut.moved;
       let before = f.box.calls.length;
       yield* open(shut);
       expect(touched(f, before), "closed, though no mark says so").toEqual([]);
       // The reviewed image opens it, and from then on it is marked.
+      f.box.cli.up = true;
       select(f, REVIEW);
       const reviewed = yield* f.life();
       yield* reviewed.moved;
