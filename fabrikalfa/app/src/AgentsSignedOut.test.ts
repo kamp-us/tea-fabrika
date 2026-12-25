@@ -249,7 +249,8 @@ it.effect.prop(
       expect(again.calls.map(({ method }) => method)).toContain("session/resume");
       expect(again.calls.map(({ method }) => method)).not.toContain("session/new");
       expect(w.said).toEqual([SIGNED_OUT]);
-      expect(w.project.heard).toEqual(["send: refused"]);
+      // The restarted process may hand the first turn's saved answer over again.
+      expect(w.project.heard.filter((what) => what !== "send: ended")).toEqual(["send: refused"]);
     }).pipe(Effect.scoped, scripted),
   slow,
 );
