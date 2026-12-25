@@ -781,3 +781,18 @@ about 2 ms with 100 or 10,000 messages on record. The joined kernel takes 143 ms
 for the newest of 1,000. The cause, by reading: the patch that saves the time with each message makes a resend's
 body differ from the first, and the kernel then reads its inbox from the start.
 [`x/resend/`](./x/resend/REPORT.md).
+
+## 09:22. A director's probe: how sharp is the study's judge?
+
+The study's answer rests on "every changed version passes". The `said` worker showed one thing the judge cannot
+see: a door that hands out announcements in a wrong form passed all 129 checks. The tester wrote wrong controls of
+its own, on a plain reference build. Nobody planted faults in a real build.
+
+**Guess, before I write it.** Of 12 single faults planted by text in candidate 2's reservations program, the 13
+hidden start checks catch 9 or 10. The client's script catches fewer, 6 to 8. The faults that get through are in
+the order of a list, an announcement that is said twice or not at all for a claim that is repeated, and a boundary
+hour. What would prove me wrong: all 12 caught, or fewer than 7.
+
+**Found, 09:25.** Wrong, to the judge's credit. The hidden checks catch all 12 planted faults and the client's
+script 10. None gets past both. The two that the client's script lets through are a cancel that frees the whole
+room and a list that is not sorted by hour. [`study/mutants/`](./study/mutants/REPORT.md).
