@@ -165,3 +165,47 @@ describe("versions", () => {
     expect(await next.door("m1", ada)).toEqual({ ok: { ...ada, hour: "at 9:00" } });
   });
 });
+
+describe("the cells that were left", () => {
+  it("a preview: an id sent to it is unknown to the original, which runs it", async () => {
+    const dir = fresh();
+    const desk = await open(dir, first, late);
+    await desk.door("m1", ada);
+    await desk.stop();
+    const preview = await open(copyOf(dir), later["a changed type"], late);
+    const original = await open(dir, first, late);
+    expect(await preview.door("m1", ada)).toEqual({ ok: { ...ada, hour: "9:00" } });
+    await preview.door("m2", at(10));
+    expect(await original.kept("m2")).toBe(null);
+    expect(await original.door("m2", at(10))).toEqual({ ok: at(10) });
+  });
+  it("added to a record that has answers: an old id is told that it ran, an old failure is the kernel's to tell", async () => {
+    const dir = fresh();
+    const old = await open(dir, first, { library: false });
+    await old.kernel("m1", ada);
+    await old.kernel("m2", ben);
+    await old.stop();
+    const next = await open(dir, first, late);
+    expect(await next.door("m1", ada)).toEqual({ fails: "AnswerLost", id: "m1", ran: "yes" });
+    expect(await next.door("m2", ben)).toEqual({ fails: "Taken", by: "ada" });
+  });
+  it.fails("wanted: died, replayed well and then cleared is not told `died`", async () => {
+    const desk = await open(fresh(), first, { late: true, last: 1 });
+    bug.on = true;
+    await desk.door("m1", ada);
+    bug.on = false;
+    await replay(desk, 1);
+    await desk.door("m2", at(10));
+    expect(await desk.holds()).toHaveLength(2);
+    expect(await desk.door("m1", ada)).not.toEqual(died);
+  });
+  it.fails("wanted, the first form: another meaning shipped first and migrated later gives no false answer", async () => {
+    const dir = fresh();
+    const minutes = "the same type with another meaning" satisfies Change;
+    const between = await open(dir, later[minutes], { migrations: false });
+    expect(await between.door("m1", ada)).toEqual({ ok: { ...ada, hour: 540 } });
+    await between.stop();
+    const desk = await open(dir, later[minutes]);
+    expect(await desk.door("m1", ada)).toEqual({ ok: { ...ada, hour: 540 } });
+  });
+});
