@@ -7,7 +7,7 @@ import type { ContentBlock } from "@agentclientprotocol/sdk";
 
 /** The id of a person, or the name of an agent, as `@kalfa/identity` has them. Neither can hold a space or a `/`. */
 const NAME = "[A-Za-z0-9_-]{1,64}";
-/** The first line of `fixedText` in `MentionTurns.ts` of `@kalfa/os`. A law there holds the two together. */
+/** The first line of `fixedText` in `MentionTurns.ts` of `@kalfa/os`. A law there holds this line too. */
 const OPENING = new RegExp(
   `^${NAME}(?:, an agent of ${NAME},)? mentioned you in a room of a project\\. The message follows\\.\\n`,
   "u",
