@@ -26,6 +26,27 @@ wanted behavior that is missing.
 | A change that splits the two APIs, notes           | [`split-notes/`](./split-notes/REPORT.md)         | **No split.** Editing a note: 38 lines and 1 try on the rival, 46 lines and 2 tries on candidate 2. The hard part is in the host on both: how Brief hears, and how two records' announcements get one order                                                                  | The `listen` library above was not used here. It may take that hard part away                                                                          | Wrong    |
 | A saved reply and a later version of another shape | [`../study/shape/`](../study/shape/REPORT.md)     | **The open says nothing, and the old message id then gives an undeclared `SchemaError` for good**, on both APIs, for a reply and for a declared failure. A field taken out is cut from the old reply. A default fills in a value nobody computed. The program is not stopped | Three ways out, none chosen. A reply is the one saved thing with no check at open, no mark and no migration                                            | Wrong    |
 
+## The second wave, and the director's probes
+
+Four Opus workers took what the first wave left unbuilt ([brief](./BRIEF2.md)). Between merges I ran seven probes of
+my own. Each guess is in [`../LOG.md`](../LOG.md) before its run. I ran every worker's tests after the merge.
+
+| Question                                                  | Folder                                        | What was found                                                                                                                                                                                                                |
+| --------------------------------------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ways out for a saved reply that today's code cannot read  | [`reply-ways/`](./reply-ways/REPORT.md)       | **A named failure, 17 lines.** Of six ways built as kernel patches it alone keeps the kernel's suite whole, costs nothing at open and hands no caller a value its types deny. Refusing at open costs 412 ms on 10,000 replies |
+| The joined kernel with the message id, attacked           | [`join2/`](./join2/REPORT.md)                 | **The id joins in 16 lines, and the join has faults.** A step's time kept in a module value: 23 of 6,000 steps read another process's time. Two patches together let saved times go back                                      |
+| Listening together with "edit a note"                     | [`listen-edit/`](./listen-edit/REPORT.md)     | **Half of the host's hard part goes, and the other half when the library does the order too.** Then the edit is 24 and 22 lines, none in Brief. A tie between the APIs                                                        |
+| The host's door on upstream's server                      | [`door-rpc/`](./door-rpc/REPORT.md)           | **A thin piece of ours over upstream's: 61 lines, one cast, 129 of 129 on the judge.** It corrects the hand-made door, which refuses a date and drops a failure's field called `message`                                      |
+| Mine: the lean toward candidate 2                         | [`lean/`](./lean/REPORT.md)                   | **Mostly the rival's missing migration.** With it a stacked layout change is 47 changed lines on the rival against 39                                                                                                         |
+| Mine: is the host's door one function?                    | [`../study/door/`](../study/door/REPORT.md)   | **Yes: 56 and 40 lines serve three applications** in place of six host files of 286 lines. Candidate 2 cannot send or ask by a name known at run time                                                                         |
+| Mine: is a question's answer checked?                     | [`../study/reads/`](../study/reads/REPORT.md) | **No, on both APIs.** The mend is 13 lines and costs 3.45 ms on 10,000 rows against about 0.1 ms                                                                                                                              |
+| Mine: is the rival's trap a few lines?                    | [`../study/fill/`](../study/fill/REPORT.md)   | **11 lines, and they hide another fault.** A key that depends on old data is then filled wrong in silence, as on candidate 2 today                                                                                            |
+| Mine: the caller who believes `outdated`                  | [`named-join/`](./named-join/REPORT.md)       | **It runs the work twice.** The named failure on the joined kernel stops that, and 1 of 250 tests changes                                                                                                                     |
+| Mine: a died message replayed well, the old id sent again | [`replayed/`](./replayed/REPORT.md)           | **`refused` for good, and the caller makes the thing twice.** 15 lines mend it, at 385 ms a resend on a long record: no version to ship                                                                                       |
+
+My guesses for the four workers: 4 right, 5 half right, 5 wrong, counted by the points in the log. The three on
+`listen-edit` were all wrong.
+
 ## What it changes
 
 - **The list of what the kernel lacks gets shorter and sharper.** A read that can fail needs a type line. A step's
@@ -40,6 +61,6 @@ wanted behavior that is missing.
 
 ## What this cannot tell us
 
-Each row is one agent, one run and a few minutes. No row was attacked by a second agent. The patches live in copies:
+Each row is one agent, one run and a few minutes. Of the first wave's rows, `join/` alone was attacked by a second agent (`join2/`), and that attack found faults. The patches live in copies:
 nothing was put into the lab's kernel, and the product is untouched. The two split rows have their own order bias,
 which their reports name. The sizes are lines of `diff` in small programs.

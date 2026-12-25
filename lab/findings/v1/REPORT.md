@@ -10,23 +10,24 @@ These are research candidates, not product decisions. Each hypothesis was writte
 run. Everything here runs: `node findings/v1/setup.mjs`, then `npx vitest run findings/v1/` and
 `npx tsc --noEmit -p findings/v1` from `lab/`. 92 tests pass, 177 with the two folders this one builds on.
 
-| Question                                       | File                                               | Tests                                                 |
-| ---------------------------------------------- | -------------------------------------------------- | ----------------------------------------------------- |
-| 1. One complete Notes program                  | [`Notes.ts`](./Notes.ts), [`types.ts`](./types.ts) | [`notes.test.ts`](./test/notes.test.ts), 3            |
-| 2. An answer that cannot be saved              | [`Flawed.ts`](./Flawed.ts)                         | [`recover.test.ts`](./test/recover.test.ts), 6        |
-| 3. The name of a captured edit                 | [`../edits/lib/Scoped.ts`](../edits/lib/Scoped.ts) | [`identity.test.ts`](./test/identity.test.ts), 18     |
-| 4. Three libraries                             | [`Shelf.ts`](./Shelf.ts), [`lib/`](./lib/)         | [`shelf.test.ts`](./test/shelf.test.ts), 20           |
-| 5. The state a library needs                   | [`state/`](./state/)                               | [`state.test.ts`](./test/state.test.ts), 8            |
-| 6. Three programs that are not Notes           | [`programs/`](./programs/)                         | [`programs.test.ts`](./test/programs.test.ts), 13     |
-| 7. A rival Program API                         | [`rival/`](./rival/)                               | [`rival.test.ts`](./test/rival.test.ts), 13           |
-| 8. The rival's parts in the candidate's shape  | [`candidate2/`](./candidate2/)                     | [`candidate2.test.ts`](./test/candidate2.test.ts), 11 |
-| 9. What a step costs as the list grows         | [`cost/`](./cost/)                                 | [`cost.test.ts`](./test/cost.test.ts), 1              |
-| 10. A library that must refuse                 | [`candidate2/guards.ts`](./candidate2/guards.ts)   | [`guards.test.ts`](./test/guards.test.ts), 7          |
-| 11. What the workers found                     | [`w-*/`](#11-what-the-workers-found)               | each folder's own                                     |
-| 12. A matched study, and three futures         | [`study/`](./study/RESULTS.md)                     | `study/`, each folder's own                           |
-| 13. Thirty late probes of ten wanted behaviors | [`late/`](./late/RESULTS.md)                       | `late/`, each folder's own                            |
-| 14. Eleven gaps and a saved reply              | [`x/`](./x/RESULTS.md)                             | `x/`, each folder's own                               |
-| 15. The study at four applications             | [`study/RESULTS2.md`](./study/RESULTS2.md)         | `study/`, each folder's own                           |
+| Question                                        | File                                               | Tests                                                 |
+| ----------------------------------------------- | -------------------------------------------------- | ----------------------------------------------------- |
+| 1. One complete Notes program                   | [`Notes.ts`](./Notes.ts), [`types.ts`](./types.ts) | [`notes.test.ts`](./test/notes.test.ts), 3            |
+| 2. An answer that cannot be saved               | [`Flawed.ts`](./Flawed.ts)                         | [`recover.test.ts`](./test/recover.test.ts), 6        |
+| 3. The name of a captured edit                  | [`../edits/lib/Scoped.ts`](../edits/lib/Scoped.ts) | [`identity.test.ts`](./test/identity.test.ts), 18     |
+| 4. Three libraries                              | [`Shelf.ts`](./Shelf.ts), [`lib/`](./lib/)         | [`shelf.test.ts`](./test/shelf.test.ts), 20           |
+| 5. The state a library needs                    | [`state/`](./state/)                               | [`state.test.ts`](./test/state.test.ts), 8            |
+| 6. Three programs that are not Notes            | [`programs/`](./programs/)                         | [`programs.test.ts`](./test/programs.test.ts), 13     |
+| 7. A rival Program API                          | [`rival/`](./rival/)                               | [`rival.test.ts`](./test/rival.test.ts), 13           |
+| 8. The rival's parts in the candidate's shape   | [`candidate2/`](./candidate2/)                     | [`candidate2.test.ts`](./test/candidate2.test.ts), 11 |
+| 9. What a step costs as the list grows          | [`cost/`](./cost/)                                 | [`cost.test.ts`](./test/cost.test.ts), 1              |
+| 10. A library that must refuse                  | [`candidate2/guards.ts`](./candidate2/guards.ts)   | [`guards.test.ts`](./test/guards.test.ts), 7          |
+| 11. What the workers found                      | [`w-*/`](#11-what-the-workers-found)               | each folder's own                                     |
+| 12. A matched study, and three futures          | [`study/`](./study/RESULTS.md)                     | `study/`, each folder's own                           |
+| 13. Thirty late probes of ten wanted behaviors  | [`late/`](./late/RESULTS.md)                       | `late/`, each folder's own                            |
+| 14. Eleven gaps and a saved reply               | [`x/`](./x/RESULTS.md)                             | `x/`, each folder's own                               |
+| 15. The study at four applications              | [`study/RESULTS2.md`](./study/RESULTS2.md)         | `study/`, each folder's own                           |
+| 16. False answers about kept work, and the door | [`x/RESULTS.md`](./x/RESULTS.md)                   | `x/`, `study/{door,reads,fill}/`                      |
 
 ## 1. One complete Notes program
 
@@ -750,3 +751,40 @@ Not sure the tie holds for a large change, or for people. The four maintainers o
 another model than the first four.
 
 **To run it.** From `lab/`: `npx vitest run findings/v1/study/ --maxWorkers=3`.
+
+## 16. False answers about kept work, and the door
+
+Four Opus workers and seven probes of mine, after the owner asked for a slower pace
+([table](./x/RESULTS.md#the-second-wave-and-the-directors-probes)).
+
+**The kernel tells a caller three false things about kept work, and a careful caller then runs the work twice.**
+The test in each case is a caller that follows the kernel's own words for `StepRefused`, "Nothing of it is kept",
+and sends again under a new id.
+
+| Case                                                     | What the old id says      | The mend that was built                     | Cost of the mend                           |
+| -------------------------------------------------------- | ------------------------- | ------------------------------------------- | ------------------------------------------ |
+| A later version changed the reply's shape                | a defect, for good        | a named failure that says replied or failed | 17 lines, nothing at open                  |
+| The same, on the joined kernel with the `outdated` patch | `StepRefused`, `outdated` | the named failure in its place              | 17 lines in, 8 out, 1 of 250 tests changes |
+| The step died and a person replayed it well              | `refused: died`, for good | the old id answers with the kept replay     | 15 lines, and 385 ms a resend as built     |
+
+The third mend shows the behavior and is no version to ship ([`x/replayed/`](./x/replayed/REPORT.md)). A fourth
+case has no mend at open at all: a caller on an old copy that is taken over gets the newer version's reply
+([`x/reply-ways/`](./x/reply-ways/REPORT.md)).
+
+**The joined kernel is not ready as it stands.** Its attack found a step time kept in a value of the module, which
+two processes in one host share (23 wrong reads in 6,000 steps), and a rule that each of two patches keeps alone
+and both together break: a replayed message saves a time earlier than one already saved
+([`x/join2/`](./x/join2/REPORT.md)).
+
+**The door.** One function serves every study application, and upstream's `RpcServer` with its JSON can be most of
+it: 61 lines of ours, one cast, the whole judge passed ([`x/door-rpc/`](./x/door-rpc/REPORT.md)). The hand-made door
+I wrote first is shorter because it skips the wire, and it is wrong for a date and for a failure's field called
+`message`.
+
+**The two APIs stay tied, and each has the other's fault.** The rival stops loudly at a new key on an old record,
+and candidate 2 fills a new state quietly, wrong when the value depends on old data
+([`study/fill/`](./study/fill/REPORT.md)). A question's answer is checked on neither
+([`study/reads/`](./study/reads/REPORT.md)).
+
+**What this cannot tell us.** The careful caller is one I wrote. Every mend is a patch on a kernel copy, run on one
+small program, on candidate 2's side. The times are one busy box.
