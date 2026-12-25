@@ -640,7 +640,8 @@ and the limits, is in [`study/RESULTS.md`](./study/RESULTS.md). The controls wer
   it ([the probe](./study/reservations/probe/required.test.ts)).
 
 - Going back to the first version is never silent. In five builds it works whole or is refused at open by name.
-  Candidate 2 closes the way back once the new code has read its new state, the rival once the new feature is used
+  Candidate 2 closes the way back once a step of the new code reads its new state, the rival once the new feature
+  is used
   ([`study/back/`](./study/back/back.test.ts), 7 tests).
 
 **The three futures.** By each skeptic's rule, fixed first, none of the three beat its plain control. A pointer to

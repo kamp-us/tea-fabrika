@@ -39,6 +39,7 @@ const v2 = (file: string) => ({
     const at = disk.undo.findIndex((e) => e.id === id);
     if (at < 0) return "gone";
     const [entry] = disk.undo.splice(at, 1);
+    if (entry === undefined) return "gone";
     if (entry.before === null) delete disk.notes[entry.key];
     else disk.notes[entry.key] = entry.before;
     save(file, disk);

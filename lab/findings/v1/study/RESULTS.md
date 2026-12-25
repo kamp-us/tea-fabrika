@@ -88,8 +88,10 @@ finds it ([`notes/maintainer/probe/`](./notes/maintainer/probe/notebook.ts)).
 
 **Going back, tried by the director.** The client plays on the changed version, then the first version opens the
 folder. In all five builds the result is one of two: it works whole, or the open is refused by name with nothing
-written. Nothing is lost without a word. Candidate 2 closes the way back as soon as the new code has read its new
-state (reservations: fine after 8 moves, refused after 20, with no new feature used). The rival closes it only once
+written. Nothing is lost without a word. Candidate 2 closes the way back as soon as a step of the new code reads its new
+state, which saves the default (reservations: fine after 8 moves, refused after 20, with no new feature used). A
+read through the port writes nothing and closes nothing, as a late probe showed
+([`late/q2-example`](../late/q2-example/NOTE.md), [`late/q2-counter`](../late/q2-counter/NOTE.md)). The rival closes it only once
 the new feature is used (fine after 20 moves, refused with one person in line). All three Notes builds are refused
 from the first move ([`back/`](./back/back.test.ts), 7 tests). Neither API has a way back that works.
 
