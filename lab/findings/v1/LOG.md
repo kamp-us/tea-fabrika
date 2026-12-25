@@ -934,3 +934,12 @@ The whole second window at 09:42 UTC: 115 files pass and 1 is skipped, 4,037 tes
 one test in a worker's file, `x/undo-rename/edits/test/edits.test.ts`. It comes every time that file runs alone.
 The file has not changed since 08:05 UTC, so the error was in my runs at 09:06 and 09:24 UTC as well. I had read
 the count lines alone and did not see it. It is in the handoff now. Not mended, and the line is not found.
+
+**The cause, 10:26.** `x/undo-rename/edits/test/types.ts` has a line that shows a write cannot run outside a step.
+The line did run when the layer was built, was refused as meant, and nobody caught the refusal. A catch on that one
+line ends the error. It is the only change I made inside a worker's folder. That folder twice: 83 pass, 1 expected
+fail, no error.
+
+**The whole run again, 10:29.** No error. One test of 4,065 failed: my own `x/replayed/replayed.test.ts`, the old id
+sent again with 3,000 messages after it, read `HUNG`. It passed in the run before and passes alone 3 of 3. It
+measures a slow path with a fixed wait, and three workers shared the machine. Not mended.

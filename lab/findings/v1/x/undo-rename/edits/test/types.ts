@@ -73,8 +73,10 @@ export const PadLayer = Pad.toLayer(
 
     // 7. A handler cannot be run directly, outside a step: it needs the step, and nothing but the host gives one. So in this
     //    kernel there is no "direct call through the service" to compare with a call through the host.
+    //    The line does run when the layer is built, and it is refused, as said. The refusal is caught here, so that a
+    //    test run does not end with an unhandled error (the director's one-line mend, 25 December).
     // @ts-expect-error
-    void Effect.runPromise(State.set(draft.state, "x"));
+    void Effect.runPromise(State.set(draft.state, "x")).catch(() => {});
 
     return Pad.of(good);
   }),
