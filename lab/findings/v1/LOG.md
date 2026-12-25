@@ -966,3 +966,6 @@ answer. [`study/wrong/`](./study/wrong/REPORT.md).
 layer is the same as on the rival's layer as it is. What would prove me wrong: any cell that differs.
 
 **Found, 10:39.** Right: the same story on all five, cell by cell. 16 tests in the folder now.
+
+**The last whole run, 09:56 UTC by the real clock.** After every addition: 115 files pass and 1 is skipped, 4,043
+tests pass, 27 are expected to fail and 1 is skipped, no error, exit 0. The flaky test passed this time.
