@@ -7,7 +7,7 @@ import type { ContentBlock } from "@agentclientprotocol/sdk";
 import { expect, it } from "@effect/vitest";
 import { type Cause, Effect, Schema } from "effect";
 
-import { OPENING, REVIEW, right, textOf } from "./Chat.test-support.ts";
+import { OPENING, REVIEW, right as files, textOf } from "./Chat.test-support.ts";
 import { answered, chat } from "./ChatWorld.test-support.ts";
 import { scripted } from "./Claude.test-support.ts";
 import { opens } from "./internal/opening.ts";
@@ -79,6 +79,8 @@ it.effect.prop(
           expect(opens([text(one), other])).toBe(false);
           expect(opens([other, text(one)])).toBe(false);
         }
+        // A kind that a later version of the protocol may bring.
+        others.push({ type: "later", text: one } as unknown as ContentBlock);
         for (const other of others.slice(2)) expect(opens([other])).toBe(false);
         expect(opens([{ type: "text", text: one, annotations: { priority: 1 } }])).toBe(false);
       }
@@ -102,7 +104,8 @@ it.effect.prop(
     Effect.gen(function* () {
       const f = yield* chat(draw);
       const sent = () => f.p.calls.filter(({ method }) => method === "session/prompt").length;
-      yield* answered(f, yield* f.send());
+      const right = yield* f.send();
+      yield* answered(f, right);
       const wrong = textOfBad({ how, before, command });
       const reference = yield* f.issue(f.work, wrong);
       yield* f.deliver(reference);
@@ -120,6 +123,8 @@ it.effect.prop(
       yield* minute;
       // Its step asks again after a restart, and hears the same.
       expect(new Set(f.outcomes(reference))).toEqual(new Set(["refused"]));
+      // As after any turn that was lost, a job goes on once somebody opens it again. A mention does so by itself, as W3 says.
+      yield* now.host.reopen(f.origin, right);
       yield* answered(f, yield* f.send());
       expect(sent()).toBe(2);
     }).pipe(Effect.provide(services)),
@@ -136,7 +141,7 @@ it.effect.prop(
       f.parts.chat = true;
       f.parts.image = REVIEW;
       f.box.rebuild(REVIEW);
-      f.box.inside.look = () => Effect.succeed(textOf(right()));
+      f.box.inside.look = () => Effect.succeed(textOf(files()));
       const peer = scripted(undefined, () => f.job.p.row);
       f.box.inside.spawn = () => (command) => peer.spawner.spawn(command);
       f.harness.prompt = (wire) => speak(wire, "I heard you");
@@ -169,6 +174,11 @@ it.effect.prop(
       expect(f.answers(older)).toEqual(["refused"]);
       expect(f.answered.has(older)).toBe(false);
       expect(f.texts()).toEqual(sent);
+      f.at.text = OPENING;
+      const last = yield* f.mention("last");
+      yield* minute;
+      expect(f.answers(last)).toEqual(["ended"]);
+      expect(f.texts()).toEqual([...sent, OPENING + "\n\nlast"]);
     }).pipe(Effect.provide(services)),
   { arbitrary: { runs: 16 } },
 );
