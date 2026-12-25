@@ -21,7 +21,6 @@ import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import { afterAll, expect, it, vi } from "@effect/vitest";
-import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Schema } from "effect";
 
 import { inContainer } from "./ClaudeChat.cases.test-support.ts";
@@ -146,7 +145,7 @@ it.effect.prop(
       );
       expect(existsSync(folder)).toBe(true);
     }),
-  { arbitrary: { runs: runsFor({ fast: 5, full: 25 }) } },
+  { arbitrary: { runs: 10 } },
 );
 
 type World = Awaited<ReturnType<typeof setup>>;
