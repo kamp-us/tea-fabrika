@@ -594,3 +594,40 @@ the listening library as it was, the host needed more new lines than before (41 
 matter: wrong, the worker moved it into the library (45 lines), because the place Brief saves is the fact the order
 needs. A forged place is stopped by a host rule: wrong, 22 lines in the library stop it, and the rival's author
 must still write one check that candidate 2's author gets for nothing. I had one of three half right at best.
+
+## 08:41. A director's probe: the named failure on the joined kernel, and the caller who believes "outdated"
+
+The `reply-ways` worker said two things it did not run. The joined kernel's `outdated` answer says a kept step was
+refused, so a caller who believes it sends again under a new id. And the named failure does not apply to the
+joined kernel as a patch, since `outdated` sits in the same lines.
+
+**Guess, before I write it.** On the joined kernel, a counter program, a later version with a changed reply, and a
+caller that follows the words of `StepRefused` ("nothing of it is kept", so send again under a new id): the count
+is 2 where the caller asked for 1. With the named failure put in by hand (under 25 changed lines against the
+joined kernel) the same caller reads `outcome: "replied"`, does not send again, and the count is 1. The kernel's
+own suite stays at 152 pass and 3 fail, the count the join worker measured, and of the other folders the tests of
+`w-contract` that pin the word `outdated` fail and nothing else. What would prove me wrong: the count is not 2 on
+the control, or a test fails that does not name `outdated`.
+
+## 08:44. A third small wave: three Opus workers, guesses first
+
+The door on upstream's server is back: 148 tests pass on my rerun and 1 is expected to fail. Its session is
+archived at 3.50. Against my guess: under 60 lines of ours and at most one cast: half, it is 61 with one cast in
+the door and one in the port. Questions by a second group: half, one group with a prefix. The id in a header,
+reasons from upstream, announcements still from the kit: right. What I did not guess: my hand-made door refuses a
+date sent as an input and drops a failure's field called `message`, and upstream's door hands a caller the text of
+a bug in a question.
+
+Three follow-ups, each from a thing the reports of this window say they did not build ([brief](./x/BRIEF3.md)).
+
+- **`said`.** A kernel call for the announcements from a place is under 30 kernel lines and takes the test kit out
+  of the hand-made door. It replaces under a third of the listening library, since the order across two records
+  stays that library's own. The worker finds a counterexample around an announcement that cannot be read or a copy
+  that was taken over.
+- **`door-rpc-rival`.** The rival's door over upstream's server needs more of ours than candidate 2's 61 lines:
+  over 90, since a group must be made from the declaration. The rival's author must newly declare the argument of
+  each question. It passes the judge. The worker says the rival is no longer the simpler one at the door.
+- **`read-wire`.** Upstream's encoding at the door cuts an extra field and refuses a wrong type, so the 13-line
+  mend is not needed behind such a door, and the cost is paid at the door in the same order (milliseconds for
+  10,000 rows). A declared failure of a question crosses typed with under 10 changed lines. The leak of a bug's
+  text is under 5 lines at the door.
