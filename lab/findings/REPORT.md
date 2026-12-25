@@ -137,7 +137,8 @@ already, in a costly form.**
     ([`w-delete`](./v1/w-delete/REPORT.md), [`w-author-small`](./v1/w-author-small/REPORT.md)).
 28. **In a matched study, both APIs tied on the first build and on a stranger's change.** Two applications, each built
     once on candidate 2 and once on the rival, then changed by a maintainer who knew neither. The unchanged client
-    works and every check passes on all four. The engineering chief's prediction did not show in either pair
+    works and every check passes on all four. The engineering chief's prediction did not show in either pair.
+    Going back to the first version is never silent: it works whole or is refused by name
     ([the results](./v1/study/RESULTS.md)).
 29. **The three futures did not beat the plain way on their own test, except in part for two futures of a live
     program.** A pointer into a text does not beat a written handoff with a quoted line. A move taught by doing it
@@ -1129,6 +1130,13 @@ are findings for the people who own that decision.
   different time, and the Ledger cannot cut a stream.
 - **Upstream is moving.** `effect/ui` is 24 days old in upstream's main repository, and what it offers a server
   could change or go.
+- **The last hour's study is small.** Two applications, one maintainer and one order for each, changes of about fifty
+  lines, all roles on one model. A tie there says little about a change that rewrites old saved data or touches a
+  library. The three futures ran on tiny inputs the director wrote, and two builders could not read their source.
+- **What the last hour's workers found is read, not rerun, beyond their tests.** I ran each folder's tests after the
+  merge. I did not repeat each attack by hand, and the kernel patches of 5 to 21 lines live in copies: nobody has
+  put them into the kernel together and run its own 155 tests on the sum.
+- **The director's cost for the last hour is not known.** The session's figure did not move while the turn ran.
 
 ## 10. Where everything is
 
@@ -1142,5 +1150,26 @@ are findings for the people who own that decision.
 | Side by side, the rewrite, the agent experiment, who decides, names from construction, undo for two histories, one caller with Notes replaced | `lab/findings/{atlas,reading,change,change2,authority,construction,edits,replace,author,v1}/`                                     |
 | The candidates, the joined one, the bridge, the tree                                                                                          | `lab/candidates/{record,component,joined,ledger,tree}/`                                                                           |
 | What each session cost                                                                                                                        | `lab/findings/COSTS.md`                                                                                                           |
+| Program v1: the ten questions, candidate 2, the rival, the second fold                                                                        | `lab/findings/v1/` ([report](./v1/REPORT.md), [log with each guess before its run](./v1/LOG.md))                                  |
+| The last hour's 23 research workers, one folder each                                                                                          | `lab/findings/v1/w-*/`, each with `REPORT.md`, `LOG.md` and tests                                                                 |
+| The matched study and the three futures                                                                                                       | `lab/findings/v1/study/` ([controls](./v1/study/README.md), [results](./v1/study/RESULTS.md))                                     |
 
 To run anything: `cd lab && npm install`, then the commands at the top of the report you are reading.
+
+## 11. Handoff, 07:40 UTC on 25 December
+
+- **State.** Everything is pushed on `claude/jolly-brown-9zpbsj`. No file outside `lab/` differs from main. No pull
+  request is open for it. All 39 child sessions of the last hour are archived, and their branches
+  (`claude/v1-*`, `claude/study-*`, `claude/future-*`) are merged here and can be deleted.
+- **To check the last hour.** `cd lab && npm install`, then `npx tsc --noEmit -p findings/v1` (clean) and
+  `npx vitest run findings/v1/study/ --maxWorkers=2` (341 tests). One worker folder at a time:
+  `npx vitest run findings/v1/w-week/`. A run rewrites a few tracked result files (`results/*.json`,
+  `w-week/results/*.txt`): `git checkout -- lab/findings/v1` puts them back.
+- **Revisions.** The study's authors, testers and client authors started from `df9638f25`, the maintainers from
+  `5e1d79542`. The controls were pushed before either.
+- **Not done.** Build inbox and outline of the matched study. A second maintainer in the other order. The kernel
+  patches joined in the kernel. A change that rewrites old saved data. One of the 40 allowed sessions was not used.
+- **Open for the engineering chief**, each with its evidence: who sent a message (`v1/w-sender`), a read that can
+  fail (`v1/study/RESULTS.md`), one program hearing another (`v1/w-talk`), outside work named in the program
+  (`v1/w-outside`, the second future), a copy below the program (`v1/w-copy`), and whether the smallest version is
+  the one to teach (`v1/w-delete`, `v1/w-author-small`). These are research candidates and no product decisions.
