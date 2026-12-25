@@ -1,0 +1,69 @@
+{
+  "target": "H_redoName",
+  "mode": "random",
+  "seed": 7,
+  "length": 10,
+  "reopenEach": false,
+  "rules": "seen",
+  "histories": 12,
+  "moves": 120,
+  "ms": 937,
+  "disagreeing": 1,
+  "shrunk": [
+    {
+      "kind": "nextRedo",
+      "firstAt": 12,
+      "seed": 7000032,
+      "count": 1,
+      "from": [
+        "undoThe A",
+        "kill undo",
+        "save milk tea",
+        "archive 1",
+        "undo",
+        "undo",
+        "reopen",
+        "undoThe B",
+        "kill save tea",
+        "undoThe B"
+      ],
+      "history": ["save milk tea", "archive 1", "undo", "undo"],
+      "misses": [
+        {
+          "at": 3,
+          "op": "undo",
+          "field": "nextRedo",
+          "program": "{\"_tag\":\"Ready\",\"of\":\"archive\"}",
+          "model": "{\"_tag\":\"Ready\",\"of\":\"save\"}"
+        }
+      ]
+    }
+  ],
+  "first": [
+    {
+      "n": 12,
+      "seed": 7000032,
+      "history": [
+        "undoThe A",
+        "kill undo",
+        "save milk tea",
+        "archive 1",
+        "undo",
+        "undo",
+        "reopen",
+        "undoThe B",
+        "kill save tea",
+        "undoThe B"
+      ],
+      "misses": [
+        {
+          "at": 5,
+          "op": "undo",
+          "field": "nextRedo",
+          "program": "{\"_tag\":\"Ready\",\"of\":\"archive\"}",
+          "model": "{\"_tag\":\"Ready\",\"of\":\"save\"}"
+        }
+      ]
+    }
+  ]
+}

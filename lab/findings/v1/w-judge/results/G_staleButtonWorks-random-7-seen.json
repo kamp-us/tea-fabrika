@@ -1,0 +1,125 @@
+{
+  "target": "G_staleButtonWorks",
+  "mode": "random",
+  "seed": 7,
+  "length": 10,
+  "reopenEach": false,
+  "rules": "seen",
+  "histories": 4,
+  "moves": 40,
+  "ms": 253,
+  "disagreeing": 1,
+  "shrunk": [
+    {
+      "kind": "reply",
+      "firstAt": 4,
+      "seed": 7000024,
+      "count": 1,
+      "from": [
+        "save tea",
+        "kill undo",
+        "redoThe B",
+        "kill undo",
+        "redo",
+        "undoThe B",
+        "resend",
+        "kill undo",
+        "kill redo",
+        "redo"
+      ],
+      "history": ["save tea", "undoThe B"],
+      "misses": [
+        {
+          "at": 1,
+          "op": "undoThe B",
+          "field": "reply",
+          "program": "ok \"undone\"",
+          "model": "ok \"changed\""
+        },
+        {
+          "at": 1,
+          "op": "undoThe B",
+          "field": "active",
+          "program": "[]",
+          "model": "[{\"id\":1,\"text\":\"tea\",\"archived\":false}]"
+        },
+        {
+          "at": 1,
+          "op": "undoThe B",
+          "field": "nextUndo",
+          "program": "{\"_tag\":\"Empty\"}",
+          "model": "{\"_tag\":\"Ready\",\"of\":\"save\"}"
+        },
+        {
+          "at": 1,
+          "op": "undoThe B",
+          "field": "nextRedo",
+          "program": "{\"_tag\":\"Ready\",\"of\":\"save\"}",
+          "model": "{\"_tag\":\"Empty\"}"
+        },
+        {
+          "at": 1,
+          "op": "undoThe B",
+          "field": "find tea",
+          "program": "[]",
+          "model": "[1]"
+        }
+      ]
+    }
+  ],
+  "first": [
+    {
+      "n": 4,
+      "seed": 7000024,
+      "history": [
+        "save tea",
+        "kill undo",
+        "redoThe B",
+        "kill undo",
+        "redo",
+        "undoThe B",
+        "resend",
+        "kill undo",
+        "kill redo",
+        "redo"
+      ],
+      "misses": [
+        {
+          "at": 5,
+          "op": "undoThe B",
+          "field": "reply",
+          "program": "ok \"undone\"",
+          "model": "ok \"changed\""
+        },
+        {
+          "at": 5,
+          "op": "undoThe B",
+          "field": "active",
+          "program": "[]",
+          "model": "[{\"id\":1,\"text\":\"tea\",\"archived\":false}]"
+        },
+        {
+          "at": 5,
+          "op": "undoThe B",
+          "field": "nextUndo",
+          "program": "{\"_tag\":\"Empty\"}",
+          "model": "{\"_tag\":\"Ready\",\"of\":\"save\"}"
+        },
+        {
+          "at": 5,
+          "op": "undoThe B",
+          "field": "nextRedo",
+          "program": "{\"_tag\":\"Ready\",\"of\":\"save\"}",
+          "model": "{\"_tag\":\"Empty\"}"
+        },
+        {
+          "at": 5,
+          "op": "undoThe B",
+          "field": "find tea",
+          "program": "[]",
+          "model": "[1]"
+        }
+      ]
+    }
+  ]
+}
