@@ -15,10 +15,14 @@ import { State, Step } from "../../../candidates/joined/kalfa/index.ts";
 import * as Patch from "../../../candidates/joined/kalfa/Patch.ts";
 import { say } from "./Words.ts";
 
-/** `late`: the step was an answer of the outside world. It is kept, so that what it wrote over is not taken back, and no command starts from it. */
+/**
+ * `late`: the step was an answer of the outside world. It is kept, so that what it wrote over is not taken back, and no command starts from it.
+ * `whole`: a state whose fields were to be picked, and the step's change to it was kept as one whole value. It cannot be picked, so it does not go back.
+ */
 const Act = Schema.Struct({
   of: Schema.String,
   late: Schema.optionalKey(Schema.Literal(true)),
+  whole: Schema.optionalKey(Schema.String),
   changes: Schema.Array(Step.Change),
 });
 type Act = typeof Act.Type;
@@ -42,8 +46,37 @@ const mark = (value: unknown) => {
 };
 const apart = (a: Act, b: Act) =>
   a.changes.every((one) => b.changes.every((two) => Step.apart(one, two)));
+/**
+ * What can still be redone after `act`, read in the order a replay would take: the edit undone last comes first. An edit
+ * that `act` wrote over is given up, and so is every edit that was made on top of one that is given up.
+ */
+const remaining = (undone: ReadonlyArray<Act>, act: Act, dependents: boolean): Array<Act> => {
+  if (!dependents) return undone.filter((old) => apart(old, act));
+  const gone = [...act.changes];
+  const keep: Array<Act> = [];
+  for (const old of undone.toReversed()) {
+    if (old.changes.some((one) => gone.some((two) => !Step.apart(one, two))))
+      gone.push(...old.changes);
+    else keep.push(old);
+  }
+  return keep.reverse();
+};
+type Ops = Extract<Patch.Patch, { readonly ops: unknown }>;
+const under = (fields: ReadonlyArray<string>, path: string) =>
+  fields.some((field) => path === field || path.startsWith(`${field}/`));
 
-export const make = (name = "edits", { marks = true }: { readonly marks?: boolean } = {}) =>
+export interface Options {
+  readonly marks?: boolean;
+  /** `false` is the library as it was first: a new edit gives up only the redos it wrote over itself. Kept to show what that loses. */
+  readonly dependents?: boolean;
+  /** For a state that is one record: the fields that go back, as paths (`/notes`). The others never go back. */
+  readonly fields?: Readonly<Record<string, ReadonlyArray<string>>>;
+}
+
+export const make = (
+  name = "edits",
+  { dependents = true, fields = {}, marks = true }: Options = {},
+) =>
   State.library(
     name,
     `Scoped.make("${name}")`,
@@ -80,10 +113,24 @@ export const make = (name = "edits", { marks = true }: { readonly marks?: boolea
       yield* Step.after(
         name,
         Effect.fnUntraced(function* (step) {
-          const changes = step.changes.flatMap(({ reversible, ...change }) =>
+          const all = step.changes.flatMap(({ reversible, ...change }) =>
             reversible ? [change] : [],
           );
-          if (!changes.some(({ state }) => scoped.has(state))) return;
+          if (!all.some(({ state }) => scoped.has(state))) return;
+          // The fields that go back are picked out of the change, by their paths. A change kept as one whole value has no paths.
+          let whole: string | undefined;
+          const changes = all.flatMap((change) => {
+            const picked = fields[change.state];
+            if (picked === undefined) return [change];
+            if (!("ops" in change.redo && "ops" in change.undo)) {
+              whole = change.state;
+              return [change];
+            }
+            const pick = ({ ops }: Ops) => ({ ops: ops.filter(({ path }) => under(picked, path)) });
+            const [redo, undo] = [pick(change.redo), pick(change.undo)];
+            return redo.ops.length === 0 ? [] : [{ ...change, redo, undo }];
+          });
+          if (changes.length === 0) return;
           const now = yield* values;
           // A step that wrote the log is an undo or a redo of ours. It has looked for itself.
           if (step.changes.some(({ state }) => state === log.name))
@@ -91,7 +138,7 @@ export const make = (name = "edits", { marks = true }: { readonly marks?: boolea
           const { done, marks: kept, undone } = yield* State.get(log);
           // What each state held before this step: its value now, with the step's change taken back.
           const before = { ...now };
-          for (const change of changes)
+          for (const change of all)
             if (change.state in before)
               before[change.state] = Patch.apply(change.undo, before[change.state]);
           const fresh = away(kept, before) !== undefined;
@@ -99,11 +146,12 @@ export const make = (name = "edits", { marks = true }: { readonly marks?: boolea
             of: step.name,
             changes,
             ...(step.kind === "input" ? {} : { late: true as const }),
+            ...(whole === undefined ? {} : { whole }),
           };
           // What was undone can still come back if this step touched other places.
           yield* State.set(log, {
             done: fresh ? [act] : [...done, act],
-            undone: fresh ? [] : undone.filter((old) => apart(old, act)),
+            undone: fresh ? [] : remaining(undone, act, dependents),
             marks: marked(now),
           });
         }),
@@ -112,19 +160,31 @@ export const make = (name = "edits", { marks = true }: { readonly marks?: boolea
       /**
        * Undo and redo for the steps that touched one of these states. A step that also touched a state of another command is
        * taken back whole by whichever command comes to it first. With `shared: "refuse"` this command leaves such a step to the other.
+       *
+       * `restores` is the rule that needs no other command to be there: the command starts from an edit to `states`, and may
+       * also put back the states in `restores`. An edit with a change anywhere else is refused whole, and is not stepped over.
        */
       const over = (
         states: ReadonlyArray<State.State<any>>,
-        { shared = "take" }: { readonly shared?: "take" | "refuse" } = {},
+        {
+          restores,
+          shared = "take",
+        }: {
+          readonly shared?: "take" | "refuse";
+          readonly restores?: ReadonlyArray<State.State<any>>;
+        } = {},
       ) => {
         const names = new Set(states.map((state) => state.name));
-        for (const state of states) scoped.set(state.name, state);
+        const may = new Set([...names, ...(restores ?? []).map((state) => state.name)]);
+        for (const state of [...states, ...(restores ?? [])]) scoped.set(state.name, state);
         const touches = (act: Act) =>
           act.late !== true && act.changes.some(({ state }) => names.has(state));
         const foreign = (act: Act) =>
-          shared === "refuse"
-            ? act.changes.find(({ state }) => !names.has(state) && scoped.has(state))
-            : undefined;
+          restores !== undefined
+            ? act.changes.find(({ state }) => !may.has(state))
+            : shared === "refuse"
+              ? act.changes.find(({ state }) => !names.has(state) && scoped.has(state))
+              : undefined;
         /** Lets the log go when code without this library has changed a state in between. */
         const looked = (cannot: "cannotUndo" | "cannotRedo") =>
           Effect.gen(function* () {
@@ -147,6 +207,8 @@ export const make = (name = "edits", { marks = true }: { readonly marks?: boolea
           const at = done.findLastIndex(touches);
           if (at < 0) return yield* say("nothingToUndo");
           const act = done[at]!;
+          if (act.whole !== undefined)
+            return yield* say("cannotUndo", { of: act.of, state: act.whole, reason: "whole" });
           const other = foreign(act);
           if (other !== undefined)
             return yield* say("cannotUndo", { of: act.of, state: other.state, reason: "shared" });
@@ -181,7 +243,14 @@ export const make = (name = "edits", { marks = true }: { readonly marks?: boolea
             Effect.andThen(say("redone", { of: act.of })),
             Effect.catch(({ reason, state }) =>
               Effect.andThen(
-                State.set(log, { ...all, done, undone: undone.toSpliced(at, 1) }),
+                // What cannot come back is given up, with what was made on top of it.
+                State.set(log, {
+                  ...all,
+                  done,
+                  undone: dependents
+                    ? remaining(undone.toSpliced(at, 1), act, true)
+                    : undone.toSpliced(at, 1),
+                }),
                 say("cannotRedo", { of: act.of, state, reason }),
               ),
             ),

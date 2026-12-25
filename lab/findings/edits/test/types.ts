@@ -71,6 +71,11 @@ export const PadLayer = Pad.toLayer(
     // 6. NOT caught: a write with the kernel's own `State.set`, which says nothing of the state in its type.
     Pad.of({ ...good, copy: edits.record("copy", () => State.set(draft.state, "")) });
 
+    // 7. A handler cannot be run directly, outside a step: it needs the step, and nothing but the host gives one. So in this
+    //    kernel there is no "direct call through the service" to compare with a call through the host.
+    // @ts-expect-error
+    void Effect.runPromise(State.set(draft.state, "x"));
+
     return Pad.of(good);
   }),
 );

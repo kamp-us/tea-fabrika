@@ -1,7 +1,8 @@
 /**
  * The same program with its notes, pins and next id in ONE saved record, to compare a selected view of a record with
  * step-wide changes. `view` records edits through a part of the record that leaves the next id out. `stepwide` watches
- * whole steps, where the record is one state and goes back as one.
+ * whole steps, where the record is one state and goes back as one. `picked` watches whole steps too, and picks the fields
+ * that go back out of each change.
  */
 import { Array, Effect, Schema } from "effect";
 
@@ -16,7 +17,7 @@ const Book = Schema.Struct({
   next: Schema.Int,
 });
 
-export const layer = (how: "view" | "stepwide") =>
+export const layer = (how: "view" | "stepwide" | "picked") =>
   Desk.toLayer(
     Effect.gen(function* () {
       const book = yield* State.make("book", {
@@ -62,7 +63,9 @@ export const layer = (how: "view" | "stepwide") =>
           })),
         unpin: ({ id }: { readonly id: number }) =>
           State.update(book, (all) => ({ ...all, pins: all.pins.filter((pin) => pin !== id) })),
-        drop: () => Effect.void,
+        // `drop 0` empties the book in one step. With many notes the kernel keeps that change as one whole value.
+        drop: ({ id }: { readonly id: number }) =>
+          id === 0 ? State.update(book, (all) => ({ ...all, notes: [], pins: [] })) : Effect.void,
         tick: () => Effect.void,
         check: () => Effect.void,
         find: ({ text }: { readonly text: string }) =>
@@ -71,8 +74,12 @@ export const layer = (how: "view" | "stepwide") =>
           ),
       };
 
-      if (how === "stepwide") {
-        const edits = yield* Scoped.make();
+      if (how !== "view") {
+        // `picked`: whole steps are watched, and of the record only the notes and the pins go back.
+        const edits = yield* Scoped.make(
+          "edits",
+          how === "picked" ? { fields: { book: ["/notes", "/pins"] } } : {},
+        );
         const inNotes = edits.over([book]);
         const inDraft = edits.over([draft]);
         return Desk.of({

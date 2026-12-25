@@ -64,6 +64,18 @@ export const Desk = Program.make("desk", {
   error: EmptyDraft,
 });
 
+/** The program with the draft's undo commands and without those of the notes. */
+export const DeskDraft = Program.make("desk", {
+  inputs: { ...inputs, undoDraft: {}, redoDraft: {} },
+  replies,
+  events: { ...events, ...undoEvents },
+  views,
+  error: EmptyDraft,
+});
+
+/** A test puts `true` here to make `save` die between saving the note and clearing the draft. No handler's body differs for it. */
+export const fault = { betweenSaveAndClear: false };
+
 /** The states and the plain handlers, with nothing of undo in them. `hiddenClear` makes `copy` clear the draft too, as a mistake would. */
 export const parts = ({ hiddenClear = false }: { readonly hiddenClear?: boolean } = {}) =>
   Effect.gen(function* () {
@@ -113,6 +125,7 @@ export const parts = ({ hiddenClear = false }: { readonly hiddenClear?: boolean 
         const note = { id, text, archived: false };
         yield* State.update(notes, Array.append(note));
         yield* State.update(pins, Array.append(id));
+        if (clear && fault.betweenSaveAndClear) return yield* Effect.die(new Error("injected"));
         if (clear) yield* State.set(draft, "");
         yield* DeskBefore.emit("saved", { note });
       });
