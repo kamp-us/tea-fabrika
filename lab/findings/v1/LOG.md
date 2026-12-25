@@ -451,3 +451,14 @@ times do not compare across the two halves of the study. Within a pair they do.
 second reservations maintainer did, because every old build must become attempt 1. Outline: both pass in one try
 each, since the removed branches are new data with a plain default. The lost-reply steps of both changes pass with
 no work on either API.
+
+## 08:22. Second wave, three Opus workers: my guesses
+
+- **`reply-ways`.** The named failure is the smallest (under 10 lines) and the only one that tells the caller its
+  message ran. Refusing at open costs a read of every reply and is the one way that fits the kernel's own rule for
+  a state. "As saved" is 1 line and breaks the caller's types. The worker will prefer a version with a migration,
+  and it will cost more than 30 lines.
+- **`join2`.** The message id joins with no conflict. A replayed step hands out the same id as its first run. At
+  least one new clash shows between the stopped-process rule and a resend.
+- **`listen-edit`.** The host's hard part shrinks by more than half on candidate 2, and the order of the two
+  records' announcements stays a host matter on both. The forged place is stopped by a host rule, not by the API.
