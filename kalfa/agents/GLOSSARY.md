@@ -37,7 +37,8 @@ _Avoid_: key, request id, idempotency key
 
 **Attempt**:
 One try to start one turn, with an id of its own. The Mac asks the project under that id, and at most one attempt of a
-turn starts it. An attempt that was never used started nothing.
+turn starts it. An attempt that was never used started nothing. It names the session its turn runs in, so a turn that
+gets another session while it waits gets a new attempt.
 _Avoid_: retry, request id, ticket
 
 **Life**:
