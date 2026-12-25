@@ -294,7 +294,7 @@ The same bench on one machine, saves one after another, no full sync:
 | 100 with Undo | file | 32.2 MB | 0.12 MB | 0.12 MB |
 | | open again | 1,846 ms | 4 to 7 ms (its report) | 6 ms |
 | 1,000 plain | file | 192.4 MB | 0.76 MB | 0.76 MB |
-| | open again | 8.6 s (its report) | 15 to 16 ms | 10 to 26 ms |
+| | open again | 11.1 s | 15 to 16 ms | 10 to 26 ms |
 | 1,000 with Undo | file | not run | 1.59 MB | 1.59 MB |
 | | open again | | 13 to 17 ms | 10 to 21 ms |
 | 10,000 plain | file | not run | 10.19 MB | 10.18 MB |
