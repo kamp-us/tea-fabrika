@@ -61,6 +61,8 @@ export const Timers = Program.make("timers", {
   outputs: { fired: Schema.Array(Fired), ran: Schema.Int },
 });
 
+/** A test moves the clock inside a handler with this, as if the step ran later than its message came. */
+export const hooks: { inStep: (() => void) | undefined } = { inStep: undefined };
 /** How many times a timer's `run` began, over every copy in this machine. */
 export const count = { runs: 0 };
 export const timersLayer = () =>
@@ -124,6 +126,7 @@ export const timersLayer = () =>
           stamp: () =>
             Effect.gen(function* () {
               yield* State.update(n, (n) => n + 1);
+              hooks.inStep?.();
               return yield* Clock.currentTimeMillis;
             }),
           plain: () =>

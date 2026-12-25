@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { folder, one, rows, until } from "../../../candidates/joined/test/support.ts";
-import { count, manual, minute, Timers, timersLayer } from "./Timers.ts";
+import { count, hooks, manual, minute, Timers, timersLayer } from "./Timers.ts";
+
+/** Set when the tests run on the kernel copy with the cure (`cure.mjs`). */
+const cured = process.env.W_TIME_CURE === "1";
 
 type Clock = ReturnType<typeof manual>;
 const start = async (dir: string, clock: Clock) => {
@@ -63,6 +66,26 @@ describe("1. reading the time in a handler", () => {
       steps.every((row) => !("time" in row.body) && typeof (row.body.at ?? 0) === "number"),
     ).toBe(true);
   });
+});
+
+describe("1. the time of a step: when the message came, or when the handler ran?", () => {
+  it(
+    cured
+      ? "cured: the handler reads the time its message came, however late it runs"
+      : "today: the handler reads the time it runs, so a step that runs again later reads another time",
+    async () => {
+      const clock = manual();
+      clock.advance(5000);
+      const p = await start(folder(), clock);
+      hooks.inStep = () => clock.clock.advance(4000);
+      try {
+        expect(await p.tell("stamp", {}, "m1")).toBe(cured ? 5000 : 9000);
+      } finally {
+        hooks.inStep = undefined;
+      }
+      await p.kill();
+    },
+  );
 });
 
 describe("2. a timer, 30 minutes", () => {
