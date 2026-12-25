@@ -959,3 +959,10 @@ prove me wrong: a refusal on either.
 
 **Found, 10:35.** Right. Both APIs answer `ok: 7` to the caller, on both kernels. Neither checks a question's
 answer. [`study/wrong/`](./study/wrong/REPORT.md).
+
+## 10:38. The mended rival layer on the other five bugs
+
+**Guess, before I run it.** The mend changes nothing for the five bugs it was not made for: each story on the mended
+layer is the same as on the rival's layer as it is. What would prove me wrong: any cell that differs.
+
+**Found, 10:39.** Right: the same story on all five, cell by cell. 16 tests in the folder now.

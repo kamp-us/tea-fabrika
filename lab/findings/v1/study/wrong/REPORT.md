@@ -4,7 +4,7 @@
 value that does not fit costs one caller a refusal on candidate 2 and stops the application for every caller on
 the rival, on the lab's kernel. Six lines in a copy of the rival's layer close that. Under both sits the kernel's
 rule: on the lab's kernel a step that dies outside a guard ends the application for good, and on the patched
-kernel copy it costs one message.** 11 tests, run on two kernels.
+kernel copy it costs one message.** 16 tests, on the lab's kernel; 11 of them were also run on the patched kernel copy.
 
 ## Why
 
@@ -49,7 +49,7 @@ and announces afterwards, outside its guard.
 On the patched kernel copy the rival refuses that one message (`StepRefused`) and serves everybody else, so the two
 APIs differ there by a word. The mend is 6 lines for 1 in a copy of `rival/Machine.ts`, made by the test: the
 layer's save step runs under `Effect.exit`, and a failure becomes `Unanswerable`. With it nothing of the bugged
-call is kept and 3 announcements stand at the end, as on candidate 2. I guessed both the difference and the mend.
+call is kept and 3 announcements stand at the end, as on candidate 2. I guessed both the difference and the mend. For the other five bugs the mended layer tells the same story as the layer as it is, cell by cell.
 
 ## A seventh bug that neither API catches
 

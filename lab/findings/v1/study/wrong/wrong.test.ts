@@ -217,6 +217,28 @@ for (const n of [4, 5])
     expect(told["announcements at the end"]).toBe(3);
   }, 120_000);
 
+for (const n of [0, 1, 2, 3, 6])
+  it(`the mend changes nothing for bug ${n + 1}`, async () => {
+    const layer = readFileSync(join(here, "../../rival/Machine.ts"), "utf8");
+    writeFileSync(
+      join(made, "Machine.ts"),
+      layer
+        .replace(KEEP, () => MENDED)
+        .replaceAll('"../../../candidates/', '"../../../../../candidates/'),
+    );
+    const [name, , , rivalFrom, rivalAdd, how] = bugs[n]!;
+    writeFileSync(
+      join(made, `rival-mended-${n}.ts`),
+      rival
+        .replace(rivalFrom, () => rivalFrom + rivalAdd)
+        .replaceAll('"../../../rival/Machine.ts"', '"./Machine.ts"'),
+    );
+    const b = await import(/* @vite-ignore */ join(made, `rival-mended-${n}.ts`));
+    const told = await story(rivalDoor(b.reservations), how);
+    expect(told).toEqual(seen[name]!["the rival"]);
+    seen[name]!["the rival, mended"] = told;
+  }, 120_000);
+
 it("writes what was seen", () => {
   // `WRONG_OUT` names another file, for a run on a kernel copy.
   writeFileSync(

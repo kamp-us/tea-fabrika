@@ -41,6 +41,16 @@
       "a question after a reopen": "ok: \"bob\"",
       "the bugged id sent again after the reopen": "failed: Unanswerable",
       "announcements at the end": 3
+    },
+    "the rival, mended": {
+      "a good claim first": "ok",
+      "the bugged call": "failed: Unanswerable",
+      "the next caller's claim": "ok",
+      "the next caller's question": "ok: \"ann\"",
+      "a claim after a reopen": "ok",
+      "a question after a reopen": "ok: \"bob\"",
+      "the bugged id sent again after the reopen": "failed: Unanswerable",
+      "announcements at the end": 3
     }
   },
   "the input's answer does not fit": {
@@ -55,6 +65,16 @@
       "announcements at the end": 3
     },
     "the rival": {
+      "a good claim first": "ok",
+      "the bugged call": "failed: Unanswerable",
+      "the next caller's claim": "ok",
+      "the next caller's question": "ok: \"ann\"",
+      "a claim after a reopen": "ok",
+      "a question after a reopen": "ok: \"bob\"",
+      "the bugged id sent again after the reopen": "failed: Unanswerable",
+      "announcements at the end": 3
+    },
+    "the rival, mended": {
       "a good claim first": "ok",
       "the bugged call": "failed: Unanswerable",
       "the next caller's claim": "ok",
@@ -85,6 +105,16 @@
       "a question after a reopen": "ok: \"bob\"",
       "the bugged id sent again after the reopen": "not sent",
       "announcements at the end": 3
+    },
+    "the rival, mended": {
+      "a good claim first": "ok",
+      "the bugged call": "failed: Refused",
+      "the next caller's claim": "ok",
+      "the next caller's question": "ok: \"ann\"",
+      "a claim after a reopen": "ok",
+      "a question after a reopen": "ok: \"bob\"",
+      "the bugged id sent again after the reopen": "not sent",
+      "announcements at the end": 3
     }
   },
   "the input fails with a failure it never declared": {
@@ -99,6 +129,16 @@
       "announcements at the end": 1
     },
     "the rival": {
+      "a good claim first": "ok",
+      "the bugged call": "failed: Stopped",
+      "the next caller's claim": "failed: Stopped",
+      "the next caller's question": "failed: Refused",
+      "a claim after a reopen": "failed: Stopped",
+      "a question after a reopen": "failed: Refused",
+      "the bugged id sent again after the reopen": "failed: Stopped",
+      "announcements at the end": 1
+    },
+    "the rival, mended": {
       "a good claim first": "ok",
       "the bugged call": "failed: Stopped",
       "the next caller's claim": "failed: Stopped",
@@ -185,6 +225,16 @@
       "announcements at the end": 3
     },
     "the rival": {
+      "a good claim first": "ok",
+      "the bugged call": "ok: 7",
+      "the next caller's claim": "ok",
+      "the next caller's question": "ok: \"ann\"",
+      "a claim after a reopen": "ok",
+      "a question after a reopen": "ok: \"bob\"",
+      "the bugged id sent again after the reopen": "not sent",
+      "announcements at the end": 3
+    },
+    "the rival, mended": {
       "a good claim first": "ok",
       "the bugged call": "ok: 7",
       "the next caller's claim": "ok",
