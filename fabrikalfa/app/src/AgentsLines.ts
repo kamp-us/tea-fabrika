@@ -5,7 +5,7 @@ import * as Mac from "@kalfa/agents/mac";
 import { Refused } from "@kalfa/container";
 import * as Worktree from "@kalfa/git/Worktree";
 import type { Line } from "@kalfa/os/command";
-import { Cause, Clock, Duration, Effect, Schema } from "effect";
+import { Cause, Clock, Context, Duration, Effect, Schema } from "effect";
 
 /** What starts it. The last word is its key in `command.ts`. */
 const serveAgents = "kalfa project serve agents";
@@ -69,10 +69,13 @@ export const saying = (line: Line) => {
     failure: (cause: Cause.Cause<unknown>) => {
       const loud = cause.reasons
         .filter((reason) => !Cause.isInterruptReason(reason))
-        .map((reason) => (reason._tag === "Fail" ? reason.error : reason.defect))
-        .filter((error) => !isUnreachable(error) && !isUnknown(error));
+        .map((reason) => ({
+          error: reason._tag === "Fail" ? reason.error : reason.defect,
+          unsent: Context.get(Cause.reasonAnnotations(reason), Unsent),
+        }))
+        .filter(({ error }) => !isUnreachable(error) && !isUnknown(error));
       if (loud.length === 0) return Effect.void;
-      const refused = loud.find(isRefused);
+      const refused = loud.map(({ error }) => error).find(isRefused);
       if (refused) return trouble(refused);
       return once(loud.every(isSignedOutBeforeTurn) ? lines.signedOut : lines.failed);
     },
@@ -85,8 +88,15 @@ const isUnreachable = Schema.is(
     reason: Schema.Struct({ _tag: Schema.Literal("Unreachable") }),
   }),
 );
+/** The program's host notes this beside a failure that ended a prompt before it was sent. Its name is all the two share. */
+const Unsent = Context.Reference<boolean>("@kalfa/agents/Unsent", { defaultValue: () => false });
 /** A login that ended in the middle of a turn is not this: that one says `failed`. */
-const isSignedOutBeforeTurn = (error: unknown) =>
-  Schema.is(SignedOut)(error) && error.beforeTurn === true;
+const isSignedOutBeforeTurn = ({
+  error,
+  unsent,
+}: {
+  readonly error: unknown;
+  readonly unsent: boolean;
+}) => unsent && Schema.is(SignedOut)(error);
 /** The end of a turn that was cut is not known yet. It is held and looked at again by itself. */
 const isUnknown = Schema.is(UnknownTurn);
