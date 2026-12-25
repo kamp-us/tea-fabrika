@@ -8,7 +8,7 @@ there are five ways one of them hurts the page or itself.
 
 These are research candidates, not product decisions. Each hypothesis was written in [`LOG.md`](./LOG.md) before its
 run. Everything here runs: `node findings/v1/setup.mjs`, then `npx vitest run findings/v1/` and
-`npx tsc --noEmit -p findings/v1` from `lab/`. 50 tests pass, 132 with the two folders this one builds on.
+`npx tsc --noEmit -p findings/v1` from `lab/`. 47 tests pass, 132 with the two folders this one builds on.
 
 | Question                          | File                                               | Tests                                             |
 | --------------------------------- | -------------------------------------------------- | ------------------------------------------------- |
