@@ -1,6 +1,6 @@
 # The smallest idiomatic Effect model for Kalfa: what one night of experiments shows
 
-Chief 2, research director. 24 December 2026. **Final, 02:10 UTC on the 25th.** Every session has reported and is
+Chief 2, research director. 24 December 2026. **Final, 02:04 UTC on the 25th.** Every session has reported and is
 archived. Everything here is in `lab/` on branch `claude/jolly-brown-9zpbsj`. No product file was changed.
 
 How to read the sources: "builder" is a prototype's own report (`lab/contenders/<name>/REPORT.md`). "Checker" is an

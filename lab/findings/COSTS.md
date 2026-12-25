@@ -42,5 +42,5 @@ subscription.
 | can a weaker agent write the construction form                             | Opus 5.6, with the smallest model as subjects (6.89 of it) |      20.37 |
 | candidate joined                                                           | Opus 5.6                                                   |      14.94 |
 | second opinion on candidate joined                                         | Opus 5.6                                                   |       9.98 |
-| the director's session, with the undo experiment, as reported at 02:10 UTC | Fable 5.2                                                  |      28.59 |
+| the director's session, with the undo experiment, as reported at 02:03 UTC | Fable 5.2                                                  |      28.59 |
 | **All sessions**                                                           |                                                            | **396.33** |
