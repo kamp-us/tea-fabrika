@@ -11,13 +11,14 @@ node --no-warnings findings/authority/parts/show.ts sql workflow   # what a pers
 node --no-warnings findings/authority/rows.ts                      # every row today's product saves for one message
 ```
 
-| Folder       | What it asks                                                                    |
-| ------------ | ------------------------------------------------------------------------------- |
-| `parts/`     | each durable part put back alone, for every model                               |
-| `c7/`        | the undo twins, with real reopens and kills                                     |
-| `copies/`    | two live copies on one folder                                                   |
-| `snapshots/` | a snapshot that disagrees with its records                                      |
-| `changed/`   | an accepted input under code that does not have it                              |
-| `kalfa/`     | today's product: six commits, two marks for done, and how bad the gap is        |
-| `lifted/`    | upstream's `Activity` over one record of our own                                |
-| `results/`   | raw output. `before-the-fix/` is record at `1d85a16` and component at `3919df3` |
+| Folder       | What it asks                                                                     |
+| ------------ | -------------------------------------------------------------------------------- |
+| `parts/`     | each durable part put back alone, for every model                                |
+| `c7/`        | the undo twins, with real reopens and kills                                      |
+| `copies/`    | two live copies on one folder                                                    |
+| `snapshots/` | a snapshot that disagrees with its records                                       |
+| `crash/`     | which places on disk a kill can separate, for every model that has more than one |
+| `changed/`   | an accepted input under code that does not have it                               |
+| `kalfa/`     | today's product: six commits, two marks for done, and how bad the gap is         |
+| `lifted/`    | upstream's `Activity` over one record of our own                                 |
+| `results/`   | raw output. `before-the-fix/` is record at `1d85a16` and component at `3919df3`  |

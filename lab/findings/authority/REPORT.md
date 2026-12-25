@@ -12,6 +12,29 @@ today's product has a milder case of the same fault: the engine keeps its own ma
 
 ## Latest
 
+- **Today's product: the handler runs again, and a second result is never saved.** Same code, same version, and a service that
+  is away while the host opens again, just before the receipt. The one saved result stood in every case. Whether the
+  **next ordinary input** works depends on how the step asks the service:
+
+  | The service, during recovery                  | Receipt missing: next input                            | Receipt saved (control) |
+  | --------------------------------------------- | ------------------------------------------------------ | ----------------------- |
+  | is there                                      | works                                                  |                         |
+  | is away for one try, the step dies            | works, after one restart                               |                         |
+  | stays away, the step **dies**                 | **fails with `NoProcess`: the process ended for good** | works                   |
+  | stays away, the step fails with a typed error | works                                                  |                         |
+  | stays away, asked **through a tool**          | works, and the service is not asked again              |                         |
+
+  Test: `kalfa/recovery.test.ts`. [More](#fault-1-exactly).
+
+- **Changed code is a separate case, and a host that names versions does not let it in.** Opened with the new code under a new
+  version name, the process does not open, and the old version goes on with no harm (same file). My changed-code tests give both codes the
+  same version name, so they stand only for a host that names none. For a job like Notes, issue 3726 rules that it keeps its
+  version until it ends.
+- **An edit to the disk and a crash are now counted apart.** [The table](#trusted-when-they-differ-and-can-a-crash-make-them-differ).
+  No kill separated the places of `sql`, `cluster`, or a `component` step and its snapshot. Kills do separate places in
+  `workflow`, `ledger`, `record` and today's product, always in the order they are written. **The snapshot fault that
+  `record` and `component` fixed was never reached by a kill, only by an edit.**
+
 - **The snapshot fault is fixed in both candidates.** This study found that `record` and `component` trusted a snapshot
   over their own records. Both changed after the first push here. Rerun at `e330e90` and `04f32e6`: the records decide.
 - **Weaker than first reported: today's two marks for "done".** The window is real, but the product knows it: its own law
@@ -70,7 +93,34 @@ and the step entry decides **what came of it**. Those are two facts, and one aut
 The ledger candidate's own report agrees (its section 4: each step entry holds the place in the inbox it answers, and an open
 goes on from there). The merged copy on `claude/jolly-brown-9zpbsj` is the same as `76d648b`.
 
+## Trusted when they differ, and can a crash make them differ?
+
+Two questions, and the answer to one says nothing about the other. The first is an edit to the disk (`parts/`, `snapshots/`). For the second
+(`crash/crash.test.ts`, output in `results/crash.txt`), one save was killed at storage call 1, 2, 3 and on, until a whole save fit.
+The dead folder was then read straight from disk, with no program opened.
+
+| Model                       | If they differ, which is trusted at open                                                | Did any kill make them differ?                                                                   | What a kill can leave                                                             |
+| --------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| tx, atom, reading, eventlog | only one place on disk                                                                  | cannot arise                                                                                     | the step, or no step                                                              |
+| service, ideal, atlas       | one log. Accepted inputs and outside answers are earlier lines in it                    | not between copies: the lines are different facts                                                | an accepted input or an answer, with no step yet                                  |
+| record, with a snapshot     | the records. A snapshot that does not match them is dropped                             | **yes, one way**: the snapshot is behind                                                         | the step without its snapshot. Never a snapshot ahead of the records              |
+| component, with a snapshot  | the steps, the same                                                                     | **no** (12 kills)                                                                                | both or neither                                                                   |
+| ledger                      | the cursor in the newest step                                                           | **yes, one way**: accepted, not done                                                             | the inbox entry without its step. Never a step without its inbox entry            |
+| sql                         | no single one: each table is trusted for its own part                                   | **no** (48 kills)                                                                                | mark, note, sequence, undo and event, all five or none                            |
+| cluster                     | no single one: the reply for "done", our rows for the state                             | **no** (52 kills)                                                                                | reply, notes and undo, all three or none                                          |
+| workflow                    | no single one, as in cluster                                                            | **not the step's reply and our rows** (44 kills). **Yes for the run's reply**, which comes later | a step that is done in a run that is not. The run goes on from the stored step    |
+| today                       | `step_ok` for the result, the last `applied` for the state, the receipt for "run again" | **yes, one way**, at each of its commits                                                         | accepted only; or with the result; or with the state too; or with the receipt too |
+
+**So the `parted` verdicts for `sql` and `cluster` are about edits, and only that.** In `workflow` the step's own commit held too. Its
+two places part by what the author writes, with no kill (next section).
+
+The kills are in one process or a child process, on SQLite. A torn disk or a power cut was not tried. The larger sweeps are the
+C4 and C7 suites, which check what a person sees after the kill, and pass for all of these. The ledger candidate's own snapshot has
+a test of its own for a stop between any two of its writes (`test/guarantees.test.ts:420`, read, not run).
+
 ## When two places disagree
+
+Every row here is an edit to the disk.
 
 | Model                             | What was done                          | Who wins                  | What a person sees                                                       |
 | --------------------------------- | -------------------------------------- | ------------------------- | ------------------------------------------------------------------------ |
@@ -170,9 +220,12 @@ That is a disagreement between undo's history and the state, not about who commi
 1. **The host stops between entry 4 and entry 6 of that step.** That is two commits. I made it with a kill. The product's
    recovery page says a defect, a deploy or a hard stop can fall there. I did not test a clean stop, nor measure how long the
    window is open.
-2. **After the reopen, the step's code dies each time it runs**, until the restarts are used up. The code may have changed. It
-   need not: the same code dies just as well when something it depends on has changed. Without the stop, code that dies does no
+2. **After the reopen, the step's code dies each time it runs**, until the restarts are used up. The code may have changed, on a host that names no
+   versions. It need not: the same code dies just as well when something it depends on has changed. Without the stop, code that dies does no
    harm to a step that is done (the control in `kalfa/today.test.ts`).
+
+**With a tool in the step the entries come in another order**: the receipt is written before the last state entry, not after. The
+window is still two commits wide.
 
 **The smallest test** is `kalfa/window.test.ts`: one message, one kill, one reopen. The step ran four times, since the lab's
 host allows three restarts. The count is the host's choice.
@@ -188,6 +241,9 @@ gone. The next message fails with `NoProcess`, also with the old code back. Whil
   its confirmation runs the body again, and the first answer stands. `docs/explanation/about-recovery.md:6-13` and
   `docs/reference/Program.md:145` say the same. So the second run is a choice, not an oversight.
 - **Answers from tools are kept** (law U14, same file), so a step that does outside work through tools does not do it twice.
+
+**One saved result, always.** In all seven cases of `kalfa/recovery.test.ts` the journal holds one `step_ok` for the message, and
+its event and its state are there once. The fault is about the process going on, never about a doubled result.
 
 **What stays.** I found no law for a second run that **dies** after the first answer was kept. J7's second runs end well, and
 J3 is about a step with no answer yet. The recovery page says running again is harmless. Here it is not: work that is
@@ -238,8 +294,9 @@ also bans too little: nothing in it would catch sql's five places, a trusted sna
 2. **Delete every durable row that code outside this repository owns.** Nothing may change. This is 0004's ban, said as a test:
    `cluster` and `workflow` fail it, the lifted `Activity` passes. Today's product fails it too: with tea's journal gone
    it does not open. sql's migration marks (upstream's Migrator) were not tried.
-3. **Kill after the step is saved, open with code that dies on that input.** The code must not run. Today's product fails, on
-   purpose: its law J7 lets the code run again.
+3. **Kill after the step is saved, and open with a service that the step needs away for good.** The next
+   ordinary input must work. Today's product fails when the step dies: its law J7 lets the code run again, and that run can
+   end the process.
 4. **Two live copies.** No answered save is lost. `tx`, `atom` and `reading` fail.
 
 A model with an inbox needs one more line: accepted and done are two facts, each with one place, and the place of "done" may
