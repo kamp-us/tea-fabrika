@@ -33,7 +33,8 @@ at 10,000. On a store across a network a full read would cost more. I did not me
 - `refuse`: `stranger/loans.test.ts`, "an upgrade renames a state and adds a field". The later version gives no reply
   to `lend` any more. That is a fair upgrade, and the way stops it over replies nobody asked for.
 - `saved`: two tests of `test/together.test.ts`. One program asks another and hands the reply on as its command's
-  success. The reply is plain JSON now and not a `Note`, so it cannot be encoded, and the work waits for good.
+  success. The reply is plain JSON now and not a `Note`, so it cannot be
+  encoded (I ran that line alone: `Expected Note at [0]`), and the answer never comes.
 - `look`: `breaks/construction.test.ts`, "A LOOK". It compares the whole answer of `look`, which has one more field.
 
 ## What the caller of the old message is told
@@ -130,8 +131,8 @@ again after an upgrade, and I have no number for that.
   be in each input's error, and the wiring of candidate 2 and the rival does not add it.
 - `named`, `version` and both forms of as saved can hand a caller a field that a later version took out on purpose. If it
   was taken out as a secret, that is a leak. `saved` could be left out of the failure. I did not weigh the two.
-- The patches were not put on the joined kernel, where `replyOf` already has `outdated` in the same lines, so they
-  would conflict there.
+- `named.patch` does not go onto the joined kernel as it is: 2 of its 3 parts fail, since `outdated` is in the same lines.
+  It would have to replace `outdated` by hand. I did not do that.
 - The scan reads replies one kind at a time and names only the first misfit of each. A second kind shows after the
   first is mended. A default or another meaning is never named.
 - `outcomes` is loosely typed: a migration that gives a wrong shape is found when a reply is read, not by the compiler.
