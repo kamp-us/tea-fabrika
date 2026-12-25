@@ -1,8 +1,8 @@
 /** Runs the unchanged client across the change, the tester's change checks, and the starting checks. */
 import { describe, expect, it } from "vitest";
 
-import { open as before } from "../../rival/open.ts";
 import { playAcross } from "../../client/run.ts";
+import { open as before } from "../../rival/open.ts";
 import { changeChecks, startChecks } from "../../tester/checks.ts";
 import { open as after } from "./open.ts";
 
