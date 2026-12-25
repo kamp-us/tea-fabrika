@@ -90,3 +90,15 @@ it("lets only the first of two crossing moves through", async () => {
   );
   await app.close();
 });
+
+it("refuses what is not declared, and changes nothing", async () => {
+  const app = await open(folder());
+  expect(await app.send("m1", "nope", {})).toMatchObject({ failed: { tag: "Refused" } });
+  expect(await app.send("m2", "add", { text: 5, under: null })).toMatchObject({
+    failed: { tag: "Refused" },
+  });
+  expect(await app.read("nope")).toMatchObject({ failed: { tag: "Refused" } });
+  expect(await app.read("outline")).toEqual({ ok: [] });
+  expect(await app.events()).toEqual([]);
+  await app.close();
+});

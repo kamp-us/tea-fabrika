@@ -10,10 +10,17 @@ import { outline } from "./program.ts";
 
 /** The name of the one process in the folder. Its steps are saved under it. */
 const PROCESS = "p";
+/** The failures `../SPEC.md` names. Add a new one here when you add it to `program.ts`. */
+const DECLARED = new Set(["Empty", "NoItem", "Cycle", "NoPlace", "NoSiblingAbove"]);
 
-/** A declared failure is a tagged error: `_tag` is its name, the other fields are its data. */
+/**
+ * A declared failure is a tagged error: `_tag` is its name, the other fields are its data.
+ * Anything else (an input that is not declared, a payload that does not fit) is `Refused`, with a short reason.
+ */
 const failed = (error: unknown): Reply => {
-  const { _tag, ...data } = { _tag: "Refused", ...(error instanceof Object ? error : {}) };
+  if (!(error instanceof Object && "_tag" in error && DECLARED.has(String(error._tag))))
+    return { failed: { tag: "Refused", data: { problem: String(error).slice(0, 160) } } };
+  const { _tag, ...data } = error;
   return { failed: { tag: String(_tag), ...(Object.keys(data).length > 0 ? { data } : {}) } };
 };
 
@@ -25,7 +32,7 @@ export const open: Open = async (dir) => {
       return Exit.isSuccess(exit) ? { ok: exit.value } : failed(Cause.squash(exit.cause));
     },
     read: async (name, argument) => {
-      if (!(name in outline.declaration.outputs)) return failed({ _tag: "NoQuestion", name });
+      if (!(name in outline.declaration.outputs)) return failed(`no question "${name}"`);
       return { ok: outline.read(await running.read("model"), name, argument ?? {}) };
     },
     events: async () =>
