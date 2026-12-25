@@ -9,7 +9,7 @@ It is a set of small libraries on Effect 4.2.2. The report, with what breaks and
 ```sh
 cd lab && npm install
 node --no-warnings candidates/record/programs/main.ts "look at src/a.ts"   # run it twice: the notes are still there
-npx vitest run candidates/record                                          # every test, about 35 s
+npx vitest run candidates/record                                          # every test, about 40 s
 npx tsc --noEmit -p candidates/record                                     # the types, and the mistakes that must not compile
 ```
 
@@ -109,7 +109,7 @@ yield* State.modify(count, (n) => [n, n + 1]);           yield* State.entries(to
 ```
 
 Use a family for many things: writing one costs the same however many there are. A state that holds a list is read and
-compared whole at each write, which is fine for a hundred items and slow for ten thousand (22 ms a save).
+compared whole at each write, which is fine for a hundred items and slow for ten thousand (about 25 ms a save).
 
 ## Work in the outside world
 
@@ -135,12 +135,14 @@ handlers: { scan: () => Effect.as(Command.request(look, { tell: "all" }), []) }
   answer is kept, the work runs again.** `request.id` is the same both times: give it to the bank, the mail service or
   whoever must not act twice.
 - Requests of one command run one at a time, in order. `mode: "concurrent"` runs them side by side.
-- One request that hangs holds up the later ones of that command. Give `run` a timeout.
+- One request that hangs holds up the later ones of that command. Give `run` a timeout. One that dies is logged and tried again, ever more seldom,
+  and lets the others go first. `process.requests` lists what waits, and `process.abandon(id)` gives one up.
 - Need one thing at one time? Request a command that sleeps until then, or keep the time in a state and look with `Every`.
 - `send` returns after the first step. `ask` also waits for the answers, and returns every event said on the way.
 
 `Every.make("poll", "10 seconds", step)` in `uses` takes a step every so often, over restarts too. The step's
-errors must be handled in it. A step that changes and says nothing leaves no record, so looking often is cheap.
+errors must be handled in it. A step that changes and says nothing leaves no record. **But a timer that asks for outside work writes two
+records each time, the request and the answer:** about 1.1 KB, so one look every 10 seconds is 3.6 GB a year.
 
 ## Connecting programs
 
@@ -164,19 +166,21 @@ says which and what to write, and changes nothing.**
 | Add an input field that senders may leave out | `size: Schema.optionalKey(Schema.Int)`. A default alone helps old messages, and the type still asks senders for it |
 | Rename a state, a command, or a library's instance | `renamed: { "notes": "cards", "Sequence/ids": "Sequence/note-ids" }` on `implement`. Undo and redo go on over it: do nothing else |
 | Change the shape of a value | Decode the old shape in the schema (`Schema.decodeTo`), or use a union of both |
-| Drop a field on purpose, or change what a value means | Also raise `version: 1` on the state. Older code then stops |
+| Drop a field on purpose, or change what a value means | `migrate: [(euros) => euros * 100]` on the state: from the saved JSON of one version to the next. Add one for each change and never take one away. Older code then stops, and undo goes on over it |
 | Remove a state or a command | List its name in `retired: ["old"]` on `implement`. The data stays |
-| Rename an input | `renamedInputs: { save: "keep" }` on `Program.make`. Wires and repeated ids go on over it |
+| Rename an input | `renamedInputs: { save: "keep" }` on `Program.make`. Wires and repeated ids go on over it. A wire that ran under a name nobody claims stops the start |
+| Remove an input or an event that a wire used | `retired: ["old"]` on `Program.make` |
 | Change the key of a family | Give the new family a name of its own, and move the entries in `start`. A key that would read as another is refused |
-| Rename an event (**not checked at the start**: unsaid, old ones read as `UnreadableEvent`) | `renamedEvents: { saved: "kept" }` on `Program.make` |
-| Move data by hand, once | `start:` on `implement` is a step that runs at each start |
+| Rename an event (checked only where a wire used it: else, unsaid, old ones read as `UnreadableEvent`) | `renamedEvents: { saved: "kept" }` on `Program.make` |
+| Move data from one state to another | `start:` on `implement` is a step that runs **at every start**. Write it so that a second run changes nothing: take the old value away as you move it |
 
 Opening saved data changes nothing. Older code is stopped once the new code has kept its first step, also if it is running.
 
 ## Undo
 
 `Undo.Protocol` adds the inputs `undo` and `redo`, and the events `undone`, `redone`, `nothing-to-undo`, `nothing-to-redo` and
-`cannot-undo`. One undo takes back the last input, whoever sent it, with every step its answers made. A message from a connection is an
+`cannot-undo`. One undo takes back the last input, whoever sent it, with every step its answers made. An answer that came
+after a later input had changed the same state, or after an undo, is taken back by itself: it is what happened last. A message from a connection is an
 input too. A timer's step is not. What the other end of a connection did with an event stays.
 
 It never writes over a later change. If something changed the same state since, it answers `cannot-undo` with the input, the state and
@@ -219,7 +223,7 @@ A library with a saved state shows in saved data under its own word: `Sequence/n
 
 ### Writing one
 
-A library is a value that brings `states`, and may bring `commands` and a `start` step. All of `Sequence`:
+A library is a value that brings `states`, and may bring `commands`, a `start` step, and `renamed` for old names of its own. All of `Sequence`:
 
 ```ts
 export const make = <const Name extends string>(name: Name): Sequence<Name> => ({
@@ -232,7 +236,8 @@ export const next = (self) => State.modify(self.states[0], (n) => [n, n + 1]);
 2. Mark a state `ForwardOnly` if it must never be turned back: an id counter, a used allowance, a due time. Undo then
    leaves it alone, and the program's author does not have to know.
 3. Fail with a typed error of your own. It reaches the sender if the program lists it: `error: RateLimit.RateLimited`.
-4. `Step.info` gives `{ seq, at, id, name, root }`: the step, its time in milliseconds, the message id, the input, and the step that set it off. `Step.history` gives what earlier steps changed, as data.
+4. `Step.info` gives `{ seq, at, id, name, root }`: the step, its time in milliseconds, the message id, the input, and the step that set it off. `Step.history` gives what earlier steps changed, as data: the last 1,000 that
+   changed something that can be undone (`remember` on `Process.make`).
    `Step.revert` and `Step.reapply` move one change back and forth, or fail with `CannotMove`. `Step.attempt` runs a part
    that may fail alone.
 
@@ -260,6 +265,7 @@ There is one in memory and one on SQL. Upstream's `KeyValueStore` cannot be one,
 
 - A side effect that is over at once, such as `console.log` or a file written with `writeFileSync` in a handler, is not
   caught by anything. It may happen twice, or for a step that fails.
+- The same holds for a synchronous database client, a `PubSub`, and work started with `forkDetach`: it runs also for a step that then fails.
 - `ask` waits until the work is done, however long. Put a timeout on it if you must.
 - Journals only grow. There is no cleaning up yet. A save takes about 640 bytes here.
 - Two live copies of one process are safe, and both do its outside work. The first answer stands.

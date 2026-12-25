@@ -1,17 +1,17 @@
-the state library          707   (State.ts 103, Step.ts 52, Journal.ts 491, Store.ts 41, internal.ts 16, index.ts 4)
+the state library          733   (State.ts 106, Step.ts 53, Journal.ts 512, Store.ts 41, internal.ts 17, index.ts 4)
 the store on SQL            43
-the program library        460   (Program.ts 151, Process.ts 305, index.ts 4)
-  commands                  95
-  connections               67
+the program library        489   (Program.ts 156, Process.ts 329, index.ts 4)
+  commands                  97
+  connections               76
 Sequence                    12
-Undo                        75
+Undo                        97
 Every                       37
-RateLimit                   33
+RateLimit                   32
 Audit                       28
 Notes                       48
 Watch                       48
 Brief                       33
-the kernel in all         1372
+the kernel in all         1438
 
 names the three programs use:
   Command.make             Watch
