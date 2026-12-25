@@ -14,3 +14,19 @@
 
 What would prove me wrong: the real recorder above 0 after a rejected preview that uses only the service (guess 2),
 or an adopted preview whose job is `done` and whose real worker ran it exactly once with no extra code (guess 3).
+
+## What happened
+
+- First run: 10 of 12 failed with `NotOpened: Service not found: lab/x/outside-service/Worker`. I gave the worker
+  with `Layer.provide(deploysLayer(policy), worker)`. That does not reach the program: `toLayer` only stores the
+  build effect, and the kernel runs it later, when the process is opened, in the runtime's own context. Fixed by
+  `Layer.merge(deploysLayer(policy), worker)`, so the worker is in the runtime. Decided: keep merge, since it needs
+  no change to the kernel or the wiring.
+- Second run: 1 failed. A step that awaits the imported worker is stopped by the kernel (`Stopped`: the step
+  waits). I split it in two tests: a step that fires and does not wait (leaks, passes), and one that waits
+  (stopped, and the request had already gone out).
+- Then 12 passed and 1 expected failure, three runs in a row. `npx tsc --noEmit -p findings/v1` is clean.
+- Decided: two quiet workers, `silent` (never answers) and `pretend` (answers done). The brief's "believed was
+  done" question needs the second.
+- Not run: a preview of A that sends to a real B by `w-talk`'s way. No time. The second-program test here is the
+  simpler case of a host that opens one of two programs with the real worker.
