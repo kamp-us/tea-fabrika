@@ -30,10 +30,11 @@ already, in a costly form.**
    step writes every state again, several times over. In the lab's plain host 1,000 saves make 192 MB and take 8.6 s
    to open again. The same 1,000 saves on the product's own Ledger, saved as one small record each, are 0.76 MB and
    open in 20 ms (today, section 6; bridge, section 3). The installed product was not measured.
-5. **The cure is a change of one layer, and its first step is small.** With the engine kept and the states out of its
-   model, the lab's stand-in writes 2.7 MB where the product writes 192 MB. The first cut of that is three files and
-   30 to 60 lines (bridge, section 6). Sized by reading, not built in the product, and the share it saves is an
-   estimate until the follow-up run measures it.
+5. **The cure is a change of one layer, and its first step is small and now measured.** With the states read from the
+   engine's model and not from its command, on a copy of the product: 3 files, about 21 lines in and 12 out, 39% less
+   disk, and the product's 1,068 unit tests hold but for four that need a larger state to reach "too large". The
+   growth stays square, so it is a first step and not the cure. The cure is small changes in place of whole values:
+   the lab's stand-in with the engine kept writes 2.7 MB where the product writes 192 MB (bridge, sections 6 and 10).
 6. **The recommended programming model keeps the product's three standing choices,** named states declared once,
    events that are emitted, and one active writer, and adds four rules: a step never waits, a step is one fenced
    record of what changed, outside work is saved by name and arguments and answered as a step of its own, and saved
@@ -445,30 +446,40 @@ are findings for the people who own that decision.
    saves in the lab's plain host, growing with the square, and a job that ends for good once its states pass about
    half of one entry's limit. That last was run with a small limit, where it came at 48%. At the default limit of
    2,000,000 bytes it would be about 1 MB, by arithmetic and not by a run, and the installed product was not
-   measured at all. Cost: three files and 30 to 60 lines for a first cut, whose saving (about 40% by reading) is being
-   measured now, then 400 to 700 lines and a new saved shape for a flat 2.7 KB a save (bridge, route A). The 2.7 MB
-   row is a result about size only: its report says not to compare its speed. One open point from the engineering
-   chief: the product's own Notes also emits `kept` with every active note at each save, which the benchmark's Notes
-   does not, so events may be a large share of what a real pack writes. A matched run is in progress. High that state
-   out of the model cures the growth of state, medium on the lines, open on how much of the product's bytes are
-   events.
-4. **Add `head` and `get` to `RemoteLedger`, and one module that reads a journal's records.** Why: useful on any road,
+   measured at all. The first cut is measured on a copy of the product: 3 files, about 21 lines in and 12 out, 117.7 MB
+   in place of 192.5 for 1,000 saves, the product's laws holding, and growth still square (a doubling of saves is 3.9
+   times the file). The second cut is 400 to 700 lines and a new saved shape, for a flat 2.7 KB a save. That row is a
+   result about size on a stand-in, and its report takes back any reading of its speed. High that state out of the
+   model cures the growth of state, medium on the lines of the second cut.
+4. **Have an event say what changed, not the whole.** Why: the engineering chief asked whether events were hiding in
+   the bytes, and the matched run says both things. The 192 MB is state: 187.1 MB of it, with 0.12 MB of events,
+   because neither the benchmark's Notes nor the one on main emits `kept`. But a Notes that says `kept` with every
+   active note at each save, as the walkthrough's branch does, adds 37.8 MB of events to 1,000 saves, square too, and
+   **no cure of state touches it**: the bridge goes from 0.78 MB to 61.8 MB. Each listener then writes the list about
+   four more times, so with one listener events cost as much as state. `kept` is there for a good reason: a listener
+   connected late hears nothing from before, and its first `kept` tells it everything at once. So a cure must keep
+   that: an event that says what changed, and a way for a new or lost listener to ask for the whole once. Not built,
+   and it changes what an author writes. Sure of the measurement, open on the design.
+5. **Add `head` and `get` to `RemoteLedger`, and one module that reads a journal's records.** Why: useful on any road,
    and they remove the places where a later change of layer would hurt. Cost: 200 to 450 lines (bridge, B1 and B2).
    Medium.
-5. **Make a step unable to wait, and make outside work the only way to wait.** Why: it is the product's own second
+6. **Make a step unable to wait, and make outside work the only way to wait.** Why: it is the product's own second
    saved-state law, enforced instead of asked for, and both candidates found it closes more holes than any other rule.
-   Cost: every handler that waits today becomes a request and an answer. Fairly sure, until the checkers report.
-6. **Have the kernel know every saved name before the first step, and refuse at the start what does not fit:** a
+   Both checkers confirmed that a slow step cannot be written. Its limits are now known too: "never waits" is not
+   "never touches the world" (a synchronous database client, a detached fiber and a `PubSub` get through, and a lint
+   rule narrows it), and a request and its answer are two kept records, which is dear for an idle poll. Cost: every
+   handler that waits today becomes a request and an answer. Fairly sure.
+7. **Have the kernel know every saved name before the first step, and refuse at the start what does not fit:** a
    clash, an unknown saved name, data the code would drop. Make a rename one operation that libraries' records follow.
    Why: three silent data losses become three loud refusals, and renames are where agents failed. Cost: open. If
    construction can carry the names, nothing for the author. If not, one line for each program and a change to
    decision 1825, which is not mine to propose on tonight's evidence alone. Sure of the need, waiting on the price.
-7. **Give the author's page the shape of section 4** when the hold lifts: declaration apart from implementation,
+8. **Give the author's page the shape of section 4** when the hold lifts: declaration apart from implementation,
    `toLayer`, free functions on `State`, annotations, `Step.changes`, libraries that bring their own inputs and
    events. Why: it is what an Effect author expects and it cuts what a program must know about its libraries. Cost:
-   38 program files, 5,825 lines, rewritten once (bridge). It needs none of 3 to 6, and they do not need it. Fairly
+   38 program files, 5,825 lines, rewritten once (bridge). It needs none of 3 to 7, and they do not need it. Fairly
    sure of the shape, and the agent experiment says not to expect agents to change programs more reliably for it.
-8. **Then ask decision 0004 again, as a small question:** with the states out of its model, is the engine worth its
+9. **Then ask decision 0004 again, as a small question:** with the states out of its model, is the engine worth its
    glue? And try the process tree as libraries in the product's own terms before more is added to the kernel.
 
 ## 9. What this cannot tell us
