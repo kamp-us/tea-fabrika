@@ -379,3 +379,22 @@ Fifteen workers, one brief (`x/BRIEF.md`), push by 08:27. What I expect:
   library and the rival on a change to a rule that spans several states.
 - The second maintainers, in the other order: all checks pass again, and the extra try moves to whichever
   version comes first.
+
+## 08:06. Two more applications in the matched study, my guesses before any author reports
+
+The specs are frozen at `5c85a8c9f` (authors and client authors see only this), the withheld changes at
+`a397fadc0` (testers alone). Four roles each, the same words as the first study with the application's name
+changed ([briefs](./study/briefs/)). Two maintainers each will follow, one for each order, so the order bias
+that the first study named is measured and not only named.
+
+- **Inbox, first builds.** Both pass every start check. Candidate 2's author needs more than one try, and the
+  first wrong step is again a read that wants to answer with something the API does not let a read say.
+- **Inbox, the change (`again`, attempts).** This is the first change in the study that rewrites the meaning of
+  saved data (every old build is at attempt 1) and adds a field to an old input. I guess both pass, and the rival
+  is shorter, because its one model takes a default for the new key.
+- **Outline, first builds.** Both pass. The rival is shorter by a third: a tree is one value.
+- **Outline, the change (`restore`).** The removed branch must be kept from now on. I guess both pass and the
+  sizes are near each other. The lost-reply steps pass on both with no work, since replies belong to the kernel.
+- **Order.** The version done second takes fewer tries in at least three of the four maintainer runs.
+- **The primary measure** (the unchanged client across every switch) ties on both applications. If it does, four
+  applications tie, and the study says the two APIs do not differ in what a caller can see after a change.
