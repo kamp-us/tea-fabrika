@@ -3,7 +3,7 @@ import { expect } from "@effect/vitest";
 import { Effect } from "effect";
 import { ChildProcess } from "effect/process";
 
-import { ADAPTER, REVIEW, right, textOf, WORK } from "./Chat.test-support.ts";
+import { ADAPTER, OPENING, REVIEW, right, textOf, WORK } from "./Chat.test-support.ts";
 import { scripted } from "./Claude.test-support.ts";
 import { fixture, type Install } from "./Mac.test-support.ts";
 import * as Mac from "./mac.ts";
@@ -59,7 +59,9 @@ export const chat = Effect.fnUntraced(function* (
     });
   const outcomes = (reference: string) =>
     f.replies.filter((r) => r.reference === reference).map((r) => r.outcome);
-  return { ...f, settings, started, answer, outcomes };
+  /** A prompt as the project makes one. `issue` and `deliver` of the usual world send a text as it is. */
+  const send = (work?: typeof f.work, text = f.prompt.text) => f.send(work, OPENING + text);
+  return { ...f, send, settings, started, answer, outcomes };
 });
 export type World = Effect.Success<ReturnType<typeof chat>>;
 

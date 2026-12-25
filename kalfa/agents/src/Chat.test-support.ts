@@ -11,6 +11,9 @@ import * as Mac from "./mac.ts";
 export const REVIEW =
   "kalfa-chat:1@sha256:414174f81e7c7b34beec9858997b84740669c3dc19cd198711350c3e2fee4b57";
 
+/** How the project begins each prompt of a mention, by hand. A chat is sent nothing that begins in another way. */
+export const OPENING = "ada mentioned you in a room of a project. The message follows.\n";
+
 /** `makeApart` as an installed project uses it, with the project's half beside it. The asker hears what it is told. */
 const makeApart: Install = (book, host, { current, mayUse, ...local }, ...more) =>
   Effect.gen(function* () {

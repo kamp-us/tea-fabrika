@@ -14,6 +14,7 @@ import {
   ASKER,
   LAST,
   listed,
+  OPENING,
   REVIEW,
   right,
   SUMS,
@@ -846,6 +847,7 @@ it.effect.prop(
       const f = yield* mentions(draw);
       const bare = { transport: () => Effect.succeed([]) };
       // A chat in the reviewed image, from the first process on.
+      f.at.text = OPENING;
       f.parts.chat = true;
       f.parts.image = REVIEW;
       f.box.rebuild(REVIEW);

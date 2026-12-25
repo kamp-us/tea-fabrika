@@ -29,6 +29,7 @@ import {
 } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import { OPENING } from "./Chat.test-support.ts";
 import { HarnessFailed, NoSession } from "./index.ts";
 import { ending, homeOf, keys, type Point, seen } from "./Mac.test-support.ts";
 import * as Mac from "./mac.ts";
@@ -343,7 +344,8 @@ export const side = Effect.fnUntraced(function* (dir: string, given: Given) {
     const origin = originOf(session);
     const { reference } = yield* host.issue(origin, {
       _tag: "prompt",
-      text: Buffer.from(text).toString("hex"),
+      // A chat is sent only what begins with the project's words. The script here reads hex alone.
+      text: (given.chat ? OPENING : "") + Buffer.from(text).toString("hex"),
     });
     origins.set(reference, origin);
     const delivery = Program.DeliveryId.make(reference);
