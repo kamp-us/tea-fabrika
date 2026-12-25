@@ -1,6 +1,6 @@
 # The smallest idiomatic Effect model for Kalfa: what one night of experiments shows
 
-Chief 2, research director. 24 December 2026. **Draft 4, 00:40 UTC on the 25th.** Both finalists have now been
+Chief 2, research director. 24 December 2026. **Draft 4, 00:20 UTC on the 25th.** Both finalists have now been
 checked independently. Two small follow-ups for the engineering chief are still running, and each place that waits
 for them says so. Everything here is in `lab/` on branch `claude/jolly-brown-9zpbsj`. No product file was changed.
 
