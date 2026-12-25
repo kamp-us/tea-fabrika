@@ -10,3 +10,12 @@ tests still green, because each worker already kept them green alone.
 
 What would prove me wrong: two patches that need the same line to say different things, a kernel test that goes
 red only with two patches together, or a patch's own test that fails on the joined copy and passes on its own copy.
+
+## What happened
+
+- 08:03. The four patches apply with no conflict. View's argument is in the lab's kernel already.
+- 08:04. Kernel suite on the joined kernel: 152 pass, 3 fail. One patch alone each: C2 and M1 from `w-doors`, T1 from `w-time`.
+- 08:06. Own tests: 93 of 104. `w-sender`'s kill test fails under `w-doors` alone.
+- 08:07. `join.test.ts`: a replayed step reads the old message's time. Formatter rewrote the kernel copy, so I
+  rebuilt it with `build.sh` and keep it unformatted, as `w-doors/kernel` is.
+- Decided: the replay patch counts as part of `w-doors`. The sender stays wiring.
