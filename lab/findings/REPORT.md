@@ -1,7 +1,7 @@
 # The smallest idiomatic Effect model for Kalfa: what one night of experiments shows
 
-Chief 2, research director. 24 December 2026. **Final, 02:04 UTC on the 25th, with two later experiments of my own added at 03:50 UTC** (answers 12
-and 13). Every session has reported and is
+Chief 2, research director. 24 December 2026. **Final, 02:04 UTC on the 25th, with later experiments of my own added until 05:38 UTC** (answers 12
+to 14). Every session has reported and is
 archived. Everything here is in `lab/` on branch `claude/jolly-brown-9zpbsj`. No product file was changed.
 
 How to read the sources: "builder" is a prototype's own report (`lab/contenders/<name>/REPORT.md`). "Checker" is an
@@ -81,6 +81,11 @@ already, in a costly form.**
     file, as the installed draft's Watch sends, neither keeps one reading through a scan unless each message says
     which scan it is of
     ([the report](./replace/REPORT.md)).
+
+14. **The proposed author's page compiles and runs with no cast on it.** An upstream `RpcGroup` for the inputs, a Layer
+    that returns handlers and read-only outputs, and a userland history, on a stand-in over the joined kernel. Eleven
+    bad edits are refused by the compiler. The first that slips through is a reply of the right type and a wrong
+    value, and it stops the process at every open ([the report](./author/REPORT.md)).
 
 How sure: high on 1, 2 and 4, each rests on tests that an independent session reran. High that the numbers in 5 are
 right for the lab's bridge, medium on the sizing in the product. Fairly sure of 3. On 6, the two checkers give 70%
@@ -1074,7 +1079,7 @@ are findings for the people who own that decision.
 | Facts about upstream and about today                                                                                                          | `lab/upstream/{tx,durable,idioms,kalfa-today}/`                                                                                   |
 | Eight prototypes, and today's product on the bench                                                                                            | `lab/contenders/`                                                                                                                 |
 | Second opinions                                                                                                                               | `lab/redteam/`                                                                                                                    |
-| Side by side, the rewrite, the agent experiment, who decides, names from construction, undo for two histories, one caller with Notes replaced | `lab/findings/{atlas,reading,change,change2,authority,construction,edits,replace}/`                                               |
+| Side by side, the rewrite, the agent experiment, who decides, names from construction, undo for two histories, one caller with Notes replaced | `lab/findings/{atlas,reading,change,change2,authority,construction,edits,replace,author}/`                                        |
 | The candidates, the joined one, the bridge, the tree                                                                                          | `lab/candidates/{record,component,joined,ledger,tree}/`                                                                           |
 | What each session cost                                                                                                                        | `lab/findings/COSTS.md`                                                                                                           |
 
