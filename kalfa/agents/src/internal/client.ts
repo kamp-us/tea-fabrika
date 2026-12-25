@@ -44,6 +44,7 @@ import {
   TurnId,
   TurnIdReused,
 } from "../values.ts";
+import { opens } from "./opening.ts";
 import * as Options from "./options.ts";
 import * as Permission from "./permissions.ts";
 import type * as Servers from "./servers.ts";
@@ -416,8 +417,9 @@ export const connect = Effect.fnUntraced(function* (
       Effect.gen(function* () {
         yield* settled;
         if (closed || !entry.readers.size) return yield* Effect.interrupt;
-        // Nothing can be sent any more, and nothing was.
-        if (signal.aborted) {
+        const prompt = [{ type: "text" as const, text: entry.text }];
+        // Nothing can be sent any more, or a chat may not be sent this. Nothing was.
+        if (signal.aborted || (own !== undefined && !opens(prompt))) {
           Queue.endUnsafe(inbox);
           return Effect.succeed(Exit.fail(new NoSession()));
         }
@@ -452,7 +454,7 @@ export const connect = Effect.fnUntraced(function* (
         const reply = agent
           .request(methods.agent.session.prompt, {
             sessionId,
-            prompt: [{ type: "text", text: entry.text }],
+            prompt,
           })
           .then(
             (value) =>
