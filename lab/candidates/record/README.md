@@ -9,7 +9,7 @@ It is a set of small libraries on Effect 4.2.2. The report, with what breaks and
 ```sh
 cd lab && npm install
 node --no-warnings candidates/record/programs/main.ts "look at src/a.ts"   # run it twice: the notes are still there
-npx vitest run candidates/record                                          # every test, about 20 s
+npx vitest run candidates/record                                          # every test, about 35 s
 npx tsc --noEmit -p candidates/record                                     # the types, and the mistakes that must not compile
 ```
 
@@ -166,6 +166,8 @@ says which and what to write, and changes nothing.**
 | Change the shape of a value | Decode the old shape in the schema (`Schema.decodeTo`), or use a union of both |
 | Drop a field on purpose, or change what a value means | Also raise `version: 1` on the state. Older code then stops |
 | Remove a state or a command | List its name in `retired: ["old"]` on `implement`. The data stays |
+| Rename an input | `renamedInputs: { save: "keep" }` on `Program.make`. Wires and repeated ids go on over it |
+| Change the key of a family | Give the new family a name of its own, and move the entries in `start`. A key that would read as another is refused |
 | Rename an event (**not checked at the start**: unsaid, old ones read as `UnreadableEvent`) | `renamedEvents: { saved: "kept" }` on `Program.make` |
 | Move data by hand, once | `start:` on `implement` is a step that runs at each start |
 
@@ -258,6 +260,7 @@ There is one in memory and one on SQL. Upstream's `KeyValueStore` cannot be one,
 
 - A side effect that is over at once, such as `console.log` or a file written with `writeFileSync` in a handler, is not
   caught by anything. It may happen twice, or for a step that fails.
-- Journals only grow. There is no cleaning up yet. A save takes about 630 bytes here.
+- `ask` waits until the work is done, however long. Put a timeout on it if you must.
+- Journals only grow. There is no cleaning up yet. A save takes about 640 bytes here.
 - Two live copies of one process are safe, and both do its outside work. The first answer stands.
 - Spreading a `Schema.Class` (`{ ...note, archived: true }`) compiles, and dies when it is saved. Write `new Note({ ...note, ... })`.

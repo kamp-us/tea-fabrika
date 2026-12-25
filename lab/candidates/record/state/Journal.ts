@@ -136,11 +136,10 @@ const codec = (schema: Schema.Codec<any, any>) => {
   return found;
 };
 
-const frozen = new WeakSet<object>();
-/** Saved JSON is shared by reference, so nobody may change it in place. A value that came frozen may be so on top only. */
+/** Saved JSON is shared by reference, so nobody may change it in place. */
 const freeze = <A>(json: A): A => {
-  if (typeof json === "object" && json !== null && !frozen.has(json)) {
-    frozen.add(Object.freeze(json));
+  if (typeof json === "object" && json !== null && !Object.isFrozen(json)) {
+    Object.freeze(json);
     for (const value of Object.values(json)) freeze(value);
   }
   return json;
@@ -538,7 +537,8 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
         const text = writeRecord(record);
         const kept = yield* store.append(id, { seq: record.seq, id: input, text });
         if (!kept) continue;
-        take(record);
+        // From the text that was stored: nothing in memory is then shared with whoever made the step.
+        take(readRecord(text));
         stale = false;
         ring();
         if (seq % settings.snapshotEvery === 0) yield* snapshot(text);

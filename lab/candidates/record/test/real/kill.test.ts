@@ -76,12 +76,15 @@ describe("SIGKILL", () => {
     const dir = place();
     const answered: Array<number> = [];
     let lives = 0;
+    // Some kills fall while the child is still starting. On a busy machine all of them would, so a life with no answer gives the next one more time.
+    let patience = 1;
     for (let next = 1; next <= 400; lives++) {
       const child = start(dir, next, 400);
-      await Promise.race([child.done, new Promise((resolve) => setTimeout(resolve, 250 + Math.random() * 250))]);
+      await Promise.race([child.done, new Promise((resolve) => setTimeout(resolve, patience * (250 + Math.random() * 250)))]);
       await child.kill();
       expect(child.errors()).toBe("");
       answered.push(...child.answered);
+      patience = child.answered.length === 0 ? patience * 2 : 1;
       // The next life starts with the first message that has no answer: the last one may have landed unseen.
       next = (answered.at(-1) ?? 0) + 1;
     }
@@ -104,12 +107,14 @@ describe("SIGKILL", () => {
     const dir = place();
     const steady = start(dir, 1, 150);
     const answered: Array<number> = [];
+    let patience = 1;
     for (let next = 151; next <= 300; ) {
       const child = start(dir, next, 300);
-      await Promise.race([child.done, new Promise((resolve) => setTimeout(resolve, 350))]);
+      await Promise.race([child.done, new Promise((resolve) => setTimeout(resolve, patience * 350))]);
       await child.kill();
       expect(child.errors()).toBe("");
       answered.push(...child.answered);
+      patience = child.answered.length === 0 ? patience * 2 : 1;
       next = (answered.at(-1) ?? 150) + 1;
     }
     await steady.done;

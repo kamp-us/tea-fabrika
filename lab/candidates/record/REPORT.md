@@ -2,14 +2,21 @@
 
 ## Verdict
 
-*Draft: two fresh agents are still at work on it, one attacking and one building from the README. Not done yet.*
+*Being checked against the second opinion on `claude/lab-s-record`. Not final yet.
+
+**Latest**
+
+- A fresh attacker found **33 failing tests against my first version**, 23 of them silent. All are closed, and the tests stay in [`attack/`](./attack/). See **The attack**.
+- After a restart the record alone decides. A snapshot was a second authority until a sibling study showed it.
+- The host can refuse a whole step, and the program cannot catch it.
+- A stranger with only the README built a reminder program, a library and an upgrade. It found two bugs and a stuck undo. See **A stranger**.
 
 **This is the model I would recommend, for the parts it covers: one input is one step, and one step is one kept record.**
 Kalfa owns the step and what follows from it. Effect does the rest. All five problems that no prototype had solved are
 closed by a check that a test turns red without. One of them, outside work inside a step, is closed for everything that
 waits and stays open for a side effect that is over at once.
 
-It is not free. The kernel is 1,245 code lines, about 60% more than its closest rival, and journals only grow.
+It is not free. The kernel is 1,372 code lines, against 772 that the other candidate counts, and journals only grow.
 
 - Start with [`README.md`](./README.md), then [`programs/Notes.ts`](./programs/Notes.ts), [`Watch.ts`](./programs/Watch.ts) and [`Brief.ts`](./programs/Brief.ts).
 - Everything below was run on one machine with 4 cores, unless it says **read** or **belief**.
@@ -21,21 +28,24 @@ It is not free. The kernel is 1,245 code lines, about 60% more than its closest 
    fiber are refused by name, at once. Then there is nothing to interrupt inside a step, no slow step, no step that
    deadlocks on itself, and no need for `Effect.tx`. The handler stays an ordinary Effect with `yield*`.
 2. **Undo, outbox, audit, crash recovery and two live copies all come from one thing**: the record holds what the step
-   changed, as data, and the store refuses a place that is taken. `lib/Undo.ts` is 66 lines, `lib/Audit.ts` is 28, and neither has
+   changed, as data, and the store refuses a place that is taken. `lib/Undo.ts` is 75 lines, `lib/Audit.ts` is 28, and neither has
    a hook in the kernel.
 3. **Old code is stopped without a version number.** At the start every saved value is decoded strictly, and every saved
    name must be listed, renamed or retired. The author has nothing to remember (`test/evolution.test.ts`).
 4. **A rename has to be a fact of the journal, not of the code.** I had it wrong at first: a record written under a new name
    could be read only by code that still knew the old one. A test found it. Now the record says it.
-5. **The price of a value as state is real for lists.** 10,000 notes in one list cost 22 ms a save. A state for each note costs 0.14 ms
+5. **The price of a value as state is real for lists.** 10,000 notes in one list cost 22 ms a save. A state for each note costs 0.15 ms
    (`bench/results.txt`). The README says so, and nothing warns an author who does it.
 
 ### What surprised me
 
 - How much `runSync` buys. I expected to need a lint rule or a marker type for "nothing waits in here".
 - That pending commands and connection positions need no machinery: they are two ordinary states marked "only moves forward".
-- My own mutation script lied to me: it reported 27 of 27 guards tested, because the copies failed to load. With a control
-  run, three guards had no test. They have one now.
+- How much was still wrong when all my own tests were green. I had ported every counterexample I found, and an attacker who read the code still
+  needed less than eight minutes for 33 more. Nearly all were in renames, keys, unions and undo over an upgrade. None of them tore a step.
+- My own mutation script lied to me twice. First every copy failed to load, then one slow test timed out under load, and each time all guards looked
+  tested. It now runs an unchanged copy first, which must be green, and leaves slow tests out.
+- My fix for one attack made a save to a long list three times slower. Only the benchmark saw it.
 
 ### What I could not do
 
@@ -75,13 +85,13 @@ used only if the record it was made from stands in its place, and the journal's 
 | Kalfa owns | Lines | Why it could not be handed over |
 | --- | ---: | --- |
 | The step: a draft, one append, then memory | about 200 | `Effect.tx` reruns the body with its side effects, has no part that can fail alone, and gives nothing for saved data (second opinion on tx, and `lab/upstream/tx-semantics`). `Ref` is not durable. `EventJournal` could be the store, but not the step |
-| The check at the start: names, shapes, versions, renames | about 130 | No upstream module compares saved data with code. The closest, `effect/ui`, replaces a value that does not fit by a fresh one in silence (report on `claude/lab-k-component`) |
+| The check at the start: names, shapes, versions, renames | about 170 | No upstream module compares saved data with code. The closest, `effect/ui`, replaces a value that does not fit by a fresh one in silence (report on `claude/lab-k-component`) |
 | `State`, `State.family` | 103 | `Context.Reference` has a key and a default, and no schema and no place to save. Its shape is copied |
-| `Store` and its laws | 44, and 43 for SQL | `KeyValueStore` has no "write only if absent". Without that, two copies lose data in silence |
-| `Program`, `implement` | 121 | `Entity` and `RpcGroup` declare inputs with no events, and bring a mailbox and a cluster. `effect/ui`'s `Component` is the closest and is experimental |
-| `Process` | 255 | A cluster entity freezes the whole file on one waiting step, and turns an input into a stored failure when code changes (second opinion on cluster) |
+| `Store` | 41, and 43 for SQL | `KeyValueStore` has no "write only if absent". Without that, two copies lose data in silence |
+| `Program`, `implement` | 151 | `Entity` and `RpcGroup` declare inputs with no events, and bring a mailbox and a cluster. `effect/ui`'s `Component` is the closest and is experimental |
+| `Process` | 305 | A cluster entity freezes the whole file on one waiting step, and turns an input into a stored failure when code changes (second opinion on cluster) |
 | `Command` | 95 | `effect/ui`'s `Command` keeps nothing over a restart. `Activity` is the right idea, and needs the workflow engine's rules of replay |
-| `Connection` | 64 | Nothing upstream delivers a saved event once to another saved receiver, without its own storage beside ours |
+| `Connection` | 67 | Nothing upstream delivers a saved event once to another saved receiver, without its own storage beside ours |
 
 ## What I chose where builders split
 
@@ -126,14 +136,14 @@ operations. A stop after every operation, 200 seeds of 40, with a snapshot every
 storage calls 1 to 4, before and after the call, 50 seeds of 40 each. No parting. At calls 1 to 6 the armed kill fell in 120 of 120
 operations. The suite can fail through this adapter: with message ids left off, 4 of 4 seeds part (`conformance/faults.test.ts`).
 
-**Real kills** (`test/real/kill.test.ts`, one run): 50 `SIGKILL`s over three runs of 400 orders each. Nothing answered was lost, nothing was
-doubled, each order was paid in one step, and the listener heard each event once. In 6 cases the bank was asked again, each time under the
-same id. Two live processes on one file sent the same 200 messages: 200 steps, and 11 payments were asked for by both.
+**Real kills** (`test/real/kill.test.ts`, one run, the counts differ from run to run): 113 `SIGKILL`s over three runs of 400 orders each. Nothing answered was lost, nothing was
+doubled, each order was paid in one step, and the listener heard each event once. In 5 cases the bank was asked again, each time under the
+same id. Two live processes on one file sent the same 200 messages: 200 steps, and 14 payments were asked for by both.
 
 ## The five open problems, closed for real
 
-Each guard was taken out, and the tests run again (`node candidates/record/test/mutants.ts`, output in [`mutants.txt`](./test/mutants.txt)).
-27 guards, 27 with a test that goes red without it, and a copy with nothing changed is green.
+Each guard was taken out, and the tests run again (`node candidates/record/test/mutants.ts`, two minutes, output in [`mutants.txt`](./test/mutants.txt)).
+48 guards, 48 with a test that goes red without it, and a copy with nothing changed is green.
 
 | Problem | Now | Red without it |
 | --- | --- | --- |
@@ -142,6 +152,28 @@ Each guard was taken out, and the tests run again (`node candidates/record/test/
 | 3. Undo and what only moves forward | The state's owner marks it, and Undo reads the mark | `undo`: "T9", "U-a, U-b, U-c" |
 | 4. Outside work inside a step | A host service does not compile. Anything that waits is refused. **Still open: a side effect that is over at once** | `step`: "a step never waits" |
 | 5. A forgotten rename reads as empty | `Refused`, reason `unknown`, with the line to write | `evolution`: "T7b" |
+
+## The attack
+
+A fresh agent got the README, the source and the promises, and was told to break them. Its 34 tests were 33 red. In my words, worst first:
+
+| What broke | Now |
+| --- | --- |
+| A snapshot after a rename whose old name was used again gave one state the value of another | A rename moves values only in a record the snapshot has not seen |
+| A renamed event was delivered again, with its whole history | A wire keeps its place under all names its event and input had. New: `renamedInputs` |
+| A new command, or one listed as retired, took or lost requests kept under that name. A new event was read as an old one. Two events shared a tag | Each throws when the program is made |
+| A changed key of a family lost or merged members. A family became a single state and read as empty | A key must read back as itself, else `Refused`. The order of a key's properties means nothing |
+| A union of old and new shapes, which my own README advised, dropped fields | Every read tries the strict way first, the same way the check at the start does |
+| Undo took back half an input: when its first step was out of the history, or a state was retired | It is then not taken back, or `cannot-undo` with `unknown` |
+| Undo put back what the next start refused, so the program could not open again | What is put back passes the same check as at a start, and comes back in the version it had |
+| `ask` waited for ever when its process was refused or stopped | It fails, or is interrupted |
+| Work asked for by another version waited in silence | An error in the log, once for each request |
+| A clock that was set back stopped a timer, or held a limit for a year | A wait longer than the interval is over. A limit starts a new window |
+| The order of an object's properties differed before and after a restart. A value frozen on top only could be changed from outside | Memory takes each step from the text that was stored |
+| A refused start had already changed the disk. A state renamed to a name once used and emptied was refused | Everything is checked before the first step. A place with no value is no value |
+
+**What this says about the model:** the step, the store and the deliveries held. **What stands around saved names is where the danger is**, and I would expect a second
+attacker to find more there than anywhere else.
 
 ## Every counterexample, answered
 
@@ -187,7 +219,7 @@ Codes are those of the red teams' own reports under `lab/redteam/`. "By shape" m
 | tx finding 4, service, atom, cluster, sql | Two copies, or two operating system processes on one file, lose confirmed work | The store refuses the place. The loser reads on | `step`, `real/kill` |
 | service P3, eventlog P3 | A stale copy answers from old state | Each query reads on first | `evolution` T7e, `step` |
 | ideal finding 5 | An idle poll writes a line each time | No change, no event, no id: no record | `step` F10 |
-| tx, atom, ideal | Undo's history is a state that holds the state: files grow with the square or the cube | Undo keeps step numbers. 606 bytes a save, with 1,000 or 10,000 notes | `bench/results.txt` |
+| tx, atom, ideal | Undo's history is a state that holds the state: files grow with the square or the cube | Undo keeps step numbers. about 630 bytes a save, with 1,000 or 10,000 notes | `bench/results.txt` |
 | workflow | A library function that is a step runs once for each input | A step has no names to clash | `libraries` |
 | workflow, tx | The code between two steps runs again on a wake or a rerun | A handler runs once. It runs again only if another copy was first, and has done nothing outside | by shape, but see **Open** 1 |
 | sql, T10 | A library or an ask that is not listed compiles. An ask with no handler for its answer | None of the three compiles | `types` 1, 3, 17 |
@@ -207,7 +239,10 @@ Codes are those of the red teams' own reports under `lab/redteam/`. "By shape" m
 | 8 | workflow | A wire made later hears everything from the start | A choice. A wire that starts now would need an option |
 | 9 | atlas | A journal is never cleaned up | See the critic |
 | 10 | service | `ForwardOnly` relies on the library's author | Nothing can know it for them |
-| 11 | eventlog | A clock that jumps back makes a running timer wait that much longer. A restart cures it | Not tested. By reading `lib/Every.ts` |
+| 11 | the stranger | An event renamed with no word is not found at the start. A reader sees `UnreadableEvent`, a wire logs it | Reading every old event at each start would cost too much |
+| 12 | the stranger | One undo list for a process, not for a person. A message from a wire is an input too | Nothing here knows people. An `except` or a second Undo can split by state only |
+| 13 | the attacker | Work of another version waits until that version is back. It is logged, and nobody can drop it from the old code | Dropping it is a person's decision |
+| 14 | the attacker | A snapshot whose own values were changed by hand is believed | A checksum would find it |
 
 ### Does not apply
 
@@ -222,27 +257,40 @@ One machine, Node 22, SQLite on disk in WAL mode. Trust factors of two, not tent
 
 | Notes with Undo | 1,000 saves | 10,000 saves |
 | --- | ---: | ---: |
-| Time, a state for each note | 0.27 s | 1.9 s |
-| Time, one list | 1.4 s | 104 s |
+| Time, a state for each note | 0.35 s | 2.1 s |
+| Time, one list | 1.9 s | 115 s |
 | Disk | 0.92 MB | 9.6 MB |
-| One more save: state for each, one list | 0.22 ms, 2.2 ms | 0.14 ms, 22 ms |
-| Start, with a snapshot | 14 ms | 31 ms |
-| Start, with the snapshot lost | 12 ms | 107 ms |
+| One more save: state for each, one list | 0.24 ms, 2.6 ms | 0.15 ms, 22 ms |
+| Start, with a snapshot | 15 ms | 38 ms |
+| Start, with the snapshot lost | 15 ms | 120 ms |
 
-Code lines, without comments and blanks: `bench/lines.txt`.
+Code lines, without comments and blanks: the state library 707, the store on SQL 43, programs and processes 460, commands 95, connections 67, **1,372 in all**.
+Undo 75, Every 37, RateLimit 33, Audit 28, Sequence 12. Notes 48, Watch 48, Brief 33 (`bench/lines.txt`). About 130 of them came with the attack.
 
 **Names.** Notes, Watch and Brief use 16 names of ours: six of `State`, three of `Program`, two of `Command`, and `make` with one or two more
 for each library. To run them takes three more: `Process.make`, `send`, `Connection.make`. A library that looks at steps adds five of `Step`.
 
 ## A stranger
 
-(Still running.)
+A fresh agent got the README and the three programs, and no source. It built [`stranger/`](./stranger/): **Reminders** (a mail at a set time, undo, a restart), its own **Budget**
+library (at most five mails a day, not handed back by undo), a version 2 with a renamed state, a new field and a renamed event, and a wire from Notes.
+
+- **Right the first time:** the program, the restart, undo and redo over the upgrade, a mail left open by version 1, old code refused, the library.
+- **It found two bugs.** `cannot-undo` named the wrong input. A message sent again after its input got a field with a default was `IdReused`. Both are fixed (`stranger/suspect.test.ts`).
+- **It found one bad behavior.** An undo that is refused blocked every older one. It is now passed over.
+- **It listed 14 things the README did not say.** Most are there now: what `events()` yields, how undo picks, how to test, what a caught error keeps.
+- **Still a cost:** its limit is spent when a mail is asked for, not when it goes out, since `run` is not a step. So ten can go out on one day after a stop. The model makes you
+  choose which side of the outside work to count on.
+- **Compiler errors:** it found the messages for a renamed state and for old code excellent, and those for a service in a handler or a state that is not in `uses` correct but
+  without the cure. TypeScript gives me no place for a hint there.
+
+This is one agent and one small program. It says that the README can be learned from, not that people will like it.
 
 ## The strongest case against this model
 
 As its sharpest critic would put it:
 
-1. **You built a small database and called it a library.** 1,245 lines own append, replay, snapshots, patches, renames, a strict
+1. **You built a small database and called it a library.** 1,372 lines own append, replay, snapshots, patches, renames, a strict
    reader, a command runner, a retry policy and delivery. "ideal" did the core in 523. The Elm candidate does the same questions in
    772, and its state is one plain value. Each guard is reasonable, and the sum is the thing the owner wanted less of.
 2. **"A step never waits" moves work to the author.** Watch wants "ask the folder, then tell what changed", which is one sentence. Here it is a
@@ -255,7 +303,7 @@ As its sharpest critic would put it:
    answer: the old code will not start, and the only way is forward.
 6. **Journals only grow, and four features stand on that.** Whoever adds a clean-up must answer for undo, for repeated ids, for the audit
    trail and for wires that are down, all at once. That is the hard part, and this report leaves it out.
-7. **The author's one-word choices carry the risk.** `family` or `make` decides between 0.14 ms and 22 ms. `queue` or `concurrent` decides whether
+7. **The author's one-word choices carry the risk.** `family` or `make` decides between 0.15 ms and 22 ms. `queue` or `concurrent` decides whether
    old news is told as new. `ForwardOnly` decides whether an id is given twice. All have safe defaults but the first.
 
 My answer: 1 and 2 are the real cost, and I would pay them, because most of the smaller prototypes of the first round were shown to lose data or messages by the second opinions. 3 can be
@@ -280,4 +328,4 @@ command, a strict read at the start, a mark for what undo must not touch, one ap
 - Whether `runSync` stays a fair test for "does not wait" over releases of Effect.
 - How undo, wires and repeated ids behave once old records are dropped, since nothing drops them.
 - What today's product does beyond a step: links, supervision, permission, a program that changes while it runs. I tried none of it here.
-- I wrote the model, its tests and its adapter. The attack in `attack/` is by a fresh agent, but on my brief.
+- What a second attacker would find. The first found 33, on my brief, and I wrote the fixes. **The fixes have had no attacker of their own.**
