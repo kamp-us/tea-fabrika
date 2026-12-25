@@ -82,3 +82,12 @@ Revision at the start: e23b495. Machine: a 4 core cloud box, Node v22.24.0. Time
 - `npx tsc --noEmit -p findings/v1` is clean. Files formatted with `pnpm exec oxfmt`.
 - Not run: cure (b) chunks, cure (d) the kernel change, the original at depth 10,000, a step that touches many
   states. The report says what is drawn from other rows in their place.
+
+## 07:03. What is left, timed alone
+
+- Command: `PARTS=left npx vitest run -c findings/v1/w-cheap-undo/grid.config.ts`.
+- **I expected** the second decode and the two marks to be most of the 20 ms, and the undo change on the list to
+  cost a deep copy (about 4 ms).
+- Result at 10,000 notes: decode and freeze 5.2 ms (8.28 less the 3.08 of a copy that only the timing needs), one
+  mark 4.42 ms, the undo change 0.01 ms. **Wrong about the undo change:** applying a patch shares what it does not
+  touch. So 14 of the 20 ms are named: 8.8 the library's marks, 5.2 the kernel's second decode.

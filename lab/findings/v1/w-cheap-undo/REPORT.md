@@ -24,10 +24,18 @@ plain) and, on the line through its measured points, about 300 ms at depth 10,00
   depth 10,000 cell at 10,000 notes ran once, beside other jobs.
 
 **What is left is not the history.** At 10,000 notes and depth 0 the original and the copy both cost about 20 ms
-more than plain. That part follows the size of the notebook. It is shared between the library and the kernel:
-the library's watcher reads the whole list at every step, and the kernel decodes the whole list again for that
-read (6.7 ms measured for one decode of the list). Turning the marks off did not remove it (47.4 and 41.8 ms).
-I could not split it further in the time.
+more than plain. That part follows the size of the notebook. Timed alone on a list of 10,000 notes
+(`results/left-10000.json`), about 14 of those 20 ms are:
+
+- **The library's, 8.8 ms:** two marks of the whole list at every step (4.4 ms each: one `JSON.stringify` and a
+  walk over its 528,000 characters), to see a change that was made without the library.
+- **The kernel's, 5.2 ms:** the watcher reads the list, and the kernel decodes and freezes the whole list a
+  second time for that read, since the step has just written it.
+- Putting the undo change on the list costs nothing (0.01 ms).
+
+One run of the copy with the marks off gave 41.8 ms and another 47.4 ms a save, so the grid is too noisy to show
+the 8.8 ms on its own. A mark kept up by the change and not by the whole list, and a kernel that keeps the value
+a step has just written, would bring a save near plain. Neither is built here.
 
 ## How the two sizes were set apart
 
@@ -162,9 +170,8 @@ PARTS=oldest npx vitest run -c findings/v1/w-cheap-undo/grid.config.ts
 - **The original at depth 10,000.** It is a line through depth 1,000 and 3,000, not a measurement.
 - **Whether "within 2 times" holds on another machine.** The margin is 1.7 to 1.9 on a shared 4 core cloud box,
   with medians that moved 20 to 30 percent between rounds. The first grid ran four jobs at once.
-- **What the last 20 ms at 10,000 notes are made of.** They follow the notebook, the original has them too, and
-  turning the marks off did not remove them. The split between the watcher's read, the kernel's second decode and
-  the undo patch on the list was not measured.
+- **All of the last 20 ms at 10,000 notes.** 14 ms are named above from passes timed alone, not inside a step.
+  The other 6 ms are not found, and the run with the marks off was too noisy to confirm the 8.8 ms.
 - **Cures (b) and (d).** Not built. What is said of them is drawn from other rows.
 - **A step that touches many states**, and two commands over different states with a deep history. Not measured.
 - **A real notebook.** Every edit here is a flip of one note or one new note. A step that rewrites most of the
