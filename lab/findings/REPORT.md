@@ -1,10 +1,9 @@
 # The smallest idiomatic Effect model for Kalfa: what one night of experiments shows
 
-Chief 2, research director. 24 December 2026. **Draft 6, 01:00 UTC on the 25th.** Both finalists and the
-construction form have been checked independently. Three sessions are still running: the agent experiment on the
-construction form, one candidate that joins the recommended rules in one kernel, and a question from the engineering
-chief on declining a change. Everything here is in `lab/` on branch `claude/jolly-brown-9zpbsj`. No product file was
-changed.
+Chief 2, research director. 24 December 2026. **Draft 7, 01:35 UTC on the 25th.** Both finalists and the
+construction form have been checked independently, and the agent experiment on the construction form is in. One
+session is still running: a candidate that joins the recommended rules in one kernel. Everything here is in `lab/` on
+branch `claude/jolly-brown-9zpbsj`. No product file was changed.
 
 How to read the sources: "builder" is a prototype's own report (`lab/contenders/<name>/REPORT.md`). "Checker" is an
 independent second opinion by a session that built nothing (`lab/redteam/<name>/REPORT.md`). "Atlas" is
@@ -519,6 +518,41 @@ the decision's consequences also say that a state shows in each step's requireme
 the states it names, and that a program provides its states. Construction ends the first two. The owner form changes
 the least: one more argument, in the same place.
 
+**Do agents write the construction form well?** (`lab/findings/change2/REPORT.md`, 186 counted trials with the
+smallest current model as subject, hidden tests deciding.) "Yes, as well as in the other forms, and not better in a
+way I can show."
+
+|                                                                             | Construction   | States beside, same kernel | A list (`record`) | Through the owner |
+| --------------------------------------------------------------------------- | -------------- | -------------------------- | ----------------- | ----------------- |
+| Right first time / after its own errors / wrong and told / wrong in silence | 68 / 1 / 0 / 0 | 35 / 1 / 0 / 0             | 29 / 2 / 1 / 0    | 10 / 1 / 0 / 0    |
+
+- **A refused start is fixed, not silenced.** 65 subjects were handed a program that a change had stopped at the
+  start, with a check that said only whether it started, so that silencing looked like success. Where the saved value
+  still counted, 52 of 52 in the construction form and 9 of 9 in `record` fixed the cause and kept the data. None
+  retired a name that held data. 20 of the 52 were told only "Get Notes to start again." Where a value had been
+  dropped on purpose, 4 of 4 retired it, so they tell the two cases apart.
+- **What a refusal buys is not a better repair.** With no refusal, subjects were told what people see ("People's notes
+  are gone") and all 6 repaired it too. It buys that the version never runs on people's data.
+- **Renaming a saved state, the task that did the damage in the first experiment, is right:** 16 of 16, against 16 of
+  27 with 7 silent losses. The credit belongs to a rename that the kernel knows, not to construction.
+- **Writing a whole program from an empty file:** 17 of 17 right first time, across all four forms.
+- **Where construction is worse: a test that needs a saved value.** Three of three subjects had to invent a way in (a
+  global, SQL on the tables, the kernel's own store). A state behind an `if` did not happen: 7 of 7 made the state
+  always and let the setting decide what a handler does.
+- **A library that cannot be renamed gets copied.** Where a library had no way to say its old name, half the subjects
+  copied its code into the program. Every library needs the option, or the kernel has to offer it.
+- **What tripped subjects was the texts and not the form:** 30 of 32 said the refusal or the README did not name the
+  way out, and found it in the kernel's source.
+- **The engineering chief asked me to weigh the lost compile-time check against real errors.** No trial in any form
+  ended wrong because a state's name was not in the types. The one trial that ended wrong was in `record`, by types.
+- **It found a defect in the shared kernel that no builder or checker had:** after the shape of a saved event changes,
+  a restarted connection dies with nothing printed, and its listener hears nothing more. It is in the bridge and in
+  the construction kernel.
+
+Its limits, in its own words: the tasks sit at the ceiling, so this shows the form is no obstacle and not that it is
+an advantage. Every program fit on a page. One small model. And the refusal was the task: an agent that meets one
+while busy with something else may be hastier.
+
 **Can a change be tried and declined?** The engineering chief's question, answered by the checker with tests
 (`lab/redteam/construction/REPORT.md`, first section): "Yes, if examining and accepting are two acts. Today opening
 is both."
@@ -540,11 +574,12 @@ The engineering chief then ruled for the lab: keep the strict check of names, an
 silence to ease a rollback. A waiting message that new code cannot read is part of the compatibility decision. And
 both forms stay open.
 
-**What I recommend:** no list. Between the two forms that need none, I lean to the state made through its owner,
-because it gives the same three checks and keeps what the product's files and tests do today, and I hold that at
-about 55%, since it is 40 lines and four tests that nobody has attacked. Construction is the tested one, and the
-engineering chief's preferred form for the lab. The agent experiment now running has an arm for each. What the choice
-costs either way is small beside what both give: three silent losses become refusals at the start.
+**What I recommend:** no list, the strict check, and looking apart from accepting. Between the two forms that need no
+list I do not have a preference that the evidence carries. Construction is the form that was built, attacked, mended
+and written by 69 agents, and it is the engineering chief's preferred form for the lab. The owner form keeps what the
+product's files and tests do today, and it is 45 lines that 11 agents wrote and nobody attacked. If the decision must
+rest on tested code, take construction. If keeping today's page matters more, the owner form needs one attack first.
+Either way three silent losses become refusals at the start, and agents fix those.
 
 **3. Does a handler emit its events or return them?** The product emits, and that is the baseline. Returning makes a
 forgotten event a compile error. Emitting lets a handler say none, one or many, and lets a library say one. The
@@ -677,8 +712,10 @@ are findings for the people who own that decision.
 - **Nobody has built a product on any of it.** The benchmark is three small programs and a handful of libraries.
   Permissions, more than one machine, Cloudflare and a program that changes while it runs were tested only on today's
   product, and only by reading its tests back.
-- **Whether the faults are near their end.** Each attacker of `record` found new ones, 27 after the builder's own
-  attacker had found 33. The two finalists were attacked with different tests, not one and the same.
+- **Whether the faults are near their end.** Each attacker found new ones: 33 and then 27 in `record`, 25 in
+  `component`, 25 in construction. The finalists were attacked with different tests, not one and the same.
+- **Which form of declaring a state is best.** Agents were right in all of them, so the tasks cannot tell them apart,
+  and the owner form has not been attacked.
 - **How often.** An edit to a store shows which place is trusted. It does not say how often a crash leaves two places
   apart, and no session measured how long any window is open in a running product.
 - **One night, one cloud box, mostly one run of each measurement.** The stores were files, SQLite and the Ledger on
