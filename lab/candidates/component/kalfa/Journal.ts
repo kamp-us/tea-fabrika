@@ -14,7 +14,7 @@ export interface Row { readonly seq: number; readonly id: string | null; readonl
 export interface Snapshot { readonly seq: number; readonly body: string }
 
 export class Journal extends Context.Service<Journal, {
-  /** The latest snapshot and every row after it. */
+  /** The latest snapshot, the row it was made from, and every row after that. Without a snapshot, every row. */
   readonly open: (process: string) => Effect.Effect<{ readonly snapshot: Snapshot | undefined; readonly rows: ReadonlyArray<Row> }, JournalError>
   /** Adds rows, and replaces the snapshot, all or nothing. */
   readonly append: (process: string, rows: ReadonlyArray<Row>, snapshot?: Snapshot) => Effect.Effect<void, JournalError>
@@ -38,7 +38,7 @@ export const makeMemory = (store: MemoryStore = new Map()): Journal["Service"] =
   return Journal.of({
     open: (process) => Effect.sync(() => {
       const { rows, snapshot } = of(process)
-      return { snapshot, rows: rows.slice(snapshot?.seq ?? 0) }
+      return { snapshot, rows: rows.slice(Math.max(0, (snapshot?.seq ?? 0) - 1)) }
     }),
     append: (process, rows, snapshot) => Effect.suspend(() => {
       const kept = of(process)
@@ -64,7 +64,7 @@ export const layerSql: Layer.Layer<Journal, JournalError, SqlClient.SqlClient> =
   return Journal.of({
     open: (process) => Effect.gen(function*() {
       const [snapshot] = yield* sql<Snapshot>`SELECT seq, body FROM snapshots WHERE process = ${process}`
-      const rows = yield* sql<Row>`SELECT seq, id, body FROM steps WHERE process = ${process} AND seq > ${snapshot?.seq ?? 0} ORDER BY seq`
+      const rows = yield* sql<Row>`SELECT seq, id, body FROM steps WHERE process = ${process} AND seq >= ${snapshot?.seq ?? 0} ORDER BY seq`
       return { snapshot, rows }
     }).pipe(sql.withTransaction, unavailable),
     append: (process, rows, snapshot) => Effect.gen(function*() {
