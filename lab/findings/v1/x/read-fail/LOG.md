@@ -14,3 +14,16 @@
 
 Proved wrong if: the change needs the kernel, or is over 30 lines, or a failed read changes a saved record, or the
 error reaches the `RpcClient` caller as a defect and not as the typed error.
+
+## What happened
+
+- Setup ran clean. Read `candidate2/kalfa.ts`, the author wiring, the kernel's `view`, `w-rpc/client.ts`, `late/q7-*`.
+- Found before any run: the kernel's `view` does `yield* atOnce(...)`, and `atOnce` gives an `Exit`. So a failure
+  of a view's code already reaches the caller. Only the types forbid it.
+- Wrote the copy (`kalfa.ts`), a notebook with a failing read (`notebook.ts`), a reads client (`client.ts`), the
+  other way (`strict.ts`) and the tests. First run: 11 pass, 1 expected fail. `tsc` then showed two
+  `@ts-expect-error` lines on the wrong line (the error lands on the argument, not the property). Fixed.
+- Added one more attack: a page that was not compiled fails a read with an undeclared value. It gets through.
+- Decided, with no question asked: the caller's helper `read` counts in the line total, since without it the
+  typed error has no typed way to the caller. The reads client is counted apart, as it is a new adapter.
+- Guess scored in `REPORT.md`: wrong on "trouble in a step", half wrong on `RpcClient`.
