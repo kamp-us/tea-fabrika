@@ -45,9 +45,12 @@ export class NotOpened extends Schema.TaggedError<NotOpened>("@kalfa/lab/joined/
 /** An event that was said by older code, in a form that today's program cannot read. */
 export class Unreadable extends Schema.TaggedClass<Unreadable>("@kalfa/lab/joined/UnreadableEvent")("Unreadable", { tag: Schema.String, event: Schema.Json }) {}
 
-/** What was said up to now. `at` is the step that said it and `index` its number in that step: the two together name one event for good. */
+/**
+ * What was said up to now. `at` is the step that said it and `index` its number in that step: the two together name one event for good.
+ * `tag` is its name today and `saved` its form on record, for a wire. `event` is the same as this program reads it.
+ */
 export interface Said<P extends Program.Any> {
-  readonly events: ReadonlyArray<{ readonly at: number; readonly index: number; readonly event: Program.Event<P> | Unreadable }>
+  readonly events: ReadonlyArray<{ readonly at: number; readonly index: number; readonly tag: string; readonly saved: Json; readonly event: Program.Event<P> | Unreadable }>
   readonly next: number
 }
 
@@ -652,7 +655,7 @@ const open = <P extends Program.Any>(program: P, options: Options<P, any> & { re
         Effect.gen(function*() {
           const steps = yield* store.soFar(from)
           if (steps.length === 0 && (yield* store.place) < from) return yield* Effect.die(new Error(`${id} has not reached the place ${from}. Is it another process, or one that started over?`))
-          return { events: steps.flatMap(({ at, events }) => events.map((said, index) => ({ at, index, event: readEvent(said) }))), next: steps.at(-1)?.at ?? from }
+          return { events: steps.flatMap(({ at, events }) => events.map((said, index) => ({ at, index, tag: nameOf(said.tag), saved: said.event, event: readEvent(said) }))), next: steps.at(-1)?.at ?? from }
         }),
       requests: Effect.sync(() => [...pending()].map(([id, { command, payload, stuck }]) => ({ id, command, payload, stuck }))),
       retry: (request) => Effect.asVoid(Effect.catchTag(store.accept(`retry:${crypto.randomUUID()}`, "retry", { request }, () => false), "TooBig", Effect.die)),

@@ -56,7 +56,7 @@ export const door =
       read: (name, argument = {}) => answer(copy.p.view(`read:${name}`, argument)),
       events: async () => {
         const { events } = await copy.run(copy.p.said());
-        return events.map(({ event: { _tag: tag, ...data } }: any) => ({ tag, data }));
+        return events.map(({ tag, saved: data }: any) => ({ tag, data }));
       },
       reopen: async () => {
         await copy.kill();

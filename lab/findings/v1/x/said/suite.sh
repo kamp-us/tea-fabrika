@@ -14,5 +14,8 @@ ln -s "$PWD/../node_modules" "$T/node_modules"
 cd "$T/lab"
 rm -rf candidates/joined/kalfa
 cp -a "$from" candidates/joined/kalfa
+# `LISTEN=1` puts this folder's `Listen.ts` in place of the one in `../listen/`.
+[ -z "$LISTEN" ] || sed -e 's#"../kernel/index.ts"#"../../../../candidates/joined/kalfa/index.ts"#' -e 's#"../../../candidate2/#"../../candidate2/#' \
+  findings/v1/x/said/listen/Listen.ts > findings/v1/x/listen/Listen.ts
 npx vitest run --maxWorkers=2 --reporter=json --outputFile="$out" "$@" > "$out.log" 2>&1 || true
 rm -rf "$T"
