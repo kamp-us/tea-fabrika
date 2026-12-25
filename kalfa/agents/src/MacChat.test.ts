@@ -632,9 +632,9 @@ it.effect.prop(
   { arbitrary: { runs: 32 } },
 );
 
-// Plant: make the stop a part of the open whose refusal is kept.
+// Plant: end the job without the stop.
 it.effect.prop(
-  "P3 an end of the job that was refused first does not keep the stop from the start that follows",
+  "P3 an end of the job that is refused first stops the older program itself, and a start within the minute asks the tool nothing more",
   inputs,
   (draw) =>
     Effect.gen(function* () {
@@ -646,12 +646,11 @@ it.effect.prop(
       const now = yield* f.life();
       yield* now.moved;
       expect(yield* now.host.finish(f.origin)).toEqual({ _tag: "kept", why: "image" });
-      expect([f.box.running(name), f.box.cli.commands]).toEqual([true, []]);
-      const again = Effect.exit(now.host.reopen(f.origin, reference));
-      expect((yield* again)._tag).toBe("Failure");
       const { list, stop } = OWN(name);
       expect(f.box.cli.commands).toEqual([list, stop, list]);
       expect(f.box.running(name)).toBe(false);
+      const again = Effect.exit(now.host.reopen(f.origin, reference));
+      expect((yield* again)._tag).toBe("Failure");
       expect(f.refusals).toEqual([Mac.words.image]);
       // Within the minute the tool is left alone.
       expect((yield* again)._tag).toBe("Failure");
@@ -829,10 +828,168 @@ it.effect.prop(
       const home = yield* now.host.home(f.origin);
       expect((yield* Effect.exit(said(home, "names")))._tag).toBe("Failure");
       expect(yield* now.host.finish(f.origin)).toEqual({ _tag: "kept", why: "unread" });
-      expect(f.box.calls.slice(before)).toEqual([]);
+      // The private stop is all that reaches the container.
+      expect(f.box.calls.slice(before).filter(({ what }) => what !== "stop")).toEqual([]);
       expect(f.box.files(f.job.home.name)?.size).toBeGreaterThan(0);
     }).pipe(Effect.provide(services)),
   runs,
+);
+
+// Plants: leave the look without its stop where the image or the files are gone; stop only for the image; leave the turn open
+// though the stop was seen.
+it.effect.prop(
+  "P5 a cut answer whose image or files are gone: the look stops the older program, and the mention behind it gets its line",
+  { ...inputs, how: Schema.Literals(["absent", "lost"]), down: Schema.Boolean },
+  ({ how, down, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* mentions(draw);
+      const bare = { transport: () => Effect.succeed([]) };
+      // A chat in the reviewed image, from the first process on.
+      f.parts.chat = true;
+      f.parts.image = REVIEW;
+      f.box.rebuild(REVIEW);
+      f.box.inside.look = () => Effect.succeed(textOf(right()));
+      const peer = scripted(undefined, () => f.job.p.row);
+      f.box.inside.spawn = () => (command) => peer.spawner.spawn(command);
+      const one = yield* f.life(undefined, bare);
+      // Its answer never comes before the process ends.
+      f.harness.prompt = () => {};
+      const first = yield* f.mention("one");
+      yield* reach("the prompt on the wire", () => f.texts().length > 0);
+      one.end();
+      const { name } = f.job.home;
+      expect(f.box.running(name)).toBe(true);
+      if (how === "absent") f.box.rebuild(newer);
+      else f.box.lose(name);
+      f.box.cli.up = !down;
+      f.errors.length = 0;
+      const two = yield* f.life(undefined, bare);
+      yield* two.host.takeUp;
+      yield* look;
+      const post = yield* f.mention("two");
+      yield* minute;
+      yield* minute;
+      const why = how === "lost" ? "lost" : "image";
+      const { list, stop } = OWN(name);
+      expect(f.box.cli.commands.slice(0, 3)).toEqual(
+        down ? [list, list, list] : [list, stop, list],
+      );
+      expect(f.box.running(name)).toBe(down);
+      expect(f.box.cli.up).toBe(!down);
+      expect(f.answers(post)).toEqual([]);
+      // Seen stopped is the proof that the cut turn is over, and the mention behind it is asked for. Without it the turn
+      // stays open, and nothing is asked for behind it.
+      expect(f.outcomes(f.turnOf(first))).toEqual(down ? [] : CUT);
+      expect(f.refusals).toEqual(down ? [] : [Mac.words[why]]);
+      if (down) {
+        f.errors.length = 0;
+        yield* minute;
+        yield* minute;
+        expect(noes(f.errors)[0], "said again while it goes on").toMatchObject({
+          _tag: "NotStopped",
+          first: { _tag: "ContainerRefused", reason: why },
+        });
+        f.box.cli.up = true;
+        yield* minute;
+        yield* minute;
+        expect(f.box.running(name)).toBe(false);
+        expect(f.outcomes(f.turnOf(first))).toEqual(CUT);
+        expect(f.refusals).toEqual([Mac.words[why]]);
+      }
+      expect(f.box.cli.commands.some(([first]) => first === "stop")).toBe(true);
+    }).pipe(Effect.provide(services)),
+  { arbitrary: { runs: 16 } },
+);
+
+// Plant: let one stop result stand for every home.
+it.effect.prop(
+  "P3 two chats inside one minute: a stop that was seen for one never counts for the other",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* chat(draw);
+      const other = f.jobs[1]!;
+      const one = yield* f.send();
+      yield* answered(f, one);
+      const two = yield* f.send(other.work);
+      yield* answered(f, two);
+      select(f, newer);
+      f.box.cli.fault = ([first, name]) =>
+        first === "stop" && name === other.home.name ? { code: 1 } : undefined;
+      const now = yield* f.life();
+      yield* now.moved;
+      f.errors.length = 0;
+      expect((yield* Effect.exit(now.host.reopen(f.origin, one)))._tag).toBe("Failure");
+      expect(told(f.errors)).toEqual(["NotForChat"]);
+      f.errors.length = 0;
+      const theirs = { ...f.origin, work: other.work };
+      expect((yield* Effect.exit(now.host.reopen(theirs, two)))._tag).toBe("Failure");
+      expect(told(f.errors)).toEqual(["NotStopped"]);
+      expect([f.job.home.name, other.home.name].map(f.box.running)).toEqual([false, true]);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+// Plants: say of a container that is not listed what is said of one that would not stop; say that it may still run because
+// the service does not run.
+it.effect.prop(
+  "P5 a look that lists no container of the home says so, and the wait ends by either way that the line names",
+  {
+    ...inputs,
+    way: Schema.Literals(["the reviewed image again", "the container is listed again"]),
+  },
+  ({ way, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* cut(draw);
+      const { name } = f.job.home;
+      select(f, newer);
+      // Another data folder lists nothing of ours. A container that was deleted is not listed either.
+      if (way === "the reviewed image again") f.box.drop(name);
+      else f.box.cli.fault = () => ({ code: 0, out: "[]" });
+      f.errors.length = 0;
+      yield* f.life();
+      yield* look;
+      yield* look;
+      expect(noes(f.errors)[0]).toMatchObject({ _tag: "NotStopped", unlisted: true });
+      expect(f.outcomes(f.reference)).toEqual([]);
+      if (way === "the reviewed image again") {
+        f.settings.image = REVIEW;
+        f.box.rebuild(REVIEW);
+        yield* f.life();
+      } else f.box.cli.fault = undefined;
+      yield* minute;
+      yield* minute;
+      expect(f.outcomes(f.reference)).toEqual(CUT);
+      expect(f.box.running(name)).toBe(false);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+// Plants: end a job without the stop; stop only where the image is another one; leave the unseen stop of it unsaid.
+it.effect.prop(
+  "P5 an end of the job that keeps a chat's home for its image or its files stops the older program, and says where nobody sees that",
+  { ...inputs, how: Schema.Literals(["another", "absent", "lost"]), down: Schema.Boolean },
+  ({ how, down, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* chat(draw);
+      yield* answered(f, yield* f.send());
+      const { name } = f.job.home;
+      if (how === "another") select(f, newer);
+      if (how === "absent") f.box.rebuild(newer);
+      if (how === "lost") f.box.lose(name);
+      f.box.cli.up = !down;
+      const now = yield* f.life();
+      yield* now.moved;
+      f.errors.length = 0;
+      const why = how === "another" ? "unread" : how === "lost" ? "lost" : "image";
+      expect(yield* now.host.finish(f.origin)).toEqual({ _tag: "kept", why });
+      const { list, stop } = OWN(name);
+      expect(f.box.cli.commands).toEqual(down ? [list] : [list, stop, list]);
+      expect(f.box.running(name)).toBe(down);
+      expect(f.box.cli.up).toBe(!down);
+      expect(told(f.errors)).toEqual(down ? ["NotStopped"] : []);
+    }).pipe(Effect.provide(services)),
+  { arbitrary: { runs: 16 } },
 );
 
 // Plant: keep every home closed where the image is not the reviewed one.

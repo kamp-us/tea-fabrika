@@ -253,6 +253,8 @@ export const computer = () => {
     rebuild: (next: string) => {
       approved = next;
     },
+    /** Someone else deletes a container, and its volume stays. */
+    drop: (name: string) => boxes.delete(name),
     /** Someone else deletes a volume. */
     lose: (name: string) => volumes.delete(name),
     /** Someone else deletes the volume and its container. */

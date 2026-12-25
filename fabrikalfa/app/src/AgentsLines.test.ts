@@ -160,6 +160,31 @@ it.effect(
     }),
 );
 
+// Plants: say of a container that is not listed what is said of one that would not stop; leave out what ends the wait.
+it.effect(
+  "an unseen stop of a container that is not listed says that, where it may be and what ends the wait",
+  () =>
+    Effect.gen(function* () {
+      for (const [first, lines] of [
+        [notForChat("image"), 1],
+        [refused("image"), 2],
+        [refused("lost"), 2],
+      ] as const) {
+        const { said, says } = heard();
+        yield* says.failure(
+          Cause.fail({ _tag: "NotStopped", seen: SECRET, first, unlisted: true }),
+        );
+        expect(said).toHaveLength(lines);
+        const last = said.at(-1)!;
+        expect(last).toContain("No container of that agent is listed");
+        expect(last).toContain("another data folder");
+        expect(last).toContain("The wait ends");
+        expect(last).not.toMatch(/container service runs|service does not run/u);
+        expect(last).not.toContain(SECRET);
+      }
+    }),
+);
+
 const Step = Schema.Struct({
   reason: Schema.Literals(reasons.filter((reason) => reason !== "service")),
   /** Seconds since the one before. */
