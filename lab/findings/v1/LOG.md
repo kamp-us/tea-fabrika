@@ -186,3 +186,38 @@ argument needs the kernel (five lines), and the veto stays for a library that us
   nothing and the process stays open, that a middleware which dies is a failure of that message under `refuse`, and
   that a hard quota becomes a fold that counts and a middleware that reads the count.
 - **Control.** The same page with no middleware. And question 4's Audit by `Step.after`, which vetoes Undo.
+
+## 06:40. Q9, found
+
+Wrong about the plain page: it is nearly flat (1.9 ms at 100 notes, 3.6 at 1,000), because the kernel keeps a patch.
+Wrong about Undo too: it is not a third on top, it is the whole growth (4.8 to 47.3 ms), and the cause is its history
+in one state, which grows with edits. With the last 50 edits kept, 8.6 ms. Right about the fold (linear, 14 ms) and
+about one state for each note (flat, 0.9 ms). My first assertion failed, and I rewrote it to what was measured.
+
+## 06:41. Q10, found
+
+As expected on every point. The failure is declared in the type and in the saved schema. A refused input keeps nothing
+and the process stays open. Where `.middleware` stands on the page decides whether Undo is under the check. A check
+that dies fails one message. One thing I did not expect: a check that is declared and has no code must be caught by
+the wiring, and I made it refuse the open, by name. About 25 lines in the stand-in, no kernel change.
+
+## 06:42 to 06:47. Thirteen workers, each its own cloud session
+
+The owner allowed child sessions for the last hour. Eight on the weakest assumptions left, five on the engineering
+chief's handoff of 06:41 UTC. Each writes its own hypothesis log in its folder `w-*/` before it runs.
+
+## 06:50. The engineering chief's five, my predictions before any worker reports
+
+1. **A bad week.** I expect the first wrong answer to be the old Undo click after the storage layout changed: the
+   history holds patches against the old states, so the click answers `changed` at best, or puts a value back into a
+   state that the new code no longer reads. I expect no wrong notebook (the edit's name holds the origin), and no
+   duplicate announcement on a retry in place. I expect a copy to lose the held button (`changed`) by design.
+2. **The judge.** I expect it to find a real disagreement in under 1,000 histories, most likely around redo after an
+   archive by the other caller. I expect it to miss at least one of five planted bugs: the one that changes no reply,
+   such as a history limit that is off by one.
+3. **Cheap Undo.** I expect a history kept as one small state for each act to bring a save within twice plain at 10,000
+   notes with the whole history kept, and the undo of the oldest act to stay cheap. I expect reopen to get slower.
+4. **A job outside.** I expect two executions when the worker forgets ids and the process dies after the worker took
+   the request and before the record kept it. I expect the API to have no honest word for it: the job says `running`.
+5. **Deletions.** I expect the reads group to go at the price of a row on record for each read, the watcher hook to be
+   the one that cannot go (Undo becomes a call in every handler), and `family` and `asks` to be library changes only.

@@ -20,6 +20,8 @@ run. Everything here runs: `node findings/v1/setup.mjs`, then `npx vitest run fi
 | 6. Three programs that are not Notes          | [`programs/`](./programs/)                         | [`programs.test.ts`](./test/programs.test.ts), 13     |
 | 7. A rival Program API                        | [`rival/`](./rival/)                               | [`rival.test.ts`](./test/rival.test.ts), 13           |
 | 8. The rival's parts in the candidate's shape | [`candidate2/`](./candidate2/)                     | [`candidate2.test.ts`](./test/candidate2.test.ts), 11 |
+| 9. What a step costs as the list grows        | [`cost/`](./cost/)                                 | [`cost.test.ts`](./test/cost.test.ts), 1              |
+| 10. A library that must refuse                | [`candidate2/guards.ts`](./candidate2/guards.ts)   | [`guards.test.ts`](./test/guards.test.ts), 7          |
 
 ## 1. One complete Notes program
 
@@ -474,3 +476,76 @@ the compiler can read. The wiring for reads has four.
 it is over at every step, so a fold over a large list pays for it: not measured. A fold over a family is not built.
 The read's payload is checked and a bad one is a defect, not a typed failure. Two libraries that both give an input
 named `undo` cannot be merged, and I did not build the renaming.
+
+## 9. What a step costs as the list grows
+
+**The kernel alone is nearly flat. The tenfold growth of question 7 was the Undo library's history, kept whole in one
+state, and it grows with the number of edits and not with the number of notes. I expected the plain page to be linear
+already, and it is not.** [`cost/pages.ts`](./cost/pages.ts), [`cost.test.ts`](./test/cost.test.ts),
+[`results/step-cost.json`](./results/step-cost.json). One run, in milliseconds for one step, after the list was filled
+one save at a time (so a list of 1,000 notes has a history of 1,000 edits).
+
+| The page                            | Save at 100 | at 500 | at 1,000 | Pin at 1,000 | Bytes kept, one save at 1,000 |
+| ----------------------------------- | ----------- | ------ | -------- | ------------ | ----------------------------- |
+| No library, one list in one state   | 1.9         | 2.5    | 3.6      | 5            | 236                           |
+| Undo, every edit kept               | 4.8         | 25.5   | 47.3     | 44.6         | 614                           |
+| Undo, the last 50 edits kept        | 4.4         | 6.2    | 8.6      | 10.5         | 646                           |
+| A fold over the list (Search)       | 2.9         | 7.7    | 14       | 15           | 440                           |
+| Undo and the fold                   | 6.7         | 25.1   | 55.1     | 53.3         | 818                           |
+| No library, one state for each note | 1.5         | 1.1    | 0.9      | 0.8          | 242                           |
+| One state for each note, Undo       | 4.4         | 30.2   | 46.5     | 48.6         | 680                           |
+| One state for each note, Undo of 50 | 3.9         | 8.6    | 9        | 9.8          | 712                           |
+
+- **Plain:** 1.9 to 3.6 ms over ten times the notes. The kernel keeps a patch and not the list, and the bytes say so.
+- **Undo:** 4.8 to 47.3 ms. With one new option, `keep: 50`, the same page costs 8.6 ms. The history is one state, and
+  the kernel decodes, encodes and compares all of a state that a step touches, about twelve passes over it.
+- **A fold over the list** is linear, 2.9 to 14 ms: it reads the whole list and its own marks at every step.
+- **One state for each note** is flat without a library (0.9 ms at 1,000), and Undo's history brings the growth back.
+- A read costs 0.1 to 0.3 ms at every size.
+
+**What this means for the API.** A state that only grows (a history, a log, an audit trail) is the expensive shape,
+and the kernel has no word for it. The cures to try: a history as a family with one member for each act, chunks, or
+an append-only state in the kernel. A worker measures them, with the history kept whole, at 10,000 notes
+([`w-cheap-undo/`](./w-cheap-undo/)).
+
+**What this cannot tell you.** One run on one machine; question 7's two runs differed by a fifth. Notebook size and
+history depth grew together here, so the split between them is read from `keep: 50` and from the keyed page, not from
+a grid. Filling 4,000 notes took over ten minutes, so the largest size is 1,000. `keep` drops history, so it is a
+limit and not a cure.
+
+## 10. A library that must refuse
+
+**Upstream already has the declared door: `RpcMiddleware`. Its failure joins the error of every input it is put on,
+in the type and in the saved schema, and where `.middleware` stands on the author's page says which inputs a library
+may refuse. The veto of question 4 becomes the author's choice, in the contract.**
+[`candidate2/guards.ts`](./candidate2/guards.ts), [`guards.test.ts`](./test/guards.test.ts), 7 tests.
+
+```ts
+const Vault = own.middleware(Permission).middleware(Quota).merge(UndoContract.inputs, lock); // Undo is free
+const VaultStrict = own
+  .merge(UndoContract.inputs)
+  .middleware(Permission)
+  .middleware(Quota)
+  .merge(lock); // Undo is under both
+```
+
+| Case                               | What happens                                                                                             |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Control: unlocked, under the quota | saves, takes back, puts again                                                                            |
+| Locked, a save                     | `Denied`, a typed failure of `save`. Nothing kept, the process stays open                                |
+| The same message after the unlock  | still `Denied`: one answer for one message id. A new message is saved                                    |
+| Locked, an Undo click, first page  | `undone`. On the strict page the same click is `Denied`                                                  |
+| A hard quota                       | a fold that counts and a check that reads the count. At the limit `Full`, declared, and Undo still works |
+| A check that dies                  | a failure of that one message, the process stays open                                                    |
+| A check declared with no code      | refused when the process opens, by the names of the check and the input                                  |
+
+**What it took.** About 25 lines in the stand-in wiring ([`../author/kalfa.ts`](../author/kalfa.ts)): each handler is
+wrapped in the group's middleware, and the middleware's failures join the input's failure schema. No kernel change.
+The page gives the checks' code in a `middleware` field next to `inputs`.
+
+**What this cannot tell you.** Upstream runs middleware inside `RpcServer`, and I run it by hand, so its `provides`,
+its `optional` and its client side are not tried. A check covers the inputs it is put on and nothing else: an answer
+of outside work, a step a watcher makes and a start step are outside it, so a rule that must reach every step still
+needs the kernel. A check runs inside the step, so it can write state before it refuses; under `refuse` that write is
+not kept, and I did not test the other strategies. A worker ports the six older libraries through these doors to find
+the one that does not fit ([`w-libs/`](./w-libs/)).
