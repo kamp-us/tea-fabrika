@@ -8,14 +8,14 @@ import { join } from "node:path";
 
 import { Exit } from "effect";
 
-import { flat, open as openProgram, said } from "../../../test/kit.ts";
 import type { App, Open, Reply } from "../../../study/port.ts";
+import { flat, open as openProgram, said } from "../../../test/kit.ts";
 import { Brief, BriefLive } from "./brief.ts";
 import { Notebook, NotebookLive } from "./notebook.ts";
 
 const reply = (exit: Exit.Exit<unknown, unknown>): Reply => {
   if (Exit.isSuccess(exit)) return { ok: exit.value };
-  const tag = /"_tag":"(Empty|NotConnected)"/.exec(flat(exit))?.[1];
+  const tag = /"_tag":"(Empty|NotConnected|NoNote)"/.exec(flat(exit))?.[1];
   return { failed: { tag: tag ?? "Broken", data: tag === undefined ? flat(exit) : {} } };
 };
 
@@ -37,19 +37,27 @@ export const open: Open = async (dir) => {
    * The notes handed to Brief with message `id`. The kernel treats the same id with other content as a defect,
    * so a resend must carry the very same notes: they are kept in a file before the first send.
    */
-  const handed = async (id: string): Promise<unknown> => {
+  const handed = async (id: string): Promise<object> => {
     const file = join(handedDir, `${encodeURIComponent(id)}.json`);
-    if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8"));
-    const notes = await now.notebook.read("notes");
-    writeFileSync(file, JSON.stringify(notes));
-    return notes;
+    if (existsSync(file)) {
+      // A file from before `edit` holds the list alone. Its message was sent with no `seen`, and stays so.
+      const kept = JSON.parse(readFileSync(file, "utf8"));
+      return Array.isArray(kept) ? { notes: kept } : kept;
+    }
+    const fresh = { notes: await now.notebook.read("notes"), seen: said(notebookDir).length };
+    writeFileSync(file, JSON.stringify(fresh));
+    return fresh;
   };
   const app: App = {
     send: async (id, input, payload) => {
-      if (input === "save") return reply(await now.notebook.exit("save", payload, id));
+      if (input === "save" || input === "edit")
+        return reply(await now.notebook.exit(input, payload, id));
       if (input === "connect" || input === "changed") {
-        const notes = await handed(id);
-        return reply(await now.brief.exit(input, { ...(payload as object), notes }, id));
+        const { seen, ...heard } = (await handed(id)) as { seen?: number };
+        const more = input === "changed" && seen !== undefined ? { seen } : {};
+        return reply(
+          await now.brief.exit(input, { ...(payload as object), ...heard, ...more }, id),
+        );
       }
       return { failed: { tag: "UnknownInput", data: { input } } };
     },
@@ -63,19 +71,20 @@ export const open: Open = async (dir) => {
       }
       return { failed: { tag: "UnknownQuestion", data: { name } } };
     },
-    // A `matched` comes after the `saved` of every note Brief had heard by then, and before the rest.
+    // A `matched` comes after every announcement of the notebook that Brief had heard by then, and before the rest.
     events: async () => {
-      const saved: Array<{ saved: { id: number } }> = [...said(notebookDir)];
+      const told = said(notebookDir).map((one: Record<string, unknown>) => {
+        const [tag, data] = Object.entries(one)[0]!;
+        return { tag, data };
+      });
       const out: Array<{ tag: string; data: unknown }> = [];
       let next = 0;
       for (const { matched } of said(briefDir)) {
         const { heard, ...data } = matched;
-        while (next < saved.length && saved[next]!.saved.id <= heard)
-          out.push({ tag: "saved", data: saved[next++]!.saved });
+        while (next < told.length && next < heard) out.push(told[next++]!);
         out.push({ tag: "matched", data });
       }
-      while (next < saved.length) out.push({ tag: "saved", data: saved[next++]!.saved });
-      return out;
+      return [...out, ...told.slice(next)];
     },
     reopen: async () => {
       await now.notebook.kill();

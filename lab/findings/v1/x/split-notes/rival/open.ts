@@ -7,8 +7,8 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 import type { Machine } from "../../../rival/Machine.ts";
-import { open as start, said } from "../../../test/kit.ts";
 import type { App, Open, Reply } from "../../../study/port.ts";
+import { open as start, said } from "../../../test/kit.ts";
 import { brief } from "./brief.ts";
 import { notebook } from "./notebook.ts";
 
