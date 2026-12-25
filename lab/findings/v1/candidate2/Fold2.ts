@@ -6,7 +6,9 @@
  * (1) The step's undo patch is put on the SAVED form of a state and the result is decoded, so a patch never meets a
  * typed value. (2) A mark is made from the saved form with its keys in order. (3) A fold that throws keeps its old
  * marks, so `fresh` is false while it is behind and the next good step is told `away`. (4) The whole watcher is
- * guarded, so no fault in this library's own code can stop the page.
+ * guarded, so no fault in this library's own code can stop the page. (5) A fold that is ADDED to a record with data
+ * is not fresh and is told `away` at its first step (`../w-replace/`: the first fold said it was fresh, and a read
+ * answered from an empty index).
  *
  * - The fold is a plain function. It is given its own value, and the states it is over as they were before the step and
  *   as they are after. It gives its next value. It cannot refuse a step, and it cannot write anything else.
@@ -85,6 +87,8 @@ export const make = <S extends Schema.Codec<any, any>>(
           schema: state.definition.schema as Schema.Codec<any, any>,
           typed: typed as unknown,
           saved: toSaved(state.definition.schema, typed) as Schema.Json,
+          // The mark of a state nobody has written yet.
+          empty: mark(toSaved(state.definition.schema, state.definition.defaultValue())),
         })),
       );
       const savedValue = (value: S["Type"]) =>
@@ -110,8 +114,9 @@ export const make = <S extends Schema.Codec<any, any>>(
             }
           }
           const now = yield* State.get(kept);
-          const away = Object.entries(now.marks).some(
-            ([state, was]) => state in marksBefore && marksBefore[state] !== was,
+          // A state with no mark yet stands for "nobody wrote it". If it holds something, steps ran before this fold came.
+          const away = held.some(
+            ({ name: state, empty }) => marksBefore[state] !== (now.marks[state] ?? empty),
           );
           let [value, behind] = [now.value, false];
           try {
@@ -159,7 +164,7 @@ export const make = <S extends Schema.Codec<any, any>>(
             (held) =>
               !all.behind &&
               held.every(
-                ({ name: state, saved }) => (all.marks[state] ?? mark(saved)) === mark(saved),
+                ({ name: state, saved, empty }) => (all.marks[state] ?? empty) === mark(saved),
               ),
           ),
         ),

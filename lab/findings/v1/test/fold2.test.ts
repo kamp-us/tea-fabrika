@@ -21,6 +21,22 @@ type Told = { name: string; away: boolean; before: string; after: string };
 const last = async (p: { read: (o: string) => Promise<any> }) =>
   ((await p.read("told")) as Array<Told>).at(-1)!;
 
+describe("a fold added to a record that already has data (`../w-replace/library.test.ts`)", () => {
+  it("is not fresh, so `find` answers from the list and finds the note before any new step. The first fold answered `[]`", async () => {
+    const { Notes, notesLayer } = await import("../candidate2/pages.ts");
+    const dir = folder();
+    let p = await open(dir, Notes, notesLayer(["undo", "audit"]));
+    await p.ask("save", { text: "buy milk" });
+    await p.kill();
+    p = await open(dir, Notes, notesLayer(["undo", "audit", "search"]));
+    const find = (word: string) => p.run((p.p.view as any)("read:find", { word })) as Promise<any>;
+    const first = await find("milk");
+    await p.ask("save", { text: "more" });
+    expect({ first, afterAStep: await find("milk") }).toEqual({ first: [1], afterAStep: [1] });
+    await p.kill();
+  });
+});
+
 describe("the attack's breaks, on the second fold", () => {
   it("F1: a removed key is not `away`", async () => {
     const p = await open(folder(), Probe, probeLayer);
