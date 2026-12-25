@@ -16,7 +16,7 @@ does not pin two of them.
 
 ## What the script covers
 
-A day for Ada, Ben and Cem, and the runner. 40 moves: 28 new sends, 5 resends, 3 reopens, 3 reads, 1 events.
+A day for Ada, Ben and Cem, and the runner. 40 moves: 27 new sends, 5 resends, 3 reopens, 4 reads, 1 events.
 
 - **Every input**, with its `ok`: `ask`, `result`, `take`, `snooze`, `close`.
 - **Every declared failure, on every input that has it** (14): `Known`; `Unknown`, `Closed`, `Settled` on `result`;
