@@ -43,12 +43,12 @@ export const Brief = Program.make("brief", {
 });
 
 /** The declared feed: the notebook's `wrote` goes to Brief's `hear`. */
-export const ears: Listen.Ears<typeof Notebook.program, typeof Brief.program> = {
+export const ears = Listen.hears<typeof Notebook, typeof Brief>()({
   name: "notebook",
   event: "wrote",
   input: "hear",
   place: "ears",
-};
+});
 
 /** `chokes` is for a test: the id of a note whose hearing dies. */
 export const briefLive = (how: { readonly chokes?: number } = {}) =>

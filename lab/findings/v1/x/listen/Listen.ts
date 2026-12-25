@@ -6,6 +6,7 @@
  * in the sender's saved steps. The place moves in the same step that handles the event, so it is saved with it.
  */
 import { Effect, Schema, type Scope, Stream } from "effect";
+import type { Rpc, RpcGroup } from "effect/rpc";
 
 import type { Process, Program } from "../../../../candidates/joined/kalfa/index.ts";
 import { State } from "../../candidate2/kalfa.ts";
@@ -35,23 +36,55 @@ export const take = <A, E, R>(
   });
 
 /** What a listener hears: the sender's event, the listener's input, and the output that shows the place. */
-export interface Ears<From extends Program.Any, To extends Program.Any> {
+export interface Ears {
   readonly name: string;
-  readonly event: keyof From["events"] & string;
-  readonly input: keyof Program.Payloads<To> & string;
-  readonly place: keyof To["views"] & string;
+  readonly event: string;
+  readonly input: string;
+  readonly place: string;
   /** Where the place is in that output, when the output holds more than the place. */
   readonly pick?: (view: any) => Place;
 }
+type Schemas = Record<string, Schema.Top>;
+type Sender = { readonly declaration: { readonly events: Schemas } };
+type Listener = {
+  readonly declaration: { readonly inputs: RpcGroup.RpcGroup<any>; readonly outputs: Schemas };
+};
+type Inputs<To extends Listener> =
+  To["declaration"]["inputs"] extends RpcGroup.RpcGroup<infer R> ? R : never;
+/** The inputs of the listener that take this event with its place. */
+type InputFor<R extends Rpc.Any, Event> = {
+  [Tag in R["_tag"]]: Place & { readonly event: Event } extends Rpc.Payload<
+    Extract<R, { readonly _tag: Tag }>
+  >
+    ? Tag
+    : never;
+}[R["_tag"]];
+type PlaceOf<O extends Schemas> = {
+  [K in keyof O & string]: O[K]["Type"] extends Place ? K : never;
+}[keyof O & string];
+
+/**
+ * Declares a feed between two candidate 2 contracts, by their types alone. The event must be one of the sender's,
+ * the input must take that event with its place, and the output must be a place.
+ */
+export const hears =
+  <From extends Sender, To extends Listener>() =>
+  <const Tag extends keyof From["declaration"]["events"] & string>(ears: {
+    readonly name: string;
+    readonly event: Tag;
+    readonly input: InputFor<Inputs<To>, From["declaration"]["events"][Tag]["Type"]>;
+    readonly place: PlaceOf<To["declaration"]["outputs"]>;
+  }): Ears =>
+    ears;
 
 /**
  * Starts the feed, until the scope closes. It gives `caughtUp`: it ends when the listener has handled every event
  * the sender had said by the time it was asked. An event the listener refuses fails it, and nothing later is carried.
  */
-export const open = <From extends Program.Any, To extends Program.Any>(
-  ears: Ears<From, To>,
-  from: Process.Process<From>,
-  to: Process.Process<To>,
+export const open = (
+  ears: Ears,
+  from: Process.Process<Program.Any>,
+  to: Process.Process<Program.Any>,
 ): Effect.Effect<{ readonly caughtUp: Effect.Effect<void, unknown> }, never, Scope.Scope> =>
   Effect.gen(function* () {
     // Each open names its messages anew, so an event refused by old code is tried again by new code. The place in

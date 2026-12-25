@@ -182,3 +182,19 @@ describe("what still breaks it", () => {
     expect(hears()).toBe(2 + 3 + 2); // One hearing and the refused one, three inputs, two hearings by the new code.
   });
 });
+
+describe("the declaration", () => {
+  it("an event, an input or a place the contracts do not have does not compile", () => {
+    const hears = Listen.hears<typeof Notebook, typeof Brief>();
+    const good = { name: "notebook", event: "wrote", input: "hear", place: "ears" } as const;
+    // @ts-expect-error the notebook has no event of this name
+    hears({ ...good, event: "erased" });
+    // @ts-expect-error `saved` has no text, so `hear` cannot take it
+    hears({ ...good, event: "saved" });
+    // @ts-expect-error `changed` does not take an event with its place
+    hears({ ...good, input: "changed" });
+    // @ts-expect-error Brief has no output of this name
+    hears({ ...good, place: "known" });
+    expect(hears(good)).toEqual(ears);
+  });
+});

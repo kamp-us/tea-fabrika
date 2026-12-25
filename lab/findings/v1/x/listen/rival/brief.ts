@@ -19,13 +19,13 @@ const m = model({
   log: Schema.Array(Schema.Struct({ after: Schema.Number, match: Match })),
 });
 /** The declared feed: the notebook's `wrote` goes to Brief's `hear`. The place is a field of the model. */
-export const ears = {
+export const ears: Listen.Ears = {
   name: "notebook",
   event: "wrote",
   input: "hear",
   place: "model",
   pick: (model: { heard: Listen.Place }) => model.heard,
-} as const;
+};
 
 export const brief = make("brief", {
   model: m.fields,

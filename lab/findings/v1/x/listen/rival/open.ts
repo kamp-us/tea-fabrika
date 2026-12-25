@@ -41,7 +41,7 @@ export const open: Open = async (dir) => {
     const listener = await run(join(dir, "brief"), brief);
     const feed = await listener.p.run(
       Effect.provideService(
-        Listen.open(ears as never, book.p.p, listener.p.p),
+        Listen.open(ears, book.p.p, listener.p.p),
         Scope.Scope,
         listener.p.scope,
       ),
