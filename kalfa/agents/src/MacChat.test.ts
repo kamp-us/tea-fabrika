@@ -904,6 +904,68 @@ it.effect.prop(
   { arbitrary: { runs: 16 } },
 );
 
+// Plant: after a refused open, take a container that is not listed for a stopped one.
+for (const how of ["absent", "lost"] as const)
+  it.effect.prop(
+    `P5 an open refused for a ${how === "lost" ? "lost volume" : "missing image"}: a container that is not listed never counts as stopped`,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* cut(draw);
+        const { name } = f.job.home;
+        if (how === "lost") f.box.clear(name);
+        else {
+          f.box.rebuild(newer);
+          f.box.drop(name);
+        }
+        f.errors.length = 0;
+        const now = yield* f.life();
+        yield* look;
+        yield* look;
+        yield* now.moved;
+        yield* minute;
+        yield* minute;
+        expect(f.outcomes(f.reference)).toEqual([]);
+        expect(noes(f.errors)[0]).toMatchObject({
+          _tag: "NotStopped",
+          unlisted: true,
+          first: { reason: how === "lost" ? "lost" : "image" },
+        });
+        for (const command of f.box.cli.commands) expect(command).toEqual(OWN(name).list);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+
+// Plant: end the cut turn at a refusal for any reason.
+for (const reason of ["rules", "failed", "foreign", "service"] as const)
+  it.effect.prop(
+    `P5 an open refused as ${reason} does not end the cut turn, and no private stop is tried`,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* cut(draw);
+        f.parts.at = (moment) =>
+          moment === "before open"
+            ? Effect.fail(new Refused({ reason, detail: "not this time" }))
+            : Effect.void;
+        const now = yield* f.life();
+        yield* look;
+        yield* look;
+        yield* now.moved;
+        yield* minute;
+        yield* minute;
+        expect(f.outcomes(f.reference)).toEqual([]);
+        expect(f.box.cli.commands).toEqual([]);
+        expect(f.box.running(f.job.home.name)).toBe(true);
+        // Once an open passes, the turn is over.
+        f.parts.at = () => Effect.void;
+        yield* minute;
+        yield* minute;
+        expect(f.outcomes(f.reference)).toEqual(CUT);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+
 // Plant: let one stop result stand for every home.
 it.effect.prop(
   "P3 two chats inside one minute: a stop that was seen for one never counts for the other",
@@ -1182,10 +1244,10 @@ it.effect.prop(
   runs,
 );
 
-// Plants: take a chat row without the mark for a script's; do not mark it when the chat is let in.
+// Plants: take a chat row without the mark for a script's; do not mark at a chat's start; mark at a look, a read or an end.
 for (const by of ["a reopening", "a look", "a read", "an end of the job"] as const)
   it.effect.prop(
-    `P6 a chat's home from before the mark is closed in another image, and ${by} in the reviewed one marks it`,
+    `P6 a chat's home from before the mark is closed in another image, and ${by} in the reviewed one marks ${by === "a reopening" ? "it" : "nothing"}`,
     { ...inputs, renamed: Schema.Boolean },
     ({ renamed, ...draw }) =>
       Effect.gen(function* () {
@@ -1213,7 +1275,7 @@ for (const by of ["a reopening", "a look", "a read", "an end of the job"] as con
         let before = f.box.calls.length;
         yield* open(shut);
         expect(touched(f, before), "closed, though no mark says so").toEqual([]);
-        // The reviewed image opens it, and from then on it is marked.
+        // The reviewed image opens it. Only a chat that starts in it marks it.
         f.box.cli.up = true;
         select(f, REVIEW);
         const reviewed = yield* f.life();
@@ -1228,10 +1290,47 @@ for (const by of ["a reopening", "a look", "a read", "an end of the job"] as con
         const later = yield* f.life();
         yield* later.moved;
         before = f.box.calls.length;
+        const marked = by === "a reopening";
         expect((yield* Effect.exit(said(yield* later.host.home(f.origin), "names")))._tag).toBe(
-          "Failure",
+          marked ? "Failure" : "Success",
         );
-        expect(touched(f, before)).toEqual([]);
+        if (marked) expect(touched(f, before)).toEqual([]);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+
+// Plants: mark at a look, at a read, at an end of the job.
+for (const by of ["a look", "a read", "an end of the job"] as const)
+  it.effect.prop(
+    `P6 a script's row has Claude's command for one start, with only ${by}: the script works in its home as before`,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* chat(draw, { script: true });
+        if (by === "a look") f.answers.prompt = () => {};
+        const reference = yield* f.send();
+        if (by === "a look") yield* reach("the prompt on the wire", () => f.job.wires.length > 0);
+        else yield* answered(f, reference);
+        f.settings.script = false;
+        const claude = yield* f.life();
+        yield* claude.moved;
+        if (by === "a look") yield* Effect.andThen(look, look);
+        if (by === "a read") yield* said(yield* claude.host.home(f.origin), "names");
+        if (by === "an end of the job") {
+          f.parts.unpublished = () => Effect.succeed("changes");
+          expect(yield* claude.host.finish(f.origin)).toEqual({ _tag: "kept", why: "changes" });
+        }
+        yield* claude.moved;
+        yield* minute;
+        f.settings.script = true;
+        f.answers.prompt = (wire) => speak(wire, "I heard you");
+        const back = yield* f.life();
+        yield* back.moved;
+        f.errors.length = 0;
+        const entered = f.entered.length;
+        expect((yield* Effect.exit(back.host.reopen(f.origin, reference)))._tag).toBe("Success");
+        expect(f.entered).toHaveLength(entered + 1);
+        expect([f.refusals, told(f.errors)]).toEqual([[], []]);
       }).pipe(Effect.provide(services)),
     runs,
   );
