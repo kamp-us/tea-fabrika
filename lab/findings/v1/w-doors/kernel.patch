@@ -1,0 +1,28 @@
+--- ../../../candidates/joined/kalfa/Process.ts	2026-12-25 06:42:35.689184384 +0000
++++ kernel/Process.ts	2026-12-25 06:46:28.703643948 +0000
+@@ -508,16 +508,21 @@
+         }
+       })
+ 
+-    /** One message is one record, whatever its step ends with, but for a defect: that keeps nothing and stops the process. */
++    /** One message is one record, whatever its step ends with. A defect keeps nothing of the step, and its record is `refused` with `died: ...`. */
+     const handle = (entry: Entry, scope: Scope.Scope) =>
+       Effect.gen(function*() {
+         while (log.cursor() < entry.revision) {
+           const name = `step:${entry.revision}`
+-          let record = yield* recordFor(entry)
+-          const kept = yield* log.append(name, record).pipe(Effect.catchTag("TooBig", () => {
++          /** A step that cannot be kept is one refused message: nothing of it is kept, and an answer from outside stays with its request. */
++          const unkept = (reason: string): Store.NewRecord => {
+             const { answer, request } = entry.body as unknown as AnswerBody
+             const given = (answer as Json | undefined) ?? requested(request)?.answer
+-            record = refusal({ at: entry.revision, answers: given === undefined ? undefined : { request, answer: given } }, "too big")
++            return refusal({ at: entry.revision, answers: given === undefined ? undefined : { request, answer: given } }, reason)
++          }
++          let record = yield* Effect.suspend(() => recordFor(entry)).pipe(Effect.catchCause((cause) =>
++            Cause.hasInterruptsOnly(cause) ? Effect.failCause(cause) : Effect.as(Effect.logWarning(`${id}: the step of message ${entry.revision} died`, cause), unkept(`died: ${short(cause)}`))))
++          const kept = yield* log.append(name, record).pipe(Effect.catchTag("TooBig", () => {
++            record = unkept("too big")
+             return Effect.orDie(log.append(name, record))
+           }))
+           if (!kept) {

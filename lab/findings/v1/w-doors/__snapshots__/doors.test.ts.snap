@@ -1,0 +1,225 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`after the rule > every door through a command 1`] = `
+{
+  "good": {
+    "bad": "ok undefined",
+    "next": "ok 3",
+    "read": "ok 2",
+    "records": "step,step,step,step,step",
+    "reopened": "ok 4",
+    "requests": "",
+  },
+  "onSuccessBadWrite": {
+    "bad": "ok undefined",
+    "next": "ok 2",
+    "read": "ok 1",
+    "records": "step,step,refused,step,step",
+    "reopened": "ok 3",
+    "requests": "stuck: died: SchemaError(Expect",
+  },
+  "onSuccessDies": {
+    "bad": "ok undefined",
+    "next": "ok 2",
+    "read": "ok 1",
+    "records": "step,step,refused,step,step",
+    "reopened": "ok 3",
+    "requests": "stuck: died: Error: onSuccess w",
+  },
+  "unfitAnswer": {
+    "bad": "ok undefined",
+    "next": "ok 2",
+    "read": "ok 1",
+    "records": "step,step,step,step,step",
+    "reopened": "ok 3",
+    "requests": "stuck: SchemaError(Expected an ",
+  },
+}
+`;
+
+exports[`after the rule > every door through an input 1`] = `
+{
+  "badError": {
+    "bad": "refused: died",
+    "next": "ok 2",
+    "read": "ok 1",
+    "records": "step,refused,step,step",
+    "reopened": "ok 3",
+  },
+  "badEvent": {
+    "bad": "refused: died",
+    "next": "ok 2",
+    "read": "ok 1",
+    "records": "step,refused,step,step",
+    "reopened": "ok 3",
+  },
+  "badReply": {
+    "bad": "refused: died",
+    "next": "ok 2",
+    "read": "ok 1",
+    "records": "step,refused,step,step",
+    "reopened": "ok 3",
+  },
+  "badState": {
+    "bad": "refused: died",
+    "next": "ok 2",
+    "read": "ok 1",
+    "records": "step,refused,step,step",
+    "reopened": "ok 3",
+  },
+  "big": {
+    "bad": "refused: too big",
+    "next": "ok 2",
+    "read": "ok 1",
+    "records": "step,refused,step,step",
+    "reopened": "ok 3",
+  },
+  "die": {
+    "bad": "refused: died",
+    "next": "ok 2",
+    "read": "ok 1",
+    "records": "step,refused,step,step",
+    "reopened": "ok 3",
+  },
+  "goodError": {
+    "bad": "failed: Bad",
+    "next": "ok 2",
+    "read": "ok 1",
+    "records": "step,failed,step,step",
+    "reopened": "ok 3",
+  },
+  "trip": {
+    "bad": "refused: died",
+    "next": "ok 2",
+    "read": "ok 1",
+    "records": "step,refused,step,step",
+    "reopened": "ok 3",
+  },
+  "tripWrite": {
+    "bad": "refused: died",
+    "next": "ok 2",
+    "read": "ok 1",
+    "records": "step,refused,step,step",
+    "reopened": "ok 3",
+  },
+  "wait": {
+    "bad": "refused: died",
+    "next": "ok 2",
+    "read": "ok 1",
+    "records": "step,refused,step,step",
+    "reopened": "ok 3",
+  },
+}
+`;
+
+exports[`before the rule > every door through a command 1`] = `
+{
+  "good": {
+    "bad": "ok undefined",
+    "next": "ok 3",
+    "read": "ok 2",
+    "records": "step,step,step,step,step",
+    "reopened": "ok 4",
+    "requests": "",
+  },
+  "onSuccessBadWrite": {
+    "bad": "ok undefined",
+    "next": "STOPPED",
+    "read": "STOPPED",
+    "records": "step,step",
+    "reopened": "STOPPED",
+    "requests": "running",
+  },
+  "onSuccessDies": {
+    "bad": "ok undefined",
+    "next": "STOPPED",
+    "read": "STOPPED",
+    "records": "step,step",
+    "reopened": "STOPPED",
+    "requests": "running",
+  },
+  "unfitAnswer": {
+    "bad": "ok undefined",
+    "next": "ok 2",
+    "read": "ok 1",
+    "records": "step,step,step,step,step",
+    "reopened": "ok 3",
+    "requests": "stuck: SchemaError(Expected an ",
+  },
+}
+`;
+
+exports[`before the rule > every door through an input 1`] = `
+{
+  "badError": {
+    "bad": "STOPPED",
+    "next": "STOPPED",
+    "read": "STOPPED",
+    "records": "step",
+    "reopened": "STOPPED",
+  },
+  "badEvent": {
+    "bad": "STOPPED",
+    "next": "STOPPED",
+    "read": "STOPPED",
+    "records": "step",
+    "reopened": "STOPPED",
+  },
+  "badReply": {
+    "bad": "STOPPED",
+    "next": "STOPPED",
+    "read": "STOPPED",
+    "records": "step",
+    "reopened": "STOPPED",
+  },
+  "badState": {
+    "bad": "STOPPED",
+    "next": "STOPPED",
+    "read": "STOPPED",
+    "records": "step",
+    "reopened": "STOPPED",
+  },
+  "big": {
+    "bad": "refused: too big",
+    "next": "ok 2",
+    "read": "ok 1",
+    "records": "step,refused,step,step",
+    "reopened": "ok 3",
+  },
+  "die": {
+    "bad": "STOPPED",
+    "next": "STOPPED",
+    "read": "STOPPED",
+    "records": "step",
+    "reopened": "STOPPED",
+  },
+  "goodError": {
+    "bad": "failed: Bad",
+    "next": "ok 2",
+    "read": "ok 1",
+    "records": "step,failed,step,step",
+    "reopened": "ok 3",
+  },
+  "trip": {
+    "bad": "STOPPED",
+    "next": "STOPPED",
+    "read": "STOPPED",
+    "records": "step",
+    "reopened": "STOPPED",
+  },
+  "tripWrite": {
+    "bad": "STOPPED",
+    "next": "STOPPED",
+    "read": "STOPPED",
+    "records": "step",
+    "reopened": "STOPPED",
+  },
+  "wait": {
+    "bad": "STOPPED",
+    "next": "STOPPED",
+    "read": "STOPPED",
+    "records": "step",
+    "reopened": "STOPPED",
+  },
+}
+`;
