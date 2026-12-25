@@ -1,0 +1,95 @@
+/**
+ * Candidate 2's stand-in: the author page of `../../author/kalfa.ts`, with one thing more. A program may declare
+ * `reads`, an upstream `RpcGroup` like its inputs. A read takes a payload and gives an answer, and it is no step: it
+ * needs `State.CurrentProcess` alone, so a write in it does not compile, and it leaves nothing on record.
+ *
+ * It stands on a five-line change to the lab kernel (`view-argument.patch`): a view may be given as a function.
+ */
+import { Effect, type Layer, Schema } from "effect";
+import type { Rpc, RpcGroup } from "effect/rpc";
+
+import {
+  Program as Author,
+  type Recover,
+  State,
+  type Implementation,
+  type NoMore,
+  type Reading,
+} from "../../author/kalfa.ts";
+
+export { State };
+type Schemas = { readonly [name: string]: Schema.Codec<any, any> };
+type In<R extends Rpc.Any, Tag extends string> = Extract<R, { readonly _tag: Tag }>;
+export type Readers<Q extends Rpc.Any> = {
+  readonly [Tag in Q["_tag"]]: (
+    payload: Rpc.Payload<In<Q, Tag>>,
+  ) => Effect.Effect<Rpc.Success<In<Q, Tag>>, never, Reading>;
+};
+
+const make = <
+  const Name extends string,
+  R extends Rpc.Any,
+  Q extends Rpc.Any = never,
+  const E extends Schemas = {},
+  const O extends Schemas = {},
+>(
+  name: Name,
+  options: {
+    readonly inputs: RpcGroup.RpcGroup<R>;
+    readonly reads?: RpcGroup.RpcGroup<Q>;
+    readonly events?: E;
+    readonly outputs?: O;
+    readonly recover?: Recover;
+  },
+) => {
+  const reads = [
+    ...(options.reads?.requests.values() ?? []),
+  ] as unknown as ReadonlyArray<Rpc.AnyWithProps>;
+  const base = Author.make(name, {
+    inputs: options.inputs,
+    ...(options.events === undefined ? {} : { events: options.events }),
+    outputs: {
+      ...options.outputs,
+      ...Object.fromEntries(reads.map((rpc) => [`read:${rpc._tag}`, rpc.successSchema])),
+    } as unknown as O,
+    recover: options.recover ?? "refuse",
+  });
+  return {
+    ...base,
+    declaration: {
+      ...base.declaration,
+      outputs: (options.outputs ?? {}) as O,
+      reads: options.reads,
+    },
+    toLayer: <I extends Implementation<R, O> & { readonly reads: Readers<Q> }, X>(
+      build: Effect.Effect<
+        I &
+          NoMore<I, R, O> & {
+            readonly reads: { readonly [K in Exclude<keyof I["reads"], Q["_tag"]>]: never };
+          },
+        never,
+        X
+      >,
+    ): Layer.Layer<any, never, never> =>
+      base.toLayer(
+        Effect.map(build as Effect.Effect<any>, ({ inputs, outputs, reads: readers }) => ({
+          inputs,
+          outputs: {
+            ...outputs,
+            // A read is checked against its payload's schema, and then run with no step.
+            ...Object.fromEntries(
+              reads.map((rpc) => [
+                `read:${rpc._tag}`,
+                (argument: unknown) =>
+                  Effect.flatMap(
+                    Effect.orDie(Schema.decodeUnknownEffect(rpc.payloadSchema as never)(argument)),
+                    readers[rpc._tag],
+                  ),
+              ]),
+            ),
+          },
+        })) as never,
+      ),
+  };
+};
+export const Program = { make };

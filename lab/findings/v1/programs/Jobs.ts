@@ -52,7 +52,8 @@ export const JobsLive = Jobs.toLayer(
   Effect.gen(function* () {
     const jobs = yield* State.make("jobs", { schema: Schema.Array(Job), defaultValue: () => [] });
     const ids = yield* Sequence.make("job-ids");
-    const edits = (yield* Undo.make("edits")).over([jobs], { restores: [] });
+    // `asks: "keep"` is the library as it was when question 6 was run. Question 8 changed its default.
+    const edits = (yield* Undo.make("edits", { asks: "keep" })).over([jobs], { restores: [] });
     /** Ends a job that is still running, and says whether it did. An answer for a job that was cancelled or taken back changes nothing. */
     const settle = (id: number, to: Partial<typeof Job.Type>) =>
       State.modify(jobs, (all) => [

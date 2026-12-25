@@ -142,3 +142,22 @@ outside answer that does not fit leaves a job running with no sign; a watcher ha
 The rival won every case I expected, and three more (Undo of a step that asked, the value before a step, a declared
 failure for a rule). It lost on the split of contract and code, on one state, and on types inside a library, as
 expected. Not expected: the cost with size is small, 25 to 35 percent, because the candidate also grows with the list.
+
+## 06:16. Q8, the rival's parts in the candidate's shape
+
+- **Question.** The rival won eight cases and lost the split between a contract and its code. Can the candidate keep
+  its split and win the same eight? What does each cost: lines in a library, lines in the wiring, or a change to the
+  kernel?
+- **I expect** six of the eight to need no kernel change: a library's inputs joined to the declaration (upstream
+  `RpcGroup.merge` and a spread), a watcher as a pure fold that cannot refuse and is set aside when it throws (a
+  library over `Step.after`), told when away (marks), a rule with a declared failure (a function around the handler),
+  Undo that will not take back a step that asked (three lines in Undo), Undo over a family (ten lines in Undo). I
+  expect one to need the kernel: an output with an argument. I expect one to stay lost: a library's refusal that
+  vetoes every step is still possible, because `Step.after` stays public.
+- **Control.** The candidate's and the rival's results on the same cases, on record in sections 4, 6 and 7.
+
+## 06:23. Q8, found
+
+Better than expected: seven of the eight need no kernel change, and I expected six. The watcher as a pure fold, told
+when away and given the values before, is a library of 116 lines over `Step.after`. As expected, an output with an
+argument needs the kernel (five lines), and the veto stays for a library that uses `Step.after` directly.

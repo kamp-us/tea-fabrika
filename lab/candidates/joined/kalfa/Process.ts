@@ -79,7 +79,7 @@ export interface Process<P extends Program.Any> {
     options?: { readonly id?: string | undefined }
   ) => Effect.Effect<void, Step.StepRefused | Store.Unavailable>
   /** Reads a view, as the last step left it. It is no message, and leaves nothing on record. */
-  readonly view: <const Tag extends keyof P["views"] & string>(view: Tag) => Effect.Effect<P["views"][Tag]["Type"], Stopped | Store.TakenOver | Store.Unavailable>
+  readonly view: <const Tag extends keyof P["views"] & string>(view: Tag, argument?: unknown) => Effect.Effect<P["views"][Tag]["Type"], Stopped | Store.TakenOver | Store.Unavailable>
   /**
    * Reads any state by its name, in saved form, for a test or a tool. A page reads a view. A member of a family has its key after the name:
    * `saved("told", "src/a.ts")`. A state that nobody wrote gives its first value.
@@ -611,11 +611,13 @@ const open = <P extends Program.Any>(program: P, options: Options<P, any> & { re
           if (waiter === undefined) waiting.set(at, (waiter = Deferred.makeUnsafe<Store.Record>()))
           return yield* replyOf(input, yield* Effect.raceFirst(Deferred.await(waiter), elsewhere(at)))
         }).pipe(Effect.withSpan(`${program.name}.${input}`)),
-      view: (view) =>
+      view: (view, argument) =>
         Effect.gen(function*() {
           if (yield* Deferred.isDone(ended)) return yield* Effect.flatMap(Deferred.await(ended), Effect.fail)
           yield* readable(confirm)
-          return yield* atOnce(`the view "${view}"`, Context.add(inside, CurrentProcess, outside), names.views.get(view)!)
+          // A view that was given as a function is a read with an argument (lab/findings/v1, question 8). It is still no message.
+          const read = names.views.get(view)!
+          return yield* atOnce(`the view "${view}"`, Context.add(inside, CurrentProcess, outside), Effect.isEffect(read) ? read : (read as (argument: unknown) => Effect.Effect<unknown, never, any>)(argument))
         }) as never,
       saved: (state, ...key) =>
         Effect.gen(function*() {

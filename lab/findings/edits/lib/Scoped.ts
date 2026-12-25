@@ -23,6 +23,8 @@ const Act = Schema.Struct({
   of: Schema.String,
   late: Schema.optionalKey(Schema.Literal(true)),
   whole: Schema.optionalKey(Schema.String),
+  /** The step asked for outside work. Its state could go back and its ask could not, so no command takes it back. */
+  asked: Schema.optionalKey(Schema.Literal(true)),
   /** The place of the step in the process's record. It names this edit, and no other edit of the process has it. */
   at: Schema.optionalKey(Schema.Number),
   /** What a button holds to name this edit. See `Options.identity`. */
@@ -94,11 +96,22 @@ export interface Options {
    * - `origin`: the mark of this history, the place, and a mark of what the edit changed. It names one edit of one history.
    */
   readonly identity?: "place" | "origin";
+  /**
+   * What to do with a step that asked for outside work. `block` (the default since question 8): no command takes it
+   * back, since its ask cannot go back. `keep`: as the library was before, the state goes back and the ask goes on.
+   */
+  readonly asks?: "block" | "keep";
 }
 
 export const make = (
   name = "edits",
-  { dependents = true, fields = {}, identity = "origin", marks = true }: Options = {},
+  {
+    asks = "block",
+    dependents = true,
+    fields = {},
+    identity = "origin",
+    marks = true,
+  }: Options = {},
 ) =>
   State.library(
     name,
@@ -111,11 +124,30 @@ export const make = (
       });
       /** Every state that some undo command is over. A step that touched none of them is not kept. */
       const scoped = new Map<string, State.State<any>>();
+      /** The families some command is over. A member is a state of its own, known only when a step writes it. */
+      const families: Array<{ readonly prefix: string; readonly of: State.Family<any> }> = [];
+      const member = (name: string) => {
+        if (scoped.has(name)) return;
+        const family = families.find(({ prefix }) => name.startsWith(prefix));
+        if (family === undefined) return;
+        const key = name
+          .slice(family.prefix.length)
+          .split("/")
+          .map((part) => part.replaceAll("%2F", "/").replaceAll("%25", "%"));
+        scoped.set(name, family.of(...(key as [string, ...Array<string>])));
+      };
       /**
        * The value of each of them, now. A limit: a library cannot ask for the saved form of a state, so this is right only where
        * the saved form is the value itself, as for the plain data here.
        */
-      const values = Effect.suspend(() =>
+      const values = Effect.suspend(() => {
+        return Effect.flatMap(State.get(log), (kept) => {
+          // After a reopen, the members of a family are known from the marks that were kept.
+          for (const name of Object.keys(kept.marks ?? {})) member(name);
+          return current;
+        });
+      });
+      const current = Effect.suspend(() =>
         Effect.map(
           Effect.forEach([...scoped], ([name, state]) =>
             Effect.map(State.get(state), (value) => [name, value as Schema.Json] as const),
@@ -139,6 +171,7 @@ export const make = (
           const all = step.changes.flatMap(({ reversible, ...change }) =>
             reversible ? [change] : [],
           );
+          for (const { state } of all) member(state);
           if (!all.some(({ state }) => scoped.has(state))) return;
           // The fields that go back are picked out of the change, by their paths. A change kept as one whole value has no paths.
           let whole: string | undefined;
@@ -171,6 +204,7 @@ export const make = (
             changes,
             ...(step.kind === "input" ? {} : { late: true as const }),
             ...(whole === undefined ? {} : { whole }),
+            ...(asks === "block" && step.requests.length > 0 ? { asked: true as const } : {}),
             at: step.at,
             id:
               identity === "place"
@@ -197,15 +231,25 @@ export const make = (
       const over = (
         states: ReadonlyArray<State.State<any>>,
         {
+          family,
           restores,
           shared = "take",
         }: {
           readonly shared?: "take" | "refuse";
           readonly restores?: ReadonlyArray<State.State<any>>;
+          /** Families whose every member this command is over. */
+          readonly family?: ReadonlyArray<State.Family<any>>;
         } = {},
       ) => {
-        const names = new Set(states.map((state) => state.name));
-        const may = new Set([...names, ...(restores ?? []).map((state) => state.name)]);
+        const prefixes = (family ?? []).map((of) => ({ prefix: of("_").name.slice(0, -1), of }));
+        families.push(...prefixes);
+        const plain = new Set(states.map((state) => state.name));
+        const within = (set: ReadonlySet<string>) => ({
+          has: (state: string) =>
+            set.has(state) || prefixes.some(({ prefix }) => state.startsWith(prefix)),
+        });
+        const names = within(plain);
+        const may = within(new Set([...plain, ...(restores ?? []).map((state) => state.name)]));
         for (const state of [...states, ...(restores ?? [])]) scoped.set(state.name, state);
         const touches = (act: Act) =>
           act.late !== true && act.changes.some(({ state }) => names.has(state));
@@ -245,6 +289,7 @@ export const make = (
           const act = all.done[at]!;
           const blocked = (reason: string) => ({ _tag: "Blocked" as const, of: act.of, reason });
           if (away(all.marks, yield* values) !== undefined) return blocked("away");
+          if (act.asked === true) return blocked("asked");
           if (act.whole !== undefined) return blocked("whole");
           if (foreign(act) !== undefined) return blocked("shared");
           const written = all.done
@@ -401,7 +446,20 @@ export const make = (
             ),
           );
         });
-        return { undo, redo, choice, undoThe, redoChoice, redoThe };
+        return {
+          undo,
+          redo,
+          choice,
+          undoThe,
+          redoChoice,
+          redoThe,
+          /** The handlers and reads of a program that took this library's contract. The author spreads them. */
+          inputs: {
+            undo: ({ edit }: { readonly edit: string }) => undoThe(edit),
+            redo: ({ edit }: { readonly edit: string }) => redoThe(edit),
+          },
+          outputs: { nextUndo: choice, nextRedo: redoChoice },
+        };
       };
       return { over, log };
     }),

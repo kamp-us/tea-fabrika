@@ -8,17 +8,18 @@ there are five ways one of them hurts the page or itself.
 
 These are research candidates, not product decisions. Each hypothesis was written in [`LOG.md`](./LOG.md) before its
 run. Everything here runs: `node findings/v1/setup.mjs`, then `npx vitest run findings/v1/` and
-`npx tsc --noEmit -p findings/v1` from `lab/`. 81 tests pass, 166 with the two folders this one builds on.
+`npx tsc --noEmit -p findings/v1` from `lab/`. 92 tests pass, 177 with the two folders this one builds on.
 
-| Question                             | File                                               | Tests                                             |
-| ------------------------------------ | -------------------------------------------------- | ------------------------------------------------- |
-| 1. One complete Notes program        | [`Notes.ts`](./Notes.ts), [`types.ts`](./types.ts) | [`notes.test.ts`](./test/notes.test.ts), 3        |
-| 2. An answer that cannot be saved    | [`Flawed.ts`](./Flawed.ts)                         | [`recover.test.ts`](./test/recover.test.ts), 6    |
-| 3. The name of a captured edit       | [`../edits/lib/Scoped.ts`](../edits/lib/Scoped.ts) | [`identity.test.ts`](./test/identity.test.ts), 18 |
-| 4. Three libraries                   | [`Shelf.ts`](./Shelf.ts), [`lib/`](./lib/)         | [`shelf.test.ts`](./test/shelf.test.ts), 20       |
-| 5. The state a library needs         | [`state/`](./state/)                               | [`state.test.ts`](./test/state.test.ts), 8        |
-| 6. Three programs that are not Notes | [`programs/`](./programs/)                         | [`programs.test.ts`](./test/programs.test.ts), 13 |
-| 7. A rival Program API               | [`rival/`](./rival/)                               | [`rival.test.ts`](./test/rival.test.ts), 13       |
+| Question                                      | File                                               | Tests                                                 |
+| --------------------------------------------- | -------------------------------------------------- | ----------------------------------------------------- |
+| 1. One complete Notes program                 | [`Notes.ts`](./Notes.ts), [`types.ts`](./types.ts) | [`notes.test.ts`](./test/notes.test.ts), 3            |
+| 2. An answer that cannot be saved             | [`Flawed.ts`](./Flawed.ts)                         | [`recover.test.ts`](./test/recover.test.ts), 6        |
+| 3. The name of a captured edit                | [`../edits/lib/Scoped.ts`](../edits/lib/Scoped.ts) | [`identity.test.ts`](./test/identity.test.ts), 18     |
+| 4. Three libraries                            | [`Shelf.ts`](./Shelf.ts), [`lib/`](./lib/)         | [`shelf.test.ts`](./test/shelf.test.ts), 20           |
+| 5. The state a library needs                  | [`state/`](./state/)                               | [`state.test.ts`](./test/state.test.ts), 8            |
+| 6. Three programs that are not Notes          | [`programs/`](./programs/)                         | [`programs.test.ts`](./test/programs.test.ts), 13     |
+| 7. A rival Program API                        | [`rival/`](./rival/)                               | [`rival.test.ts`](./test/rival.test.ts), 13           |
+| 8. The rival's parts in the candidate's shape | [`candidate2/`](./candidate2/)                     | [`candidate2.test.ts`](./test/candidate2.test.ts), 11 |
 
 ## 1. One complete Notes program
 
@@ -418,3 +419,57 @@ of the same thing.
 tests, and the candidate was not allowed the same second try. Its Undo has no field picking and no sharing rule, which
 the thirteenth findings needed. Its outputs are computed by the reader from the whole model, which a real host would
 not do. Nobody but me has written a page on it.
+
+## 8. The rival's parts in the candidate's shape
+
+**In short.** The candidate can keep its contract apart from its code and win the cases the rival won. Seven of the
+eight need no kernel change, and five of those need no new API at all. One needs five lines in the kernel. One thing
+stays: a library that uses the kernel's watcher directly can still veto and stop the page.
+
+[`candidate2/`](./candidate2/) is the author page of the fifteenth findings with these parts. Its pages are
+[`candidate2/pages.ts`](./candidate2/pages.ts): Notes with three libraries, Bank and Jobs.
+
+| The rival's win                   | In the candidate's shape                                                                                                                                                               | Where the lines are                                                                                    | Kernel                                                                                                       |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| A library adds to the declaration | `RpcGroup.make(...).merge(UndoContract.inputs)`, `...UndoContract.outputs`, and two spreads of the library's handlers. 4 places on the page, against 8 lines before and 1 in the rival | Upstream's own `merge`. The library gives its contract as a file of data, 23 lines, with no code in it | none                                                                                                         |
+| A bad answer, a handler that dies | `recover: "refuse"` is the default here                                                                                                                                                | 40 lines of wiring, from question 2                                                                    | none                                                                                                         |
+| A library cannot veto             | The library is a pure fold. A full trail says `full`, and the save and the undo go through                                                                                             | [`candidate2/Fold.ts`](./candidate2/Fold.ts), 116 lines over `Step.after`                              | none                                                                                                         |
+| A library cannot stop the page    | A fold that throws is set aside, and an output says who is behind                                                                                                                      | the same file                                                                                          | none                                                                                                         |
+| A library is told it was away     | The fold keeps marks of the states it is over. Audit's next line says `away`. A read does not trust an index that is not fresh                                                         | the same file                                                                                          | none                                                                                                         |
+| The value before a step           | The fold is given each state before and after                                                                                                                                          | the same file                                                                                          | none                                                                                                         |
+| A rule with a declared failure    | A function around the handler that reads the total before and after, inside the step. `Broken` is in the input's own failures                                                          | 9 lines on the page                                                                                    | none                                                                                                         |
+| Undo over keyed state             | `over([ids], { family: [account] })`. A transfer is taken back and put again, across a reopen                                                                                          | 30 lines in the Undo library                                                                           | none                                                                                                         |
+| Undo of a step that asked         | `Blocked, asked`, from the start                                                                                                                                                       | 6 lines in the Undo library                                                                            | none                                                                                                         |
+| A read with an argument           | `reads: RpcGroup.make(Rpc.make("balance", ...))`: a read is declared like an input, typed by upstream's `Rpc`, and is no step. 10 reads, 0 rows. A write in a read does not compile    | 95 lines of wiring                                                                                     | **5 lines**: a view may be a function ([`candidate2/view-argument.patch`](./candidate2/view-argument.patch)) |
+
+**Control.** The kernel's own 155 tests pass before and after the five lines. The cases of questions 4 and 6 still
+reproduce on the old pages: the Undo library keeps its old behavior under an option (`asks: "keep"`), and question
+4's Audit is unchanged. Any order of the three library lines gives the same record on the new page too.
+
+**What stays, and is one test.** `Step.after` is public and may refuse. Question 4's Audit, used on the new page's
+kernel, still refuses the author's save and the reader's undo. A fold is a choice a library makes. Nothing makes it.
+To make it the rule, the kernel would have to take the right to refuse away from `Step.after`, and then a library
+that must refuse (a permission check, a quota that is a hard limit) needs its own door. I would make that door a
+declared one: a check before the handler, whose failure is in the input's contract, as the rule over `transfer` is.
+Not built.
+
+**What it costs the author's page.** Notes with three libraries is 100 lines against the rival's 91. The page has
+four more places for Undo than the rival and four fewer than before. It has no cast.
+
+**What it costs in types.** `Fold.ts` has one cast: a struct over a schema that is a type parameter has no fields
+the compiler can read. The wiring for reads has four.
+
+**What I would take to Chief 1.** This is the proposal I would test next with other authors, in this order:
+
+1. The contract of a library as a file of data, joined by `RpcGroup.merge`. Sure: it is upstream's, and it compiled
+   with the undeclared-handler check still working.
+2. `reads` beside `inputs`, both upstream `RpcGroup`s. Fairly sure. It needs the five kernel lines, and it removes
+   the question of whether `find` is an input.
+3. `Fold` as the way a library watches, published beside `Step.after`. Fairly sure of the fold, unsure whether
+   `Step.after` should lose its refusal.
+4. The two Undo rules (`asked`, `family`). Sure of `asked`. `family` is tested on one family of plain numbers.
+
+**What this cannot tell us.** I built the cures knowing the tests, so they fit the tests. The fold reads every state
+it is over at every step, so a fold over a large list pays for it: not measured. A fold over a family is not built.
+The read's payload is checked and a bad one is a defect, not a typed failure. Two libraries that both give an input
+named `undo` cannot be merged, and I did not build the renaming.
