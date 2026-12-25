@@ -60,8 +60,8 @@ workers who never saw these patches. Each was run again on the three one-patch k
 | `w-contract` | 2     | `w-attack/attack.test.ts` M2, `w-candidate3/test/attack.test.ts` M2                                                                                                                     | The same contract change as in `w-replace`: a defect becomes the refusal `outdated`.                                               |
 | `w-time`     | 0     |                                                                                                                                                                                         |                                                                                                                                    |
 
-None needs two patches. This is the real cost of `w-doors`: about 17 tests in 9 files state the old stop as a
-fact, and four reports lean on them (questions 2 and 4 of the main report among them). The rule turns each
+None needs two patches. This is the real cost of `w-doors`: 16 tests in 10 files change their answer
+under it (13 here, the kill test, C2 and M1), and several earlier findings are stated through them. The rule turns each
 "stopped until mended, then it runs" into "refused, and a person replays it".
 
 **T1, with the saved times printed.** The test sets the clock a year ahead once, kills, reopens with a right clock,
@@ -134,7 +134,8 @@ sure of the reason for the kill test, from reading it. Sure of the reason for T1
 - Of the 13 tests that `w-doors` moves outside its folder I read only the names. Some may fail for a reason that is
   not the stop, such as the four in `test/state.test.ts`, which count saves.
 - My run of all of `findings/v1` on the lab's own kernel had 8 failures in `late/`, the same 8 on the joined kernel.
-  They are not from these patches. I did not find out whether they come from the load of two runs at once.
+  They are not from these patches and not from load: `npx vitest run findings/v1/late` alone gives the same 8, with no
+  file of mine in it. I did not look into them.
 - The tests that changed were not mended, so I cannot say the joined kernel passes them once they state the new
   rule.
 - All runs were on one machine, once or twice each. T1 failed 4 of 4.
