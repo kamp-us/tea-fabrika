@@ -26,6 +26,7 @@ run. Everything here runs: `node findings/v1/setup.mjs`, then `npx vitest run fi
 | 12. A matched study, and three futures         | [`study/`](./study/RESULTS.md)                     | `study/`, each folder's own                           |
 | 13. Thirty late probes of ten wanted behaviors | [`late/`](./late/RESULTS.md)                       | `late/`, each folder's own                            |
 | 14. Eleven gaps and a saved reply              | [`x/`](./x/RESULTS.md)                             | `x/`, each folder's own                               |
+| 15. The study at four applications             | [`study/RESULTS2.md`](./study/RESULTS2.md)         | `study/`, each folder's own                           |
 
 ## 1. One complete Notes program
 
@@ -720,3 +721,32 @@ What it changes in this report:
 rows. Each is one run of a few minutes.
 
 **To run it.** From `lab/`: `npx vitest run findings/v1/x/ findings/v1/study/shape/ --maxWorkers=2`.
+
+## 15. The study at four applications
+
+**The answer.** The matched study of section 12 now has four applications and eight maintainer runs, each
+application changed in both orders. All sixteen changed versions pass: the unchanged client across the switch, and
+every check of the change. All eight first builds pass every hidden check. Tries to green are 10 on candidate 2
+and 10 on the rival. The table, the first wrong assumptions and the limits are in
+[`study/RESULTS2.md`](./study/RESULTS2.md).
+
+What it adds to this report:
+
+- **Two traps, one on each API, each with one cause.** On the rival: a new key in the one model and a record saved
+  before it. On candidate 2: a question is declared like an input and is not one. It may not fail, and its answer
+  is not cut to its schema. Each cost two tries of the eight runs.
+- **The order does not explain the tries.** One extra try fell on the version done first and three on the version
+  done second.
+- **The host's door is one function** ([`study/door/`](./study/door/REPORT.md)). Every author wrote a host file
+  for the same four jobs. One door for each API serves three applications, 258 tests. Candidate 2 has no way to
+  send or ask by a name known at run time.
+- **A question's schema is a type and not a check, on both APIs** ([`study/reads/`](./study/reads/REPORT.md)).
+- **The one lean toward candidate 2 was mostly the rival's missing migration**
+  ([`x/lean/`](./x/lean/REPORT.md)). One migration for the whole model also spares the rival a mend that candidate
+  2 needed, and candidate 2 can avoid that mend only by widening its one state, at 50 changed lines against 33.
+
+**How sure.** Sure of the outcomes: I ran every folder and replayed both failed first attempts from their commits.
+Not sure the tie holds for a large change, or for people. The four maintainers of the two new applications ran on
+another model than the first four.
+
+**To run it.** From `lab/`: `npx vitest run findings/v1/study/ --maxWorkers=3`.

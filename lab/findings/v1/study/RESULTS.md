@@ -35,6 +35,8 @@ that a tie here means a tie on a harder change: both changes fit in about fifty 
   [`notes/first.test.ts`](./notes/first.test.ts) 26 of 26, `reservations/maintainer/` 48 of 48,
   `notes/maintainer/` 72 of 72. From `lab/`: `npx vitest run findings/v1/study/`.
 - **Unfinished pairs:** none of the two. Build inbox and outline were not started, for want of session slots.
+  They were built and changed in the second window, with a second maintainer in the other order for each of
+  these two: [`RESULTS2.md`](./RESULTS2.md).
 - **A second maintainer in the other order** was started at 07:28 UTC for Notes and gave no result: it judged its
   time too short and changed nothing. So the order's bias is named and not measured.
 
