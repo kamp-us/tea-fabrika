@@ -41,6 +41,11 @@ version gives `Taken` a required `since`. The old refusal sent again is a `Schem
 
 **The smallest counterexample.** One required field added to one reply: 1 line of the program.
 
+**The kernel already has the honest form for an announcement.** By reading, not by a run: a saved announcement
+that today's schema cannot read is handed on as an `Unreadable` value with its tag and its saved content
+(`events` in `Process.ts`), and a listener marks it as refused. A reply has no such form. So of the saved things, a
+state and a waiting message are refused at open, an announcement is marked, and a reply is a defect.
+
 **Three ways out, none of them chosen here.** (1) Look at saved replies at open and refuse by name, as for a state.
 It costs a read of every saved reply at each open, or a version number kept with each input's reply. (2) Give the
 saved reply back as it was saved, with no read through today's schema. Then a caller of the new version can get an
