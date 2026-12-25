@@ -7,11 +7,12 @@
  * - A handler runs at most once in a step. A middleware that calls it twice makes the step die, and nothing is kept.
  * - The program carries its types, so `./client.ts` can give a caller typed asks, reads and outputs.
  */
-import { Effect, type Layer, Schema } from "effect";
+import { Context, Effect, type Layer, Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 
 import { Step } from "../../../candidates/joined/kalfa/index.ts";
 import {
+  type InStep,
   type Implementation,
   type NoMore,
   type Reading,
@@ -28,6 +29,16 @@ export type Readers<Q extends Rpc.Any> = {
     payload: Rpc.Payload<In<Q, Tag>>,
   ) => Effect.Effect<Rpc.Success<In<Q, Tag>>, Rpc.Error<In<Q, Tag>>, Reading>;
 };
+/** What a guard is told of the input it stands around: its name, and its payload typed by that name. */
+export type Told<R extends Rpc.Any> = {
+  readonly [Tag in R["_tag"]]: { readonly input: Tag; readonly payload: Rpc.Payload<In<R, Tag>> };
+}[R["_tag"]];
+/** The inputs a middleware was put on, read from the contract. */
+export type Under<R extends Rpc.Any, M> = R extends any
+  ? Context.Service.Identifier<M> extends Rpc.Middleware<R>
+    ? R
+    : never
+  : never;
 type Groups = RpcGroup.RpcGroup<any> | ReadonlyArray<RpcGroup.RpcGroup<any>>;
 type RpcsOf<G> = G extends ReadonlyArray<infer One> ? RpcGroup.Rpcs<One> : RpcGroup.Rpcs<G>;
 
@@ -104,6 +115,22 @@ const make = <
   return {
     ...base,
     declaration: { ...base.declaration, reads: options.reads },
+    /**
+     * Mend 5. The code of an upstream `RpcMiddleware`, given the payload of the inputs it was put on, TYPED by the input's name. It may fail with
+     * the handler's failures and with the middleware's own. The one cast upstream's type asks for lives here.
+     */
+    guard: <M extends Context.Key<any, any> & { readonly error: { readonly Type: unknown } }>(
+      service: M,
+      code: (
+        next: Effect.Effect<unknown, Rpc.Error<R>, InStep>,
+        told: Told<Under<R, M>>,
+      ) => Effect.Effect<unknown, Rpc.Error<R> | M["error"]["Type"], InStep>,
+    ): Context.Context<never> =>
+      Context.make(
+        service as never,
+        ((effect: never, { payload, rpc }: { payload: unknown; rpc: { _tag: string } }) =>
+          code(effect, { input: rpc._tag, payload } as never)) as never,
+      ),
     /** The types a client reads. No value is here. */
     "~types": undefined as unknown as {
       readonly inputs: R;
