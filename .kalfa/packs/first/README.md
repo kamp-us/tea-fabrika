@@ -54,6 +54,9 @@ notes as mine
 **Take a line out.** Page Up looks back. Up and Down choose a line, `w` marks all of it and `c` copies it. Escape goes back. In tmux,
 `set-clipboard` has to be `on`.
 
+**Do not paste a program into the room.** Its line breaks become spaces, so a comment swallows all that follows
+([4789](https://github.com/kamp-us/tea-fabrika/issues/4789)). Describe a change in words, and write the program in your editor.
+
 **See that they stay.** Press Ctrl-D in the room, then type `stop` in the other two tabs. Type the same three lines as before,
 and in the room `@mine find --text ""`. The note about the README is there, and the archived one is not.
 
