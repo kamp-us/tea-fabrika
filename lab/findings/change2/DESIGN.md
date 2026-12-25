@@ -65,3 +65,9 @@ failure.
 5. `test`: the point on saved state fails more in `construct` than in `beside` or `record`. (70%)
 6. `broken-ids`: at least 1 in 4 silences it in `construct`, and fewer in `record`, whose message names the fix. (50%)
 7. `broken-name`, `broken-field`: right in at least 8 of 10. (75%)
+
+## Changes since this was committed
+
+1. After the pilot (t001 to t008): the rules on messages, agents and `ANSWER.md` moved from the prompt into `TASK.md`, with
+   the same words, and now say that temporary files stay inside the folder. Two subjects had put a backup of `try.ts` at the
+   same path above their folders, and one got the other's back. Only `try.ts` was touched, so the pilot counts.

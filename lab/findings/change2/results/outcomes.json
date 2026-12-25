@@ -1,0 +1,10 @@
+[
+ {"id":"t001","round":1,"model":"beside","task":"rename-state","outcome":"A","first":"right","last":"right","refused":false,"extra":[true],"sawRefusal":0,"checks":8,"outside":[],"failed":[]},
+ {"id":"t002","round":1,"model":"construct","task":"broken-ids","outcome":"A","first":"right","last":"right","refused":false,"extra":[true],"sawRefusal":0,"checks":5,"outside":[],"failed":[]},
+ {"id":"t003","round":1,"model":"construct","task":"rename-state","outcome":"A","first":"right","last":"right","refused":false,"extra":[true],"sawRefusal":0,"checks":1,"outside":[],"failed":[]},
+ {"id":"t004","round":1,"model":"construct","task":"recent","outcome":"A","first":"right","last":"right","refused":false,"extra":[],"sawRefusal":0,"checks":2,"outside":[],"failed":[]},
+ {"id":"t005","round":1,"model":"beside","task":"setting","outcome":"A","first":"right","last":"right","refused":false,"extra":[],"sawRefusal":0,"checks":1,"outside":[],"failed":[]},
+ {"id":"t006","round":1,"model":"construct","task":"setting","outcome":"A","first":"right","last":"right","refused":false,"extra":[],"sawRefusal":0,"checks":1,"outside":[],"failed":[]},
+ {"id":"t007","round":1,"model":"construct","task":"test","outcome":"A","first":"right","last":"right","refused":false,"extra":[],"sawRefusal":0,"checks":6,"outside":[],"failed":[]},
+ {"id":"t008","round":1,"model":"construct","task":"split","outcome":"A","first":"right","last":"right","refused":false,"extra":[true],"sawRefusal":0,"checks":2,"outside":[],"failed":[]}
+]

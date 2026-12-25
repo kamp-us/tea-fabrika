@@ -54,6 +54,12 @@ for (const file of readdirSync(dir).filter((f) => f.endsWith(".jsonl"))) {
       [...t.matchAll(/\/(?:home\/user|tmp)\/[^\s"';|)&]+/g)].some(([p]) => !p.startsWith(home)),
   );
   const sum = (k) => [...usage.values()].reduce((n, u) => n + (u?.[k] ?? 0), 0);
+  // List price of Haiku 5.5 for each call: $0.10 in, $0.50 out, a cache write 1.25 and a cache read 0.1 of the input price, all
+  // five times as much for a prompt over 100K tokens.
+  const dollars = [...usage.values()].reduce((n, u) => {
+    const [i, w, r, o] = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"].map((k) => u?.[k] ?? 0);
+    return n + ((i + 1.25 * w + 0.1 * r) * 0.1 + o * 0.5) * (i + w + r > 100_000 ? 5 : 1) / 1e6;
+  }, 0);
   writeFileSync(
     join(out, `${id}.json`),
     JSON.stringify(
@@ -62,6 +68,9 @@ for (const file of readdirSync(dir).filter((f) => f.endsWith(".jsonl"))) {
         done: steps.some((s) => s.tool === "SubagentHandback"),
         turns: usage.size,
         seconds: (Date.parse(lines.at(-1).timestamp) - Date.parse(lines[0].timestamp)) / 1000,
+        dollars: Number(dollars.toFixed(4)),
+        // Writes that left the subject's own folder, which another trial could meet.
+        strayWrites: steps.filter((s) => s.tool === "Bash" && [...(s.input.command ?? "").matchAll(/(?:cp|mv)\s[^;&|\n]*?\s(\/\S+)|>\s*(\/\S+)/g)].some((m) => !(m[1] ?? m[2]).startsWith(home + "/") && !/^\/(dev|tmp\/[^c])/.test(m[1] ?? m[2]))).length,
         tokens: {
           input: sum("input_tokens"),
           output: sum("output_tokens"),

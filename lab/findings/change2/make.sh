@@ -20,7 +20,7 @@ case $task in base|*-base) ;; *)
   [ ! -e "$here/tasks/$tail-$task.md" ] || tail=$tail-$task
   case $task in broken-*) head=head-broken; tail=tail-broken;; esac
   text=$here/tasks/$task.md; [ ! -e "$to/.task" ] || text=$to/.task
-  cat "$here/tasks/$head.md" "$text" "$here/tasks/$tail.md" > "$to/TASK.md"; rm -f "${to:?}/.task";;
+  cat "$here/tasks/$head.md" "$text" "$here/tasks/$tail.md" "$here/tasks/rules.md" > "$to/TASK.md"; sed -i "s#{{folder}}#$to#g" "$to/TASK.md"; rm -f "${to:?}/.task";;
 esac
 # What the subject starts from, so that its first attempt can be told from the untouched folder.
 case $task in base|*-base) ;; *) mkdir -p "$BENCH/start/$id"; cp -r "$to/programs" "$to/wiring.ts" "$BENCH/start/$id/";; esac
