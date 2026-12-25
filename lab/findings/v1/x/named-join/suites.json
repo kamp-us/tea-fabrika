@@ -1,0 +1,38 @@
+{
+  "paths": "candidates/joined w-doors w-contract w-time w-sender w-replace candidate2",
+  "joined": {
+    "tests": 250,
+    "passed": 234,
+    "failed": 14,
+    "skipped": 2
+  },
+  "named": {
+    "tests": 250,
+    "passed": 233,
+    "failed": 15,
+    "skipped": 2
+  },
+  "changed": [
+    {
+      "test": "findings/v1/w-contract/patched.test.ts | an answer and a failure that no longer read are a refusal with the reason outdated, twice the same",
+      "joined": "passed",
+      "named": "failed"
+    }
+  ],
+  "failedOnBoth": [
+    "candidates/joined/breaks/component.test.ts | memory and disk M1, M2 CLOSED: a change in place throws, in lists, records and unions, also after a reopen, and a step that died left nothing in memory",
+    "candidates/joined/breaks/component.test.ts | outside work T1 CLOSED: the clock is a year ahead once. When it is right again, timers and looks go on in time",
+    "candidates/joined/breaks/record.test.ts | outside work C2 CLOSED: a saved answer that new code cannot read stops the start, and the old code takes it",
+    "findings/v1/w-contract/guard.test.ts | the contract moves, with no guard and with each guard (b) answer gets a required field",
+    "findings/v1/w-contract/guard.test.ts | the contract moves, with no guard and with each guard (c2) a failure is removed, one on record",
+    "findings/v1/w-contract/guard.test.ts | the contract moves, with no guard and with each guard M2 an answer changes its type",
+    "findings/v1/w-contract/guard.test.ts | the contract moves, with no guard and with each guard downgrade of (d): old code, newer record",
+    "findings/v1/w-doors/cost.test.ts | what the rule costs before: a bug in every step is an outage that the host sees at once",
+    "findings/v1/w-doors/doors.test.ts | before the rule every door through a command",
+    "findings/v1/w-doors/doors.test.ts | before the rule every door through an input",
+    "findings/v1/w-replace/contract.test.ts | experiment 3: the contract moves under a caller built against the old one (b) an input's answer gets a new required field",
+    "findings/v1/w-replace/contract.test.ts | experiment 3: the contract moves under a caller built against the old one (c2) a failure is taken away, and one is on record",
+    "findings/v1/w-replace/contract.test.ts | experiment 3: the contract moves under a caller built against the old one (d2) the library's input loses a word that is on record",
+    "findings/v1/w-sender/test/kill.test.ts | a kill mid-step: the step runs again after a reopen, and sees the same sender"
+  ]
+}

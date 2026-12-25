@@ -631,3 +631,7 @@ Three follow-ups, each from a thing the reports of this window say they did not 
   mend is not needed behind such a door, and the cost is paid at the door in the same order (milliseconds for
   10,000 rows). A declared failure of a question crosses typed with under 10 changed lines. The leak of a bug's
   text is under 5 lines at the door.
+
+**Found, 08:46.** Right on each point. On the joined kernel the careful caller adds 6 crates where it wanted 3, and
+with the named failure 3. The swap is 18 lines in and 7 out. Of 250 tests one changes its answer, the one that
+pins the word `outdated`. [`x/named-join/`](./x/named-join/REPORT.md).

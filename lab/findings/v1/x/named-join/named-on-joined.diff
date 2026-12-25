@@ -1,0 +1,34 @@
+47a48,56
+> /** The message ran, once, and how it ended is kept. Today's code cannot read that: it was saved by a version with another shape. */
+> export class ReplyUnreadable extends Schema.TaggedError<ReplyUnreadable>("@kalfa/lab/joined/ReplyUnreadable")("ReplyUnreadable", {
+>   /** `replied`: its step was kept. `failed`: its handler failed, and nothing of the step was kept. */
+>   outcome: Schema.Literals(["replied", "failed"]),
+>   /** What was saved, as it was saved. None: that version gave no reply. */
+>   saved: Schema.optionalKey(Schema.Json),
+>   why: Schema.String
+> }) {}
+> 
+49c58
+< export type Trouble = Step.StepRefused | Stopped | Store.TakenOver | Store.Unavailable
+---
+> export type Trouble = Step.StepRefused | ReplyUnreadable | Stopped | Store.TakenOver | Store.Unavailable
+618c627
+<           return record.reply === undefined ? Effect.void : saved(program.replies[tag], record.reply)
+---
+>           return kept("replied", program.replies[tag], record.reply)
+620c629
+<           return Effect.flatMap(saved(program.error, record.error), Effect.fail)
+---
+>           return Effect.flatMap(kept("failed", program.error, record.error), Effect.fail)
+688,692c697,701
+< /** A saved answer that today's contract cannot read is a refusal a caller can match, and never a defect. */
+< const saved = (schema: Schema.Top | undefined, value: Json): Effect.Effect<any, Step.StepRefused> =>
+<   schema === undefined
+<     ? Effect.fail(new Step.StepRefused({ reason: "outdated" }))
+<     : Effect.mapError(Schema.decodeUnknownEffect(codec(schema))(value) as Effect.Effect<any, unknown>, () => new Step.StepRefused({ reason: "outdated" }))
+---
+> const kept = (outcome: ReplyUnreadable["outcome"], schema: Schema.Top | undefined, saved: Json | undefined): Effect.Effect<any, ReplyUnreadable> => {
+>   if (schema === undefined && saved === undefined) return Effect.void
+>   const exit = Schema.decodeUnknownExit(codec(schema ?? Schema.Never))(saved)
+>   return Exit.isSuccess(exit) ? Effect.succeed(exit.value) : Effect.fail(new ReplyUnreadable({ outcome, ...spread(saved !== undefined, { saved: saved! }), why: short(exit.cause) }))
+> }
