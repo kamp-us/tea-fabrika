@@ -165,7 +165,7 @@ archived. The most at once was 23 before the owner's word and 4 after it. No ses
 list-price estimates of work done under the subscription and no charge. An Opus maintainer cost 1.38 to 1.67 and
 took about 4 minutes. An Opus experiment cost 2.12 to 3.79 and took 7 to 22 minutes.
 
-**The director's row is still stale at the end.** The session's own record says 124.08 at 09:22 UTC, the same
-figure as at 06:15 UTC, after more than three hours of work with thirteen probes and every merge and test run of
+**The director's row is still stale at the end.** The session's own record says 124.08 at 09:40 UTC, the same
+figure as at 06:15 UTC, after more than three hours of work with fourteen probes and every merge and test run of
 the second window. So the record did not move, and the true figure is higher by an amount I cannot read. The total
 above carries the stale figure. The record says the session is not using overage.

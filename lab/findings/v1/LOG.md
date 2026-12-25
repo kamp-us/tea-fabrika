@@ -926,3 +926,11 @@ saved from the bugged call. What would prove me wrong: a later caller refused, o
 **Found, 10:18.** Right. With 6 lines for 1 in a copy of the rival's layer both bugs cost one refusal, later
 callers are served, and nothing of the bugged call is kept. The mended copy was not run under the rival's 129
 study tests. [`study/wrong/`](./study/wrong/REPORT.md).
+
+## 10:22. The closing run, and an error I had not reported
+
+The whole second window at 09:42 UTC: 115 files pass and 1 is skipped, 4,037 tests pass, 27 are expected to fail and
+1 is skipped. The run also reports one unhandled error, `Service not found: @kalfa/lab/joined/CurrentStep`, from
+one test in a worker's file, `x/undo-rename/edits/test/edits.test.ts`. It comes every time that file runs alone.
+The file has not changed since 08:05 UTC, so the error was in my runs at 09:06 and 09:24 UTC as well. I had read
+the count lines alone and did not see it. It is in the handoff now. Not mended, and the line is not found.
