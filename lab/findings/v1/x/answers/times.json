@@ -1,0 +1,9 @@
+{
+  "filling up to 100 (s)": 0.11,
+  "a step, 100 answers kept (ms)": 2.12,
+  "filling up to 500 (s)": 1.14,
+  "a step, 500 answers kept (ms)": 5.79,
+  "filling up to 2000 (s)": 17.55,
+  "a step, 2000 answers kept (ms)": 22.74,
+  "the question for all of them (ms)": 3.7
+}

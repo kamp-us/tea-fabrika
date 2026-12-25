@@ -662,3 +662,27 @@ that changes for another reason.
 I did not guess: my look for the replay reads the whole inbox, so one resend of a died id costs 385 ms after 3,000
 messages against 2 ms. The mend shows the behavior and is no version to ship.
 [`x/replayed/`](./x/replayed/REPORT.md).
+
+## 08:56. A director's probe: answers kept as state and asked for by a question
+
+Every false answer of this window sits in one place: the kernel reads a saved reply back for an old message id.
+Today's product has no such place. I read its `send` in `kalfa/program/src/Process.ts`: it hands a message over and
+answers nothing. So the faults came in with the reply to the caller. A competing design with no kernel line: an
+input answers nothing, the program keeps each answer in a state under its message id, and a caller that is not sure
+asks a question before it sends again. A state already has every rule that the saved reply lacks: a look at open, a
+default and a migration.
+
+**Guess, before I write it.** On the worker's kernel with the message id (`x/join2/kernel`), with no kernel line
+and under 10 lines in the program: (1) after a later version changes the answer's shape, the open refuses by the
+state's name when no default is given, and with a default the old answer reads in the new shape. (2) After a step
+died and a person replayed it well, the old id still says refused, and the question has the answer, so a caller
+that asks first makes the thing once. (3) A message that died and was never replayed has no answer, so the caller
+sends again and that is right. The cost: a step with 10,000 kept answers takes more than 5 times as long as one
+with 100. What would prove me wrong: a kernel line is needed, a story ends with the work done twice, or the cost
+is under 2 times.
+
+**Found, 09:00.** Right on the stories and the size: no kernel line, 6 lines, and the work is done once in each of
+the five stories, on the first run. The cost is real and I could not reach my own mark: 10,000 kept answers were
+not filled in 300 seconds. A step takes 2.1 ms with 100 kept, 5.8 with 500 and 22.7 with 2,000, since one state
+holds the whole map. The design needs a state with one saved entry for each key, which the kernel lacks.
+[`x/answers/`](./x/answers/REPORT.md).
