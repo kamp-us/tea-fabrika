@@ -88,8 +88,11 @@ export type Watcher = (step: Whole) => Effect.Effect<void, StepRefused, CurrentS
  *
  * There is no "before", because a step that is refused afterwards has done nothing.
  */
-export const after = (name: string, watcher: Watcher): Effect.Effect<void, never, Construction> =>
-  claim(name, (names, full) => void names.add("watchers", names.watchers, full, watcher))
+export const after = <R = never>(
+  name: string,
+  watcher: (step: Whole) => Effect.Effect<void, StepRefused, R>
+): Effect.Effect<void, never, Construction | Exclude<R, CurrentStep | State.CurrentProcess>> =>
+  claim(name, (names, full) => void names.add("watchers", names.watchers, full, watcher as Watcher))
 
 /** Turns a change around, so that applying it puts back what was there. */
 export const invert = ({ redo, undo, ...self }: Change): Change => ({ ...self, redo: undo, undo: redo })
