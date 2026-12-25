@@ -43,3 +43,20 @@ exports[`11. an edit and an undo in one step > as seen 1`] = `
   "text": "b",
 }
 `;
+
+exports[`12. a patch that applies cleanly to the wrong place > as seen: tick item 1, the list is turned over, undo by the title's command 1`] = `"cannotUndo {"of":"tick","state":"items","reason":"moved"} | 2:true 1:true"`;
+
+exports[`13. a state is renamed under a held edit > as seen 1`] = `
+{
+  "answer": "{"_id":"Exit","_tag":"Success","value":"changed"}",
+  "last": "nothingToUndo {}",
+  "plain": "{"_id":"Exit","_tag":"Success"}",
+  "sameButton": false,
+  "size": {
+    "done": 2,
+    "undone": 0,
+  },
+  "tag": "Empty",
+  "text": "b",
+}
+`;

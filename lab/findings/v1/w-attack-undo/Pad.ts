@@ -6,6 +6,7 @@ import * as Scoped from "../../edits/lib/Scoped.ts";
 import { events as undoEvents } from "../../edits/lib/Words.ts";
 
 const Doc = Schema.Struct({ body: Schema.String, seen: Schema.Int });
+const Item = Schema.Struct({ id: Schema.Int, text: Schema.String, done: Schema.Boolean });
 const Sizes = Schema.Struct({ done: Schema.Int, undone: Schema.Int });
 const Text = { text: Schema.String };
 const inputs = {
@@ -15,6 +16,9 @@ const inputs = {
   see: {},
   send: Text,
   forge: {},
+  tick: {},
+  swap: {},
+  undoTitle: {},
   writeAndUndo: Text,
   undo: {},
   redo: {},
@@ -24,7 +28,12 @@ const inputs = {
   redoB: {},
 };
 const views = {
-  all: Schema.Struct({ text: Schema.String, title: Schema.String, doc: Doc }),
+  all: Schema.Struct({
+    text: Schema.String,
+    title: Schema.String,
+    doc: Doc,
+    items: Schema.Array(Item),
+  }),
   nextUndo: Scoped.Choice,
   nextRedo: Scoped.Choice,
   nextUndoB: Scoped.Choice,
@@ -43,30 +52,52 @@ export const PadBare = Program.make("pad", {
   views: { all: views.all },
 });
 
-const parts = Effect.gen(function* () {
-  const text = yield* State.make("text", { schema: Schema.String, defaultValue: () => "" });
-  const title = yield* State.make("title", { schema: Schema.String, defaultValue: () => "" });
-  const doc = yield* State.make("doc", {
-    schema: Doc,
-    defaultValue: () => ({ body: "", seen: 0 }),
+const parts = (renamed = false) =>
+  Effect.gen(function* () {
+    const text = renamed
+      ? yield* State.make("words", {
+          schema: Schema.String,
+          defaultValue: () => "",
+          renamedFrom: ["text"],
+        })
+      : yield* State.make("text", { schema: Schema.String, defaultValue: () => "" });
+    const items = yield* State.make("items", {
+      schema: Schema.Array(Item),
+      defaultValue: () => [
+        { id: 1, text: "a", done: false },
+        { id: 2, text: "b", done: true },
+      ],
+    });
+    const title = yield* State.make("title", { schema: Schema.String, defaultValue: () => "" });
+    const doc = yield* State.make("doc", {
+      schema: Doc,
+      defaultValue: () => ({ body: "", seen: 0 }),
+    });
+    const all = Effect.all({
+      text: State.get(text),
+      title: State.get(title),
+      doc: State.get(doc),
+      items: State.get(items),
+    });
+    return { text, title, doc, items, all };
   });
-  const all = Effect.all({ text: State.get(text), title: State.get(title), doc: State.get(doc) });
-  return { text, title, doc, all };
-});
 
 export const padLayer = (
   options: Scoped.Options = {},
   {
     second = false,
+    renamed = false,
     lib = Scoped,
-  }: { readonly second?: boolean; readonly lib?: typeof Scoped } = {},
+  }: { readonly second?: boolean; readonly renamed?: boolean; readonly lib?: typeof Scoped } = {},
 ) =>
   Pad.toLayer(
     Effect.gen(function* () {
-      const { all, doc, text, title } = yield* parts;
+      const { all, doc, items, text, title } = yield* parts(renamed);
       const edits = yield* lib.make("edits", options);
       const one = edits.over([text, title, doc]);
       const other = second ? (yield* lib.make("other", options)).over([text]) : one;
+      /** The rule of section 6: starts from an edit to the title, and may also put the list back. */
+      const titled = edits.over([title], { restores: [items] });
       const mail = yield* Command.make("mail", {
         payload: Text,
         success: Schema.Void,
@@ -112,6 +143,14 @@ export const padLayer = (
           yield* State.set(text, value);
           yield* one.undo();
         }),
+        tick: Effect.fnUntraced(function* () {
+          yield* State.update(items, (all) =>
+            all.map((item) => (item.id === 1 ? { ...item, done: true } : item)),
+          );
+          yield* State.set(title, "ticked 1");
+        }),
+        swap: () => State.update(items, (all) => all.toReversed()),
+        undoTitle: titled.undo,
         undo: one.undo,
         redo: one.redo,
         undoThe: ({ edit }) => one.undoThe(edit),
@@ -124,7 +163,7 @@ export const padLayer = (
 
 export const bareLayer = PadBare.toLayer(
   Effect.gen(function* () {
-    const { all, text } = yield* parts;
+    const { all, text } = yield* parts();
     yield* State.retire("edits");
     yield* PadBare.view("all", all);
     return PadBare.of({
