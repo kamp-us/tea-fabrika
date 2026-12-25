@@ -18,7 +18,7 @@ runs in a step" all become upstream's words. Effect 4.2.2. 19 tests pass, and `t
 | Events as a stream                                              | Yes on the caller's side: `stream: true`                                   | Adds about 15 lines to the adapter                                                                                   |
 
 How sure: high for what a test or the compiler shows below. Lower for the line counts, which I counted by reading and
-did not prove by rewriting the full stand-in. `standin.ts` (71 lines) is the part I did rewrite: inputs only.
+did not prove by rewriting the full stand-in. `standin.ts` (70 lines) is the part I did rewrite: inputs only.
 
 ## 1. A typed client for free
 
