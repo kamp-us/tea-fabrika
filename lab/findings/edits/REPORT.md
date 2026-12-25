@@ -1,6 +1,6 @@
 # Undo for two histories and one shared save
 
-Run by the research director, alone, on the joined kernel. Sources at commit `91f7a1d` of `claude/jolly-brown-9zpbsj`. 46 tests, all pass, three runs in a row.
+Run by the research director, alone, on the joined kernel. Sources at commit `6ad759c` of `claude/jolly-brown-9zpbsj`. 46 tests, all pass, three runs in a row.
 
 ## The answer
 
@@ -8,7 +8,7 @@ Run by the research director, alone, on the joined kernel. Sources at commit `91
 
 1. **History on selected edits, as an ordinary Effect library, loses data in silence.** It needs nothing of Kalfa but `get` and `set`. I found seven silent wrong writes. The smallest is three inputs: type `milk`, save with the draft writer left out, undo. The text is gone from the notes and from the draft, and the library says `undone`.
 2. **It becomes safe only with something that is not the library's own.** Either a look at the whole step (`Step.after`), which turns all seven into refusals and leaves one hole. Or writes that say in their type which state they write, which turns the smallest ones into compile errors. The first is Kalfa's to give. The second holds only if the kernel's own `set` carries the name.
-3. **History on whole steps has no writer to leave out.** It is 124 lines over four calls of the kernel's `Step`, and the author adds three lines. It had three holes of its own, all found here, and one question it forces on the author. They are below.
+3. **History on whole steps has no writer to leave out.** It is 194 formatted lines over four calls of the kernel's `Step`, and the author adds three lines. It had three holes of its own, all found here, and one question it forces on the author. They are below.
 4. **Draft 7, sections 3 and 4, was wrong in one thing and thin in another.** The `Undo` shown there is one stack. It cannot give Notes and the scratchpad a history each. And "a step's changes as a value" was listed as one promise among many. This experiment says it is the one thing a safe undo cannot do without.
 
 How sure: high on what the tests pin, since each line of the table below is a test. Low on which of the two safe forms people would rather write. I did not see the engineering chief's own examples, so my reading of his control may not be his.
@@ -112,7 +112,7 @@ The draft's undo command wired to the history of the notes. Both are `() => Effe
 
 ## Type errors, refusals and silent writes
 
-[`lib/Typed.ts`](./lib/Typed.ts) is 52 lines. A state made with it has a `set` that needs `Writes<"draft">`, and `record` gives that only for the places it names. [`test/types.ts`](./test/types.ts) pins what the compiler then does, and `tsc` checks it.
+[`lib/Typed.ts`](./lib/Typed.ts) is 98 formatted lines. A state made with it has a `set` that needs `Writes<"draft">`, and `record` gives that only for the places it names. [`test/types.ts`](./test/types.ts) pins what the compiler then does, and `tsc` checks it.
 
 | Mistake                                                                    | Typed writes   | Guard on the step          | Comparison at undo                          |
 | -------------------------------------------------------------------------- | -------------- | -------------------------- | ------------------------------------------- |

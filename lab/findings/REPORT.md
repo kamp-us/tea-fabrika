@@ -1,8 +1,7 @@
 # The smallest idiomatic Effect model for Kalfa: what one night of experiments shows
 
-Chief 2, research director. 24 December 2026. **Draft 8, 01:45 UTC on the 25th.** Everything is in but one check:
-an independent attack on the candidate that joins the recommended rules in one kernel. Each place that waits for it
-says so. Everything here is in `lab/` on branch `claude/jolly-brown-9zpbsj`. No product file was changed.
+Chief 2, research director. 24 December 2026. **Final, 02:10 UTC on the 25th.** Every session has reported and is
+archived. Everything here is in `lab/` on branch `claude/jolly-brown-9zpbsj`. No product file was changed.
 
 How to read the sources: "builder" is a prototype's own report (`lab/contenders/<name>/REPORT.md`). "Checker" is an
 independent second opinion by a session that built nothing (`lab/redteam/<name>/REPORT.md`). "Atlas" is
@@ -48,19 +47,27 @@ already, in a costly form.**
 8. **No list of states is needed.** The kernel can know every saved name before the first step with each name written
    once. Two forms do it: states made while the program's layer is constructed, and a state made through its owner
    and declared beside the program as today. A state declared beside the program and tied to nothing cannot. The
-   independent checker confirmed the claim, confirmed that identity is the name alone and not position, and prefers
-   the owner form, 60% sure (section 6).
+   independent checker confirmed the claim and confirmed that identity is the name alone and not position. It first
+   preferred the owner form. After attacking both on the joined kernel it prefers construction, 65% sure (section 6).
 9. **A search answer is a reply to its caller, and upstream's `Rpc` schemas can say so.** The benchmark folded three
    things into "an event": an answer to one caller, news for whoever listens, and a value read from kept state. With
    them apart, Effect owns the schemas and Kalfa's kernel needs one optional field and one read (section 4).
 10. **The rules fit in one kernel, and most got smaller by meeting.** A last builder joined them on the product's own
     Ledger: `lab/candidates/joined/`. Notes, Watch and Brief run on it with six small libraries, the shared suite
     passes with a kill at every storage call, and of the 81 counterexamples that the checkers had found against the
-    three earlier candidates it closes 69, half closes 7 and leaves 5 open, by its own count. **Its independent check
-    is running,** so that count is a builder's claim (section 5).
+    three earlier candidates it closes 69, half closes 7 and leaves 5 open, by its own count. The independent checker
+    then attacked it: "Yes, I would build Kalfa's programs on this kernel, and not yet put data on it that matters.
+    About 70% sure." It could not lose, double or halve a step in 1,440 cuts. It found 24 new failures around the
+    step and names five to close first (section 5).
 11. **Agents write this form and do not silence its refusals.** In 186 trials the smallest current model was right
     first time in 68 of 69 in the construction form, and of 52 handed a program refused at the start, all 52 fixed the
     cause and kept the data (section 6).
+
+12. **A safe undo needs one thing from Kalfa that no library can replace: a step's changes as a value, with the right
+    to refuse.** I ran this one myself, for the engineering chief. A library that wraps only the handlers its author
+    names lost data in silence seven ways, the smallest in three inputs. A library that watches whole steps has no
+    writer to leave out and gives two independent histories for three lines of the author's. It had its own holes,
+    and the worst says that data which must never go back has to be a state of its own (section 5).
 
 How sure: high on 1, 2 and 4, each rests on tests that an independent session reran. High that the numbers in 5 are
 right for the lab's bridge, medium on the sizing in the product. Fairly sure of 3. On 6, the two checkers give 70%
@@ -68,20 +75,21 @@ and 75%, and I agree with them: the direction is well supported, and each attack
 
 ## 1. What was done
 
-| Round | What                                                                                                                                                                                                 |         Sessions | Where                                                      |
-| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------: | ---------------------------------------------------------- |
-| 1     | Four fact-finding studies: what `Effect.tx` does (48 probes), what Effect's durable modules give (53 probes), upstream's API idioms, what today's Kalfa owns and why (266 guarantees from 670 tests) |                4 | `lab/upstream/`                                            |
-| 1     | Eight rival prototypes of one benchmark (`lab/SPEC.md`: Notes, Watch, Brief, Sequence, Undo, twelve questions), each from a different thesis                                                         |                8 | `lab/contenders/`                                          |
-| 2     | An independent second opinion on each prototype: an adapter to a shared black-box suite, real `SIGKILL`s, a hunt for counterexamples, a stranger's library                                           |                8 | `lab/redteam/`                                             |
-| 2     | Today's product on the same bench                                                                                                                                                                    |                1 | `lab/contenders/today/`                                    |
-| 2     | All eight side by side, measured one way; an Effect maintainer's review and rewrite; 168 trials of weaker agents changing Notes in 13 models                                                         |                3 | `lab/findings/{atlas,reading,change}/`                     |
-| 3     | Two competing candidates built from all of it                                                                                                                                                        |                2 | `lab/candidates/{record,component}/`                       |
-| 3     | The new page on the product's own Ledger; the process tree as libraries; who decides that an input committed                                                                                         |                3 | `lab/candidates/{ledger,tree}/`, `lab/findings/authority/` |
-| 3     | An independent second opinion on each candidate                                                                                                                                                      |                2 | `lab/redteam/{record,component}/`                          |
-| 3     | Whether construction can replace a list of states, asked by the engineering chief                                                                                                                    |                1 | `lab/findings/construction/`                               |
-| 4     | An independent second opinion on construction, then on trying and declining a change                                                                                                                 |                1 | `lab/redteam/construction/`                                |
-| 4     | 186 trials of weaker agents writing and changing the construction form                                                                                                                               |                1 | `lab/findings/change2/`                                    |
-| 4     | One candidate that joins the recommended rules in one kernel, and its independent check                                                                                                              | 1, and 1 running | `lab/candidates/joined/`, `lab/redteam/joined/`            |
+| Round | What                                                                                                                                                                                                 |                 Sessions | Where                                                      |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -----------------------: | ---------------------------------------------------------- |
+| 1     | Four fact-finding studies: what `Effect.tx` does (48 probes), what Effect's durable modules give (53 probes), upstream's API idioms, what today's Kalfa owns and why (266 guarantees from 670 tests) |                        4 | `lab/upstream/`                                            |
+| 1     | Eight rival prototypes of one benchmark (`lab/SPEC.md`: Notes, Watch, Brief, Sequence, Undo, twelve questions), each from a different thesis                                                         |                        8 | `lab/contenders/`                                          |
+| 2     | An independent second opinion on each prototype: an adapter to a shared black-box suite, real `SIGKILL`s, a hunt for counterexamples, a stranger's library                                           |                        8 | `lab/redteam/`                                             |
+| 2     | Today's product on the same bench                                                                                                                                                                    |                        1 | `lab/contenders/today/`                                    |
+| 2     | All eight side by side, measured one way; an Effect maintainer's review and rewrite; 168 trials of weaker agents changing Notes in 13 models                                                         |                        3 | `lab/findings/{atlas,reading,change}/`                     |
+| 3     | Two competing candidates built from all of it                                                                                                                                                        |                        2 | `lab/candidates/{record,component}/`                       |
+| 3     | The new page on the product's own Ledger; the process tree as libraries; who decides that an input committed                                                                                         |                        3 | `lab/candidates/{ledger,tree}/`, `lab/findings/authority/` |
+| 3     | An independent second opinion on each candidate                                                                                                                                                      |                        2 | `lab/redteam/{record,component}/`                          |
+| 3     | Whether construction can replace a list of states, asked by the engineering chief                                                                                                                    |                        1 | `lab/findings/construction/`                               |
+| 4     | An independent second opinion on construction, then on trying and declining a change                                                                                                                 |                        1 | `lab/redteam/construction/`                                |
+| 4     | 186 trials of weaker agents writing and changing the construction form                                                                                                                               |                        1 | `lab/findings/change2/`                                    |
+| 4     | One candidate that joins the recommended rules in one kernel, and its independent check                                                                                                              |                        2 | `lab/candidates/joined/`, `lab/redteam/joined/`            |
+| 4     | Undo for two histories and one shared save, asked by the engineering chief                                                                                                                           | the director, no session | `lab/findings/edits/`                                      |
 
 The shared suite is `lab/conformance/`: seven properties, C1 to C7, driven through one small interface and compared
 with a plain reference, under kills, repeats and concurrency. Its own test shows that a broken driver fails each
@@ -295,9 +303,7 @@ export const make = (name: string, { keep = 1000 } = {}) =>
             step: `${step.kind} ${step.name}`,
             states: step.changes.map(({ state }) => state),
           };
-          yield* State.update(trail, (all) =>
-            Array.takeRight([...all, line], keep),
-          );
+          yield* State.update(trail, (all) => Array.takeRight([...all, line], keep));
         }),
       );
       return trail;
@@ -305,15 +311,10 @@ export const make = (name: string, { keep = 1000 } = {}) =>
   );
 
 // Permission: a host says which steps may be kept. It sees inputs, undo, and answers from outside.
-export const make = (
-  name: string,
-  why: (step: Step.Whole) => string | undefined,
-) =>
+export const make = (name: string, why: (step: Step.Whole) => string | undefined) =>
   Step.after(name, (step) => {
     const reason = why(step);
-    return reason === undefined
-      ? Effect.void
-      : Effect.fail(new Step.StepRefused({ reason }));
+    return reason === undefined ? Effect.void : Effect.fail(new Step.StepRefused({ reason }));
   });
 ```
 
@@ -412,9 +413,7 @@ export const NotesLayer = Notes.toLayer(
   Effect.gen(function* () {
     const notes = yield* State.make(
       "notes",
-      Schema.Array(Note).pipe(
-        Schema.withConstructorDefault(Effect.succeed([])),
-      ),
+      Schema.Array(Note).pipe(Schema.withConstructorDefault(Effect.succeed([]))),
     );
     const ids = yield* Sequence.make("note-ids"); // makes its own private state
     const undo = yield* Undo.make(); // makes its own private state
@@ -641,8 +640,84 @@ and most of them got smaller by meeting."
 - **Numbers.** 1,000 saves are 0.79 MB and open again in 30 ms. With Sequence and Undo, 1.68 MB. Today's product:
   192 MB and 8.6 s.
 
-I reran it: 155 tests pass and it type-checks. **Its independent check is running** (`lab/redteam/joined/`), by the
-session that wrote 25 of the counterexamples it says it closed. Until that is in, "69 closed" is the builder's word.
+I reran it: 155 tests pass and it type-checks.
+
+**The independent check** (`lab/redteam/joined/REPORT.md`), by the session that wrote 25 of the counterexamples it
+says it closed. I reran its 27 tests here and they pass, each while its failure is there.
+
+- **Verdict:** "Yes, I would build Kalfa's programs on this kernel, and not yet put data on it that matters. About
+  70% sure. The step is sound: I could not lose, double or halve one. The join is real, and it is simpler than its
+  parts." 1,440 cuts after a kept write, no seed failed. That run used the builder's own adapter, so it is a repeat
+  and not an independent proof.
+- **Of its own 25 earlier faults it accepts 14 as truly gone,** "and most went by leaving a part out." Two rows marked
+  closed are not: a busy old copy still keeps a new one out when there is much saved data (5,000 values), and undo on
+  a list can take back another note's change and say `undone`. Four more are weaker than the builder says.
+- **24 new failures, and five to close first:**
+  1. A process is locked for life to its first arguments. Construction may touch no service, so a setting comes in as
+     `args`, and `args` may never change. A new price, or a release that adds one argument with a default, refuses
+     every process there is. "This is the price of the rule 'nothing too early', and the report does not say it."
+  2. One bad message ends a process and the ways out are shut: a tighter schema cannot open because that message
+     waits, and `abandon` waits in the same queue behind it.
+  3. An old copy can stop the new one: for up to a second after it is replaced it still takes messages in, and one
+     that the new code does not know stops the new copy after its start was accepted.
+  4. The busy old copy, above.
+  5. A host's permission does not see outside work that a watcher asks for.
+- **On the forms:** the owner form holds as far as its tests go, and has faults of its own (two calls of `of` make
+  two owners, and a state of the wrong owner compiles and ends the process at first use). "I said 60% for the owner
+  form over construction. On this kernel, where construction has lost its faults, I now say construction, about 65%."
+- **A small patch** of about 24 lines closes six of the 24 and half closes a seventh, with the builder's 115 plain
+  tests still passing.
+- **What would change its mind:** if `args` cannot be opened up without letting services back into construction, if
+  skipping a message needs a second queue, or if the next attack finds five faults of this weight again.
+
+So the joined kernel is the place to start reading and not a thing to ship. Three of the five are new kinds of fault
+that came from joining: one queue for everything means one bad item stops everything, and "construction touches
+nothing" needs an honest way to bring a setting in.
+
+### Undo, tried against two histories and one shared save
+
+The engineering chief asked whether an ordinary Effect library can make undo safe for two independent histories and
+one shared save, with no hand-written service per state, and asked me to try to falsify his answer and this report's
+sections 3 and 4. I ran it myself on the joined kernel: one program, three ways to give it undo, 46 tests
+(`lab/findings/edits/REPORT.md`).
+
+- **No hand-written service per state is needed. But a library that sees only the handlers its author wraps is not
+  safe.** History on selected edits (`edits.record(copy)`, `edits.with(draft).record(save)`) needs nothing of Kalfa
+  but `get` and `set`, and saved a wrong value in silence seven ways. The smallest: type `milk`, save with the draft
+  writer left out, undo. The text is gone from the notes and from the draft, and the library says `undone`. The
+  others: a clear hidden in copy, a handler nobody wrapped, an older save undone over a newer draft, a late answer's
+  mark lost, the twins below, and undo taken out of the code and put back.
+- **It becomes safe only with something that is not its own.** A watcher on the whole step turns all seven into
+  refusals and leaves one hole. Or writes that say in their type which state they write turn the smallest into
+  compile errors, which holds only if the kernel's own `set` carries the name.
+- **History on whole steps has no writer to leave out.** One log, and any number of undo commands made over states.
+  The author writes three lines and touches no handler:
+
+  ```ts
+  const edits = yield * Scoped.make();
+  const inNotes = edits.over([notes, pins]);
+  const inDraft = edits.over([draft]);
+  ```
+
+- **This report's `Undo` was wrong for the question.** It is one stack and cannot give Notes and the scratchpad a
+  history each. The form above can, on the same calls of the kernel.
+- **What falsified whole steps.** With notes, pins and the next id in one saved record, the record goes back as one
+  and id 1 is given twice. So data that must never go back has to be a state of its own: the strongest evidence of
+  the night for states declared one by one. The joined checker's list fault holds here too, and a mark of each value
+  in the library closes it, with one call the kernel's index does not give. And a list refuses more often than it
+  must.
+- **The twins.** Type `milk`, save, type `bread`, then undo the typing or clear it. Both screens show the same and
+  both are opened again in a fresh process. Only the saved history tells them apart. Whole steps refuse the undo of
+  the save after a clear, until the draft's own edits are back. The strong selected form lets it through and refuses
+  the draft's next undo. Both are safe. The plain selected form writes `bread` over `milk`.
+- **Only the whole inverse is safe,** and who may start it is the library's choice, not Kalfa's: by default the
+  draft's undo takes a save back, note and all, and one option makes it leave a shared step to the notes.
+- **Nothing catches an undo command wired to the wrong history.** No type, guard or comparison.
+- **Cost.** A step that touches no state of a history costs no byte more in any form. By whole steps an edit costs its
+  own change. By selected edits it costs the whole value twice: 9,724 bytes against 657 for one archive at 100
+  notes, and eleven times the history.
+
+My reading of the engineering chief's control came from two lines of his note, and I have not seen his examples.
 
 ## 6. The trade-offs that are the owner's to make
 
@@ -795,12 +870,16 @@ The engineering chief then ruled for the lab: keep the strict check of names, an
 silence to ease a rollback. A waiting message that new code cannot read is part of the compatibility decision. And
 both forms stay open.
 
+**After the joined kernel was attacked,** the same checker changed its mind: "On this kernel, where construction has
+lost its faults, I now say construction, about 65%." The owner form was attacked there for the first time and has
+faults of its own: two calls of `of` in two files make two owners, so a clash is not seen, and a state of the wrong
+owner compiles and ends the process at its first use.
+
 **What I recommend:** no list, the strict check, and looking apart from accepting. Between the two forms that need no
-list I do not have a preference that the evidence carries. Construction is the form that was built, attacked, mended
-and written by 69 agents, and it is the engineering chief's preferred form for the lab. The owner form keeps what the
-product's files and tests do today, and it is 45 lines that 11 agents wrote and nobody attacked. If the decision must
-rest on tested code, take construction. If keeping today's page matters more, the owner form needs one attack first.
-Either way three silent losses become refusals at the start, and agents fix those.
+list, construction, and I am fairly sure. It is the form that was built, attacked twice, mended and written by 69
+agents, it is the engineering chief's preferred form for the lab, and the one session that argued for the owner form
+now prefers it. The owner form keeps what the product's files and tests do today, and that is still worth something
+to whoever decides on 1825. Either way three silent losses become refusals at the start, and agents fix those.
 
 **3. Does a handler emit its events or return them?** The product emits, and that is the baseline. Returning makes a
 forgotten event a compile error. Emitting lets a handler say none, one or many, and lets a library say one. The
@@ -925,9 +1004,18 @@ are findings for the people who own that decision.
    made in construction and watch a step with `Step.after`. Why: it is what an Effect author expects, it cuts what a
    program must know about its libraries, and agents wrote it right first time in 68 of 69 trials. Cost: 38 program
    files, 5,825 lines, rewritten once (bridge). It needs none of 3 to 7, and they do not need it. Fairly sure of the
-   shape. The joined candidate is the place to start reading, and its independent check is not in.
-9. **Then ask decision 0004 again, as a small question:** with the states out of its model, is the engine worth its
-   glue? And try the process tree as libraries in the product's own terms before more is added to the kernel.
+   shape. The joined candidate is the place to start reading. Its checker would build on it and would not yet put
+   data on it that matters. Before anything is built from it, three things need a design and not a patch: a way to
+   bring a setting in that is not arguments for life, a way to set one bad message aside, and an inbox that an old
+   copy cannot fill after it is replaced.
+9. **Show a library each step's changes as a value, with the right to refuse, and keep data that never goes back in
+   a state of its own.** Why: it is the one thing a safe undo could not do without, and the same watcher gives an
+   audit trail, a permission and a rate limit. A program kept as one record cannot have a safe undo by steps. Also
+   tell a library when steps passed without it. Cost: this is `Step.after`, `Step.apply` and the `reversible` mark of
+   the joined kernel, about 150 of its lines, and nothing in the product today. Sure of the need, by 46 tests. Open:
+   whether a write should also say in its type which state it writes.
+10. **Then ask decision 0004 again, as a small question:** with the states out of its model, is the engine worth its
+    glue? And try the process tree as libraries in the product's own terms before more is added to the kernel.
 
 ## 9. What this cannot tell us
 
@@ -935,9 +1023,13 @@ are findings for the people who own that decision.
   Permissions, more than one machine, Cloudflare and a program that changes while it runs were tested only on today's
   product, and only by reading its tests back.
 - **Whether the faults are near their end.** Each attacker found new ones: 33 and then 27 in `record`, 25 in
-  `component`, 25 in construction. The finalists were attacked with different tests, not one and the same.
-- **Which form of declaring a state is best.** Agents were right in all of them, so the tasks cannot tell them apart,
-  and the owner form has not been attacked.
+  `component`, 25 in construction, 24 in the joined kernel. The finalists were attacked with different tests, not one
+  and the same, and the last 24 were not run on `record`.
+- **Which form of declaring a state is best, for certain.** Agents were right in all of them, so the tasks cannot
+  tell them apart. The preference for construction rests on one checker, who wrote the owner form and says it is not
+  neutral.
+- **Which safe undo people would rather write.** I wrote all three forms myself in one evening, no agent or person
+  tried them, I stopped at seven silent writes, and nothing in the experiment forgets old history.
 - **How often.** An edit to a store shows which place is trusted. It does not say how often a crash leaves two places
   apart, and no session measured how long any window is open in a running product.
 - **One night, one cloud box, mostly one run of each measurement.** The stores were files, SQLite and the Ledger on
@@ -953,15 +1045,15 @@ are findings for the people who own that decision.
 
 ## 10. Where everything is
 
-| What                                                                                  | Where                                                                                                                             |
-| ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| The benchmark, the rubric, the briefs                                                 | `lab/SPEC.md`, `lab/findings/RUBRIC.md`, `lab/BRIEF.md`, `lab/WORKERS.md`, `lab/redteam/MISSION.md`, `lab/candidates/EVIDENCE.md` |
-| The shared suite                                                                      | `lab/conformance/`                                                                                                                |
-| Facts about upstream and about today                                                  | `lab/upstream/{tx,durable,idioms,kalfa-today}/`                                                                                   |
-| Eight prototypes, and today's product on the bench                                    | `lab/contenders/`                                                                                                                 |
-| Second opinions                                                                       | `lab/redteam/`                                                                                                                    |
-| Side by side, the rewrite, the agent experiment, who decides, names from construction | `lab/findings/{atlas,reading,change,change2,authority,construction}/`                                                             |
-| The candidates, the joined one, the bridge, the tree                                  | `lab/candidates/{record,component,joined,ledger,tree}/`                                                                           |
-| What each session cost                                                                | `lab/findings/COSTS.md`                                                                                                           |
+| What                                                                                                          | Where                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| The benchmark, the rubric, the briefs                                                                         | `lab/SPEC.md`, `lab/findings/RUBRIC.md`, `lab/BRIEF.md`, `lab/WORKERS.md`, `lab/redteam/MISSION.md`, `lab/candidates/EVIDENCE.md` |
+| The shared suite                                                                                              | `lab/conformance/`                                                                                                                |
+| Facts about upstream and about today                                                                          | `lab/upstream/{tx,durable,idioms,kalfa-today}/`                                                                                   |
+| Eight prototypes, and today's product on the bench                                                            | `lab/contenders/`                                                                                                                 |
+| Second opinions                                                                                               | `lab/redteam/`                                                                                                                    |
+| Side by side, the rewrite, the agent experiment, who decides, names from construction, undo for two histories | `lab/findings/{atlas,reading,change,change2,authority,construction,edits}/`                                                       |
+| The candidates, the joined one, the bridge, the tree                                                          | `lab/candidates/{record,component,joined,ledger,tree}/`                                                                           |
+| What each session cost                                                                                        | `lab/findings/COSTS.md`                                                                                                           |
 
 To run anything: `cd lab && npm install`, then the commands at the top of the report you are reading.
