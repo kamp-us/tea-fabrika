@@ -37,6 +37,7 @@ export const layer = (how: "view" | "stepwide") => Desk.toLayer(Effect.gen(funct
     archive: ({ id }: { readonly id: number }) =>
       State.update(book, (all) => ({ ...all, notes: Array.map(all.notes, (note) => (note.id === id ? { ...note, archived: true } : note)), pins: all.pins.filter((pin) => pin !== id) })),
     unpin: ({ id }: { readonly id: number }) => State.update(book, (all) => ({ ...all, pins: all.pins.filter((pin) => pin !== id) })),
+    drop: () => Effect.void,
     tick: () => Effect.void,
     check: () => Effect.void,
     find: ({ text }: { readonly text: string }) => Effect.map(State.get(book), ({ notes }) => notes.filter((note) => !note.archived && note.text.includes(text)))

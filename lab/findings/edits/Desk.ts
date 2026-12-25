@@ -4,7 +4,7 @@
  * - `type` and `clear` change the draft.
  * - `copy` reads the draft and saves it as a pinned note. The draft stays.
  * - `save` does the same and clears the draft. It is the one edit that both histories share.
- * - `archive` archives a note and unpins it, in one edit. `unpin` only unpins. `find` only reads.
+ * - `archive` archives a note and unpins it, in one edit. `unpin` only unpins. `drop` takes a note out of the list. `find` only reads.
  * - `tick` counts in a state that has nothing to do with either.
  * - `check` asks the outside world to look at a note. The answer comes later, as its own step, and marks the note.
  *
@@ -27,6 +27,7 @@ const inputs = {
   save: {},
   archive: { id: Schema.Int },
   unpin: { id: Schema.Int },
+  drop: { id: Schema.Int },
   tick: {},
   check: { id: Schema.Int },
   find: { text: Schema.String }
@@ -95,6 +96,10 @@ export const parts = ({ hiddenClear = false }: { readonly hiddenClear?: boolean 
         yield* DeskBefore.emit("archived", { note: archived })
       }),
       unpin: ({ id }: { readonly id: number }) => State.update(pins, Array.filter((pin) => pin !== id)),
+      drop: Effect.fnUntraced(function*({ id }: { readonly id: number }) {
+        yield* State.update(notes, Array.filter((note) => note.id !== id))
+        yield* State.update(pins, Array.filter((pin) => pin !== id))
+      }),
       tick: () => State.update(ticks, (n) => n + 1),
       check: ({ id }: { readonly id: number }) => Command.request(spell, { id }),
       find: Effect.fnUntraced(function*({ text }: { readonly text: string }) {
@@ -104,8 +109,10 @@ export const parts = ({ hiddenClear = false }: { readonly hiddenClear?: boolean 
   }
 })
 
-/** Before: no undo at all. */
-export const DeskBeforeLayer = DeskBefore.toLayer(Effect.gen(function*() {
+/** Before: no undo at all. `retired` are the names of undo libraries that were there once and were taken out on purpose. */
+export const withoutUndo = (retired: ReadonlyArray<string> = []) => DeskBefore.toLayer(Effect.gen(function*() {
   const { handlers } = yield* parts()
+  for (const name of retired) yield* State.retire(name)
   return DeskBefore.of(handlers)
 }))
+export const DeskBeforeLayer = withoutUndo()

@@ -6,13 +6,14 @@ import { Effect, Schema } from "effect"
 import { Program, State } from "../../../candidates/joined/kalfa/index.ts"
 import * as Typed from "../lib/Typed.ts"
 
-const Pad = Program.make("pad", { inputs: { type: { text: Schema.String }, copy: {}, save: {}, undoNotes: {}, undoDraft: {} } })
+export const Pad = Program.make("pad", { inputs: { type: { text: Schema.String }, copy: {}, save: {}, undoNotes: {}, undoDraft: {} }, views: { screen: Schema.String } })
 
 export const PadLayer = Pad.toLayer(Effect.gen(function*() {
   const notes = yield* Typed.make("notes", { schema: Schema.Array(Schema.String), defaultValue: () => [] })
   const draft = yield* Typed.make("draft", { schema: Schema.String, defaultValue: () => "" })
   const edits = yield* Typed.history("notes-edits", [notes])
   const drafts = yield* Typed.history("draft-edits", [draft])
+  yield* Pad.view("screen", Effect.map(Effect.all([notes.get, draft.get]), ([all, text]) => `notes ${all.join(",") || "-"} | draft ${text || "-"}`))
 
   const copy = Effect.fnUntraced(function*() {
     const text = yield* draft.get

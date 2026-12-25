@@ -1,6 +1,6 @@
 import { Layer } from "effect"
 import { folder, one, said } from "../../../candidates/joined/test/support.ts"
-import { Desk, DeskBefore, DeskBeforeLayer } from "../Desk.ts"
+import { Desk, DeskBefore, DeskBeforeLayer, withoutUndo } from "../Desk.ts"
 import * as OneRecord from "../after/one-record.ts"
 import * as Recorded from "../after/recorded.ts"
 import * as StepWide from "../after/stepwide.ts"
@@ -17,6 +17,8 @@ export type Way = keyof typeof ways
 export { OneRecord, Recorded, StepWide }
 
 export const before = (dir: string, id = "p") => one(dir, DeskBefore, DeskBeforeLayer as never, { id })
+/** The program with its undo taken out on purpose. */
+export const away = (dir: string, retired: ReadonlyArray<string>) => one(dir, DeskBefore, withoutUndo(retired) as never, { id: "p" })
 export const open = async (dir: string, layer: Layer.Layer<any, never, never>, id = "p") => {
   const copy = await one(dir, Desk, layer as never, { id })
   const screen = () => copy.run(copy.p.view("screen")) as Promise<{ notes: ReadonlyArray<{ id: number; text: string }>; pins: ReadonlyArray<number>; draft: string }>
@@ -26,7 +28,7 @@ export const open = async (dir: string, layer: Layer.Layer<any, never, never>, i
     for (const line of lines) {
       const [tag, ...rest] = line.split(" ")
       const word = rest.join(" ")
-      const data = tag === "type" || tag === "find" ? { text: word } : tag === "archive" || tag === "unpin" || tag === "check" ? { id: Number(word) } : {}
+      const data = tag === "type" || tag === "find" ? { text: word } : tag === "archive" || tag === "unpin" || tag === "check" || tag === "drop" ? { id: Number(word) } : {}
       const exit = String(await copy.exit(tag!, data))
       out.push(exit.includes("Success") ? "ok" : exit.replace(/\s+/g, " ").slice(0, 200))
     }

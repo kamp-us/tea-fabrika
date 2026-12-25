@@ -8,10 +8,12 @@
  * A screen is written as `notes 1:milk*,2:bread | draft eggs`. The star is a pin.
  * Each test says in its name what kind of outcome it pins: works, refused before it is saved, refused at undo, or a SILENT wrong write.
  */
+import { writeFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
-import { rows } from "../../../candidates/joined/test/support.ts"
+import { one, rows } from "../../../candidates/joined/test/support.ts"
+import { Pad, PadLayer } from "./types.ts"
 import { speller } from "../Desk.ts"
-import { before, folder, OneRecord, open, Recorded, StepWide, type Way, ways } from "./kit.ts"
+import { away, before, folder, OneRecord, open, Recorded, StepWide, type Way, ways } from "./kit.ts"
 
 const all = Object.keys(ways) as ReadonlyArray<Way>
 type Desk = Awaited<ReturnType<typeof open>>
@@ -233,7 +235,9 @@ describe("a writer that the author left out", () => {
     await p.kill()
 
     p = await open(folder(), ways["recorded, strong"]())
-    expect((await after(p, ...lines)).sent).toContain(`"pins" changed in "unpin", and no recorded edit names it`)
+    // The strong form wraps `unpin`. `drop` is the handler nobody thought of there.
+    expect((await after(p, "type a", "save", "drop 1")).sent).toContain(`"notes" changed in "drop", and no recorded edit names it`)
+    expect(await p.shows()).toBe("notes 1:a* | draft -")
     await p.kill()
   })
 })
@@ -296,6 +300,58 @@ describe("what nothing here catches", () => {
   })
 })
 
+describe("undo is taken out of the code on purpose, steps pass without it, and it is put back", () => {
+  /** With undo: three notes with no pin, and the second is archived. Without it: the first is dropped and the third archived. Then undo is back. */
+  const back = async (first: Parameters<typeof open>[1], retired: ReadonlyArray<string>, again: Parameters<typeof open>[1]) => {
+    const dir = folder()
+    let p = await open(dir, first)
+    await p.act("type a", "copy", "type b", "copy", "type c", "copy", "unpin 1", "unpin 2", "unpin 3", "archive 2")
+    await p.kill()
+    const bare = await away(dir, retired)
+    await bare.tell("drop", { id: 1 })
+    await bare.tell("archive", { id: 3 })
+    await bare.kill()
+    p = await open(dir, again)
+    expect(await p.shows()).toBe("notes - | draft c")
+    return p
+  }
+
+  it("stepwide without marks: SILENT wrong write. The place of note 2 in the list is now that of note 3, and undo brings note 3 back", async () => {
+    const p = await back(StepWide.layer({ marks: false }), ["edits"], StepWide.layer({ marks: false }))
+    expect(await after(p, "undoNotes")).toMatchObject({ said: `undone {"of":"archive"}`, shows: "notes 3:c | draft c" })
+    await p.kill()
+  })
+
+  it("stepwide: refused at undo. A mark of each value tells that steps passed, the history is let go, and it starts again", async () => {
+    const p = await back(StepWide.layer(), ["edits"], StepWide.layer())
+    expect(await after(p, "undoNotes")).toMatchObject({ said: `cannotUndo {"of":"archive","state":"notes","reason":"away"}`, shows: "notes - | draft c" })
+    expect(await after(p, "undoNotes")).toMatchObject({ said: "nothingToUndo {}" })
+    expect(await after(p, "type d", "copy", "undoNotes")).toMatchObject({ said: `undone {"of":"copy"}`, shows: "notes - | draft d" })
+    await p.kill()
+  })
+
+  it("stepwide: the same when the first thing after the return is a new edit and not an undo", async () => {
+    const p = await back(StepWide.layer(), ["edits"], StepWide.layer())
+    await p.act("type d", "copy")
+    expect(await after(p, "undoNotes")).toMatchObject({ said: `undone {"of":"copy"}`, shows: "notes - | draft d" })
+    expect(await after(p, "undoNotes")).toMatchObject({ said: "nothingToUndo {}", shows: "notes - | draft d" })
+    await p.kill()
+  })
+
+  it("recorded: SILENT wrong write. Undo puts the whole list back as it was: the dropped note returns and the archive of note 3 is gone", async () => {
+    const p = await back(Recorded.layer(), ["notes-edits", "draft-edits"], Recorded.layer())
+    expect(await after(p, "undoNotes")).toMatchObject({ said: `undone {"of":"archive"}`, shows: "notes 1:a,2:b,3:c | draft c" })
+    await p.kill()
+  })
+
+  it("recorded, strong: refused at undo, and at every undo after it. The history of the notes is stuck until a new edit", async () => {
+    const p = await back(Recorded.layer({ strong: true }), ["notes-edits", "draft-edits"], Recorded.layer({ strong: true }))
+    expect(await after(p, "undoNotes")).toMatchObject({ said: `cannotUndo {"of":"archive","state":"notes","reason":"moved"}`, shows: "notes - | draft c" })
+    expect(await after(p, "undoNotes")).toMatchObject({ said: `cannotUndo {"of":"archive","state":"notes","reason":"moved"}` })
+    await p.kill()
+  })
+})
+
 describe("two live processes of one program", () => {
   it("each has its own history under the same names, and they open again in the other order with nothing mixed", async () => {
     const dir = folder()
@@ -332,6 +388,15 @@ describe("notes, pins and the next id in one saved record", () => {
   })
 })
 
+describe("writes that say in their type which state they write", () => {
+  it("works at run time as the recorded form does. What the compiler refuses is in `types.ts`, and `tsc` checks it", async () => {
+    const p = await one(folder(), Pad, PadLayer as never, { id: "p" })
+    for (const tag of ["type", "save", "undoNotes"]) await p.tell(tag, tag === "type" ? { text: "milk" } : {})
+    expect(await p.run(p.p.view("screen"))).toBe("notes - | draft milk")
+    await p.kill()
+  })
+})
+
 describe("what it costs", () => {
   const size = (value: unknown) => JSON.stringify(value).length
   /** The bytes of what each step saved as changed, by the input that led to it, and the bytes of the histories at the end. */
@@ -358,7 +423,8 @@ describe("what it costs", () => {
       table[`no undo, ${notes} notes`] = await bytes((dir) => before(dir), [], notes)
       for (const way of all) table[`${way}, ${notes} notes`] = await bytes((dir) => open(dir, ways[way]()), logsOf[way], notes)
     }
-    console.table(table)
+    // Kept beside the report, so that its numbers can be read without a run.
+    writeFileSync(new URL("../results/cost.json", import.meta.url), `${JSON.stringify(table, null, 2)}\n`)
     for (const way of all) {
       expect(table[`${way}, 100 notes`]!.tick).toBe(table["no undo, 100 notes"]!.tick)
       expect(table[`${way}, 100 notes`]!.find).toBe(table["no undo, 100 notes"]!.find)

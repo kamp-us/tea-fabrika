@@ -47,6 +47,8 @@ export const layer = ({ both = false, crossed = false, every = false, hiddenClea
     copy: edits.record("copy", handlers.copy),
     save: both ? drafts.record("save", save) : save,
     archive: edits.record("archive", handlers.archive),
+    // `unpin` and `drop` are left as they are on purpose in the plain form: a handler that its author did not think of.
+    ...(strong ? { unpin: edits.record("unpin", handlers.unpin) } : {}),
     undoNotes: edits.undo,
     redoNotes: edits.redo,
     undoDraft: drafts.undo,
