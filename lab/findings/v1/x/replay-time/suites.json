@@ -1,0 +1,16 @@
+{
+  "paths": "candidates/joined w-doors w-contract w-time w-sender w-replace",
+  "the time of then": {
+    "tests": 250,
+    "passed": 234,
+    "failed": 14,
+    "skipped": 2
+  },
+  "the time of the replay": {
+    "tests": 250,
+    "passed": 234,
+    "failed": 14,
+    "skipped": 2
+  },
+  "changed": []
+}

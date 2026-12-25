@@ -734,3 +734,22 @@ at defects alone.
 **Found, 09:10.** Right. The lab's kernel stops for every caller, also after a reopen. The joined kernel and the
 one with the message id answer `refused: died` to the sender and serve the next caller.
 [`x/undeclared/`](./x/undeclared/REPORT.md).
+
+## 09:11. A director's probe: a replay that reads the time of the replay
+
+The `join2` worker found that two patches together let saved times go back, and that a budget judges a replay by
+the time of then. It suggests giving a replay the time of the replay and did not build it. The choice is the
+engineering chief's. This probe gives it one built option.
+
+**Guess, before I write it.** 3 changed lines in a copy of the worker's kernel: the replay's own message carries
+the time it was asked at, and the replayed step reads that. Both of the worker's counterexamples go away: the
+saved times do not go back, and the budget says yes. A replay killed in the middle and run again at the open reads
+the same replay time, since the time is saved with the replay's message. The cost shows as one changed answer: the
+first try and its replay no longer see the same time. No test of the kernel's suite and the five folders changes.
+What would prove me wrong: more than 6 lines, a second run of a killed replay that reads another time, or a
+changed test.
+
+**Found, 09:14.** Right on each point: 2 changed lines and a comment, saved times do not go back, the budget lets a
+late replay through and still refuses an early one, a killed replay reads the same replay time, and none of 250
+tests changes. The cost is that a replay no longer reads what the first try read.
+[`x/replay-time/`](./x/replay-time/REPORT.md).
