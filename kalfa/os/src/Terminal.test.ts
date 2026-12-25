@@ -1840,7 +1840,7 @@ it.effect.prop(
       // The first count can arrive after the view opens. One frame then holds every control.
       const history = yield* tab.see("M Mark read");
       expect(history).toContain("Joined for updates");
-      expect(history).toContain("m My requests");
+      expect(history).toContain("Esc Return  w whole  c copy");
       expect(history).toContain(last);
       expect(history).not.toContain(first);
       expect(yield* check).toMatchObject({ unread: 3 });
@@ -2232,7 +2232,7 @@ it.effect.prop(
   depth,
 );
 
-for (const action of ["copy", "reuse", "enter"])
+for (const action of ["copy", "whole copy", "reuse", "enter"])
   it.effect.prop(
     "Post " + action + " needs continuous access to the pinned room",
     inputs,
@@ -2250,15 +2250,15 @@ for (const action of ["copy", "reuse", "enter"])
         yield* other.submit(second, f.local, text);
         const s = yield* screen(f, f.p.fabsh({ remote }), f.path);
         yield* s.see("#  " + text);
-        yield* s.send(key("pageup"), select);
-        yield* s.see("[#]");
+        yield* s.send(key("pageup"), action === "whole copy" ? type("w") : select);
+        yield* s.see(action === "whole copy" ? "#[" + text + "]" : "[#]");
         if (action === "enter") {
           yield* s.send(type("r"));
           yield* s.see("> #" + text);
         }
         yield* f.grant(f.room, "reader", f.them, "Delete");
         yield* f.grant(f.room, "reader");
-        yield* s.send(action === "enter" ? enter : type(action === "copy" ? "c" : "r"));
+        yield* s.send(action === "enter" ? enter : type(action === "reuse" ? "r" : "c"));
         yield* s.end;
         yield* Effect.result(Fiber.join(s.fiber));
         expect(s.output.some((row) => row.includes("\x1b]52;c;"))).toBe(false);
