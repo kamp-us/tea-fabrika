@@ -1,0 +1,154 @@
+--- candidates/joined/kalfa/Process.ts	2026-12-25 08:00:53.517171062 +0000
++++ findings/v1/x/join/kernel/Process.ts	2026-12-25 08:07:50.708731445 +0000
+@@ -6,7 +6,7 @@
+  * it is kept as one record, or none of it.
+  */
+ import type { Entry, RemoteLedger } from "@kalfa/ledger"
+-import { Cause, Context, Deferred, Duration, Effect, Exit, Fiber, Schedule, Schema, Scope, Semaphore, Stream, Supervisor } from "effect"
++import { Cause, Clock, Context, Deferred, Duration, Effect, Exit, Fiber, Schedule, Schema, Scope, Semaphore, Stream, Supervisor } from "effect"
+ import * as Construction from "./Construction.ts"
+ import { type Answer, type Asked, codec, isAnswer, requests, strict, toSaved } from "./Construction.ts"
+ import * as Patch from "./Patch.ts"
+@@ -93,6 +93,12 @@
+   readonly retry: (request: string) => Effect.Effect<void, Store.Unavailable>
+   /** Gives up on a request: its answer is not taken any more. The outside may have acted already. */
+   readonly abandon: (request: string) => Effect.Effect<void, Store.Unavailable>
++  /**
++   * Runs again a message whose step died, by its place, at a new place. Asked for by a person, after the code is mended. The old
++   * message id keeps its answer. One place is replayed once: asked again, it gives the first replay's record. A replay that
++   * died too is replayed by its own place.
++   */
++  readonly replay: (of: number) => Effect.Effect<Store.Record, Stopped | Store.Unavailable>
+   /** Waits until this copy works no more. */
+   readonly ended: Effect.Effect<Store.TakenOver | Stopped>
+   /** @internal */
+@@ -124,6 +130,17 @@
+   return Exit.die(new Error(`${what} waits, or leaves work running. Work that takes time is a Command`))
+ }
+ 
++/** The time of the message that a step handles, as the only clock the step can read. */
++const fixed = (time: number): Clock.Clock => {
++  const nanos = BigInt(time) * 1000000n
++  return {
++    currentTimeMillisUnsafe: () => time, currentTimeMillis: Effect.succeed(time),
++    currentTimeNanosUnsafe: () => nanos, currentTimeNanos: Effect.succeed(nanos),
++    monotonicTimeNanosUnsafe: () => nanos, monotonicTimeNanos: Effect.succeed(nanos),
++    sleep: () => Effect.never
++  }
++}
++let stepTime: number | undefined
+ const spread = <A extends object>(when: boolean, value: A) => (when ? value : {})
+ const short = (cause: Cause.Cause<unknown>) => String(Cause.squash(cause)).slice(0, 1000)
+ /** Work that dies is tried again after 1, 2, 4, 8 and 16 seconds. */
+@@ -304,7 +321,8 @@
+             asked.push({ command, payload })
+           })
+       })
+-      const context = Context.add(Context.add(inside, Step.CurrentStep, step), CurrentProcess, reader)
++      const held = Context.add(Context.add(inside, Step.CurrentStep, step), CurrentProcess, reader)
++      const context = stepTime === undefined ? held : Context.add(held, Clock.Clock, fixed(stepTime))
+       const died = (cause: Cause.Cause<unknown>) => Effect.die(Cause.hasInterruptsOnly(cause) ? new Error(`${id}: a step interrupted itself`) : Cause.squash(cause))
+ 
+       const exit = atOnce(`the step "${about.name}"`, context, handler)
+@@ -371,6 +389,7 @@
+     }
+     const recordFor = (entry: Entry): Effect.Effect<Store.NewRecord> => {
+       const at = entry.revision as number
++      stepTime = (entry.body as { readonly time?: number }).time
+       switch (entry.type) {
+         case "input": {
+           const { input, payload } = entry.body as unknown as InputBody
+@@ -404,6 +423,14 @@
+           const { request } = entry.body as unknown as AnswerBody
+           return Effect.succeed(requested(request) === undefined ? nothing(at) : { _tag: "step", cursor: at, changes: [{ state: `${requests}${request}`, patch: { unset: true } }] })
+         }
++        case "replay": {
++          // A person asked for a message that died to run again. It runs here, at a new place: the old id keeps its old answer.
++          const { of } = entry.body as unknown as { readonly of: number }
++          return Effect.flatMap(Effect.orDie(Effect.all([store.messages(of - 1), store.outcomeOf(of)])), ([[old], outcome]) => {
++            if (old?.revision !== of || outcome?._tag !== "refused" || !outcome.reason.startsWith("died:")) return Effect.succeed<Store.NewRecord>({ _tag: "refused", cursor: at, reason: "nothing to replay" })
++            return recordFor({ ...old, revision: entry.revision } as Entry)
++          })
++        }
+         default:
+           return Effect.die(new Error(`${id}: a message of a kind that this kernel does not know: ${entry.type}`))
+       }
+@@ -483,7 +510,7 @@
+           return { failure: yield* encode(command.error, error.value) }
+         })
+         const bring = (answer: Answer) =>
+-          store.accept("died" in answer ? `died:${request}.${asked.tries ?? 0}` : `answer:${request}`, "answer", { request, answer: answer as Json }, () => true).pipe(
++          Effect.flatMap(Clock.currentTimeMillis, (time) => store.accept("died" in answer ? `died:${request}.${asked.tries ?? 0}` : `answer:${request}`, "answer", { request, answer: answer as Json, time }, () => true)).pipe(
+             Effect.retry({ while: (error) => error._tag === "Unavailable", schedule: Schedule.spaced("1 second") })
+           )
+         // The answer is taken in before the next one of the queue begins. Between two tries of work that dies, others go first.
+@@ -508,16 +535,21 @@
+         }
+       })
+ 
+-    /** One message is one record, whatever its step ends with, but for a defect: that keeps nothing and stops the process. */
++    /** One message is one record, whatever its step ends with. A defect keeps nothing of the step, and its record is `refused` with `died: ...`. */
+     const handle = (entry: Entry, scope: Scope.Scope) =>
+       Effect.gen(function*() {
+         while (log.cursor() < entry.revision) {
+           const name = `step:${entry.revision}`
+-          let record = yield* recordFor(entry)
+-          const kept = yield* log.append(name, record).pipe(Effect.catchTag("TooBig", () => {
++          /** A step that cannot be kept is one refused message: nothing of it is kept, and an answer from outside stays with its request. */
++          const unkept = (reason: string): Store.NewRecord => {
+             const { answer, request } = entry.body as unknown as AnswerBody
+             const given = (answer as Json | undefined) ?? requested(request)?.answer
+-            record = refusal({ at: entry.revision, answers: given === undefined ? undefined : { request, answer: given } }, "too big")
++            return refusal({ at: entry.revision, answers: given === undefined ? undefined : { request, answer: given } }, reason)
++          }
++          let record = yield* Effect.suspend(() => recordFor(entry)).pipe(Effect.catchCause((cause) =>
++            Cause.hasInterruptsOnly(cause) ? Effect.failCause(cause) : Effect.as(Effect.logWarning(`${id}: the step of message ${entry.revision} died`, cause), unkept(`died: ${short(cause)}`))))
++          const kept = yield* log.append(name, record).pipe(Effect.catchTag("TooBig", () => {
++            record = unkept("too big")
+             return Effect.orDie(log.append(name, record))
+           }))
+           if (!kept) {
+@@ -578,14 +610,14 @@
+           const first = Schema.decodeUnknownExit(codec(schema))(payload)
+           return nameOf(input) === tag && Exit.isSuccess(first) && Patch.same(toSaved(schema, first.value), json)
+         }
+-        return yield* store.accept(`in:${messageId}`, "input", { input: tag, payload: json }, same)
++        return yield* store.accept(`in:${messageId}`, "input", { input: tag, payload: json, time: yield* Clock.currentTimeMillis }, same)
+       }).pipe(Effect.catchTag("TooBig", () => Effect.fail(new Step.StepRefused({ reason: "too big" }))))
+     const replyOf = (tag: string, record: Store.Record): Effect.Effect<any, any> => {
+       switch (record._tag) {
+         case "step":
+-          return record.reply === undefined ? Effect.void : decode(program.replies[tag]!, record.reply)
++          return record.reply === undefined ? Effect.void : saved(program.replies[tag], record.reply)
+         case "failed":
+-          return Effect.flatMap(decode(program.error, record.error), Effect.fail)
++          return Effect.flatMap(saved(program.error, record.error), Effect.fail)
+         case "refused":
+           return Effect.fail(new Step.StepRefused({ reason: record.reason }))
+         default:
+@@ -636,6 +668,14 @@
+         const read = schema === undefined ? undefined : Schema.decodeUnknownExit(codec(schema))(event)
+         return read !== undefined && Exit.isSuccess(read) ? ({ _tag: nameOf(tag), ...(read.value as object) }) as Program.Event<P> : new Unreadable({ tag, event })
+       })),
++      replay: (of) =>
++        Effect.gen(function*() {
++          const at = yield* Effect.catchTag(store.accept(`replay:${of}`, "replay", { of }, () => true), "TooBig", Effect.die)
++          if (at <= log.cursor()) return (yield* readable(store.outcomeOf(at)))!
++          let waiter = waiting.get(at)
++          if (waiter === undefined) waiting.set(at, (waiter = Deferred.makeUnsafe<Store.Record>()))
++          return yield* Effect.raceFirst(Deferred.await(waiter), elsewhere(at))
++        }),
+       requests: Effect.sync(() => [...pending()].map(([id, { command, payload, stuck }]) => ({ id, command, payload, stuck }))),
+       retry: (request) => Effect.asVoid(Effect.catchTag(store.accept(`retry:${crypto.randomUUID()}`, "retry", { request }, () => false), "TooBig", Effect.die)),
+       abandon: (request) => Effect.asVoid(Effect.catchTag(store.accept(`abandon:${crypto.randomUUID()}`, "abandon", { request }, () => false), "TooBig", Effect.die))
+@@ -645,5 +685,10 @@
+ 
+ const encode = (schema: Schema.Top, value: unknown): Effect.Effect<Json> =>
+   Effect.sync(() => toSaved(schema, value))
++/** A saved answer that today's contract cannot read is a refusal a caller can match, and never a defect. */
++const saved = (schema: Schema.Top | undefined, value: Json): Effect.Effect<any, Step.StepRefused> =>
++  schema === undefined
++    ? Effect.fail(new Step.StepRefused({ reason: "outdated" }))
++    : Effect.mapError(Schema.decodeUnknownEffect(codec(schema))(value) as Effect.Effect<any, unknown>, () => new Step.StepRefused({ reason: "outdated" }))
+ const decode = (schema: Schema.Top, value: Json): Effect.Effect<any> =>
+   Effect.orDie(Schema.decodeUnknownEffect(codec(schema))(value)) as Effect.Effect<any>
