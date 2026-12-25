@@ -1,0 +1,117 @@
+Only in c2: brief.ts
+diff -ru -x test -x '*.test.ts' -x NOTES.md -x change.diff c2/notebook.ts maintainer/c2/notebook.ts
+--- c2/notebook.ts	2026-12-25 07:15:42.444962409 +0000
++++ maintainer/c2/notebook.ts	2026-12-25 07:17:04.844920313 +0000
+@@ -1,19 +1,38 @@
+-/** The notebook: saves notes, lists them, searches them. It knows nothing of Brief. */
++/**
++ * The notebook: saves notes, lists them, searches them, and gives a note's words. It knows nothing of Brief.
++ * Storage: the notes are kept by id in `byId`, each with its words. The old layout, one list in `notes`, is still
++ * read: while `byId` was never written, the notes come from the old list. The first save writes `byId`.
++ */
+ import { Effect, Schema } from "effect";
+ import { Rpc, RpcGroup } from "effect/rpc";
+ 
+-import { Program, State } from "../../../candidate2/kalfa.ts";
++import { Program, State } from "../../../../candidate2/kalfa.ts";
+ 
+ const Note = Schema.Struct({ id: Schema.Int, text: Schema.String });
+ const List = Schema.Array(Note);
++const Kept = Schema.Struct({ text: Schema.String, words: Schema.Array(Schema.String) });
++const ById = Schema.NullOr(Schema.Record(Schema.String, Kept));
+ export class Empty extends Schema.TaggedError<Empty>()("Empty", {}) {}
+ 
++const wordsOf = (text: string): ReadonlyArray<string> =>
++  text
++    .toLowerCase()
++    .split(" ")
++    .filter((part) => part !== "");
++
++type Kept = { readonly text: string; readonly words: ReadonlyArray<string> };
++
+ export const Notebook = Program.make("notebook", {
+   inputs: RpcGroup.make(
+     Rpc.make("save", { payload: { text: Schema.String }, success: Note, error: Empty }),
+   ),
+   reads: RpcGroup.make(
+     Rpc.make("search", { payload: { word: Schema.String }, success: Schema.Array(Schema.Int) }),
++    Rpc.make("words", {
++      payload: { id: Schema.Int },
++      // A read cannot fail with a declared error on this API, so `null` stands for "no such note".
++      success: Schema.NullOr(Schema.Array(Schema.String)),
++    }),
+   ),
+   events: { saved: Schema.Struct({ id: Schema.Int }) },
+   outputs: { notes: List },
+@@ -21,21 +40,38 @@
+ 
+ export const NotebookLive = Notebook.toLayer(
+   Effect.gen(function* () {
+-    const notes = yield* State.make("notes", { schema: List, defaultValue: () => [] });
++    const old = yield* State.make("notes", { schema: List, defaultValue: () => [] });
++    const byId = yield* State.make("byId", { schema: ById, defaultValue: () => null });
++    /** The notes by id. Before the first save of this version, they are built from the old list. */
++    const load = Effect.gen(function* () {
++      const kept = yield* State.get(byId);
++      if (kept !== null) return kept as Readonly<Record<string, Kept>>;
++      const out: Record<string, Kept> = {};
++      for (const note of yield* State.get(old))
++        out[String(note.id)] = { text: note.text, words: wordsOf(note.text) };
++      return out as Readonly<Record<string, Kept>>;
++    });
++    const list = Effect.map(load, (kept) =>
++      Object.keys(kept)
++        .map(Number)
++        .sort((a, b) => a - b)
++        .map((id) => ({ id, text: kept[String(id)]!.text })),
++    );
+     return {
+-      outputs: { notes: State.get(notes) },
++      outputs: { notes: list },
+       reads: {
+         search: ({ word }) =>
+-          Effect.map(State.get(notes), (all) =>
++          Effect.map(list, (all) =>
+             all.filter((note) => note.text.includes(word)).map((note) => note.id),
+           ),
++        words: ({ id }) => Effect.map(load, (kept) => kept[String(id)]?.words ?? null),
+       },
+       inputs: {
+         save: Effect.fnUntraced(function* ({ text }) {
+           if (text.trim() === "") return yield* new Empty();
+-          const all = yield* State.get(notes);
+-          const note = { id: all.length + 1, text };
+-          yield* State.set(notes, [...all, note]);
++          const kept = yield* load;
++          const note = { id: Object.keys(kept).length + 1, text };
++          yield* State.set(byId, { ...kept, [String(note.id)]: { text, words: wordsOf(text) } });
+           yield* Notebook.emit("saved", { id: note.id });
+           return note;
+         }),
+diff -ru -x test -x '*.test.ts' -x NOTES.md -x change.diff c2/open.ts maintainer/c2/open.ts
+--- c2/open.ts	2026-12-25 07:15:42.444962409 +0000
++++ maintainer/c2/open.ts	2026-12-25 07:17:04.845371771 +0000
+@@ -8,9 +8,9 @@
+ 
+ import { Exit } from "effect";
+ 
+-import { flat, open as openProgram, said } from "../../../test/kit.ts";
+-import type { App, Open, Reply } from "../../port.ts";
+-import { Brief, BriefLive } from "./brief.ts";
++import { flat, open as openProgram, said } from "../../../../test/kit.ts";
++import type { App, Open, Reply } from "../../../port.ts";
++import { Brief, BriefLive } from "../../c2/brief.ts";
+ import { Notebook, NotebookLive } from "./notebook.ts";
+ 
+ const reply = (exit: Exit.Exit<unknown, unknown>): Reply => {
+@@ -58,6 +58,10 @@
+         if (name === "notes") return { ok: await now.notebook.read("notes") };
+         if (name === "search") return { ok: await query(now.notebook, "search", argument) };
+         if (name === "about") return { ok: await query(now.brief, "about", argument) };
++        if (name === "words") {
++          const words = await query(now.notebook, "words", argument);
++          return words === null ? { failed: { tag: "NoNote", data: {} } } : { ok: words };
++        }
+       } catch (error) {
+         return { failed: { tag: "Refused", data: flat(error) } };
+       }

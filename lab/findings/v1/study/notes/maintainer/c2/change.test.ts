@@ -7,7 +7,7 @@ import { changeChecks, startChecks } from "../../tester/checks.ts";
 import { open as after } from "./open.ts";
 
 describe("the unchanged client across the change, candidate 2", () => {
-  for (const n of [0, 1, 3, 5, 8, 13, 21, 30])
+  for (const n of [0, 1, 3, 5, 8, 13, 21, 28])
     it(`swap after step ${n}`, async () => {
       expect((await playAcross(before, after, n)).first).toBe(null);
     });

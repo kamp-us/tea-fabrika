@@ -10,7 +10,7 @@ import { Exit } from "effect";
 
 import { flat, open as openProgram, said } from "../../../../test/kit.ts";
 import type { App, Open, Reply } from "../../../port.ts";
-import { Brief, BriefLive } from "./brief.ts";
+import { Brief, BriefLive } from "../../c2/brief.ts";
 import { Notebook, NotebookLive } from "./notebook.ts";
 
 const reply = (exit: Exit.Exit<unknown, unknown>): Reply => {
@@ -58,9 +58,11 @@ export const open: Open = async (dir) => {
         if (name === "notes") return { ok: await now.notebook.read("notes") };
         if (name === "search") return { ok: await query(now.notebook, "search", argument) };
         if (name === "about") return { ok: await query(now.brief, "about", argument) };
-        if (name === "words") return { ok: await query(now.notebook, "words", argument) };
+        if (name === "words") {
+          const words = await query(now.notebook, "words", argument);
+          return words === null ? { failed: { tag: "NoNote", data: {} } } : { ok: words };
+        }
       } catch (error) {
-        if (/"_tag":"NoNote"/.test(flat(error))) return { failed: { tag: "NoNote", data: {} } };
         return { failed: { tag: "Refused", data: flat(error) } };
       }
       return { failed: { tag: "UnknownQuestion", data: { name } } };

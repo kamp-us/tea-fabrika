@@ -13,7 +13,6 @@ const List = Schema.Array(Note);
 const Kept = Schema.Struct({ text: Schema.String, words: Schema.Array(Schema.String) });
 const ById = Schema.NullOr(Schema.Record(Schema.String, Kept));
 export class Empty extends Schema.TaggedError<Empty>()("Empty", {}) {}
-export class NoNote extends Schema.TaggedError<NoNote>()("NoNote", {}) {}
 
 const wordsOf = (text: string): ReadonlyArray<string> =>
   text
@@ -31,8 +30,8 @@ export const Notebook = Program.make("notebook", {
     Rpc.make("search", { payload: { word: Schema.String }, success: Schema.Array(Schema.Int) }),
     Rpc.make("words", {
       payload: { id: Schema.Int },
-      success: Schema.Array(Schema.String),
-      error: NoNote,
+      // A read cannot fail with a declared error on this API, so `null` stands for "no such note".
+      success: Schema.NullOr(Schema.Array(Schema.String)),
     }),
   ),
   events: { saved: Schema.Struct({ id: Schema.Int }) },
@@ -65,11 +64,7 @@ export const NotebookLive = Notebook.toLayer(
           Effect.map(list, (all) =>
             all.filter((note) => note.text.includes(word)).map((note) => note.id),
           ),
-        words: Effect.fnUntraced(function* ({ id }) {
-          const kept = (yield* load)[String(id)];
-          if (kept === undefined) return yield* new NoNote();
-          return kept.words;
-        }),
+        words: ({ id }) => Effect.map(load, (kept) => kept[String(id)]?.words ?? null),
       },
       inputs: {
         save: Effect.fnUntraced(function* ({ text }) {
