@@ -351,3 +351,31 @@ and costs an honest miss somewhere.
 showed that its question cannot be asked of this program (2), so my guess there stays unchecked. Three did not run
 for want of time (1, 5, 9). I ran 9's draft myself: it passes on the four outputs. All 46 late sessions are
 archived. The window closes at 07:58 UTC.
+
+# The second window, 07:58 to 09:58 UTC
+
+The owner set the same goal again for two more hours. All seven questions have an answer, so this window starts
+from what the first left undone and from the weakest things still standing.
+
+## 07:58. Wave A, my guesses before any worker reports
+
+Sixteen workers, one brief (`x/BRIEF.md`), push by 08:27. What I expect:
+
+- `join`: the patches compose, with one real conflict, between the clock and the refused record, since both touch
+  how a step is saved. Under 60 lines in all.
+- `read-fail`: letting a read fail is under 15 lines in the wiring, and refusing `error:` at compile time is
+  smaller. A failing read through upstream `RpcClient` already works.
+- `senders`: a list that each host adds to is the only one where a forwarder cannot lie about who came before.
+- `outside-service`: the service works and a rejected preview sends 0. An adopted preview does its work twice in
+  the program's eyes: the job the preview believed done is not done.
+- `undo-result`: marking the state the result is written to as not reversible is the smallest, and it breaks a
+  page that keeps results and labels in one state.
+- `undo-rename`: the Undo keys its patch by the state's name, so a rename needs one lookup. After a layout
+  migration the held Undo is refused and writes nothing.
+- `listen`: about 40 lines leave the host, and the hidden checks pass.
+- `ids`: the id made from the message id is the only one with no clash across a preview and the original.
+- `rival-migrate`: under 10 lines in `Machine.ts`, and the rival's swap gets shorter than candidate 2's.
+- `split-res`, `split-notes`: one of the two finds a real split, and it favors candidate 2 on a change that adds a
+  library and the rival on a change to a rule that spans several states.
+- The second maintainers, in the other order: all checks pass again, and the extra try moves to whichever
+  version comes first.
