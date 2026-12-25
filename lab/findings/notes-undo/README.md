@@ -6,6 +6,9 @@ Download `notebooks.html` and open it locally. Try Undo in Notes in both columns
 Only one can safely restore the draft. The page plays the [measured transitions](./evidence/states.json).
 The TypeScript below computes them.
 
+The [counter and persistence sketch](./PERSISTENCE.md) asks how two notebooks can share a counter after reopen.
+It includes a way a private action can escape its step. The sketch is separate from the measured transitions.
+
 ## Replay
 
 This standalone study extends the [Program benchmark](../../SPEC.md) with a pinned note and a scratchpad.
