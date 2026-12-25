@@ -5,8 +5,8 @@
  */
 import { Effect, type Schedule, type Schema, type Scope, Stream } from "effect";
 import type { Journal } from "../state/index.ts";
-import { type Any, patience, tagOf } from "./Process.ts";
-import type * as Program from "./Program.ts";
+import { type Any, patience } from "./Process.ts";
+import * as Program from "./Program.ts";
 
 type ByTag<P extends Program.Any> = { readonly [E in P["events"][number] as E["Type"]["_tag"]]: E["Encoded"] };
 /** For each event of the sender, an input of the receiver whose payload can take it. */
@@ -35,13 +35,16 @@ export const make = <From extends Any, To extends Any>(
 ): Effect.Effect<Connection, Journal.StepError, Scope.Scope> =>
   Effect.gen(function* () {
     const wires = Object.entries(routes as { readonly [tag: string]: string });
-    const known = new Set((from.program as Program.Any).events.map(tagOf));
+    const known = new Set((from.program as Program.Any).events.map(Program.tagOf));
     const today = new Map(Object.entries((from.program as Program.Any).renamedEvents));
+    const before = (name: string, renamed: { readonly [old: string]: string }) => [name, ...Object.keys(renamed).filter((old) => renamed[old] === name)];
+    const names = (tag: string, input: string) =>
+      before(tag, from.program.renamedEvents).flatMap((event) => before(input, to.program.renamedInputs).map((each) => [event, each] as const));
     let passed = 0;
     yield* from.journal.refresh;
     const born = from.journal.born();
     if (born !== undefined) {
-      const places = yield* Effect.forEach(wires, ([tag, input]) => to.heard({ process: from.id, born, wire: `${tag}>${input}` }));
+      const places = yield* Effect.forEach(wires, ([tag, input]) => to.heard({ process: from.id, born, wires: names(tag, input) }));
       passed = Math.min(...places.map((place) => (place === undefined ? 0 : place.seq - 1)));
     }
     const what = `the connection from "${from.id}" to "${to.id}"`;
@@ -59,7 +62,7 @@ export const make = <From extends Any, To extends Any>(
               continue;
             }
             const event = { ...(stored as object), _tag: tag } as Schema.Json;
-            const origin = { process: from.id, born: from.journal.born()!, wire: `${tag}>${input}`, seq: record.seq, index };
+            const origin = { process: from.id, born: from.journal.born()!, wires: names(tag, input), seq: record.seq, index };
             const outcome = yield* to.deliver(input, event, origin).pipe(
               Effect.catchCause((cause) => Effect.fail(cause)),
               Effect.tapError((cause) => Effect.logError(`${what} could not hand over "${tag}". It is tried again`, cause)),

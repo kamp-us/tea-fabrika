@@ -53,7 +53,8 @@ export const make = <const Name extends string>(name: Name, options: { readonly 
     let stale = false;
     for (const step of history) {
       const writes = step.writes.filter(mine);
-      if (step.root === undefined || writes.length === 0 || step.writes.some((write) => write.state === stacks.name)) continue;
+      // An input whose first steps are out of the history cannot be taken back whole. So it is not taken back.
+      if (step.root === undefined || step.root < history[0]!.seq || writes.length === 0 || step.writes.some((write) => write.state === stacks.name)) continue;
       const input = inputs.get(step.root);
       if (input === undefined) inputs.set(step.root, { name: step.name ?? "", writes });
       else input.writes.push(...writes);
