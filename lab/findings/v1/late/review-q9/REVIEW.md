@@ -11,14 +11,14 @@ any assertion, and the control cell should say the control used none of the lab'
 ## Each probe
 
 **Example (`q9-example/undo.test.ts`): weak.** The input asks the question: a button held, the program killed, the
-upgrade opened, the button sent (lines 21 to 36). The expected result is the wanted one, `undone`, so it was not
+upgrade opened, the button sent (lines 19 to 38). The expected result is the wanted one, `undone`, so it was not
 copied from the code. But the upgrade case is `it.fails` (line 50). That passes on any failure at all, a thrown
 `start` included. Nothing asserts `changed`, and nothing asserts the active notes are `[2]`. The row's "`changed`,
 and nothing is undone" for a changed layout rests on the table in `NOTE.md`, read off a `console.log` (line 52), and
 on `w-replace/`. The baseline (lines 41 to 48) is sound.
 
 **Control (`q9-control/control.test.ts`): sound, but small.** A JSON undo log written by version 1 and undone by
-version 2 (lines 51 to 62). It follows from the test's own code, and the note says it imports no lab code. Version 2
+version 2 (lines 50 to 62). It follows from the test's own code, and the note says it imports no lab code. Version 2
 keeps the same log shape (line 26), so it is the easy case only. The row's "holds" is right if read as "the plain
 way works", not as a word about the lab's Undo.
 
