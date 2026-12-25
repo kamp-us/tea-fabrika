@@ -28,7 +28,7 @@ Time was short (about ten minutes on the clock), so the program is small and the
 
 ## Counts
 
-- Program lines: notebook.ts 37, brief.ts 71, open.ts 81 (after formatting; see `wc -l`). Test: one file.
+- Program lines: notebook.ts 36, brief.ts 75, open.ts 80, 191 in all. Test: one file.
 - Casts (`as`): 2 `as const` in the programs, 4 in `open.ts` (payloads and outputs come back untyped).
 - Payload types written by hand: 2 output arguments (`{ word: string }`, `{ path: string }`), and the two
   result shapes cast in `open.ts`.
