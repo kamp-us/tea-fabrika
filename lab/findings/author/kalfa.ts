@@ -8,7 +8,7 @@
  * - every input has a handler, whose answer and typed failure are those of its `Rpc`
  * - every output has a read, which can fail with nothing and can need nothing but a read of state
  */
-import { Cause, Effect, type Layer, Schema } from "effect";
+import { Cause, Context, Effect, type Layer, Schema } from "effect";
 import type { Rpc, RpcGroup } from "effect/rpc";
 
 import { Program as Joined, State, type Step } from "../../candidates/joined/kalfa/index.ts";
@@ -119,6 +119,8 @@ const make = <
   const recover = options.recover ?? "stop";
   const failures = [
     ...rpcs.map((rpc) => rpc.errorSchema).filter((schema) => schema !== Schema.Never),
+    // Upstream's middleware: its failure joins the failures of every input it is put on.
+    ...new Set(rpcs.flatMap((rpc) => [...rpc.middlewares].map((middleware) => middleware.error))),
     ...(recover === "stop" ? [] : [Unanswerable]),
   ];
   const fits = (schema: Schema.Top, value: unknown) =>
@@ -178,9 +180,44 @@ const make = <
     toLayer: (build) =>
       program.toLayer(
         Effect.gen(function* () {
-          const { inputs, outputs } = yield* build as unknown as Effect.Effect<
-            Implementation<R, O>
+          const { inputs, middleware, outputs } = yield* build as unknown as Effect.Effect<
+            Implementation<R, O> & { readonly middleware?: Context.Context<any> }
           >;
+          // Upstream's middleware runs around the handler of each input it was put on, inside that input's step. Its
+          // code is a service, taken from what the author provided to this construction.
+          const provided = Context.merge(
+            yield* Effect.context<never>(),
+            (middleware ?? Context.empty()) as Context.Context<never>,
+          );
+          const around = (
+            rpc: Rpc.AnyWithProps,
+            handler: (payload: unknown) => Effect.Effect<unknown, unknown, any>,
+          ) =>
+            [...rpc.middlewares].reduce(
+              (inner, middleware) => (payload: unknown) =>
+                (
+                  Context.getUnsafe(provided, middleware as never) as (
+                    effect: unknown,
+                    options: unknown,
+                  ) => Effect.Effect<unknown, unknown, any>
+                )(inner(payload), {
+                  rpc,
+                  payload,
+                  client: undefined,
+                  requestId: undefined,
+                  remoteParentSpan: undefined,
+                  headers: {},
+                }),
+              handler,
+            );
+          for (const rpc of rpcs)
+            for (const middleware of rpc.middlewares)
+              if (Context.getOption(provided, middleware as never)._tag === "None")
+                return yield* Effect.die(
+                  new Error(
+                    `"${name}": the middleware "${middleware.key}" of the input "${rpc._tag}" has no code. Provide its layer to the construction`,
+                  ),
+                );
           // For a page that was not compiled: what was never declared is not served.
           const more = [
             ...Object.keys(inputs).filter((tag) => !options.inputs.requests.has(tag)),
@@ -192,14 +229,12 @@ const make = <
             );
           // An output is registered here, by the wiring. The author returns it and never names it a second time.
           for (const [output, read] of Object.entries(outputs)) yield* program.view(output, read);
-          if (recover === "stop") return program.of(inputs);
+          const handlers = Object.fromEntries(
+            rpcs.map((rpc) => [rpc._tag, around(rpc, (inputs as Record<string, any>)[rpc._tag])]),
+          );
+          if (recover === "stop") return program.of(handlers);
           return program.of(
-            Object.fromEntries(
-              rpcs.map((rpc) => [
-                rpc._tag,
-                guarded(rpc, (inputs as Record<string, any>)[rpc._tag]),
-              ]),
-            ),
+            Object.fromEntries(rpcs.map((rpc) => [rpc._tag, guarded(rpc, handlers[rpc._tag]!)])),
           );
         }),
       ),

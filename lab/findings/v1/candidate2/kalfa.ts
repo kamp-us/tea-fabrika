@@ -72,7 +72,8 @@ const make = <
       >,
     ): Layer.Layer<any, never, never> =>
       base.toLayer(
-        Effect.map(build as Effect.Effect<any>, ({ inputs, outputs, reads: readers }) => ({
+        Effect.map(build as Effect.Effect<any>, ({ inputs, outputs, reads: readers, ...rest }) => ({
+          ...rest,
           inputs,
           outputs: {
             ...outputs,

@@ -161,3 +161,28 @@ expected. Not expected: the cost with size is small, 25 to 35 percent, because t
 Better than expected: seven of the eight need no kernel change, and I expected six. The watcher as a pure fold, told
 when away and given the values before, is a library of 116 lines over `Step.after`. As expected, an output with an
 argument needs the kernel (five lines), and the veto stays for a library that uses `Step.after` directly.
+
+## 06:24. Q9, what a step costs as the list grows
+
+- **Question.** In question 7 one save took 5 ms at 100 notes and 40 to 47 ms at 1,000, in the candidate as much as
+  in the rival. Where does the time go, and is it the design or the libraries?
+- **I expect** the plain page with no library to be linear already, because the kernel reads, checks, compares and
+  writes the whole of a state that a step touches, and Notes keeps every note in one state. I expect Undo to add a
+  third to a half (its marks read the whole list), a fold about the same, and a page that keeps one state for each
+  note (a family) to make a save cost the same at any size.
+- **Control.** The same page at 100 notes.
+- **Why it matters.** If a step is linear in the size of the state it touches, "one list in one state" is a shape
+  that only a small Notes can afford, and the author's page should say so or the kernel should not pay it.
+
+## 06:36. Q10, a library that must refuse
+
+- **Question.** Question 8 left one thing: a library that must refuse (a permission check, a hard quota) had only
+  `Step.after`, whose refusal reaches every step, Undo included, and is in no contract. Is there a declared door?
+- **I expect** upstream to have it already: `RpcMiddleware`, with a failure schema that joins the error of every Rpc
+  it is put on, and `group.middleware(M)`, which covers "all the procedures added to the group until this point". So
+  the order of `.middleware` and `.merge` on the page would say which inputs a library may refuse, and Undo can be
+  left out of it by the author, in the contract.
+- **I expect to find** that the failure is declared (in the type and in the saved schema), that a refused input keeps
+  nothing and the process stays open, that a middleware which dies is a failure of that message under `refuse`, and
+  that a hard quota becomes a fold that counts and a middleware that reads the count.
+- **Control.** The same page with no middleware. And question 4's Audit by `Step.after`, which vetoes Undo.

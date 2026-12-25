@@ -1,0 +1,146 @@
+{
+  "plain, 100": {
+    "save": 1.9,
+    "pin": 2.4,
+    "read": 0.3,
+    "bytes": 193
+  },
+  "plain, 500": {
+    "save": 2.5,
+    "pin": 3,
+    "read": 0.1,
+    "bytes": 231
+  },
+  "plain, 1000": {
+    "save": 3.6,
+    "pin": 5,
+    "read": 0.2,
+    "bytes": 236
+  },
+  "undo, 100": {
+    "save": 4.8,
+    "pin": 7.1,
+    "read": 0.1,
+    "bytes": 570
+  },
+  "undo, 500": {
+    "save": 25.5,
+    "pin": 27.2,
+    "read": 0.2,
+    "bytes": 601
+  },
+  "undo, 1000": {
+    "save": 47.3,
+    "pin": 44.6,
+    "read": 0.2,
+    "bytes": 614
+  },
+  "undo-50, 100": {
+    "save": 4.4,
+    "pin": 3.7,
+    "read": 0.1,
+    "bytes": 610
+  },
+  "undo-50, 500": {
+    "save": 6.2,
+    "pin": 8.7,
+    "read": 0.1,
+    "bytes": 633
+  },
+  "undo-50, 1000": {
+    "save": 8.6,
+    "pin": 10.5,
+    "read": 0.3,
+    "bytes": 646
+  },
+  "fold, 100": {
+    "save": 2.9,
+    "pin": 2,
+    "read": 0.1,
+    "bytes": 393
+  },
+  "fold, 500": {
+    "save": 7.7,
+    "pin": 8.2,
+    "read": 0.2,
+    "bytes": 433
+  },
+  "fold, 1000": {
+    "save": 14,
+    "pin": 15,
+    "read": 0.3,
+    "bytes": 440
+  },
+  "both, 100": {
+    "save": 6.7,
+    "pin": 6.4,
+    "read": 0.1,
+    "bytes": 801
+  },
+  "both, 500": {
+    "save": 25.1,
+    "pin": 32.5,
+    "read": 0.3,
+    "bytes": 804
+  },
+  "both, 1000": {
+    "save": 55.1,
+    "pin": 53.3,
+    "read": 0.3,
+    "bytes": 818
+  },
+  "keyed, 100": {
+    "save": 1.5,
+    "pin": 1.6,
+    "read": 0.2,
+    "bytes": 198
+  },
+  "keyed, 500": {
+    "save": 1.1,
+    "pin": 0.9,
+    "read": 0.1,
+    "bytes": 236
+  },
+  "keyed, 1000": {
+    "save": 0.9,
+    "pin": 0.8,
+    "read": 0.1,
+    "bytes": 242
+  },
+  "keyed-undo, 100": {
+    "save": 4.4,
+    "pin": 5,
+    "read": 0.1,
+    "bytes": 655
+  },
+  "keyed-undo, 500": {
+    "save": 30.2,
+    "pin": 22.6,
+    "read": 0.2,
+    "bytes": 665
+  },
+  "keyed-undo, 1000": {
+    "save": 46.5,
+    "pin": 48.6,
+    "read": 0.2,
+    "bytes": 680
+  },
+  "keyed-undo-50, 100": {
+    "save": 3.9,
+    "pin": 3.6,
+    "read": 0.1,
+    "bytes": 693
+  },
+  "keyed-undo-50, 500": {
+    "save": 8.6,
+    "pin": 8.2,
+    "read": 0.1,
+    "bytes": 697
+  },
+  "keyed-undo-50, 1000": {
+    "save": 9,
+    "pin": 9.8,
+    "read": 0.2,
+    "bytes": 712
+  }
+}

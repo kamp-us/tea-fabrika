@@ -101,6 +101,11 @@ export interface Options {
    * back, since its ask cannot go back. `keep`: as the library was before, the state goes back and the ask goes on.
    */
   readonly asks?: "block" | "keep";
+  /**
+   * How many edits the history holds. The whole history is one state, and the kernel reads, checks and compares a
+   * state that a step touches, so a history with no end makes every edit cost more than the last (question 9).
+   */
+  readonly keep?: number;
 }
 
 export const make = (
@@ -110,6 +115,7 @@ export const make = (
     dependents = true,
     fields = {},
     identity = "origin",
+    keep,
     marks = true,
   }: Options = {},
 ) =>
@@ -213,7 +219,7 @@ export const make = (
           };
           // What was undone can still come back if this step touched other places.
           yield* State.set(log, {
-            done: fresh ? [act] : [...done, act],
+            done: fresh ? [act] : keep === undefined ? [...done, act] : [...done, act].slice(-keep),
             undone: fresh ? [] : remaining(undone, act, dependents),
             marks: marked(now),
             origin,
