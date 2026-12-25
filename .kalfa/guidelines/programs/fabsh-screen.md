@@ -107,10 +107,13 @@ Tab fills `@t8 raise`.
 
 - **Means:** What fabsh shows is text a person could have typed or can copy, and a flow shows its steps. A typed line
   shows as it was typed. `log @t7` prints the flow's rows again, together, below, and changes nothing above. Text that a
-  terminal copies from a row of several lines has the bar in it, and a break wherever the room wrapped. In look-back, `c`
-  copies the text as it was sent. A line break is the only control character that is not shown as a code, so code that is
-  set in by tabs shows `\u0009` for each tab. A terminal set to draw ambiguous signs two cells wide can cut the end of a
-  full line; `c` still copies the whole text.
+  terminal copies from a row of several lines has the bar in it, and a break wherever the room wrapped. In look-back, `w`
+  marks the whole row that is selected, a message without the `#` of the prompt, and `c` copies what is marked, as it
+  was sent. The copy goes through the terminal, and fabsh cannot see if the terminal took it. Text export is for reading:
+  it gives each row one line, so a line break in a message is `\u000a` there. JSON Lines keep the text for tools. A line
+  break is the only control character that is not shown as a code, so code that is set in by tabs shows `\u0009` for
+  each tab. A terminal set to draw ambiguous signs two cells wide can cut the end of a full line; `c` still copies the
+  whole text.
 - **Why:** Oberon's authors: "One simply doesn't type commands! They are usually visible somewhere already."
   ([what each generation of text screens invented](https://github.com/kamp-us/tea-fabrika/blob/4405092b8da08e5615108134a886e3974f63ed6f/.kalfa/research/text-screen-primitives.md)).
 - **Example:** the room shows ada's `land --ticket 7 --builder @forge --reviewer @scout as t7` as she typed it, so
