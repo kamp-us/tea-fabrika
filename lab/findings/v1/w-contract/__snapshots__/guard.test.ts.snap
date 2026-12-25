@@ -1,0 +1,131 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the contract moves, with no guard and with each guard > (a) input gets an optional field 1`] = `
+{
+  "(a) at open": "opens",
+  "(a) with the word drop": "opens",
+  "(b) fingerprints that moved": "add",
+  "(c) replay": "m1 answer, m2 answer, m3 answer",
+  "no guard: replay": "m1 answer, m2 answer, m3 answer",
+}
+`;
+
+exports[`the contract moves, with no guard and with each guard > (a2) input gets a required field 1`] = `
+{
+  "(a) at open": "REFUSED ContractMoved: 2 saved lines no longer fit: add (payload). Give a default, or drop the old answers of these inputs by name.",
+  "(a) with the word drop": "opens",
+  "(b) fingerprints that moved": "add",
+  "(c) replay": "m1 DEFECT, m2 DEFECT, m3 answer",
+  "no guard: replay": "m1 DEFECT, m2 DEFECT, m3 answer",
+}
+`;
+
+exports[`the contract moves, with no guard and with each guard > (b) answer gets a required field 1`] = `
+{
+  "(a) at open": "REFUSED ContractMoved: 2 saved lines no longer fit: add (answer). Give a default, or drop the old answers of these inputs by name.",
+  "(a) with the word drop": "opens",
+  "(b) fingerprints that moved": "add",
+  "(c) replay": "m1 failure Outdated, m2 failure Outdated, m3 answer",
+  "no guard: replay": "m1 DEFECT, m2 DEFECT, m3 answer",
+}
+`;
+
+exports[`the contract moves, with no guard and with each guard > (c) a failure is added 1`] = `
+{
+  "(a) at open": "opens",
+  "(a) with the word drop": "opens",
+  "(b) fingerprints that moved": "add",
+  "(c) replay": "m1 answer, m2 answer, m3 answer",
+  "no guard: replay": "m1 answer, m2 answer, m3 answer",
+}
+`;
+
+exports[`the contract moves, with no guard and with each guard > (c2) a failure is removed, one on record 1`] = `
+{
+  "(a) at open": "REFUSED ContractMoved: 1 saved lines no longer fit: add (failure). Give a default, or drop the old answers of these inputs by name.",
+  "(a) with the word drop": "opens",
+  "(b) fingerprints that moved": "add",
+  "(c) replay": "m1 answer, m2 failure Outdated, m3 answer",
+  "no guard: replay": "m1 answer, m2 DEFECT, m3 answer",
+}
+`;
+
+exports[`the contract moves, with no guard and with each guard > (d) answer gets a fourth word 1`] = `
+{
+  "(a) at open": "opens",
+  "(a) with the word drop": "opens",
+  "(b) fingerprints that moved": "undo",
+  "(c) replay": "m1 answer, m2 answer, m3 answer",
+  "no guard: replay": "m1 answer, m2 answer, m3 answer",
+}
+`;
+
+exports[`the contract moves, with no guard and with each guard > (e) an input is removed, answers on record 1`] = `
+{
+  "(a) at open": "REFUSED ContractMoved: 1 saved lines no longer fit: undo (input). Give a default, or drop the old answers of these inputs by name.",
+  "(a) with the word drop": "opens",
+  "(b) fingerprints that moved": "undo",
+  "(c) replay": "m1 answer, m2 answer, m3 DEFECT",
+  "no guard: replay": "m1 answer, m2 answer, m3 DEFECT",
+}
+`;
+
+exports[`the contract moves, with no guard and with each guard > (f) a read is removed 1`] = `
+{
+  "(a) at open": "opens",
+  "(a) with the word drop": "opens",
+  "(b) fingerprints that moved": "none",
+  "(c) replay": "m1 answer, m2 answer, m3 answer",
+  "no guard: replay": "m1 answer, m2 answer, m3 answer",
+}
+`;
+
+exports[`the contract moves, with no guard and with each guard > (g) a read is added 1`] = `
+{
+  "(a) at open": "opens",
+  "(a) with the word drop": "opens",
+  "(b) fingerprints that moved": "none",
+  "(c) replay": "m1 answer, m2 answer, m3 answer",
+  "no guard: replay": "m1 answer, m2 answer, m3 answer",
+}
+`;
+
+exports[`the contract moves, with no guard and with each guard > M2 an answer changes its type 1`] = `
+{
+  "(a) at open": "REFUSED ContractMoved: 2 saved lines no longer fit: add (answer). Give a default, or drop the old answers of these inputs by name.",
+  "(a) with the word drop": "opens",
+  "(b) fingerprints that moved": "add",
+  "(c) replay": "m1 failure Outdated, m2 failure Outdated, m3 answer",
+  "no guard: replay": "m1 DEFECT, m2 DEFECT, m3 answer",
+}
+`;
+
+exports[`the contract moves, with no guard and with each guard > control: nothing moves 1`] = `
+{
+  "(a) at open": "opens",
+  "(a) with the word drop": "opens",
+  "(b) fingerprints that moved": "none",
+  "(c) replay": "m1 answer, m2 answer, m3 answer",
+  "no guard: replay": "m1 answer, m2 answer, m3 answer",
+}
+`;
+
+exports[`the contract moves, with no guard and with each guard > downgrade of (b): old code, newer record 1`] = `
+{
+  "(a) at open": "opens",
+  "(a) with the word drop": "opens",
+  "(b) fingerprints that moved": "add",
+  "(c) replay": "m1 answer, m2 answer, m3 answer",
+  "no guard: replay": "m1 answer, m2 answer, m3 answer",
+}
+`;
+
+exports[`the contract moves, with no guard and with each guard > downgrade of (d): old code, newer record 1`] = `
+{
+  "(a) at open": "REFUSED ContractMoved: 1 saved lines no longer fit: undo (answer). Give a default, or drop the old answers of these inputs by name.",
+  "(a) with the word drop": "opens",
+  "(b) fingerprints that moved": "undo",
+  "(c) replay": "m1 answer, m2 answer, m3 failure Outdated",
+  "no guard: replay": "m1 answer, m2 answer, m3 DEFECT",
+}
+`;
