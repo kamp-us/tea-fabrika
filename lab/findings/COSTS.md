@@ -114,8 +114,17 @@ subscription.
 | study: inbox, maintainer, the rival first                                                                       | Opus 5.6                                                   |       1.67 |
 | study: outline, maintainer, candidate 2 first                                                                   | Opus 5.6                                                   |       1.38 |
 | study: outline, maintainer, the rival first                                                                     | Opus 5.6                                                   |       1.50 |
-| **The 27 archived child sessions of the second window, 08:00 to 08:30 UTC**                                     |                                                            |  **57.81** |
-| **All sessions**                                                                                                |                                                            | **699.27** |
+| x: ways out for a saved reply                                                                                   | Opus 5.6                                                   |       2.81 |
+| x: listening and "edit a note" together                                                                         | Opus 5.6                                                   |       3.79 |
+| x: the host's door on upstream's server                                                                         | Opus 5.6                                                   |       3.50 |
+| x: the kernel join with the message id, attacked                                                                | Opus 5.6                                                   |       3.75 |
+| x: a kernel call for every announcement so far                                                                  | Opus 5.6                                                   |       2.77 |
+| x: the rival's door over upstream's server                                                                      | Opus 5.6                                                   |       2.24 |
+| x: a question's failure and answer across the wire                                                              | Opus 5.6                                                   |       2.12 |
+| x: answers kept as state, as a library                                                                          | Opus 5.6                                                   |       3.07 |
+| x: the form of a public announcement                                                                            | Opus 5.6                                                   |       2.92 |
+| **The child sessions of the second window, 08:00 to 09:35 UTC**                                                 |                                                            |  **84.78** |
+| **All sessions**                                                                                                |                                                            | **726.24** |
 
 The director's session was first written down here as 28.59 at 02:03 UTC. The session's own report at 03:47 UTC says
 98.02 for the whole session, and two hours of one session's work do not explain the gap. The later reading is the one
@@ -147,14 +156,16 @@ after an hour of work with a large context. The figure seems to move only when a
 since 05:41 UTC. So the director's true figure is higher by an amount this file cannot give. Read it from the
 session's record after the turn ends.
 
-**The second window, 07:58 to 09:58 UTC.** The owner set it with the same goal. 23 sessions were started on the
+**The second window, 07:58 to 09:58 UTC: 36 child sessions, 84.78.** The owner set it with the same goal. 23 sessions were started on the
 first model between 08:00 and 08:07 UTC: 11 experiments, 2 spec writers, 2 second maintainers and 8 for the first
 builds of two new study applications. All 23 finished early, pushed and are archived: 51.65. At about 08:08 UTC the
-owner asked for a slower pace and Opus sessions alone. After that, 8 Opus sessions were started in three small
-groups: 4 study maintainers (archived, 6.16) and 4 follow-up experiments, whose costs are added below when they
-end. The most at once was 23. No session reports overage, so these are list-price estimates of work done under the
-subscription and no charge. The Opus maintainers cost 1.38 to 1.67 each and took about 4 minutes.
+owner asked for a slower pace and Opus sessions alone. After that, 13 Opus sessions were started in five small
+groups of 4, 3, 1, 3 and 2: four study maintainers (6.16) and nine follow-up experiments (26.97). Each is
+archived. The most at once was 23 before the owner's word and 4 after it. No session reports overage, so these are
+list-price estimates of work done under the subscription and no charge. An Opus maintainer cost 1.38 to 1.67 and
+took about 4 minutes. An Opus experiment cost 2.12 to 3.79 and took 7 to 22 minutes.
 
-**The director's row is stale.** The session's own record still says 124.08 at 08:34 UTC, the same figure as at
-06:15 UTC, after more than two hours of work. So the record did not move, and the true figure is higher by an
-amount I cannot read. The total above carries the stale figure.
+**The director's row is still stale at the end.** The session's own record says 124.08 at 09:22 UTC, the same
+figure as at 06:15 UTC, after more than three hours of work with thirteen probes and every merge and test run of
+the second window. So the record did not move, and the true figure is higher by an amount I cannot read. The total
+above carries the stale figure. The record says the session is not using overage.

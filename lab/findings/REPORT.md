@@ -1261,3 +1261,46 @@ To run anything: `cd lab && npm install`, then the commands at the top of the re
   fail (`v1/study/RESULTS.md`), one program hearing another (`v1/w-talk`), outside work named in the program
   (`v1/w-outside`, the second future), a copy below the program (`v1/w-copy`), and whether the smallest version is
   the one to teach (`v1/w-delete`, `v1/w-author-small`). These are research candidates and no product decisions.
+
+## 12. Handoff of the second window, 09:27 UTC on 25 December
+
+- **State.** Everything is pushed on `claude/jolly-brown-9zpbsj`. No file outside `lab/` differs from main. No pull
+  request is open for it. All 36 child sessions of the second window are archived. Their branches (`claude/x-*` and
+  the `claude/study-*` of this window) are merged here and can be deleted. History was left as it is.
+- **What the window found, in one place.** [Section 17 of the Program v1 report](./v1/REPORT.md#17-what-the-second-windows-evidence-asks-of-a-program-v1-proposal)
+  lists ten things the evidence asks of a proposal, each with its folder and how sure I am. The tables are in
+  [`v1/x/RESULTS.md`](./v1/x/RESULTS.md) and [`v1/study/RESULTS2.md`](./v1/study/RESULTS2.md). Every guess stands
+  in [`v1/LOG.md`](./v1/LOG.md) before its run.
+- **To check it.** `cd lab && npm install`, then `npx tsc --noEmit -p findings/v1` (clean) and
+  `npx vitest run findings/v1/x/ findings/v1/study/ --maxWorkers=3`: 111 files pass and 1 is skipped, 3,987 tests pass, 27 are expected to fail and 1 is skipped, on my run at 09:24 UTC. A test marked `it.fails` states a
+  wanted behavior that is missing. A run rewrites a few tracked result files (`times.json`, `results/table.json`):
+  `git checkout -- lab/findings/v1` puts them back. Some folders build a kernel copy from patches at the first run
+  (`reply-ways/kernels`, git leaves it out).
+- **Revisions.** The two new study applications' specs were frozen at `5c85a8c9f`, and their authors and client
+  authors started from that commit, which does not hold the withheld changes. The withheld changes are the next
+  commit, `a397fadc0`, and the testers and maintainers started from it or later (I checked each branch's common
+  commit). Each later wave started from the commit that holds its brief.
+- **The pace.** At about 08:08 UTC the owner asked for a slower pace and Opus sessions alone. 23 sessions on the
+  first model were running then and were let finish. After that 13 Opus sessions ran, 4 at most at once.
+- **Kernel copies, none in the lab's kernel.** `x/join/kernel` (four patches), `x/join2/kernel` (with the message
+  id, the step time in the process), `x/named-join/kernel` (the named failure in place of `outdated`),
+  `x/replayed/kernel` (the old id answers with the kept replay, slow), `x/replay-time/kernel` (a replay reads the
+  time of the replay), `x/said/kernel` (announcements from a place), `x/events-forms/kernel` (an announcement's value in a place of its
+  own) and `x/answers-lib/kernel` (a declared failure kept for the library). Each has its diff or patch beside it.
+- **Not done.** The three mends for an old message id on one kernel copy and the same ten rows. The joined
+  kernel with every mend of this window in one copy and the lab's suite mended to state the new rules. A second
+  transport for the door. The rival with a declared argument for each question, served. A study change that
+  touches a library and old saved data at once. Today's product asked the questions of answers 33, 39, 41 and 43: I
+  read its `send` and ran nothing on it.
+- **Open for the engineering chief**, each with its evidence: what an old message id says of kept work that it
+  cannot give back (`v1/x/named-join`, `v1/x/replayed`, `v1/x/answers`), what time a replay reads
+  (`v1/x/join2`, `v1/x/replay-time`), a loud stop or a quiet default for a new key on an old record
+  (`v1/study/fill`), whether the door is upstream's server with a thin piece of ours (`v1/x/door-rpc`), whether
+  the rival should declare what a wire needs (`v1/x/door-rpc-rival`), and the form of a public announcement
+  (`v1/x/said`, `v1/x/events-forms`), and what a resend costs on the joined kernel (`v1/x/resend`). These are research candidates and no product decisions.
+- **Holds that stand.** No product file, no paid or hosted run, no external model call, no new login or service.
+  The old hourly task stays off. Pull request 4820 and issue 4274 were not restarted.
+- **What I got wrong in this window, so that a reader can weigh the rest.** I offered answers kept as plain state as
+  a competing design, and a second agent broke it within twenty minutes. I wrote that the kernel has no state for
+  each key, and it has. I guessed that the lab's kernel pays for a resend, and it is the joined one that does. I
+  guessed that the study's judge would miss faults, and it caught all 20. Each is in the log beside its guess.
