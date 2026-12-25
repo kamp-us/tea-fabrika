@@ -13,8 +13,8 @@ starting checks pass. First run, no fix was needed.
 - **First run of the checks, before any fix:** 29 of 29 passed (1 client test over every swap point, 16 change
   checks, 12 starting checks). Commit `first attempt, rival` holds that state.
 - **Tries:** 1.
-- **Lines** (from `change.diff`, tests left out): notebook.ts 47 added, 6 removed. open.ts 8 added, 4 removed. In all
-  55 added, 10 removed. The diff also says `brief.ts` is only in the author's folder, for the reason above.
+- **Lines** (from `change.diff`, tests left out, blank lines not counted): notebook.ts 50 added, 8 removed. open.ts 8 added, 4 removed. In all
+  58 added, 12 removed. The diff also says `brief.ts` is only in the author's folder, for the reason above.
 - **Files touched:** 2, `notebook.ts` and `open.ts`.
 - **Touched outside the notebook:** yes, `open.ts`. Three import paths (the folder is one deeper), the import of
   Brief, and 4 new lines that answer `words` and turn `null` into `failed NoNote`. Brief: not touched. Library, API:
