@@ -26,9 +26,8 @@ $said" ;; esac
 give() { cp "$root/$1/$2" "$root/$3/$2"; }
 
 name=$(/usr/sbin/scutil --get LocalHostName).local
-# The network that this Mac uses now, also over a cable or a dock.
-port_of_net=$(/sbin/route -n get default 2>/dev/null | sed -n 's/^ *interface: //p')
-address=$(/usr/sbin/ipconfig getifaddr "${port_of_net:-en0}") || fail "This Mac has no network address. Join a network first."
+# This Mac's own inner address. It never changes, so the project opens again on any network, and no other computer reaches it.
+address=127.0.0.1
 port=$((42000 + $(od -An -N2 -tu2 /dev/urandom) % 4000))
 
 echo "Making the project in $root"

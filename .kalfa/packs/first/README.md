@@ -24,6 +24,8 @@ Then make a throwaway project. This takes a few seconds, writes in the new folde
 sh .kalfa/packs/first/set-up.sh ~/first-kalfa ~/first-project
 ```
 
+The project listens on this Mac alone, so it opens again on any network and no other computer reaches it.
+
 It prints three lines. Type each in a Terminal tab of its own, in that order, and wait for `ready` before the next:
 
 ```sh
