@@ -251,3 +251,33 @@ describe("the smallest trace", () => {
     await p.kill();
   });
 });
+
+describe("a button that is still good at the layout change", () => {
+  it.each(["control", "inplace", "copy-fixed"] as const)("%s", async (way) => {
+    const dir = folder();
+    let p = await open(dir, Notes, notesLayer(), "p");
+    await p.ask("save", { text: "milk" }, "m1");
+    await p.ask("save", { text: "eggs" }, "m2");
+    const button = (await p.read("nextUndo")) as { edit: string };
+    const sent = rows(dir, "inbox/p").filter((row) => row.type === "input");
+    await p.kill();
+    p = await open(
+      dir,
+      Notes,
+      way === "control" ? notesLayer() : layoutB(),
+      way === "copy-fixed" ? "p-next" : "p",
+    );
+    if (way === "copy-fixed")
+      for (const row of sent) await p.how(row.body.input, row.body.payload, row.id.slice(3));
+    const offered = flat(await p.read("nextUndo"));
+    const came = await p.ask("undo", { edit: button.edit }, "m3");
+    const line = `${way}: held ${flat(button)} | offered after ${offered} | click ${came} | shows ${await texts(p)}`;
+    writeFileSync(new URL(`button-${way}.txt`, results), `${line}\n`);
+    console.log(`BUTTON ${line}`);
+    // The control takes the save back. Both layout changes refuse the click and keep both notes: safe, and the Undo is lost.
+    expect([came, await texts(p)]).toEqual(
+      way === "control" ? ["undone", "1:milk"] : ["changed", "1:milk, 2:eggs"],
+    );
+    await p.kill();
+  });
+});

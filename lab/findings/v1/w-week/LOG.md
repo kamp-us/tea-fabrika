@@ -39,3 +39,17 @@ Command: `npx vitest run findings/v1/w-week/`. 25 pass: control 6, in place 6, c
 the copy with the one change 6, the smallest trace 1. Prediction 2 held: all 6 orders go right, and the old Undo click
 says `changed` in the copy too. `npx tsc --noEmit -p findings/v1` is clean. Revision under test: `e23b495` plus this
 folder. No seeds: nothing in the week is random but the store's folder names and the history mark in the button.
+
+## Prediction 3, frozen before the run (06:56 UTC): a button that is still good at the layout change
+
+One notebook: save milk, save eggs, keep the button (it names the save of eggs), change the layout, reopen, click.
+Right is `undone` with milk alone left, or a plain refusal with both notes left. I expect a refusal both ways: in
+place, because Undo is now over a state the old edit never touched; in the copy filled with the inputs, because the
+history mark in the button belongs to the old record. So the upgrade loses the user's last Undo, and says so. Wrong
+would be `undone` with eggs still shown, or another note gone.
+
+## Run 3 (06:57 UTC), 3 tests
+
+Command: `npx vitest run findings/v1/w-week/ -t "still good"`. Prediction 3 held. Control: `undone`, milk left. In
+place and the copy filled with the inputs: `changed`, both notes left. In place the notebook offers no Undo after the
+upgrade (`Empty`). The whole folder: 28 tests pass.

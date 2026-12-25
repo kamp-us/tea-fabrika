@@ -1,0 +1,1 @@
+copy-fixed: held {"_tag":"Ready","of":"save","edit":"66c7790b.2.1480454468"} | offered after {"_tag":"Ready","of":"save","edit":"376d57c8.2.2415984444"} | click changed | shows 1:milk, 2:eggs

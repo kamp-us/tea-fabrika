@@ -19,7 +19,7 @@ npx vitest run findings/v1/w-week/
 ```
 
 It prints each move with what was expected and what came, then `THE FIRST WRONG ANSWER` or `THE WEEK WENT RIGHT`, and
-writes one trace for each run to [`results/`](./results/) (`<way>-<order>.txt`). 25 tests pass, and
+writes one trace for each run to [`results/`](./results/) (`<way>-<order>.txt`). 28 tests pass, and
 `npx tsc --noEmit -p findings/v1` is clean. To see the week go right, read `copy-fixed-*.txt` beside `copy-*.txt`.
 Revision: `e23b495` plus this folder. Predictions were frozen in [`LOG.md`](./LOG.md) before each run.
 
@@ -65,6 +65,21 @@ tea alone: eggs is gone and nobody asked for that. B never changed in any run. N
 **The smallest trace** (the last test in the file, 5 messages, one notebook, no Brief, no Watch, no layout change):
 save milk, save eggs, archive 1 as `m3`, copy what is shown into a new record, send `m3` again. It archives eggs.
 
+## A button that is still good at the layout change
+
+Asked after the week, with its own frozen prediction: save milk, save eggs, keep the button for eggs, change the
+layout, reopen, click. Traces: `results/button-*.txt`.
+
+| Way                          | The button the notebook offers after | The old click | Shows after |
+| ---------------------------- | ------------------------------------ | ------------- | ----------- |
+| control                      | the same one                         | `undone`      | milk        |
+| in place, layout B           | none (`Empty`)                       | `changed`     | milk, eggs  |
+| copy, filled with the inputs | a new one, under a new history mark  | `changed`     | milk, eggs  |
+
+No silent undo and no wrong note. But both layout changes take the user's last Undo away, and the answer is
+`changed` though nothing changed: the word for "another edit came in between" is the only refusal the contract has.
+In place the notebook then offers no Undo at all until the next edit.
+
 ## What the API could not express
 
 1. **Pin.** Candidate 2's Notes has no `pin` input. The week saves milk and does not pin it.
@@ -94,8 +109,8 @@ save milk, save eggs, archive 1 as `m3`, copy what is shown into a new record, s
 ## What this cannot tell us
 
 - One week, one seed-free script, one author. The late three were tried in all 6 orders, the earlier moves in one.
-- The old Undo button was stale by the time it was clicked, so `changed` was the easy right answer. A button that is
-  still good at the layout change was not tried, in place or in a copy.
+- In the week the old Undo button was stale by the time it was clicked. The button that is still good was tried on
+  two saves only, and only for the last edit.
 - The copy is a new process id in the same store file, not a new store. A connection across two stores was not tried.
 - The copy with the one change says all three `saved` events again in the new record. Brief did not hear them, because
   its connection was new and started from now. A listener that starts from the first event would hear each save twice
