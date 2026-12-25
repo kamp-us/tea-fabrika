@@ -1,0 +1,14 @@
+{
+  "target": "control",
+  "mode": "random",
+  "seed": 7,
+  "length": 10,
+  "reopenEach": false,
+  "rules": "seen",
+  "histories": 2000,
+  "moves": 20000,
+  "ms": 75213,
+  "disagreeing": 0,
+  "shrunk": [],
+  "first": []
+}

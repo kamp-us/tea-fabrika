@@ -1,0 +1,14 @@
+{
+  "target": "real",
+  "mode": "enumerate",
+  "seed": 1,
+  "length": 4,
+  "reopenEach": false,
+  "rules": "seen",
+  "histories": 11110,
+  "moves": 43210,
+  "ms": 133121,
+  "disagreeing": 0,
+  "shrunk": [],
+  "first": []
+}

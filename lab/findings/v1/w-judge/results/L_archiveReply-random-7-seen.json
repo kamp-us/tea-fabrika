@@ -1,0 +1,69 @@
+{
+  "target": "L_archiveReply",
+  "mode": "random",
+  "seed": 7,
+  "length": 10,
+  "reopenEach": false,
+  "rules": "seen",
+  "histories": 7,
+  "moves": 70,
+  "ms": 646,
+  "disagreeing": 1,
+  "shrunk": [
+    {
+      "kind": "reply",
+      "firstAt": 7,
+      "seed": 7000027,
+      "count": 1,
+      "from": [
+        "kill archive 1",
+        "save milk",
+        "kill save tea",
+        "undoThe B",
+        "kill archive 1",
+        "save milk",
+        "resend",
+        "hold A",
+        "undoThe B",
+        "kill archive 1"
+      ],
+      "history": ["save milk", "kill archive 1"],
+      "misses": [
+        {
+          "at": 1,
+          "op": "kill archive 1",
+          "field": "reply",
+          "program": "ok {\"id\":1,\"text\":\"milk\",\"archived\":false}",
+          "model": "ok {\"id\":1,\"text\":\"milk\",\"archived\":true}"
+        }
+      ]
+    }
+  ],
+  "first": [
+    {
+      "n": 7,
+      "seed": 7000027,
+      "history": [
+        "kill archive 1",
+        "save milk",
+        "kill save tea",
+        "undoThe B",
+        "kill archive 1",
+        "save milk",
+        "resend",
+        "hold A",
+        "undoThe B",
+        "kill archive 1"
+      ],
+      "misses": [
+        {
+          "at": 4,
+          "op": "kill archive 1",
+          "field": "reply",
+          "program": "ok {\"id\":1,\"text\":\"milk\",\"archived\":false}",
+          "model": "ok {\"id\":1,\"text\":\"milk\",\"archived\":true}"
+        }
+      ]
+    }
+  ]
+}

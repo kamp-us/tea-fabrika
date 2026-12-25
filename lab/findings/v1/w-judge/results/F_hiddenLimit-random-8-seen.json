@@ -1,0 +1,111 @@
+{
+  "target": "F_hiddenLimit",
+  "mode": "random",
+  "seed": 8,
+  "length": 25,
+  "reopenEach": false,
+  "rules": "seen",
+  "histories": 171,
+  "moves": 4275,
+  "ms": 18739,
+  "disagreeing": 1,
+  "shrunk": [
+    {
+      "kind": "nextRedo",
+      "firstAt": 171,
+      "seed": 8000194,
+      "count": 1,
+      "from": [
+        "save milk tea",
+        "kill redo",
+        "undoThe B",
+        "archive 1",
+        "archive 2",
+        "undo",
+        "save tea",
+        "archive 2",
+        "undoThe B",
+        "archive 3",
+        "redo",
+        "hold B",
+        "reopen",
+        "undoThe B",
+        "archive 1",
+        "hold B",
+        "undoThe B",
+        "archive 2",
+        "reopen",
+        "archive 3",
+        "archive 3",
+        "kill redo",
+        "archive 1",
+        "undoThe A",
+        "kill archive 1"
+      ],
+      "history": [
+        "save milk tea",
+        "archive 1",
+        "undo",
+        "save tea",
+        "archive 2",
+        "hold B",
+        "undoThe B",
+        "archive 1",
+        "hold B",
+        "undoThe B",
+        "archive 2"
+      ],
+      "misses": [
+        {
+          "at": 10,
+          "op": "archive 2",
+          "field": "nextRedo",
+          "program": "{\"_tag\":\"Ready\",\"of\":\"archive\"}",
+          "model": "{\"_tag\":\"Empty\"}"
+        }
+      ]
+    }
+  ],
+  "first": [
+    {
+      "n": 171,
+      "seed": 8000194,
+      "history": [
+        "save milk tea",
+        "kill redo",
+        "undoThe B",
+        "archive 1",
+        "archive 2",
+        "undo",
+        "save tea",
+        "archive 2",
+        "undoThe B",
+        "archive 3",
+        "redo",
+        "hold B",
+        "reopen",
+        "undoThe B",
+        "archive 1",
+        "hold B",
+        "undoThe B",
+        "archive 2",
+        "reopen",
+        "archive 3",
+        "archive 3",
+        "kill redo",
+        "archive 1",
+        "undoThe A",
+        "kill archive 1"
+      ],
+      "misses": [
+        {
+          "at": 17,
+          "op": "archive 2",
+          "field": "nextRedo",
+          "program": "{\"_tag\":\"Ready\",\"of\":\"archive\"}",
+          "model": "{\"_tag\":\"Empty\"}"
+        }
+      ]
+    }
+  ]
+}

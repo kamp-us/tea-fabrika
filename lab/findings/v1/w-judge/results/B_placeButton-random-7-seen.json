@@ -1,0 +1,69 @@
+{
+  "target": "B_placeButton",
+  "mode": "random",
+  "seed": 7,
+  "length": 10,
+  "reopenEach": false,
+  "rules": "seen",
+  "histories": 11,
+  "moves": 110,
+  "ms": 742,
+  "disagreeing": 1,
+  "shrunk": [
+    {
+      "kind": "nextUndo is B's kept button",
+      "firstAt": 11,
+      "seed": 7000031,
+      "count": 1,
+      "from": [
+        "kill redo",
+        "save milk tea",
+        "redoThe A",
+        "hold B",
+        "kill undo",
+        "save tea",
+        "hold A",
+        "undoThe B",
+        "redoThe B",
+        "kill undo"
+      ],
+      "history": ["save milk tea", "hold B", "kill undo", "save tea"],
+      "misses": [
+        {
+          "at": 3,
+          "op": "save tea",
+          "field": "nextUndo is B's kept button",
+          "program": "true",
+          "model": "false"
+        }
+      ]
+    }
+  ],
+  "first": [
+    {
+      "n": 11,
+      "seed": 7000031,
+      "history": [
+        "kill redo",
+        "save milk tea",
+        "redoThe A",
+        "hold B",
+        "kill undo",
+        "save tea",
+        "hold A",
+        "undoThe B",
+        "redoThe B",
+        "kill undo"
+      ],
+      "misses": [
+        {
+          "at": 5,
+          "op": "save tea",
+          "field": "nextUndo is B's kept button",
+          "program": "true",
+          "model": "false"
+        }
+      ]
+    }
+  ]
+}

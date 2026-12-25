@@ -14,8 +14,8 @@ export interface Note {
 export interface Edit {
   readonly key: number;
   readonly of: "save" | "archive";
-  readonly before: ReadonlyArray<Note>;
-  readonly after: ReadonlyArray<Note>;
+  /** The note the edit made (save) or put away (archive). An edit is kept as its change, not as a whole list. */
+  readonly note: Note;
 }
 export type Reply = string;
 export interface World {
@@ -42,8 +42,42 @@ export interface Rules {
   readonly sameButtonAfterRedo: boolean;
   /** MY RULE: an undone edit's redo button is a new one each time it is undone. False: the same each time. */
   readonly freshRedoButton: boolean;
+  /** MY RULE: a new edit empties the redo list. False is the other reading: the redo list stays (see LOG, question 1). */
+  readonly newEditClearsRedo: boolean;
 }
-export const rules: Rules = { sameButtonAfterRedo: true, freshRedoButton: false };
+export const rules: Rules = {
+  sameButtonAfterRedo: true,
+  freshRedoButton: false,
+  newEditClearsRedo: true,
+};
+/**
+ * What a new edit does to the redo list. Under my rule it empties it. Under the rule as seen, the new edit gives up
+ * each undone edit it meets and every undone edit made after that one; undone edits made before it stay. A save meets
+ * every undone edit. An archive meets every undone save and an undone archive of the same note. The list holds the
+ * edit made first at its end, so what stays is the part after the last edit that is met.
+ */
+const redoAfter = (world: World, of: Edit["of"], id: number, rule: Rules): ReadonlyArray<Edit> =>
+  rule.newEditClearsRedo
+    ? []
+    : world.redo.slice(
+        world.redo.findLastIndex(
+          (edit) => of === "save" || edit.of === "save" || edit.note.id === id,
+        ) + 1,
+      );
+/** The rules as the program was seen to read them, used to look past question 1. */
+export const asSeen: Rules = { ...rules, newEditClearsRedo: false };
+/** Does an edit's change again: a save puts its note at the end if it is not there, an archive puts its note away. */
+const forth = (notes: ReadonlyArray<Note>, edit: Edit): ReadonlyArray<Note> =>
+  edit.of === "save"
+    ? notes.some((note) => note.id === edit.note.id)
+      ? notes
+      : [...notes, edit.note]
+    : notes.map((note) => (note.id === edit.note.id ? { ...note, archived: true } : note));
+/** Takes an edit's change back. */
+const back = (notes: ReadonlyArray<Note>, edit: Edit): ReadonlyArray<Note> =>
+  edit.of === "save"
+    ? notes.filter((note) => note.id !== edit.note.id)
+    : notes.map((note) => (note.id === edit.note.id ? { ...note, archived: false } : note));
 
 export const empty: World = { notes: [], nextId: 1, undo: [], redo: [], nextKey: 1, answers: {} };
 export const ok = (value: unknown): Reply => `ok ${JSON.stringify(value)}`;
@@ -65,15 +99,14 @@ export const step = (
   switch (move.t) {
     case "save": {
       const note = { id: world.nextId, text: move.text, archived: false };
-      const after = [...world.notes, note];
       return done(
         {
           ...world,
-          notes: after,
+          notes: [...world.notes, note],
           nextId: world.nextId + 1,
-          undo: [...world.undo, { key: world.nextKey, of: "save", before: world.notes, after }],
+          undo: [...world.undo, { key: world.nextKey, of: "save", note }],
           // MY RULE: a new edit empties the redo list.
-          redo: [],
+          redo: redoAfter(world, "save", note.id, rule),
           nextKey: world.nextKey + 1,
         },
         ok(note),
@@ -84,15 +117,13 @@ export const step = (
       const note = world.notes.find((each) => each.id === move.id && !each.archived);
       // A refused archive changes nothing: no undo entry, and the redo list stays. MY RULE for the redo list.
       if (note === undefined) return done(world, failed("Missing"));
-      const after = world.notes.map((each) =>
-        each.id === move.id ? { ...each, archived: true } : each,
-      );
+      const edit: Edit = { key: world.nextKey, of: "archive", note };
       return done(
         {
           ...world,
-          notes: after,
-          undo: [...world.undo, { key: world.nextKey, of: "archive", before: world.notes, after }],
-          redo: [],
+          notes: forth(world.notes, edit),
+          undo: [...world.undo, edit],
+          redo: redoAfter(world, "archive", note.id, rule),
           nextKey: world.nextKey + 1,
         },
         ok({ ...note, archived: true }),
@@ -106,12 +137,9 @@ export const step = (
       return done(
         {
           ...world,
-          notes: top.before,
+          notes: back(world.notes, top),
           undo: world.undo.slice(0, -1),
-          redo: [
-            ...world.redo,
-            rule.freshRedoButton ? { ...top, key: world.nextKey } : top,
-          ],
+          redo: [...world.redo, rule.freshRedoButton ? { ...top, key: world.nextKey } : top],
           nextKey: world.nextKey + 1,
         },
         // An undo of a save announces nothing. MY RULE.
@@ -124,11 +152,8 @@ export const step = (
       return done(
         {
           ...world,
-          notes: top.after,
-          undo: [
-            ...world.undo,
-            rule.sameButtonAfterRedo ? top : { ...top, key: world.nextKey },
-          ],
+          notes: forth(world.notes, top),
+          undo: [...world.undo, rule.sameButtonAfterRedo ? top : { ...top, key: world.nextKey }],
           redo: world.redo.slice(0, -1),
           nextKey: world.nextKey + 1,
         },
@@ -143,17 +168,14 @@ export const step = (
 export const active = (world: World) => world.notes.filter((note) => !note.archived);
 export const choice = (list: ReadonlyArray<Edit>) => {
   const top = list.at(-1);
-  return top === undefined ? { _tag: "Empty" as const } : { _tag: "Ready" as const, of: top.of, key: top.key };
+  return top === undefined
+    ? { _tag: "Empty" as const }
+    : { _tag: "Ready" as const, of: top.of, key: top.key };
 };
 export const nextUndo = (world: World) => choice(world.undo);
 export const nextRedo = (world: World) => choice(world.redo);
 /** The ids of the notes in view that hold the word, in the list's order. */
 export const find = (world: World, word: string) =>
   active(world)
-    .filter((note) =>
-      note.text
-        .toLowerCase()
-        .split(/\W+/)
-        .includes(word.toLowerCase()),
-    )
+    .filter((note) => note.text.toLowerCase().split(/\W+/).includes(word.toLowerCase()))
     .map((note) => note.id);

@@ -1,0 +1,436 @@
+{
+  "target": "real",
+  "mode": "random",
+  "seed": 5,
+  "length": 14,
+  "reopenEach": false,
+  "rules": "seen",
+  "histories": 2000,
+  "moves": 28000,
+  "ms": 96602,
+  "disagreeing": 20,
+  "shrunk": [
+    {
+      "kind": "reply",
+      "firstAt": 32,
+      "seed": 5000046,
+      "count": 17,
+      "from": [
+        "save milk tea",
+        "save tea",
+        "kill redo",
+        "archive 2",
+        "save milk tea",
+        "resend other",
+        "hold A",
+        "resend other",
+        "kill undo",
+        "crossRedo A",
+        "reopen",
+        "crossUndo A",
+        "redo",
+        "hold B"
+      ],
+      "history": ["save milk tea", "hold A", "kill undo", "crossRedo A"],
+      "misses": [
+        {
+          "at": 3,
+          "op": "crossRedo A",
+          "field": "reply",
+          "program": "ok \"redone\"",
+          "model": "ok \"changed\""
+        },
+        {
+          "at": 3,
+          "op": "crossRedo A",
+          "field": "active",
+          "program": "[{\"id\":1,\"text\":\"milk tea\",\"archived\":false}]",
+          "model": "[]"
+        },
+        {
+          "at": 3,
+          "op": "crossRedo A",
+          "field": "nextUndo",
+          "program": "{\"_tag\":\"Ready\",\"of\":\"save\"}",
+          "model": "{\"_tag\":\"Empty\"}"
+        },
+        {
+          "at": 3,
+          "op": "crossRedo A",
+          "field": "nextRedo",
+          "program": "{\"_tag\":\"Empty\"}",
+          "model": "{\"_tag\":\"Ready\",\"of\":\"save\"}"
+        },
+        {
+          "at": 3,
+          "op": "crossRedo A",
+          "field": "find milk",
+          "program": "[1]",
+          "model": "[]"
+        },
+        {
+          "at": 3,
+          "op": "crossRedo A",
+          "field": "find tea",
+          "program": "[1]",
+          "model": "[]"
+        }
+      ]
+    },
+    {
+      "kind": "nextRedo",
+      "firstAt": 613,
+      "seed": 5000627,
+      "count": 3,
+      "from": [
+        "undoThe A",
+        "redoThe B",
+        "kill save tea",
+        "kill redo",
+        "kill save tea",
+        "archive 2",
+        "crossRedo A",
+        "save milk",
+        "reopen",
+        "kill undo",
+        "undo",
+        "archive 1",
+        "kill archive 1",
+        "hold B"
+      ],
+      "history": [
+        "kill save tea",
+        "kill save tea",
+        "archive 2",
+        "save milk",
+        "kill undo",
+        "undo",
+        "archive 1"
+      ],
+      "misses": [
+        {
+          "at": 6,
+          "op": "archive 1",
+          "field": "nextRedo",
+          "program": "{\"_tag\":\"Ready\",\"of\":\"archive\"}",
+          "model": "{\"_tag\":\"Empty\"}"
+        }
+      ]
+    }
+  ],
+  "first": [
+    {
+      "n": 32,
+      "seed": 5000046,
+      "history": [
+        "save milk tea",
+        "save tea",
+        "kill redo",
+        "archive 2",
+        "save milk tea",
+        "resend other",
+        "hold A",
+        "resend other",
+        "kill undo",
+        "crossRedo A",
+        "reopen",
+        "crossUndo A",
+        "redo",
+        "hold B"
+      ],
+      "misses": [
+        {
+          "at": 9,
+          "op": "crossRedo A",
+          "field": "reply",
+          "program": "ok \"redone\"",
+          "model": "ok \"changed\""
+        },
+        {
+          "at": 9,
+          "op": "crossRedo A",
+          "field": "active",
+          "program": "[{\"id\":1,\"text\":\"milk tea\",\"archived\":false},{\"id\":3,\"text\":\"milk tea\",\"archived\":false}]",
+          "model": "[{\"id\":1,\"text\":\"milk tea\",\"archived\":false}]"
+        },
+        {
+          "at": 9,
+          "op": "crossRedo A",
+          "field": "nextUndo",
+          "program": "{\"_tag\":\"Ready\",\"of\":\"save\"}",
+          "model": "{\"_tag\":\"Ready\",\"of\":\"archive\"}"
+        },
+        {
+          "at": 9,
+          "op": "crossRedo A",
+          "field": "nextUndo is A's kept button",
+          "program": "true",
+          "model": "false"
+        },
+        {
+          "at": 9,
+          "op": "crossRedo A",
+          "field": "nextRedo",
+          "program": "{\"_tag\":\"Empty\"}",
+          "model": "{\"_tag\":\"Ready\",\"of\":\"save\"}"
+        },
+        {
+          "at": 9,
+          "op": "crossRedo A",
+          "field": "find milk",
+          "program": "[1,3]",
+          "model": "[1]"
+        },
+        {
+          "at": 9,
+          "op": "crossRedo A",
+          "field": "find tea",
+          "program": "[1,3]",
+          "model": "[1]"
+        }
+      ]
+    },
+    {
+      "n": 214,
+      "seed": 5000228,
+      "history": [
+        "archive 3",
+        "crossRedo A",
+        "redoThe B",
+        "save milk",
+        "hold A",
+        "redoThe A",
+        "resend",
+        "hold B",
+        "resend",
+        "archive 2",
+        "redo",
+        "undo",
+        "archive 1",
+        "crossRedo A"
+      ],
+      "misses": [
+        {
+          "at": 13,
+          "op": "crossRedo A",
+          "field": "reply",
+          "program": "ok \"redone\"",
+          "model": "ok \"changed\""
+        },
+        {
+          "at": 13,
+          "op": "crossRedo A",
+          "field": "active",
+          "program": "[{\"id\":1,\"text\":\"milk\",\"archived\":false}]",
+          "model": "[]"
+        },
+        {
+          "at": 13,
+          "op": "crossRedo A",
+          "field": "nextUndo",
+          "program": "{\"_tag\":\"Ready\",\"of\":\"save\"}",
+          "model": "{\"_tag\":\"Empty\"}"
+        },
+        {
+          "at": 13,
+          "op": "crossRedo A",
+          "field": "nextRedo",
+          "program": "{\"_tag\":\"Empty\"}",
+          "model": "{\"_tag\":\"Ready\",\"of\":\"save\"}"
+        },
+        {
+          "at": 13,
+          "op": "crossRedo A",
+          "field": "find milk",
+          "program": "[1]",
+          "model": "[]"
+        }
+      ]
+    },
+    {
+      "n": 244,
+      "seed": 5000258,
+      "history": [
+        "crossUndo A",
+        "undoThe B",
+        "save tea",
+        "save milk tea",
+        "save tea",
+        "hold A",
+        "resend",
+        "undoThe A",
+        "undoThe B",
+        "crossRedo A",
+        "archive 2",
+        "crossRedo A",
+        "resend",
+        "kill undo"
+      ],
+      "misses": [
+        {
+          "at": 9,
+          "op": "crossRedo A",
+          "field": "reply",
+          "program": "ok \"redone\"",
+          "model": "ok \"changed\""
+        },
+        {
+          "at": 9,
+          "op": "crossRedo A",
+          "field": "active",
+          "program": "[{\"id\":1,\"text\":\"tea\",\"archived\":false},{\"id\":2,\"text\":\"milk tea\",\"archived\":false},{\"id\":3,\"text\":\"tea\",\"archived\":false}]",
+          "model": "[{\"id\":1,\"text\":\"tea\",\"archived\":false},{\"id\":2,\"text\":\"milk tea\",\"archived\":false}]"
+        },
+        {
+          "at": 9,
+          "op": "crossRedo A",
+          "field": "nextUndo is A's kept button",
+          "program": "true",
+          "model": "false"
+        },
+        {
+          "at": 9,
+          "op": "crossRedo A",
+          "field": "nextRedo",
+          "program": "{\"_tag\":\"Empty\"}",
+          "model": "{\"_tag\":\"Ready\",\"of\":\"save\"}"
+        },
+        {
+          "at": 9,
+          "op": "crossRedo A",
+          "field": "find tea",
+          "program": "[1,2,3]",
+          "model": "[1,2]"
+        }
+      ]
+    },
+    {
+      "n": 278,
+      "seed": 5000292,
+      "history": [
+        "hold B",
+        "archive 3",
+        "kill redo",
+        "reopen",
+        "save milk tea",
+        "resend",
+        "kill undo",
+        "redoThe B",
+        "resend other",
+        "resend other",
+        "hold A",
+        "redo",
+        "crossUndo A",
+        "save milk tea"
+      ],
+      "misses": [
+        {
+          "at": 12,
+          "op": "crossUndo A",
+          "field": "reply",
+          "program": "ok \"undone\"",
+          "model": "ok \"changed\""
+        },
+        {
+          "at": 12,
+          "op": "crossUndo A",
+          "field": "active",
+          "program": "[]",
+          "model": "[{\"id\":1,\"text\":\"milk tea\",\"archived\":false}]"
+        },
+        {
+          "at": 12,
+          "op": "crossUndo A",
+          "field": "nextUndo",
+          "program": "{\"_tag\":\"Empty\"}",
+          "model": "{\"_tag\":\"Ready\",\"of\":\"save\"}"
+        },
+        {
+          "at": 12,
+          "op": "crossUndo A",
+          "field": "nextRedo",
+          "program": "{\"_tag\":\"Ready\",\"of\":\"save\"}",
+          "model": "{\"_tag\":\"Empty\"}"
+        },
+        {
+          "at": 12,
+          "op": "crossUndo A",
+          "field": "find milk",
+          "program": "[]",
+          "model": "[1]"
+        },
+        {
+          "at": 12,
+          "op": "crossUndo A",
+          "field": "find tea",
+          "program": "[]",
+          "model": "[1]"
+        }
+      ]
+    },
+    {
+      "n": 304,
+      "seed": 5000318,
+      "history": [
+        "save tea",
+        "save milk tea",
+        "reopen",
+        "archive 3",
+        "redoThe A",
+        "archive 1",
+        "resend other",
+        "hold A",
+        "kill archive 1",
+        "undo",
+        "redoThe B",
+        "crossRedo A",
+        "redoThe A",
+        "crossRedo A"
+      ],
+      "misses": [
+        {
+          "at": 11,
+          "op": "crossRedo A",
+          "field": "reply",
+          "program": "ok \"redone\"",
+          "model": "ok \"changed\""
+        },
+        {
+          "at": 11,
+          "op": "crossRedo A",
+          "field": "active",
+          "program": "[{\"id\":2,\"text\":\"milk tea\",\"archived\":false}]",
+          "model": "[{\"id\":1,\"text\":\"tea\",\"archived\":false},{\"id\":2,\"text\":\"milk tea\",\"archived\":false}]"
+        },
+        {
+          "at": 11,
+          "op": "crossRedo A",
+          "field": "nextUndo",
+          "program": "{\"_tag\":\"Ready\",\"of\":\"archive\"}",
+          "model": "{\"_tag\":\"Ready\",\"of\":\"save\"}"
+        },
+        {
+          "at": 11,
+          "op": "crossRedo A",
+          "field": "nextUndo is A's kept button",
+          "program": "true",
+          "model": "false"
+        },
+        {
+          "at": 11,
+          "op": "crossRedo A",
+          "field": "nextRedo",
+          "program": "{\"_tag\":\"Empty\"}",
+          "model": "{\"_tag\":\"Ready\",\"of\":\"archive\"}"
+        },
+        {
+          "at": 11,
+          "op": "crossRedo A",
+          "field": "find tea",
+          "program": "[2]",
+          "model": "[1,2]"
+        }
+      ]
+    }
+  ]
+}
