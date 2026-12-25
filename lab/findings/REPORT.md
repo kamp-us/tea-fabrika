@@ -519,6 +519,27 @@ the decision's consequences also say that a state shows in each step's requireme
 the states it names, and that a program provides its states. Construction ends the first two. The owner form changes
 the least: one more argument, in the same place.
 
+**Can a change be tried and declined?** The engineering chief's question, answered by the checker with tests
+(`lab/redteam/construction/REPORT.md`, first section): "Yes, if examining and accepting are two acts. Today opening
+is both."
+
+- **A look makes no claim and no write.** New code runs over a store that refuses every write, and the one entry it
+  then tries to write is what accepting would do. Every row of every table is the same before and after. It says
+  which states it would add and rename, why it would be refused, and which waiting messages it cannot read. In the
+  construction form a look runs construction, so a timer forked there can act. In the owner form nothing of the
+  program runs.
+- **After a decline the old version goes on with everything unchanged.** It finishes the message that was already
+  accepted, and undo goes on. Its record equals one where nobody looked.
+- **After an accept, a bad value that only undo's history holds is refused at the undo, before the first bad write,**
+  by checking what a change makes before it is kept. Reading history at the start is the wrong place: the kernel does
+  not know which of a library's values are history, and one old step would refuse a change whose present data is
+  fine.
+- **What has to change is one thing: opening may not accept by itself.**
+
+The engineering chief then ruled for the lab: keep the strict check of names, and do not accept a wrong saved value in
+silence to ease a rollback. A waiting message that new code cannot read is part of the compatibility decision. And
+both forms stay open.
+
 **What I recommend:** no list. Between the two forms that need none, I lean to the state made through its owner,
 because it gives the same three checks and keeps what the product's files and tests do today, and I hold that at
 about 55%, since it is 40 lines and four tests that nobody has attacked. Construction is the tested one, and the
