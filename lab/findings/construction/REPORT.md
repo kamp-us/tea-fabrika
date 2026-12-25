@@ -2,6 +2,25 @@
 
 Branch `claude/lab-x-construction`, folder `lab/findings/construction/`, 25 December.
 
+## Latest
+
+**Done.** Every run this report names has passed on the final kernel.
+
+**Added: a reply is not an event** ([the section](#one-answer-one-event-one-output)). The benchmark folded three things into `found`. Taken apart, each has its own rule:
+
+| | One search answer | One archive event | The active notes |
+| --- | --- | --- | --- |
+| For whom | the caller, matched by `ref` | whoever listens | whoever asks, now or late |
+| Two searches at once | each gets its own | not concerned | not concerned |
+| The reply was lost, asked again under the same `ref` | the same answer from the record, and nothing runs | nothing is said twice | read again |
+| After a reopen | the same answer | a late listener hears it from the record | what is true now |
+
+**Effect's codecs are enough for the page:** upstream's `Rpc.make` and `RpcGroup.make`, unchanged. **Kalfa must own three things:** the caller's `ref`
+as the message's id, the answer saved in the same entry as the step, and carrying a request and its answer between two processes. In
+this kernel the first was there, the second is one field, and the third is a library function.
+**The reader's reason for ruling out `RpcGroup` no longer stands for what a program is asked. It still stands for a whole program,** which also has
+events, outputs, arguments and saved state.
+
 ## Answer
 
 **No, a second list of states is not necessary, for any of the three checks.** If a program's states are made while the
@@ -148,6 +167,70 @@ at the top level of the entry, and gives up on any import but `@kalfa/program`. 
 the state is made inside a function. So it cannot serve Undo, and construction would take the listener's proof away. The names and
 schemas that construction gives at run time are the same facts, but someone must feed them to that check. I did not look into how.
 
+## One answer, one event, one output
+
+The question comes from `.kalfa/decisions/0020-programs-meet-by-mail.md`: a reply is matched by `ref`. The product's glossary has the word for it, a
+**call**, "Designed, not built yet" (`kalfa/program/GLOSSARY.md`). This is an added comparison. The benchmark's scores stay as they are.
+
+The two pages side by side are [`programs/Notes.ts`](./programs/Notes.ts) and [`programs/NotesWithReplies.ts`](./programs/NotesWithReplies.ts), 48 and 42 lines of code:
+
+```ts
+// Notes.ts: a search says something to whoever listens
+inputs: { find: { text: Schema.String }, ... },
+events: { found: { text: Schema.String, notes: Schema.Array(Note) }, missing: { id: Schema.Int }, ... }
+
+// NotesWithReplies.ts: a call has an answer, an event is news, an output is read
+const Search  = Rpc.make("search",  { payload: { text: Schema.String }, success: Schema.Array(Note) })
+const Archive = Rpc.make("archive", { payload: { id: Schema.Int }, success: Note, error: Missing })
+const Active  = Output.make("active", Schema.Array(Note))
+events: { archived: { note: Note } }
+```
+
+**What was run** (`examples/7a` to `7e`):
+
+| Case | What happens |
+| --- | --- |
+| Two searches at once, one caller | each answer goes to its own search. Also when both ask the same text |
+| The caller goes before it hears | the same `ref` gives the answer on record. For a save there is no second note |
+| Notes changed in between | the old `ref` gives the old answer, true at its own step. A new `ref` or the output gives today's |
+| The stop comes before the step is kept | the message is safe, the step runs once after the reopen, and the same `ref` gets its answer |
+| A typed failure | is an answer too: `Missing` stays the answer of its `ref`, after the note exists as well |
+| One program searches another by mail, twice at once, with a stop at write 1 to 12 and a reopen | both answers arrive, once each, each at its search |
+| An archive | is told once to two early listeners and a late one. Asked again, failed, or searched: nothing is told |
+| The output, read while a step is half done | the last kept step, with no wait. It leaves no row |
+| With `found`, two callers search the same text | a listener gets two equal events, and nothing in them says whose they are |
+
+**What a reply type buys.** The caller's type is `ReadonlyArray<Note>` in place of any number of eight events. `missing` becomes a typed failure in place of
+an event the caller must look for. A handler that forgets its answer does not compile. Others no longer hear each search, so Brief would not need its rule "keep only a full
+list": it could read the output. **To be fair to `found`:** `send` in this kernel already gives a sender its own step's events again under one id. So the
+match and the saved answer were there. What was missing is the type, and the quiet for everyone else.
+
+**What it costs.** Every answer stays on record with its step, so a search that finds 10,000 notes saves them, as `found` does. An
+old `ref` gives an old answer, which surprises whoever wanted a fresh one. Between programs the answer is a later message, so
+the asking program keeps what it asked under its `ref` (`programs/Desk.ts`). And there are three words to learn where there was one.
+
+**What needs the runtime, and what does not:**
+
+| Part | Who | Size here |
+| --- | --- | --- |
+| Payload, answer and failure schemas, and the saved form of an answer (`Rpc.exitSchema`) | Effect | 0 |
+| Handlers that must return the answer, and the caller's types | a library over upstream's types | in `lib/Call.ts`, 89 lines of code with the carrying |
+| `ref` is the message's id, and one id is one step | Kalfa, had it | 0 |
+| The answer is kept in the step's own entry | **Kalfa's kernel** | one optional field |
+| Carrying a request and its answer between processes, once each | Kalfa, as a library over the inbox | in `lib/Call.ts` |
+| An output is read from kept steps, outside a step | **Kalfa's kernel** gives the read. Naming it is a library | one method, and `lib/Output.ts`, 11 lines of code |
+
+The three kernel files changed by 18 lines added and 3 removed for all of this.
+
+**Can upstream's own client run on it?** Yes. `7e` puts upstream's `RpcGroup` handlers and client over the saved process with the same declarations. But
+upstream's request id does not name a call for good: asked again by the client, a save made a second note. The caller's `ref` has to
+travel by hand, here in a header. An upstream `Rpc` can also take a `primaryKey` from its payload. I did not try that.
+
+**Limits.** `ref` is the whole match. Two callers that pick one `ref` and ask the same get one answer, and with another question the second is a
+defect. Mail between programs puts the sender's id in front, and a direct `ask` does not. There is no time limit on a call, though the glossary asks
+for one. What a refused step should tell a calling program is my own choice (a defect in its answer) and has no test. Nobody checks who may ask.
+`effect/rpc` is marked unstable upstream.
+
 ## The ways I tried
 
 In `examples/4-ways.test.ts` unless named. Way 1 runs on the ledger candidate's real kernel. Way 10 is the product's own code, run by hand. Ways 2 to 9 are small models of a
@@ -199,13 +282,38 @@ finds damage, not a forger. This holds only while no old step is ever deleted.
 | An accepted input is safe           | the copy dies right after it took the input, new code is refused, and the old code does the input with no sender                                       |
 | A host refuses a whole step         | no catch and no retry sees it, and nothing is kept, not in undo's private history either                                                               |
 
-The shared suite passes C1 to C7 at 3 seeds. **Still running as this is pushed:** 25 seeds, a kill at each committed write, real `SIGKILL`s and
-two real processes.
+The long runs, all on the final kernel, all passed:
+
+| Run | Result |
+| --- | --- |
+| Shared suite, C1 to C7, 25 seeds of 40 operations | passes |
+| A kill at committed write 1 to 15 of every operation, and at 16 places between statement 1 and 90 | 32 of 32 pass |
+| 30 real `SIGKILL`s at uneven moments | 123 saves confirmed, 123 on file, once each, in order |
+| Two live Node processes on one file | 436 saves confirmed to the two, all there once, no id twice. The older copy heard `TakenOver` |
+| `examples/` and `test/kernel.test.ts` | 78 and 11 tests pass, and `tsc` is clean |
 
 ## Bytes and time
 
-1,000 saves: 0.76 MB plain and 1.59 MB with Undo, the same as the ledger candidate to the byte. Today's product takes 192 MB for 1,000
-plain saves (`lab/contenders/today/REPORT.md`, section 6). **Larger sizes are still running.**
+The same bench on one machine, saves one after another, no full sync:
+
+| Saves | | Today | Ledger candidate | Construction |
+| --- | --- | ---: | ---: | ---: |
+| 100 plain | file | 2.3 MB | 0.07 MB | 0.07 MB |
+| | open again | 137 ms | 8 to 16 ms (its report) | 16 ms |
+| 100 with Undo | file | 32.2 MB | 0.12 MB | 0.12 MB |
+| | open again | 1,846 ms | 4 to 7 ms (its report) | 6 ms |
+| 1,000 plain | file | 192.4 MB | 0.76 MB | 0.76 MB |
+| | open again | 11.1 s | 15 to 16 ms | 10 to 26 ms |
+| 1,000 with Undo | file | not run | 1.59 MB | 1.59 MB |
+| | open again | | 13 to 17 ms | 10 to 21 ms |
+| 10,000 plain | file | not run | 10.19 MB | 10.18 MB |
+| | open again | | 65 ms | 119 ms |
+| 10,000 with Undo | file | not run | 19.07 MB | 19.07 MB |
+| | open again | | 129 ms | 182 ms |
+
+**The checks cost no disk, and about 50 ms at an open with 10,000 notes.** I believe that is because every saved value is decoded once for the check and again
+at its first read, which could be made one. I did not measure the parts. The 10,000 rows are one run each, two benches at once, with other tests on
+the machine for some of it, so the times are rough and the bytes are exact.
 
 ## What Schema did, and what it could not
 
@@ -223,8 +331,7 @@ that says whether a schema has one. The refusal of missing and unknown fields, n
 ## What I built on
 
 The ledger candidate, `lab/candidates/ledger/`, since it already runs on the product's Ledger. Its page, steps, patches, tools and
-host refusal are used as they are, by import. Three files differ: `kalfa/State.ts` with `kalfa/Names.ts` (making a state, and the checks,
-139 lines), `kalfa/Process.ts` (about 47 lines added, 25 removed) and `kalfa/Store.ts` (about 47 added, 39 removed). The main change there is that an
+host refusal are used as they are, by import. Three files differ: `kalfa/State.ts` with `kalfa/Names.ts` (making a state, and the checks), `kalfa/Process.ts` (about 55 lines added, 27 removed) and `kalfa/Store.ts` (about 50 added, 40 removed). The main change there is that an
 open is now two parts: `look` reads, and `claim` makes the first write. Before, opening took the process from a running copy and only then
 looked at the data. **Any design that refuses at the start needs that order, list or no list.**
 
@@ -247,7 +354,7 @@ looked at the data. **Any design that refuses at the start needs that order, lis
 ```sh
 pnpm install --frozen-lockfile                                # at the root
 cd lab && npm install && node findings/construction/setup.mjs
-npx vitest run findings/construction/examples findings/construction/test/kernel   # 3 seconds
+npx vitest run findings/construction/examples findings/construction/test/kernel   # seconds
 npx tsc --noEmit -p findings/construction
 npx vitest run findings/construction/test/conformance         # minutes
 npx vitest run findings/construction/test/kills               # minutes

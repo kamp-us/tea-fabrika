@@ -42,7 +42,9 @@ const Said = Schema.Struct({ tag: Schema.String, event: Schema.Json })
 const wrote = {
   ...always,
   changes: Changes,
-  events: Schema.Array(Said)
+  events: Schema.Array(Said),
+  /** What the step answered to the one who sent its message. Nobody who listens to events hears it. */
+  reply: Schema.optionalKey(Schema.Json)
 }
 const Record = Schema.Union([
   /** `changes` are the first values of states that are new to this process. */

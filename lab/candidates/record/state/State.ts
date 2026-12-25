@@ -36,7 +36,9 @@ export interface Declaration {
   readonly name: string;
   readonly schema: Schema.Codec<any, any>;
   readonly defaultValue: () => unknown;
+  /** How many times the meaning or the kept data changed on purpose: the number of `migrate` steps. */
   readonly version: number;
+  readonly migrate: ReadonlyArray<(saved: any) => unknown>;
   readonly annotations: Context.Context<never>;
   /** The declaration this state came from: itself, or its family. */
   readonly declaration: Declaration;
@@ -52,19 +54,26 @@ export interface Options<S extends Schema.Codec<any, any>> {
   readonly schema: S;
   /** What is read before the first write. It is not saved. Left out, the state is `undefined` until it is written. */
   readonly defaultValue?: () => S["Type"];
-  /** Raise it when a new schema leaves saved data out on purpose, or gives the same data a new meaning. */
-  readonly version?: number;
+  /**
+   * What to do with values saved before the data was dropped or changed its meaning, oldest change first. Each takes the
+   * saved JSON and gives the next one: `migrate: [(euros) => euros * 100]`. Add one for each such change, and never take
+   * one away. Older code stops. A new field with a default, or a schema that reads the old shape, needs none.
+   */
+  readonly migrate?: ReadonlyArray<(saved: any) => unknown>;
 }
+/** A misspelled option would be passed over in silence. So it does not compile. */
+type Known<O, K extends string = never> = { readonly [Name in Exclude<keyof O, keyof Options<any> | K>]: never };
 type ValueOf<O extends Options<any>> = O extends { readonly defaultValue: () => any } ? O["schema"]["Type"] : O["schema"]["Type"] | undefined;
 
 const describe = (name: string, options: Options<any>, annotations: Context.Context<never>) => ({
   schema: options.schema,
   defaultValue: options.defaultValue ?? (() => undefined),
-  version: options.version ?? 0,
+  version: options.migrate?.length ?? 0,
+  migrate: options.migrate ?? [],
   annotations,
 });
 
-export const make = <const Name extends string, const O extends Options<any>>(name: Name, options: O): State<Name, ValueOf<O>> => {
+export const make = <const Name extends string, const O extends Options<any>>(name: Name, options: O & Known<O>): State<Name, ValueOf<O>> => {
   const build = (annotations: Context.Context<never>): State<Name, any> => {
     const self: any = {
       name,
@@ -81,7 +90,7 @@ export const make = <const Name extends string, const O extends Options<any>>(na
 /** Declares one state for each key. Keys are text, unless `key` says otherwise. */
 export const family = <const Name extends string, const O extends Options<any>, K = string>(
   name: Name,
-  options: O & { readonly key?: Schema.Codec<K, any> },
+  options: O & { readonly key?: Schema.Codec<K, any> } & Known<O, "key">,
 ): Family<Name, K, ValueOf<O>> => {
   const keySchema: Schema.Codec<any, any> = options.key ?? Schema.String;
   const encodeKey = Schema.encodeUnknownSync(Schema.toCodecJson(keySchema));

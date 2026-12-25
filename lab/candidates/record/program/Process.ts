@@ -57,6 +57,13 @@ export interface Origin {
   readonly index: number;
 }
 
+/** Outside work that was asked for and not answered. */
+export interface Requested {
+  readonly id: string;
+  readonly command: string;
+  readonly payload: Schema.Json;
+}
+
 export interface Process<P extends Program.Any, in Names extends string = never> {
   readonly id: string;
   readonly program: P;
@@ -80,6 +87,17 @@ export interface Process<P extends Program.Any, in Names extends string = never>
   readonly follow: (after?: number) => Stream.Stream<Kept<Program.EventOf<P>>, Store.StoreError>;
   /** The names of the commands that wait for an answer. */
   readonly waiting: Effect.Effect<ReadonlyArray<string>, Journal.StepError>;
+  /** What waits, with the id and the payload of each. */
+  readonly requests: Effect.Effect<ReadonlyArray<Requested>, Journal.StepError>;
+  /**
+   * Gives up on one request: it is asked for no more, and its answer is not taken. For work that can never succeed. The
+   * outside may have acted already.
+   */
+  readonly abandon: (request: string) => Effect.Effect<void, Journal.StepError>;
+  /** For a connection: the events it has handed over before, by the names they had. */
+  readonly heardOf: (from: { readonly process: string; readonly born: string }) => Effect.Effect<ReadonlyArray<string>, Journal.StepError>;
+  /** For a connection: keeps that all these wires have passed a place. */
+  readonly passed: (wires: ReadonlyArray<Origin>) => Effect.Effect<void, Journal.StepError>;
   /** For a connection: hands over one kept event, once. */
   readonly deliver: (input: string, event: Schema.Json, from: Origin) => Effect.Effect<"taken" | "refused" | "old", Journal.StepError>;
   /** For a connection: the place of the last event it handed over on this wire. */
@@ -209,52 +227,52 @@ export const make = Effect.fnUntraced(function* <P extends Program.Any, Names ex
       strangers.add(request);
       return Effect.logError(`process "${id}": step ${request} asked for ${what}. It waits for the version that asked. Is this older code?`);
     });
-  const perform = Effect.fnUntraced(function* (request: string, asked: NonNullable<ReturnType<typeof Command.pending>["~value"]> extends (_: infer A) => any ? Exclude<A, undefined> : never) {
-    const command = commandOf(asked.command)!;
+  const perform = Effect.fnUntraced(function* (request: string, asked: Command.Asked, command: Command.Any) {
     const cell = Command.pending(request);
     const decoded = yield* Effect.exit(decode(command.payload, asked.payload));
     if (Exit.isFailure(decoded)) return yield* stranger(request, `the command "${command.name}" with a payload that this code cannot read`);
     const payload = decoded.value;
-    let answer = asked.answer;
-    yield* insist(
-      `the command "${command.name}" died`,
-      Effect.gen(function* () {
-        if (answer !== undefined) return;
-        const exit = yield* Effect.exit(command.run(payload, { id: `${id}/${journal.born()}/${request}` }).pipe(Effect.provideContext(context as any)) as Effect.Effect<any, any>);
-        if (Exit.isSuccess(exit)) answer = { success: yield* encode(command.success, exit.value) };
-        else {
-          const failure = exit.cause.reasons.find(Cause.isFailReason);
-          if (failure === undefined) return yield* Effect.failCause(exit.cause);
-          answer = { failure: yield* encode(command.error, failure.error) };
-        }
-      }),
-    );
-    if (answer === undefined) return;
-    const got = answer;
-    const settle = journal.commit(
-      Effect.gen(function* () {
-        // Another copy may have been first. Its answer stands.
-        if ((yield* State.get(cell)) === undefined) return { value: undefined };
-        yield* State.remove(cell);
-        const { kept } = yield* say(
-          "success" in got
-            ? Effect.flatMap(Effect.orDie(decode(command.success, got.success)), (value) => command.onSuccess(value, payload))
-            : Effect.flatMap(Effect.orDie(decode(command.error, got.failure)), (error) => command.onFailure(error, payload)),
-        );
-        yield* Effect.orDie(allowed(kept));
-        return { value: undefined, note: { answer: got, events: kept } };
-      }),
-      { name: command.name, root: asked.root },
-    );
+    const ask = Effect.gen(function* () {
+      const exit = yield* Effect.exit(command.run(payload, { id: `${id}/${journal.born()}/${request}` }).pipe(Effect.provideContext(context as any)) as Effect.Effect<any, any>);
+      if (Exit.isSuccess(exit)) return { success: yield* encode(command.success, exit.value) };
+      const failure = exit.cause.reasons.find(Cause.isFailReason);
+      if (failure === undefined) return yield* Effect.failCause(exit.cause);
+      return { failure: yield* encode(command.error, failure.error) };
+    });
+    const settle = (got: NonNullable<Command.Asked["answer"]>) =>
+      journal.commit(
+        Effect.gen(function* () {
+          // Another copy may have been first. Its answer stands.
+          if ((yield* State.get(cell)) === undefined) return { value: undefined };
+          yield* State.remove(cell);
+          const { kept } = yield* say(
+            "success" in got
+              ? Effect.flatMap(Effect.orDie(decode(command.success, got.success)), (value) => command.onSuccess(value, payload))
+              : Effect.flatMap(Effect.orDie(decode(command.error, got.failure)), (error) => command.onFailure(error, payload)),
+          );
+          yield* Effect.orDie(allowed(kept));
+          return { value: undefined, note: { answer: got, events: kept } };
+        }),
+        { name: command.name, root: asked.root },
+      );
     // The world has answered. If this code cannot take the answer, keep it for the code that can.
-    const keep = journal.commit(
-      Effect.map(State.modify(cell, (now) => [undefined, now === undefined ? now : { ...now, answer: got }]), () => ({ value: undefined })),
-      { name: command.name, root: asked.root },
-    );
-    yield* insist(
-      `the answer of "${command.name}" could not be taken`,
-      Effect.tapCause(settle, (cause) => (cause.reasons.some(Cause.isDieReason) ? keep : Effect.void)),
-    );
+    const keep = (got: NonNullable<Command.Asked["answer"]>) =>
+      journal.commit(
+        Effect.map(State.modify(cell, (now) => [undefined, now === undefined ? now : { ...now, answer: got }]), () => ({ value: undefined })),
+        { name: command.name, root: asked.root },
+      );
+    let queue = queues.get(command.name);
+    if (queue === undefined) queues.set(command.name, (queue = Semaphore.makeUnsafe(1)));
+    // One at a time, from the question to the end of the answer's step. So an old answer never lands after a newer one.
+    // Between two tries of work that died, others go first: one bad request does not hold up the rest.
+    const once = Effect.gen(function* () {
+      const got = asked.answer ?? (yield* ask);
+      yield* insist(
+        `the answer of "${command.name}" could not be taken`,
+        Effect.tapCause(settle(got), (cause) => (cause.reasons.some(Cause.isDieReason) ? keep(got) : Effect.void)),
+      );
+    });
+    yield* insist(`the command "${command.name}" died (step ${request})`, command.mode === "queue" ? queue.withPermit(once) : once);
   });
 
   const stopped = yield* Deferred.make<void>();
@@ -273,10 +291,8 @@ export const make = Effect.fnUntraced(function* <P extends Program.Any, Names ex
         continue;
       }
       if (strangers.has(request)) continue;
-      let queue = queues.get(command.name);
-      if (queue === undefined) queues.set(command.name, (queue = Semaphore.makeUnsafe(1)));
-      const work = Effect.onExit(perform(request, asked), () => Effect.sync(() => void running.delete(request)));
-      running.set(request, yield* Effect.forkIn(command.mode === "queue" ? queue.withPermit(work) : work, scope));
+      const work = Effect.onExit(perform(request, asked, command), () => Effect.sync(() => void running.delete(request)));
+      running.set(request, yield* Effect.forkIn(work, scope));
     }
     return head;
   });
@@ -292,7 +308,14 @@ export const make = Effect.fnUntraced(function* <P extends Program.Any, Names ex
       return yield* refuse("unknown", `process "${id}" waits for the command "${asked.command}", and this code does not have it. Was it renamed? Say \`renamed: { "${asked.command}": "<its new name>" }\`. Is it gone on purpose? List it as \`retired\`.`);
     yield* Effect.mapError(decode(command.payload, asked.payload), (error) =>
       refuse("unreadable", `process "${id}" asked for "${asked.command}" with a payload this code cannot read: ${error.message}`));
+    const { answer } = asked;
+    if (answer !== undefined)
+      yield* Effect.mapError("success" in answer ? decode(command.success, answer.success) : decode(command.error, answer.failure), (error) =>
+        refuse("unreadable", `process "${id}" holds an answer of "${asked.command}" that this code cannot read: ${error.message}`));
   }
+  for (const [[process, , , input]] of yield* journal.query(State.entries(heard)))
+    if (!Object.hasOwn(program.inputs, input) && !Object.hasOwn(program.renamedInputs, input) && !program.retired.includes(input))
+      return yield* new Journal.Refused({ journal: id, name: input, reason: "unknown", message: `process "${id}" has heard "${process}" on its input "${input}", and "${program.name}" has none of that name today. Was it renamed? Say \`renamedInputs: { "${input}": "<its new name>" }\` on the program, or all that was heard would be heard again. Is it gone on purpose? List it there as \`retired\`.` });
   // What is retired is asked for no more, and what was renamed waits under its new name.
   yield* journal.step(
     Effect.forEach(old, ([request, asked]) => {
@@ -302,7 +325,7 @@ export const make = Effect.fnUntraced(function* <P extends Program.Any, Names ex
     }),
   );
   for (const start of starts)
-    yield* journal.commit(Effect.map(say(start), ({ kept }) => ({ value: undefined, note: { events: kept }, quiet: kept.length === 0 })), { name: "start" });
+    yield* journal.commit(Effect.map(Effect.tap(say(start), ({ kept }) => Effect.orDie(allowed(kept))), ({ kept }) => ({ value: undefined, note: { events: kept }, quiet: kept.length === 0 })), { name: "start" });
   if (commands.size > 0)
     yield* look.pipe(
       Effect.catchTag("StoreError", (error) => Effect.as(Effect.logWarning(`process "${id}" could not read its store`, error), journal.head())),
@@ -345,6 +368,18 @@ export const make = Effect.fnUntraced(function* <P extends Program.Any, Names ex
     events: (after) => saidIn(journal.records(after)),
     follow: (after) => saidIn(journal.follow(after)),
     waiting: Effect.map(waitingNow, (all) => all.map(([, asked]) => asked.command)),
+    requests: Effect.map(waitingNow, (all) => all.map(([id, { command, payload }]) => ({ id, command, payload }))),
+    abandon: (request) => Effect.asVoid(journal.commit(Effect.map(State.remove(Command.pending(request)), () => ({ value: undefined })), { name: "abandon" })),
+    heardOf: (from) =>
+      journal.query(Effect.map(State.entries(heard), (all) => [...new Set(all.filter(([[process, born]]) => process === from.process && born === from.born).map(([[, , event]]) => event))])),
+    passed: (all) =>
+      journal.step(
+        Effect.forEach(
+          all,
+          (from) => Effect.flatMap(placeOf(from), (last) => (last !== undefined && last.seq >= from.seq ? Effect.void : State.set(wireOf(from), { seq: from.seq, index: from.index }))),
+          { discard: true },
+        ),
+      ),
     heard: (from) => journal.query(placeOf(from)),
     deliver: (input, event, from) =>
       Effect.map(

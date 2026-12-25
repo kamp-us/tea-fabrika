@@ -91,6 +91,10 @@ export const otherState = journal.step(State.set(title, "x"));
 // @ts-expect-error
 export const otherSequence = journal.step(Sequence.next(Sequence.make("orders")));
 
+// 19. A misspelled option of a state. It would be passed over in silence.
+// @ts-expect-error
+export const misspelled = State.make("misspelled", { schema: Schema.Int, defaultvalue: () => 0 });
+
 /** Mistakes that do compile. Each says what happens instead. */
 export const compiles = {
   // A promise in a step: refused when it runs, as `StepWaited`.

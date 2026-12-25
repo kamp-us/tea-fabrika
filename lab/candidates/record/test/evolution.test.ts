@@ -169,6 +169,29 @@ describe("states", () => {
       expect(yield* run(disk, [notes], (journal) => journal.query(State.get(notes)))).toEqual([{ id: 1, body: "tea" }]);
     }));
 
+  it.effect("the key of a family changes: `start` moves the entries once, and the old family can be retired after", () =>
+    Effect.gen(function* () {
+      const disk = new Store.Disk();
+      const byPath = State.family("told", { schema: Schema.Int });
+      const byBoth = State.family("told-by-kind", { key: Schema.Struct({ kind: Schema.String, path: Schema.String }), schema: Schema.Int });
+      const P = Program.make("p", { inputs: { put: { path: Schema.String } } });
+      const v1 = Program.implement(P, { uses: [byPath], handlers: { put: ({ path }) => Effect.as(State.set(byPath(path), 1), []) } });
+      const handlers = { put: ({ path }: { readonly path: string }) => Effect.as(State.set(byBoth({ kind: "file", path }), 2), []) };
+      const move = Effect.gen(function* () {
+        for (const [path, value] of yield* State.entries(byPath)) {
+          yield* State.set(byBoth({ kind: "file", path }), value);
+          yield* State.remove(byPath(path));
+        }
+        return [];
+      });
+      const v2 = Program.implement(P, { uses: [byPath, byBoth], handlers, start: move });
+      const v3 = Program.implement(P, { uses: [byBoth], handlers, retired: ["told"] });
+      yield* life(disk, Effect.flatMap(Process.make(v1, { id: "p" }), (p) => p.send("put", { path: "a" })));
+      yield* life(disk, Effect.flatMap(Process.make(v2, { id: "p" }), (p) => p.send("put", { path: "b" })));
+      const seen = yield* life(disk, Effect.flatMap(Process.make(v3, { id: "p" }), (p) => p.query(State.entries(byBoth))));
+      expect(seen).toEqual([[{ kind: "file", path: "a" }, 1], [{ kind: "file", path: "b" }, 2]]);
+    }));
+
   it.effect("T7d a state is removed on purpose: say so. Its data stays, and the old code can come back", () =>
     Effect.gen(function* () {
       const disk = yield* seeded;
@@ -177,12 +200,12 @@ describe("states", () => {
       expect(yield* run(disk, [notes1], (journal) => journal.query(State.get(notes1)))).toEqual([{ id: 1, text: "tea" }]);
     }));
 
-  it.effect("a field is dropped on purpose, or a value gets a new meaning: the author raises the state's version once", () =>
+  it.effect("a field is dropped on purpose, or a value gets a new meaning: the author says once how to go on", () =>
     Effect.gen(function* () {
       const disk = yield* seeded;
       const Short = Schema.Array(Schema.Struct({ id: Schema.Int }));
       const quietly = State.make("notes", { schema: Short, defaultValue: () => [] });
-      const aloud = State.make("notes", { schema: Short, defaultValue: () => [], version: 1 });
+      const aloud = State.make("notes", { schema: Short, defaultValue: () => [], migrate: [(all: ReadonlyArray<{ id: number }>) => all.map(({ id }) => ({ id }))] });
       expect(yield* Effect.flip(run(disk, [quietly], () => Effect.void))).toMatchObject(refused("would-drop", "notes"));
       yield* run(disk, [aloud], (journal) => journal.step(State.update(aloud, (all) => [...all, { id: 2 }])));
       const same = State.make("notes", { schema: Short, defaultValue: () => [] });

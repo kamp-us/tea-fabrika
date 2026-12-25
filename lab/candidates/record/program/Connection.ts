@@ -4,7 +4,7 @@
  * handled twice.
  */
 import { Effect, type Schedule, type Schema, type Scope, Stream } from "effect";
-import type { Journal } from "../state/index.ts";
+import { Journal } from "../state/index.ts";
 import { type Any, patience } from "./Process.ts";
 import * as Program from "./Program.ts";
 
@@ -44,9 +44,14 @@ export const make = <From extends Any, To extends Any>(
     yield* from.journal.refresh;
     const born = from.journal.born();
     if (born !== undefined) {
+      // A wire that ran under an event name that is gone would start over, or leave events behind, and nobody would see.
+      for (const event of yield* to.heardOf({ process: from.id, born }))
+        if (!known.has(event) && !today.has(event) && !from.program.retired.includes(event))
+          return yield* new Journal.Refused({ journal: from.id, name: event, reason: "unknown", message: `"${to.id}" has heard the event "${event}" of "${from.id}", and "${from.program.name}" has none of that name today. Was it renamed? Say \`renamedEvents: { "${event}": "<its new name>" }\` on the program. Is it gone on purpose? List it there as \`retired\`.` });
       const places = yield* Effect.forEach(wires, ([tag, input]) => to.heard({ process: from.id, born, wires: names(tag, input) }));
       passed = Math.min(...places.map((place) => (place === undefined ? 0 : place.seq - 1)));
     }
+    let kept = passed;
     const what = `the connection from "${from.id}" to "${to.id}"`;
     yield* from.journal.follow(passed).pipe(
       Stream.runForEach((record) =>
@@ -72,6 +77,12 @@ export const make = <From extends Any, To extends Any>(
             if (outcome === "refused") yield* Effect.logWarning(`"${to.id}" refused "${tag}" of "${from.id}", step ${record.seq}. The reason is in its journal`);
           }
           passed = record.seq;
+          // A wire that seldom has news would make each start read the sender from far back. So the place is kept now and then.
+          if (passed - kept >= 1000) {
+            const origin = { process: from.id, born: from.journal.born()!, seq: passed, index: events.length };
+            yield* Effect.retry(to.passed(wires.map(([tag, input]) => ({ ...origin, wires: names(tag, input) }))), options.retry ?? patience).pipe(Effect.orDie);
+            kept = passed;
+          }
         }),
       ),
       Effect.catchCause((cause) => Effect.fail(cause)),

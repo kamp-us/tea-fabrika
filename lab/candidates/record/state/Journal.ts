@@ -131,16 +131,23 @@ const codec = (schema: Schema.Codec<any, any>) => {
         return loose(value);
       }
     };
-    codecs.set(schema, (found = { decode, strict, encode: Schema.encodeUnknownSync(json) }));
+    const [some, exact] = [Schema.encodeUnknownSync(json), Schema.encodeUnknownSync(json, { onExcessProperty: "error" })];
+    const encode = (value: unknown) => {
+      try {
+        return exact(value);
+      } catch {
+        return some(value);
+      }
+    };
+    codecs.set(schema, (found = { decode, strict, encode }));
   }
   return found;
 };
 
-const frozen = new WeakSet<object>();
-/** Saved JSON is shared by reference, so nobody may change it in place. A value that came frozen may be so on top only. */
+/** Saved JSON is shared by reference, so nobody may change it in place. */
 const freeze = <A>(json: A): A => {
-  if (typeof json === "object" && json !== null && !frozen.has(json)) {
-    frozen.add(Object.freeze(json));
+  if (typeof json === "object" && json !== null && !Object.isFrozen(json)) {
+    Object.freeze(json);
     for (const value of Object.values(json)) freeze(value);
   }
   return json;
@@ -152,7 +159,11 @@ const diff = (from: Schema.Json | undefined, to: Schema.Json | undefined) =>
   JsonPatch.get(wrap(from), wrap(to)) as ReadonlyArray<any>;
 
 const RecordText = Schema.fromJsonString(Record);
-const readRecord = Schema.decodeUnknownSync(RecordText);
+/** Strictly: a record with a part this kernel does not know was made by a later one. */
+const readRecord = Schema.decodeUnknownSync(RecordText, { onExcessProperty: "error" });
+/** A saved value as today's code means it. */
+const today = (state: State.Declaration, kept: { readonly json: Schema.Json | undefined; readonly version: number }): Schema.Json | undefined =>
+  kept.json === undefined ? undefined : state.migrate.slice(kept.version).reduce<any>((json, next) => next(json), kept.json);
 const writeRecord = Schema.encodeSync(RecordText);
 /** What is said of a write to a state this code does not have. */
 const gone = State.make("", { schema: Schema.Json });
@@ -192,12 +203,12 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
   const retired = new Set(options.retired);
   const lock = yield* Semaphore.make(1);
 
-  // What the records add up to. Only `load`, `take` and `renameOld` change it.
+  // What the records add up to. Only `load`, `take`, `renameOld` and `tidy` change it.
   const cells = new Cells();
   const past: Array<Past> = [];
+  /** The place of the last step that was dropped from `past`. */
+  let forgotten = 0;
   let seq = 0;
-  /** The last record that was read for the history. With a snapshot it starts behind `seq`. */
-  let readTo = 0;
   let born: string | undefined;
   /** An append may have landed unseen, or another copy was here: read the store before the next step. */
   let stale = false;
@@ -249,6 +260,7 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
     if (kept.version > state.version)
       return refuse("newer", `the state "${name}" was saved at version ${kept.version}, and this code knows version ${state.version}. Run the newer code.`);
     const { decode, strict } = codec(state.schema);
+    let now: Schema.Json | undefined;
     try {
       if ("keySchema" in state !== (kept.key !== undefined)) throw new Error("a family and a single state are not the same");
       if ("keySchema" in state) {
@@ -257,15 +269,15 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
         if (Cells.member(today) !== Cells.member(kept.key))
           throw new Error(`the key ${JSON.stringify(kept.key)} is ${JSON.stringify(today)} today, so nobody would find it. Give the new family a name of its own, and move the entries in \`start\``);
       }
-      decode(kept.json);
+      now = today(state, kept);
+      decode(now);
     } catch (error) {
       return refuse("unreadable", `the saved value of "${name}" does not fit its schema: ${error}. Is a field new? Give it a default for old data: \`Schema.withDecodingDefaultKey(...)\`. Else let the schema read the old shape too.`);
     }
-    if (kept.version < state.version) return;
     try {
-      strict(kept.json);
+      strict(now);
     } catch (error) {
-      return refuse("would-drop", `the state "${name}" holds something this code does not know and would drop: ${error}. Is this older code? If it is meant, raise the state's \`version\`.`);
+      return refuse("would-drop", `the state "${name}" holds something this code does not know and would drop: ${error}. Is this older code? If it is meant, say how to go on: \`migrate: [(saved) => ...]\` on the state.`);
     }
   };
 
@@ -274,40 +286,33 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
    * memory is what a restart would find, down to the order of an object's properties.
    */
   const take = (record: Record): ReadonlyArray<Write> => {
-    const isNew = record.seq > seq;
     for (const [old, name] of record.renamed ?? []) {
       const ours = unsaid.get(old);
-      const today = states.get(name)?.name ?? name;
       unsaid.delete(old);
-      if (ours !== undefined && ours === today) {
+      if (ours !== undefined && ours === (states.get(name)?.name ?? name)) {
         // We had moved it already, and further than the other copy did.
         if (ours !== name) unsaid.set(name, ours);
         continue;
       }
-      // The snapshot has moved the values of the records it covers.
-      if (isNew) moveCells(ours ?? old, name);
+      moveCells(ours ?? old, name);
       movePast(ours ?? old, name);
     }
-    if (isNew)
-      for (const [old, name] of unsaid)
-        if (record.writes.some((write) => write.state === name))
-          throw new Refused({ journal: id, name, reason: "unknown", message: `journal "${id}": this code renames "${old}" to "${name}", and an older copy that still runs has written a state of its own named "${name}". Stop the older copy, and pick another name.` });
+    for (const [old, name] of unsaid)
+      if (record.writes.some((write) => write.state === name))
+        throw new Refused({ journal: id, name, reason: "unknown", message: `journal "${id}": this code renames "${old}" to "${name}", and an older copy that still runs has written a state of its own named "${name}". Stop the older copy, and pick another name.` });
     const writes = record.writes.map((write) => ({ ...write, state: unsaid.get(write.state) ?? write.state }));
-    if (isNew) {
-      for (const write of writes) {
-        const json = patched(cells.get(write.state, write.key)?.json, write.to);
-        const kept = { key: write.key, json, place: write.now, version: write.version ?? 0 };
-        // What only moves forward is never undone, so it needs no place once its value is gone.
-        if (json === undefined && (write.now === 0 || isForward(write.state))) cells.delete(write.state, write.key);
-        else cells.set(write.state, kept);
-      }
-      seq = record.seq;
-      born = record.born ?? born;
+    for (const write of writes) {
+      const json = patched(cells.get(write.state, write.key)?.json, write.to);
+      const kept = { key: write.key, json, place: write.now, version: write.version ?? 0 };
+      if (json === undefined && write.now === 0) cells.delete(write.state, write.key);
+      else cells.set(write.state, kept);
     }
+    seq = record.seq;
+    born = record.born ?? born;
     const { note: _, ...rest } = record;
-    past.push({ ...rest, writes: writes.map((write) => ({ ...write, annotations: annotationsOf(write) })) });
-    if (past.length > settings.remember * 2) past.splice(0, past.length - settings.remember);
-    readTo = record.seq;
+    const step = { ...rest, writes: writes.map((write) => ({ ...write, annotations: annotationsOf(write) })) };
+    if (step.writes.some((write) => !Context.get(write.annotations, State.ForwardOnly))) past.push(step);
+    if (past.length > settings.remember * 2) forgotten = past.splice(0, past.length - settings.remember).at(-1)!.seq;
     return writes;
   };
   const isForward = (name: string) => {
@@ -324,7 +329,7 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
     const touched = new Cells();
     try {
       for (;;) {
-        const texts = yield* store.read(id, readTo, page);
+        const texts = yield* store.read(id, seq, page);
         for (const text of texts) {
           const record = readRecord(text);
           everything ||= record.renamed !== undefined;
@@ -337,7 +342,7 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
       for (const [name, members] of (everything ? cells : touched).byName)
         for (const { key } of members.values()) check(name, cells.get(name, key));
     } catch (error) {
-      refused = error instanceof Refused ? error : new Refused({ journal: id, name: `record ${readTo + 1}`, reason: "unreadable", message: `a record of "${id}" cannot be read: ${error}` });
+      refused = error instanceof Refused ? error : new Refused({ journal: id, name: `record ${seq + 1}`, reason: "unreadable", message: `a record of "${id}" cannot be read: ${error}` });
       ring();
       return yield* refused;
     }
@@ -348,29 +353,42 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
 
   /**
    * The snapshot, if it can be read and was made from these very records. The records alone say what happened: a
-   * snapshot whose last record is not here, or is another one, is as good as none. The records it covers are read only
-   * for the history.
+   * snapshot whose last record is not here, or is another one, is as good as none. It holds the history too, so the
+   * records it covers are not read again, and cannot be read in another way.
    */
   const load = Effect.gen(function* () {
     const text = yield* store.loadSnapshot(id);
     if (text === undefined) return;
     try {
       const saved = JSON.parse(text);
-      if (saved.format !== 2) return;
+      if (saved.format !== 3) return;
       const [first] = yield* store.read(id, 0, 1);
       const [last] = yield* store.read(id, saved.seq - 1, 1);
       if (last !== saved.last || first === undefined || readRecord(first).born !== saved.born) return;
       for (const [state, kept] of saved.cells as ReadonlyArray<readonly [string, Kept]>) cells.set(state, freeze(kept));
       seq = saved.seq;
       born = saved.born;
-      readTo = Math.max(0, seq - settings.remember);
+      forgotten = saved.forgotten;
+      for (const step of saved.past as ReadonlyArray<Omit<Past, "writes"> & { readonly writes: ReadonlyArray<Write> }>)
+        past.push({ ...step, writes: step.writes.map((write) => ({ ...write, annotations: annotationsOf(write) })) });
     } catch {
       cells.byName.clear();
+      past.length = 0;
     }
   });
+  /** Drops the places of removed values that no step in the history can go back to. */
+  const tidy = () => {
+    const needed = new Set(past.flatMap(({ writes }) => writes.map((write) => JSON.stringify([write.state, Cells.member(write.key), write.was]))));
+    const oldest = past[0]?.seq ?? seq + 1;
+    for (const [name, members] of cells.byName)
+      for (const [member, kept] of members)
+        if (kept.json === undefined && kept.place < oldest && !needed.has(JSON.stringify([name, member, kept.place]))) cells.delete(name, kept.key);
+  };
   const snapshot = (last: string) => Effect.suspend(() => {
+    if (past.length > settings.remember) forgotten = past.splice(0, past.length - settings.remember).at(-1)!.seq;
+    tidy();
     const all = [...cells.byName].flatMap(([name, members]) => [...members.values()].map((kept) => [name, kept] as const));
-    return store.saveSnapshot(id, JSON.stringify({ format: 2, seq, born, last, cells: all }));
+    return store.saveSnapshot(id, JSON.stringify({ format: 3, seq, born, last, forgotten, cells: all, past: past.map((step) => ({ ...step, writes: step.writes.map(({ annotations: _, ...write }) => write) })) }));
   }).pipe(Effect.catch((error) => Effect.logWarning(`journal "${id}" could not save a snapshot. Nothing is lost`, error)));
 
   /** The step as the free functions of `State` and `Step` see it. Writes go to the draft and nowhere else. */
@@ -390,8 +408,8 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
       info,
       get: (state) => {
         usable(state, false);
-        const json = find(state.name, state.key)?.json;
-        return json === undefined ? state.defaultValue() : codec(state.schema).decode(json);
+        const kept = find(state.name, state.key);
+        return kept?.json === undefined ? state.defaultValue() : codec(state.schema).decode(today(state, kept));
       },
       entries: (family) => {
         usable(family, false);
@@ -399,7 +417,7 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
         const fresh = [...(drafted.byName.get(family.name) ?? [])].filter(([member]) => !saved.has(member)).map(([, kept]) => kept);
         return [...[...saved.values()].map((kept) => find(family.name, kept.key)!), ...fresh]
           .filter((kept) => kept.json !== undefined)
-          .map((kept) => [codec(family.keySchema).decode(kept.key), codec(family.schema).decode(kept.json)] as const);
+          .map((kept) => [codec(family.keySchema).decode(kept.key), codec(family.schema).decode(today(family, kept))] as const);
       },
       set: (state: Cell, value) => {
         usable(state, true);
@@ -422,6 +440,7 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
         if (!open) throw new StateMistake({ state: "", message: "this step is over." });
         return past.slice(-settings.remember);
       },
+      since: () => (past.at(-settings.remember - 1)?.seq ?? forgotten) + 1,
       move: (write, direction) => {
         const state = states.get(write.state);
         if (state === undefined) return "unknown";
@@ -431,15 +450,15 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
         // A patch names places, not things. It means something only on the very value it was made from.
         if ((now?.place ?? 0) !== from) return "overtaken";
         const json = patched(now?.json, write[direction]);
-        // What is put back must be fit to be read, now and at the next start. It comes back in the version it had.
+        // What is put back must be fit to be read, now and at the next start. It comes back in the version it had, so
+        // `migrate` gives it today's meaning.
         const version = direction === "back" ? (write.before ?? write.version ?? 0) : (write.version ?? 0);
-        if (json !== undefined && version !== state.version) return "unreadable";
         try {
           check(state.name, { key: write.key, json, version });
         } catch {
           return "unreadable";
         }
-        drafted.set(state.name, { key: write.key, json, place: to, version: state.version });
+        drafted.set(state.name, { key: write.key, json, place: to, version });
       },
       save: () => {
         const saved = drafted.copy();
@@ -474,7 +493,8 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
         const before = cells.get(state, key);
         const was = before?.place ?? 0;
         const to = diff(before?.json, json);
-        if (to.length === 0 && (place === was || place === seq + 1)) continue;
+        // The same data in another version is another value.
+        if (to.length === 0 && (place === was || place === seq + 1) && (before?.version ?? version) === version) continue;
         writes.push({
           state,
           ...(key === undefined ? {} : { key }),
@@ -500,15 +520,16 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
 
   const commit: Journal<string>["commit"] = (effect, { id: input, name, root }) =>
     Effect.gen(function* () {
-      for (let first = true; ; first = false) {
+      for (let taken = false; ; ) {
         if (refused !== undefined) return yield* refused;
         const before = seq;
         if (stale) yield* catchUp;
-        if (!first && input !== undefined) {
+        // A repeat gets the first answer, and its handler does not run again.
+        if (input !== undefined) {
           const repeated = yield* found(input);
           if (Option.isSome(repeated)) return { _tag: "repeated" as const, record: repeated.value };
         }
-        if (!first && before === seq) return yield* Effect.die(new Error(`the store says that place ${seq + 1} of "${id}" is taken, and shows no record there`));
+        if (taken && before === seq) return yield* Effect.die(new Error(`the store says that place ${seq + 1} of "${id}" is taken, and shows no record there`));
         const info: Info = {
           seq: seq + 1,
           at: yield* Clock.currentTimeMillis,
@@ -518,9 +539,11 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
         };
         const exit = yield* Effect.exit(runNow(effect, info, true));
         if (Exit.isFailure(exit)) {
-          // A repeat may fail where the first one did not. The first one is the answer.
-          const repeated = input === undefined ? Option.none() : yield* found(input);
-          if (Option.isSome(repeated)) return { _tag: "repeated" as const, record: repeated.value };
+          // No append asks the store if we are behind. So ask, and do not refuse on old news.
+          const at = seq;
+          yield* catchUp;
+          taken = false;
+          if (seq !== at) continue;
           return yield* Effect.failCause(exit.cause);
         }
         const [{ note, quiet, value }, drafted] = exit.value;
@@ -537,8 +560,10 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
         stale = true;
         const text = writeRecord(record);
         const kept = yield* store.append(id, { seq: record.seq, id: input, text });
+        taken = !kept;
         if (!kept) continue;
-        take(record);
+        // From the text that was stored: nothing in memory is then shared with whoever made the step.
+        take(readRecord(text));
         stale = false;
         ring();
         if (seq % settings.snapshotEvery === 0) yield* snapshot(text);

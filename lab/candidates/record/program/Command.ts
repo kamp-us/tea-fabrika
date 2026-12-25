@@ -90,15 +90,18 @@ export const make: {
   payload: toSchema(options.payload),
 });
 
+const Asked = Schema.Struct({
+  command: Schema.String,
+  payload: Schema.Json,
+  root: Schema.optionalKey(Schema.Int),
+  /** The answer of the outside world, when a step could not take it yet. */
+  answer: Schema.optionalKey(Schema.Union([Schema.Struct({ success: Schema.Json }), Schema.Struct({ failure: Schema.Json })])),
+});
+export type Asked = typeof Asked.Type;
+
 /** Every request whose answer is not handled yet. It is a state like any other, so it is kept with the step. */
 export const pending = State.family("Kalfa/pending", {
-  schema: Schema.Struct({
-    command: Schema.String,
-    payload: Schema.Json,
-    root: Schema.optionalKey(Schema.Int),
-    /** The answer of the outside world, when a step could not take it yet. */
-    answer: Schema.optionalKey(Schema.Union([Schema.Struct({ success: Schema.Json }), Schema.Struct({ failure: Schema.Json })])),
-  }),
+  schema: Asked,
 }).annotate(State.ForwardOnly, true);
 
 /** Asks for a command. It runs once this step is kept, and not at all if the step fails. */

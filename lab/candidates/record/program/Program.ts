@@ -25,6 +25,8 @@ export interface Program<out Name extends string, out Inputs extends Schemas, ou
   readonly renamedEvents: { readonly [old: string]: string };
   /** Today's name of each input that was renamed, by its old name. */
   readonly renamedInputs: { readonly [old: string]: string };
+  /** Events and inputs that are gone on purpose. */
+  readonly retired: ReadonlyArray<string>;
 }
 export type Any = Program<string, any, any, any>;
 export type EventOf<P extends Any> = P["events"][number]["Type"];
@@ -51,6 +53,8 @@ export const make = <
     readonly error?: Failure;
     readonly renamedEvents?: { readonly [old: string]: NoInfer<Events[number]["Type"]["_tag"]> };
     readonly renamedInputs?: { readonly [old: string]: NoInfer<keyof Inputs & string> };
+    /** Names of events and inputs that this program no longer has, on purpose. A connection that used one needs to know. */
+    readonly retired?: ReadonlyArray<string>;
   },
 ): Program<Name, { readonly [K in keyof Inputs]: ToSchema<Inputs[K]> }, Events[number], Failure> => checked({
   ...Pipeable.Prototype,
@@ -62,6 +66,7 @@ export const make = <
   error: (options.error ?? Schema.Never) as Failure,
   renamedEvents: options.renamedEvents ?? {},
   renamedInputs: options.renamedInputs ?? {},
+  retired: options.retired ?? [],
 });
 
 /** The `_tag` that an event schema's values carry. */
@@ -108,6 +113,7 @@ export const include =
       error: Schema.Union([self.error, library.error]),
       renamedEvents: { ...self.renamedEvents, ...library.renamedEvents },
       renamedInputs: { ...self.renamedInputs, ...library.renamedInputs },
+      retired: [...self.retired, ...library.retired],
     } as Any) as any;
   };
 
@@ -116,6 +122,8 @@ export interface Part {
   readonly states: ReadonlyArray<State.Declaration>;
   readonly commands?: ReadonlyArray<Command.Any>;
   readonly start?: Effect.Effect<Said<any>, never, any>;
+  /** Old names of its states and commands, by their old name. So the programs that use it need not know. */
+  readonly renamed?: { readonly [old: string]: string };
 }
 /** What can stand in `uses`. */
 export type Use = State.Source | Command.Any | Part;
@@ -179,7 +187,7 @@ export const implement = <P extends Any, const U extends ReadonlyArray<Use>>(
     if (commands.has(command.name) && commands.get(command.name) !== command) throw new Error(`"${program.name}" uses two commands named "${command.name}"`);
     commands.set(command.name, command);
   }
-  const renamed: { readonly [old: string]: string } = options.renamed ?? {};
+  const renamed: { readonly [old: string]: string } = Object.assign({}, ...uses.map((use) => ("states" in use ? use.renamed : undefined)), options.renamed);
   for (const name of commands.keys())
     if (Object.hasOwn(renamed, name) || options.retired?.includes(name))
       throw new Error(`"${program.name}" uses the command "${name}", and also lists that name as renamed or retired. What waits under it would go to the wrong place`);

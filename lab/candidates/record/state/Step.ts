@@ -59,8 +59,14 @@ export interface Past extends Omit<Record, "note" | "writes"> {
 export type Info = Pick<Record, "seq" | "at" | "id" | "name" | "root">;
 export const info: Effect.Effect<Info, never, Read<never>> = Effect.map(Current, (step) => step.info) as any;
 
-/** The steps kept so far, oldest first: as many of the latest as the journal was told to hold in memory. */
+/**
+ * The latest steps that changed something that can be taken back, oldest first: as many as the journal was told to
+ * remember. A step that only moved forward, such as a timer's, is not one of them and takes no room.
+ */
 export const history: Effect.Effect<ReadonlyArray<Past>, never, Read<never>> = Effect.map(Current, (step) => step.history()) as any;
+
+/** Steps before this place may be missing from the history. */
+export const since: Effect.Effect<number, never, Read<never>> = Effect.map(Current, (step) => step.since()) as any;
 
 /**
  * A write cannot be taken back or made again by itself: a later step wrote the same state (`overtaken`), no state of

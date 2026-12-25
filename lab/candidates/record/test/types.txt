@@ -53,3 +53,4 @@ candidates/record/test/types.ts(92,43): error TS2379: Argument of type 'Effect<n
   Type 'Write<"Sequence/orders">' is not assignable to type 'InStep<"count">'.
     Type 'Write<"Sequence/orders">' is not assignable to type 'Write<"count">'.
       Type '"Sequence/orders"' is not assignable to type '"count"'.
+candidates/record/test/types.ts(96,74): error TS2322: Type '() => number' is not assignable to type 'never'.
