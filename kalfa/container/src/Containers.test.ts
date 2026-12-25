@@ -43,11 +43,13 @@ it("C1 format: the reader takes what the real tool answered", () => {
   ];
   expect(Effect.runSync(Answers.container(json("inspect-running")))).toMatchObject({
     state: "running",
+    image: `sha256:${"1".repeat(64)}`,
     mounts,
     networks: [{ network: "kalfa-probe", ipv4Gateway: "192.0.2.1" }],
   });
   expect(Effect.runSync(Answers.container(json("list-stopped")))).toMatchObject({
     state: "stopped",
+    image: `sha256:${"1".repeat(64)}`,
     mounts,
     networks: [],
   });
@@ -1235,6 +1237,26 @@ it.effect(
         [table, user, folder, args.indexOf("cat")].toSorted((a, b) => a - b),
       );
       expect(args.slice(-2)).toEqual(["cat", "--ssh"]);
+      // The change of user and all of the environment, so no variable of this computer or of the image is in it.
+      expect(args.slice(user)).toEqual([
+        "/usr/bin/setpriv",
+        "--reuid=1000",
+        "--regid=1000",
+        "--clear-groups",
+        "--bounding-set=-all",
+        "--inh-caps=-all",
+        "--no-new-privs",
+        "--seccomp-filter=/usr/lib/kalfa/vsock-filter.bpf",
+        "--",
+        "/usr/bin/env",
+        "-i",
+        "--chdir=/session/a",
+        "HOME=/session",
+        "PATH=/usr/local/bin:/usr/bin:/bin",
+        "LANG=C.UTF-8",
+        "cat",
+        "--ssh",
+      ]);
     }).pipe(Effect.scoped),
 );
 
@@ -1350,23 +1372,42 @@ it.effect("C7 the first program's tries share one limit of time, however each of
   }),
 );
 
-it.effect("C7 an open runs at most 30 commands, however much it has to make", () =>
+it.effect("C7 an open runs at most 31 commands, however much it has to make", () =>
   Effect.gen(function* () {
-    const w = world();
-    const old = spec();
-    const s = { ...old, memory: "3G" };
-    const containers = yield* w.make();
-    yield* containers.make(old);
-    w.things.network.delete(s.name);
-    w.calls.length = 0;
-    let failed = false;
-    w.breakAt((step) => {
-      if (step !== "start" || failed) return undefined;
-      failed = true;
+    const most: number[] = [];
+    // Without a fault, with a container that got another image, with one that cannot start, and with both.
+    for (const [moves, fails] of [
+      [false, false],
+      [true, false],
+      [false, true],
+      [true, true],
+    ]) {
+      const w = world();
+      const old = spec();
+      const s = { ...old, memory: "3G" };
+      const containers = yield* w.make();
+      yield* containers.make(old);
       w.things.network.delete(s.name);
-      return { code: 1 };
-    });
-    yield* Effect.scoped(containers.open(s));
-    expect(w.calls).toHaveLength(30);
+      w.calls.length = 0;
+      let moved = !moves;
+      let failed = !fails;
+      w.breakAt((step, usual) => {
+        if (step === "create container" && !moved) {
+          moved = true;
+          w.moveImage(`sha256:${"cd".repeat(32)}`);
+          const reply = usual();
+          w.moveImage(DIGEST);
+          return reply;
+        }
+        if (step !== "start" || failed) return undefined;
+        failed = true;
+        w.things.network.delete(s.name);
+        return { code: 1 };
+      });
+      yield* Effect.exit(Effect.scoped(containers.open(s)));
+      expect([moved, failed]).toEqual([true, true]);
+      most.push(w.calls.length);
+    }
+    expect(Math.max(...most)).toBe(31);
   }),
 );

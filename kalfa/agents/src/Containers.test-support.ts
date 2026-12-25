@@ -3,8 +3,8 @@
  * volume is made by `make` alone, and an open guest holds its name. It proves nothing about a real container.
  */
 import { type Containers, type Guest, Refused, type Spec } from "@kalfa/container";
-import { Effect, Semaphore, Stream } from "effect";
-import { ChildProcessSpawner } from "effect/process";
+import { type Duration, Effect, PlatformError, Semaphore, Sink, Stream } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 export type Moment = `${"before" | "after"} ${"make" | "open" | "remove"}`;
 export interface Call {
@@ -19,6 +19,12 @@ export const image = "kalfa-test:1@sha256:" + "a".repeat(64);
 export const newer = "kalfa-test:2@sha256:" + "b".repeat(64);
 const failed = (detail: string) => new Refused({ reason: "failed", detail });
 
+type Answer =
+  | { readonly code: number; readonly out?: string; readonly err?: string }
+  | "hang"
+  /** It hangs, and it ignores the first signal too: only a kill ends it. */
+  | "holds"
+  | "cannot start";
 export const computer = () => {
   const volumes = new Map<string, Map<string, string>>();
   /** What each container was made from, and the guest it runs. */
@@ -31,6 +37,85 @@ export const computer = () => {
   let approved = image;
   /** The container service runs over another data folder, with nothing in it. */
   let elsewhere = false;
+  /** What a law's own container answers to the look at the image's files, and what it starts. */
+  const inside: {
+    look: (limit: Parameters<Guest["read"]>[1]) => Effect.Effect<string, Refused>;
+    spawn: (
+      name: string,
+    ) => Pick<ChildProcessSpawner.ChildProcessSpawner["Service"], "spawn">["spawn"];
+  } = {
+    look: () => Effect.die("nobody looks at the files of an image"),
+    spawn: () => () => Effect.die("no program runs here"),
+  };
+  /** The `container` command itself, for whoever asks it past the package. Nothing here starts a service that is down. */
+  const cli = {
+    up: true,
+    /** Every command it was given, whatever became of it. */
+    commands: [] as string[][],
+    /** Answers in its place. */
+    fault: undefined as ((args: readonly string[]) => Answer | undefined) | undefined,
+    /** What the container of this name says it is labeled with, where that is not what it was made with. */
+    labels: undefined as Spec["labels"] | undefined,
+    /** How long every command takes to end. */
+    slow: undefined as Duration.Input | undefined,
+  };
+  const answer = (args: readonly string[]): Answer => {
+    const [first, name = ""] = args;
+    if (!cli.up) return { code: 1, err: 'interrupted: "XPC connection error: Connection invalid"' };
+    if (first === "stop" && args.length === 2) {
+      const box = boxes.get(name);
+      if (!box) return { code: 1 };
+      note("stop", name);
+      box.runs = undefined;
+      return { code: 0 };
+    }
+    if (args.join(" ") !== "list --all --format json")
+      throw new Error("unexpected: " + args.join(" "));
+    const all = [...boxes].map(([id, { spec, runs }]) => ({
+      id,
+      configuration: { labels: cli.labels ?? spec.labels, cpus: 1 },
+      status: { state: runs ? "running" : "stopped", networks: [] },
+    }));
+    return { code: 0, out: JSON.stringify(all) };
+  };
+  const tool = ChildProcessSpawner.make(
+    Effect.fnUntraced(function* (command) {
+      if (!ChildProcess.isStandardCommand(command) || command.command !== "container")
+        return yield* Effect.die("unexpected spawn");
+      const args = command.args.map(String);
+      cli.commands.push(args);
+      const reply = cli.fault?.(args) ?? answer(args);
+      if (reply === "cannot start")
+        return yield* PlatformError.badArgument({ module: "Tool", method: "spawn" });
+      const hangs = reply === "hang" || reply === "holds";
+      // As the platform's spawner ends a command: it asks, and kills after `forceKillAfter`. Without one it waits for good.
+      if (reply === "holds") {
+        const { forceKillAfter } = command.options;
+        yield* Effect.addFinalizer(() =>
+          forceKillAfter === undefined ? Effect.never : Effect.sleep(forceKillAfter),
+        );
+      }
+      const code = ChildProcessSpawner.ExitCode(hangs ? 0 : reply.code);
+      const late = cli.slow === undefined ? Effect.void : Effect.sleep(cli.slow);
+      const text = (of: string | undefined) =>
+        hangs ? Stream.never : Stream.make(new TextEncoder().encode(of ?? ""));
+      const stdout = text(hangs ? undefined : reply.out);
+      return ChildProcessSpawner.makeHandle({
+        pid: ChildProcessSpawner.ProcessId(1),
+        exitCode: hangs ? Effect.never : Effect.as(late, code),
+        exitStatus: hangs ? Effect.never : Effect.as(late, { _tag: "Exited", code }),
+        isRunning: Effect.succeed(hangs),
+        kill: () => Effect.void,
+        stdin: Sink.drain,
+        stdout,
+        stderr: text(hangs ? undefined : reply.err),
+        all: stdout,
+        getInputFd: () => Sink.drain,
+        getOutputFd: () => Stream.empty,
+        unref: Effect.succeed(Effect.void),
+      });
+    }),
+  );
   const there = (spec: Spec) => !elsewhere && spec.image === approved;
   const absent = () => new Refused({ reason: "image", detail: "no such image" });
   const note = (what: Call["what"], name: string, args: Call["args"] = []) =>
@@ -52,11 +137,11 @@ export const computer = () => {
     };
     const guest = (name: string, token: object): Guest => {
       const runs = () => !gone() && boxes.get(name)?.runs === token;
-      const spawner = ChildProcessSpawner.make(() => Effect.die("no program runs here"));
+      const spawner = ChildProcessSpawner.make((command) => inside.spawn(name)(command));
       spawners.set(spawner, name);
       return {
         spawner,
-        read: (args, _limit, stdin) =>
+        read: (args, limit, stdin) =>
           Effect.gen(function* () {
             note("read", name, args);
             const files = volumes.get(name);
@@ -69,6 +154,8 @@ export const computer = () => {
             yield* Effect.yieldNow;
             if (!runs()) return yield* failed("stopped");
             const say = (text: string) => new TextEncoder().encode(text);
+            if (args.some((arg) => arg.includes("sha256sum")))
+              return say(yield* inside.look(limit));
             if (program === "put") files.set(path, input ?? "");
             else if (program === "names") return say([...files.keys()].join("\n"));
             else if (program === "get") {
@@ -146,6 +233,9 @@ export const computer = () => {
   };
   return {
     calls,
+    cli,
+    tool,
+    inside,
     made,
     process,
     /** Whose guest a spawner is of. */
@@ -163,6 +253,8 @@ export const computer = () => {
     rebuild: (next: string) => {
       approved = next;
     },
+    /** Someone else deletes a container, and its volume stays. */
+    drop: (name: string) => boxes.delete(name),
     /** Someone else deletes a volume. */
     lose: (name: string) => volumes.delete(name),
     /** Someone else deletes the volume and its container. */

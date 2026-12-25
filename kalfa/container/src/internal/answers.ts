@@ -1,5 +1,5 @@
 /**
- * The one reader of the container tool's JSON. A shape it does not know is a refusal. The shapes are the ones that
+ * This package's one reader of the container tool's JSON. A shape it does not know is a refusal. The shapes are the ones that
  * container 1.8.0 gave on a Mac, kept in `fixtures/container-1.8.0.json`.
  */
 import { Effect, Predicate, Schema } from "effect";
@@ -31,6 +31,12 @@ export const things = (json: Uint8Array): Effect.Effect<ReadonlyArray<Found>, Re
 const Inspected = Schema.Tuple([
   Schema.Struct({
     configuration: Schema.Struct({
+      /** What the container was made from. The image's name can move to another one, and this stays. */
+      image: Schema.Struct({
+        descriptor: Schema.Struct({
+          digest: Schema.String.check(Schema.isPattern(/^sha256:[0-9a-f]{64}$/)),
+        }),
+      }),
       mounts: Schema.Array(
         Schema.Struct({
           /** One key, the kind of mount. A volume's holds the volume's name. */
@@ -56,6 +62,7 @@ export const container = (json: Uint8Array) =>
   read(Inspected)(json).pipe(
     Effect.map(([{ configuration, status }]) => ({
       state: status.state,
+      image: configuration.image.descriptor.digest,
       networks: status.networks,
       mounts: configuration.mounts.map(({ type, destination }) => {
         const [kind, ...more] = Object.keys(type);

@@ -9,7 +9,7 @@ import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 
 import { NodeServices } from "@effect/platform-node";
-import { make } from "@kalfa/container";
+import { type Containers, make } from "@kalfa/container";
 import { AgentId, Change, HumanId, KeyId, ProjectId, Signed } from "@kalfa/identity";
 import { Ledger } from "@kalfa/ledger";
 import * as SQLite from "@kalfa/ledger/sqlite";
@@ -27,7 +27,7 @@ import {
   Schema,
   Stream,
 } from "effect";
-import { ChildProcess } from "effect/process";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { HarnessFailed, NoSession } from "./index.ts";
 import { ending, homeOf, keys, type Point, seen } from "./Mac.test-support.ts";
@@ -37,7 +37,7 @@ import { HandOff, type TurnOperation } from "./program/turn.ts";
 
 /** A harness in perl alone, since the image has no JSON library: it reads what it needs from each line, and its prompts are in
  * hex. It keeps each conversation in a file, and knows only the ones it finds there. */
-const AGENT = `
+export const AGENT = `
 use strict; use IO::Socket::INET; $| = 1;
 my $kept = "/session/conversations"; mkdir $kept;
 sub answer { print '{"jsonrpc":"2.0","id":', $_[0], ',', $_[1], "}\\n" }
@@ -109,7 +109,21 @@ export interface Given {
   readonly told?: (words: string) => void;
   readonly signIn?: SignIn;
   readonly unpublished?: Mac.Sessions["unpublished"];
+  /** Runs a chat instead of the script, with this image in the settings. */
+  readonly chat?: { readonly image: string };
+  /** Puts something of the caller's between this side and the container tool. */
+  readonly over?: (real: Containers) => Containers;
 }
+
+/** A refusal runs the `container` command itself, by that name. In a law it is the tool of this run. */
+const asTool = (tool: string) => (real: ChildProcessSpawner.ChildProcessSpawner["Service"]) =>
+  ChildProcessSpawner.make((command) =>
+    real.spawn(
+      ChildProcess.isStandardCommand(command) && command.command === "container"
+        ? ChildProcess.make(tool, command.args, command.options)
+        : command,
+    ),
+  );
 
 /** One more process of the project's side over this folder. */
 export const side = Effect.fnUntraced(function* (dir: string, given: Given) {
@@ -186,7 +200,8 @@ export const side = Effect.fnUntraced(function* (dir: string, given: Given) {
   const failures: Cause.Cause<unknown>[] = [];
   const starts: string[] = [];
 
-  const real = yield* make({ tool: given.tool });
+  const made = yield* make({ tool: given.tool });
+  const real = given.over?.(made) ?? made;
   const containers: typeof real = {
     ...real,
     make: (spec) =>
@@ -275,7 +290,7 @@ export const side = Effect.fnUntraced(function* (dir: string, given: Given) {
     },
     {
       containers,
-      spec: { image, size: "1G", cpus: 1, memory: "512M" },
+      spec: { image: given.chat?.image ?? image, size: "1G", cpus: 1, memory: "512M" },
       fill: (origin, home) =>
         here("in fill").pipe(
           Effect.andThen(given.fill?.(origin, home) ?? Effect.void),
@@ -286,14 +301,16 @@ export const side = Effect.fnUntraced(function* (dir: string, given: Given) {
           Effect.andThen(given.unpublished?.(origin, home) ?? Effect.succeed(undefined)),
         ),
       harnesses: {
-        first: {
-          harness,
-          signIn: (home, who) =>
-            here("in the sign-in").pipe(
-              Effect.andThen(given.signIn?.(home, who) ?? Effect.void),
-              Effect.tap(() => here("after the sign-in")),
-            ),
-        },
+        first: given.chat
+          ? { chat: true }
+          : {
+              harness,
+              signIn: (home, who) =>
+                here("in the sign-in").pipe(
+                  Effect.andThen(given.signIn?.(home, who) ?? Effect.void),
+                  Effect.tap(() => here("after the sign-in")),
+                ),
+            },
       },
       current: (origin) =>
         Effect.as(here(), {
@@ -310,7 +327,11 @@ export const side = Effect.fnUntraced(function* (dir: string, given: Given) {
         }),
       mayUse: () => Effect.succeed(true),
     },
-  ).pipe(Effect.provideService(Process, processes), Effect.provideContext(world));
+  ).pipe(
+    Effect.updateService(ChildProcessSpawner.ChildProcessSpawner, asTool(given.tool)),
+    Effect.provideService(Process, processes),
+    Effect.provideContext(world),
+  );
   const call = (op: TurnOperation) =>
     host.provider
       .call(op)

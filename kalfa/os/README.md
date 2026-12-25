@@ -440,12 +440,21 @@ The project's agents run in a process of their own too, the agents process. Each
 
 A post that names an agent asks it for a turn, as in [Summon your own agent](#summon-your-own-agent). While this process is not running, the question waits and is asked once it is back.
 
-1. Build the image on the project computer and take its digest, as [the image for Claude Code](../agents/claude/README.md#build-it) says.
+**Set up a chat only in a fresh project that you can throw away.** Its homes are then fresh too. A home is the files of one job's session.
+
+- An older kalfa could run Claude's command as a plain harness of your own. It saved no mark that a home held Claude. This kalfa cannot know such a home.
+- Never bring an old project, job or home into a chat.
+- A row that ran Claude's command under an older kalfa keeps that command. A new program there would open the old files.
+- Do not go back to an older kalfa with a project whose agent held a chat. The older one does not read the mark. It can open the home in any image and start another program in it.
+
+No run has shown two things yet: that `container stop` ends a program that an earlier process left running, and that `container list` leaves a stopped container service stopped.
+
+1. Get the image onto the project computer and take its digest, as [the image for a chat](../agents/claude/chat/README.md#build-it) says. **Claude Code starts only in the one image that was reviewed.** An image that you build from the same files is another one, and Claude does not start in it. The reviewed one is not published, so for now only a harness of your own starts in an image of your own.
 2. Add these rows to `kalfa.toml`, with the name and the digest of your image. Each row of `[agents.harnesses]` is a program an agent may run as: its name, with no space, and its command inside the image. The version is in the path, so change both rows together. A process that finds no program at that path starts, and only the agent's own turn fails.
 
    ```toml
    [agents]
-   image = "kalfa/claude:0.109.1@sha256:DIGEST"
+   image = "kalfa/claude-chat:0.109.1@sha256:DIGEST"
 
    [agents.harnesses]
    claude_code = ["/opt/claude-agent-acp/0.109.1/node_modules/.bin/claude-agent-acp"]
@@ -464,9 +473,17 @@ A second agents process for the same project is refused. So is a file that lacks
 
 Type `stop` to stop it. A turn that runs is cut, and its container stops. The session's files stay on this computer for the next start.
 
+Before Claude Code starts, and again at each start and reopening of a session, the process checks the image and then the files in it. If one is not as reviewed, nothing of Claude starts, and a line with state `waiting` says so. Agents with other harnesses are not affected. Write Claude's command exactly as above: any other command that names Claude Code by its path in the image is refused at the start. A script that gets there in another way is not seen, and starts it without this check.
+
+An earlier agents process may have left a session's container running. The process stops that container before it refuses Claude for the image: where the image in `agents.image` is not the reviewed one or is not in the container service, and where the session's volume is gone. The stop asks for no container service to start. Where it does not see the container stop, as when the service is down, a line says that the older program may still run. A question that waits tries the stop again by itself about once a minute.
+
+No session of a chat is opened in an image that is not the reviewed one, since it holds what a person said. A turn of a chat that was cut there, or whose image is not in the container service or whose volume is gone, is ended only once the process sees the session's container stopped. Until then the turn stays open. The end of such a job keeps its files.
+
+A session that a chat has started in stays a chat's until the home of its job is removed. The process saves that at the chat's start, before anything of the session is made or opened. Whatever its row in `[agents.harnesses]` says later, no other image opens it and no other program starts in it: put Claude's command back in that row to go on with it.
+
 The process and the project read their rows only when they start. After a change to `kalfa.toml`, stop it with the others, run `kalfa project configure`, and start it again.
 
-Every agent is started by its command alone, and speaks the Agent Client Protocol over its standard input and output. The process gives it no login yet.
+Every agent is started by its command alone, Claude Code always in a folder of its image, and speaks the Agent Client Protocol over its standard input and output. The process gives it no login yet.
 
 ## Name the rooms and who may use them
 

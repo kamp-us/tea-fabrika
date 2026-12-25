@@ -7,6 +7,7 @@ import { IdReused, Ledger, StorageFailed } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { Effect, Option, Result, Tracer, Exit, Redacted } from "effect";
 import { SecureRandom } from "effect/crypto";
+import { ChildProcessSpawner } from "effect/process";
 import { TestClock } from "effect/testing";
 
 import { SessionId, TurnId } from "./index.ts";
@@ -292,7 +293,7 @@ it.effect.prop(
       const secured = yield* guard(local, f.callbacks, {
         ...f.sessions,
         harnesses: { first: { harness: next.row } },
-      });
+      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, f.box.tool));
       const history = (o: typeof origin) =>
         makeHistory(
           local,

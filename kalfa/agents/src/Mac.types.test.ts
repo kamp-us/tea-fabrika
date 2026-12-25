@@ -1,5 +1,5 @@
 import { expectTypeOf, it } from "@effect/vitest";
-import type { NoSession } from "@kalfa/agents";
+import type { Harness, NoSession } from "@kalfa/agents";
 import type { AgentsUnavailable } from "@kalfa/agents/ledger";
 import type {
   Host,
@@ -17,8 +17,11 @@ import type { Containers, Guest, Refused, Spec } from "@kalfa/container";
 import type { HumanId, Membership } from "@kalfa/identity";
 import type { Ledger } from "@kalfa/ledger";
 import type { Process, Program } from "@kalfa/program";
-import type { Effect, Scope } from "effect";
+import { Effect, type Scope } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
+
+import type { ChatGuest, check } from "./internal/chat.ts";
+import type { guard, guardApart } from "./mac/guard.ts";
 
 type Turns = Parameters<typeof makeTurns>[1];
 type Answers = Effect.Success<ReturnType<typeof make>>;
@@ -73,6 +76,35 @@ it("type: M1 a session home is two folders and one way to read, given to fill, s
   expectTypeOf<Answers["home"]>().toEqualTypeOf<
     (origin: Origin) => Effect.Effect<SessionHome<Refused | NoSession>, NoSession>
   >();
+});
+
+it("type: K5 a chat row holds nothing, only the check makes a chat's guest, and its start takes nothing", () => {
+  type Row = Local["harnesses"][string];
+  expectTypeOf<{ readonly chat: true }>().toExtend<Row>();
+  expectTypeOf<{ readonly harness: Harness }>().toExtend<Row>();
+  // A whole object, since a union takes any property of any of its members in a literal.
+  const start: Harness["start"] = () => Effect.die("never");
+  // @ts-expect-error a chat row names no program
+  const withProgram: Row = { chat: true, harness: { start } };
+  // @ts-expect-error a chat row has no sign-in
+  const withSignIn: Row = { chat: true, signIn: () => Effect.void };
+  // @ts-expect-error a chat row has no folder and no image
+  const withImage: Row = { chat: true, image: "x" };
+  // @ts-expect-error a row is a chat or it is not
+  const neither: Row = { chat: false };
+  // @ts-expect-error nobody but the check makes one
+  const byHand: ChatGuest = { start: Effect.never };
+  expectTypeOf([withProgram, withSignIn, withImage, neither, byHand]).toBeArray();
+  // Not a function: there is nowhere to give it a command, a folder or a variable.
+  expectTypeOf<ChatGuest["start"]>().toExtend<Effect.Effect<unknown, unknown, Scope.Scope>>();
+  expectTypeOf<ChatGuest["start"]>().not.toBeFunction();
+  expectTypeOf<keyof Omit<ChatGuest, "start">>().toExtend<symbol>();
+  // The check asks nothing of whoever runs it, so there is no service that could hold another value.
+  expectTypeOf<Effect.Services<ReturnType<typeof check>>>().toEqualTypeOf<never>();
+  // Whoever puts it to use hands it nothing either.
+  expectTypeOf<Parameters<typeof guard>["length"]>().toEqualTypeOf<3>();
+  expectTypeOf<Parameters<typeof guardApart>["length"]>().toEqualTypeOf<4>();
+  expectTypeOf<Parameters<typeof check>>().toEqualTypeOf<[selected: string]>();
 });
 
 it("type: S7 finish says removed or why the home stays, and kept gives what finish takes", () => {

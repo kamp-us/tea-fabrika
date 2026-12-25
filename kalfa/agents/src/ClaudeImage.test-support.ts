@@ -70,3 +70,27 @@ export const buildClaude = async (tag: string, agent?: string) => {
   if (!digest) throw new Error(`no digest in what "image inspect" says: ${stdout.slice(0, 500)}`);
   return `${tag}@${digest}`;
 };
+
+/** The image for a chat under this name, over an image of Claude's own. It needs no digest: only these laws start it. */
+export const buildChat = async (tag: string) => {
+  const base = tag.replace(":", "-base:");
+  if ((await buildClaude(base)) === "") return "";
+  const from = join(folder, "chat");
+  await exec(
+    tool,
+    [
+      "build",
+      "--tag",
+      tag,
+      "--build-arg",
+      `BASE=${base}`,
+      "--file",
+      join(from, "Containerfile"),
+      from,
+    ],
+    {
+      maxBuffer: 64 * 1024 * 1024,
+    },
+  );
+  return tag;
+};

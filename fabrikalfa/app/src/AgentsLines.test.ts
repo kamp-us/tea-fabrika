@@ -107,6 +107,107 @@ it.effect(
     }),
 );
 
+const STILL =
+  "Nobody saw the older program of that agent stop, so it may still run. A question that waits tries the stop again by itself about once a minute, and the stop works only while the container service runs.";
+const UNSTOPPED =
+  "Claude does not start, since the image in agents.image is not the one that this kalfa was reviewed with. " +
+  STILL;
+/** As the start check of a chat fails. Its class is that package's own, so only its shape gets here. */
+const notForChat = (part: "image" | "files") => ({ _tag: "NotForChat", part, seen: SECRET });
+// Plants: say that something failed; say which part it was.
+it.effect("a chat in another image is said in one line of its own, whatever the check saw", () =>
+  Effect.gen(function* () {
+    const { said, says } = heard();
+    for (const part of ["image", "files"] as const) {
+      yield* says.failure(Cause.fail(notForChat(part)));
+      yield* says.failure(Cause.die(notForChat(part)));
+    }
+    expect(said).toEqual([
+      "The image in agents.image is not the one that this kalfa was reviewed with, so Claude does not start in it. Another build of the same files is another image. Agents with other harnesses are not affected.",
+    ]);
+  }),
+);
+
+// Plant: say the same as when the older program was seen to stop.
+it.effect("a chat in another image says so when nobody saw its older program stop", () =>
+  Effect.gen(function* () {
+    const { said, says } = heard();
+    yield* says.failure(Cause.fail({ _tag: "NotStopped", seen: SECRET }));
+    yield* says.failure(Cause.fail(notForChat("image")));
+    expect(said).toHaveLength(2);
+    expect(said[0]).toBe(UNSTOPPED);
+  }),
+);
+
+// Plants: look for it among the failures alone; say the reason of the pin for a home whose image is not there; leave out one of the two.
+it.effect(
+  "an unseen stop is said once however it arrives, beside what the home was refused for",
+  () =>
+    Effect.gen(function* () {
+      for (const [first, expected] of [
+        [notForChat("image"), [UNSTOPPED]],
+        [refused("image"), [SAID.image, STILL]],
+        [refused("lost"), [SAID.lost, STILL]],
+      ] as const) {
+        const { said, says } = heard();
+        const unseen = { _tag: "NotStopped", seen: SECRET, first };
+        for (let turn = 0; turn < 2; turn++) {
+          yield* says.failure(Cause.die(unseen));
+          yield* says.failure(Cause.fail(unseen));
+        }
+        expect(said).toEqual(expected);
+      }
+    }),
+);
+
+// Plants: say of a container that is not listed what is said of one that would not stop; leave out what ends the wait.
+it.effect(
+  "an unseen stop of a container that is not listed says that, where it may be and what ends the wait",
+  () =>
+    Effect.gen(function* () {
+      for (const [first, lines] of [
+        [notForChat("image"), 1],
+        [refused("image"), 2],
+        [refused("lost"), 2],
+      ] as const) {
+        const { said, says } = heard();
+        yield* says.failure(
+          Cause.fail({ _tag: "NotStopped", seen: SECRET, first, unlisted: true }),
+        );
+        expect(said).toHaveLength(lines);
+        const last = said.at(-1)!;
+        expect(last).toContain("No container of that agent is listed");
+        expect(last).toContain("another data folder");
+        expect(last).toContain("The wait ends");
+        expect(last).not.toMatch(/container service runs|service does not run/u);
+        expect(last).not.toContain(SECRET);
+      }
+    }),
+);
+
+// Plants: say of a chat's home whose row changed that the image is another one; say nothing of the stop.
+it.effect(
+  "a session that held a chat and whose row is not Claude's now says so, and what to put back",
+  () =>
+    Effect.gen(function* () {
+      const no = { _tag: "NotForChat", part: "home" };
+      for (const [error, stop] of [
+        [no, false],
+        [{ _tag: "NotStopped", seen: SECRET, first: no }, true],
+      ] as const) {
+        const { said, says } = heard();
+        yield* says.failure(Cause.fail(error));
+        yield* says.failure(Cause.die(error));
+        expect(said).toHaveLength(1);
+        expect(said[0]).toContain("held a chat with Claude");
+        expect(said[0]).toContain("Put Claude's command back");
+        expect(said[0]).not.toContain("image");
+        expect(said[0]).not.toContain(SECRET);
+        expect(said[0]!.includes("may still run")).toBe(stop);
+      }
+    }),
+);
+
 const Step = Schema.Struct({
   reason: Schema.Literals(reasons.filter((reason) => reason !== "service")),
   /** Seconds since the one before. */

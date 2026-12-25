@@ -29,6 +29,8 @@ const say = (value: unknown) => process.stdout.write(JSON.stringify(value));
 
 interface Container {
   readonly Name: string;
+  /** The image it was made from. It has no name in it, so it stays when the name moves. */
+  readonly Image: string;
   readonly Config: { readonly Labels: Record<string, string> | null };
   readonly Mounts: ReadonlyArray<{
     Type: string;
@@ -44,6 +46,7 @@ interface Container {
 const container = (one: Container) => ({
   id: one.Name.slice(1),
   configuration: {
+    image: { descriptor: { digest: one.Image } },
     labels: one.Config.Labels ?? {},
     mounts: one.Mounts.map(({ Type, Name, Source, Destination }) => ({
       type: { [Type === "bind" ? "virtiofs" : Type]: { name: Name } },

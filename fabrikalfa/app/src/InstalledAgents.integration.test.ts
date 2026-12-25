@@ -48,7 +48,7 @@ const at = (home: string, name: string) => join(home, ".kalfa-mini", name);
 const waiting = (host: ReturnType<typeof run>) =>
   host.said.filter(({ state }) => state === "waiting").map(({ say }) => String(say));
 
-// Plants: start and let each agent find out; take a command without its path; open the book before the settings.
+// Plants: take Claude's command with an argument for any other program; start and let each agent find out; take a command without its path; open the book before the settings.
 it("S1 an agents process whose file lacks a row, or has a wrong one, says which, and makes no book", async () => {
   const home = await computer("agents-lacks");
   const lacks = (what: string) =>
@@ -68,6 +68,12 @@ it("S1 an agents process whose file lacks a row, or has a wrong one, says which,
     expect(said).toContain(CONFIGURE);
     expect(existsSync(at(home, "agents.db")), "no book yet").toBe(false);
   }
+  // Claude Code by a way of the person's own would start without its check, so it does not start at all.
+  await configure(home, withAgents({ harnesses: `claude = ["${command[0]}", "--cli"]` }));
+  expect(await refusal(home, SERVE)).toBe(
+    "agents.harnesses names Claude Code in a way that this kalfa does not start. Write its command exactly as the README does.",
+  );
+  expect(existsSync(at(home, "agents.db")), "no book yet").toBe(false);
 }, 120_000);
 
 // Plants: leave the lock out; take the path as it was typed; keep the lock in a file that a kill leaves held.

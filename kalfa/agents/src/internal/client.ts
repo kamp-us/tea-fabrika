@@ -182,16 +182,28 @@ const deliver = (reader: Reader, outcome: Outcome) => {
   return Queue.endUnsafe(reader);
 };
 
+/** The two ends of a harness that started. */
+export type Streams = Effect.Success<ReturnType<Harness["start"]>>;
+/**
+ * The folder a harness always opens its sessions in, whatever folder it is started for, and with no server. Only this package
+ * has this mark, so no harness from outside can say it.
+ */
+export const fixed: unique symbol = Symbol("@kalfa/agents/fixed");
+export type Row = Harness & { readonly [fixed]?: string };
+
 export type Start = { readonly input: Open } | { readonly session: Session };
 
 export const connect = Effect.fnUntraced(function* (
-  row: Harness,
+  row: Row,
   setup: Start,
   id: SessionId,
   { mcpServers, serversHash }: Servers.Snapshot,
 ) {
   const value = "input" in setup ? setup.input : setup.session;
   const rule = value.permissions;
+  const own = row[fixed];
+  if (own !== undefined && mcpServers.length > 0)
+    return yield* new HarnessFailed({ operation: "start" });
   const { input, output } = yield* row.start(value.folder);
   const wire = ndJsonStream(output, input);
   const messages = new WeakSet<object>();
@@ -276,7 +288,7 @@ export const connect = Effect.fnUntraced(function* (
     );
     if (state === "unauthenticated") return yield* new SignedOut();
   }
-  const params = { cwd: value.folder, mcpServers };
+  const params = { cwd: own ?? value.folder, mcpServers };
   const { seed, configOptions } = yield* Effect.gen(function* () {
     if ("input" in setup) {
       const opened = yield* request("open", Options.Opened, () =>

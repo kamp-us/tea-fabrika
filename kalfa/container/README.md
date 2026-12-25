@@ -131,8 +131,8 @@ killed. A started container's first program is tried again until it runs, for th
 
 - **On a tool that hangs,** `find`, `make` and `remove` end within 33 seconds of the hang. An `open` ends within 66, since
   it then stops the container, which may hang too. So may the stop when a guest's scope closes: 33 seconds.
-- **On a tool that is slow but answers,** the limits add up. An open runs at most 30 commands, and that many only where it
-  makes the container twice: 15 minutes if each takes just under its time. The tries of the first program count as one,
+- **On a tool that is slow but answers,** the limits add up. An open runs at most 31 commands, and that many only where it
+  makes the container twice: 16 minutes if each takes just under its time. The tries of the first program count as one,
   since they share one limit. `make` runs at most 8, and `remove` 6.
 - **A service that is down** adds up to three commands and the list once more, so 132 seconds if each hangs just short of
   its limit. One that hangs ends the call as above.
@@ -188,6 +188,10 @@ program in any container for a minute and a half.
 container build --tag example/agent:1 --file Containerfile .
 container image inspect example/agent:1
 ```
+
+Each `open` and `keep` asks the tool what the stopped container was made from, before it starts. The name of an image can move
+to another one while a container is made. Such a container is made again once, and if it still has another image, that is a
+refusal with `image`. An image that is built again has another digest, also when its files are the same.
 
 The build also writes the filter that closes vsock, from [`vsock-filter.pl`](./vsock-filter.pl). An image built without
 it is refused with `failed`, and the refusal carries `rebuild: true`: build it again. The mark comes from a look for the

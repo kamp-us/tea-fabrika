@@ -2,7 +2,10 @@
  * What the agents process runs each agent session with. The project itself reads only the names of the harnesses, so one without agents
  * still starts.
  */
-import { command } from "@kalfa/agents/claude";
+import { posix } from "node:path";
+
+import * as Claude from "@kalfa/agents/claude";
+import type { Local } from "@kalfa/agents/mac";
 import { Setting, SettingGroup } from "@kalfa/config";
 import { Spec } from "@kalfa/container";
 import { Effect, Option, Schema } from "effect";
@@ -65,7 +68,7 @@ const AgentSettings = {
     Setting.files(["repo"]),
     Setting.fileOnly,
     Setting.withDescription(
-      `The programs an agent may run as, each by its name and its command inside the image, as claude_code = ${JSON.stringify(command)}. Change it together with agents.image, which holds the programs.`,
+      `The programs an agent may run as, each by its name and its command inside the image, as claude_code = ${JSON.stringify(Claude.command)}. Change it together with agents.image, which holds the programs.`,
     ),
   ),
 };
@@ -94,6 +97,22 @@ const named = SettingGroup.make(
     Setting.withDescription(AgentSettings.harnesses.description),
   ),
 );
+/** Where an image keeps Claude Code, as a word of a command names it. */
+const CLAUDE = /\/opt\/(claude-agent-acp|kalfa-chat)(?![\w.-])/u;
+/**
+ * What one command of the settings starts: Claude Code as a chat when it is Claude's own command and nothing else, or the
+ * program it names. Nothing for a command that gets to Claude Code in another way, since that would start it without its check.
+ * What a program at another path does is not seen here.
+ */
+export const rowOf = (
+  command: readonly [string, ...string[]],
+): Local["harnesses"][string] | undefined => {
+  if (command.length === 1 && command[0] === Claude.command[0]) return { chat: true };
+  return command.some((word) => CLAUDE.test(word) || CLAUDE.test(posix.normalize(word)))
+    ? undefined
+    : { harness: Claude.row(command) };
+};
+
 /** The names an agent of this project may be summoned with, or none when the project's file approves no harness. */
 export const readHarnesses = (folder: string) =>
   named.pipe(

@@ -15,7 +15,7 @@ import {
 } from "effect";
 
 import { Settings as Summoned } from "../../../kalfa/os/src/AgentWire.ts";
-import { readAgents, readHarnesses } from "./AgentSettings.ts";
+import { readAgents, readHarnesses, rowOf } from "./AgentSettings.ts";
 import { readRows } from "./LocalSettings.ts";
 
 const disk = (text: string) =>
@@ -251,4 +251,50 @@ it.effect("S2 a wrong table of harnesses is a fault for the project too", () =>
           yield* Effect.flip(readHarnesses("/p").pipe(Effect.provide(disk(textOf(row))))),
         ).toMatchObject({ _tag: "SettingsError" });
   }),
+);
+
+const CLAUDE = "/opt/claude-agent-acp/0.109.1/node_modules/.bin/claude-agent-acp";
+it("K7 Claude's own command is a chat, which names no program, and one with an argument is none", () => {
+  expect(rowOf([CLAUDE])).toEqual({ chat: true });
+  for (const more of [["--cli"], ["auth", "login"], [CLAUDE]])
+    expect(rowOf([CLAUDE, ...more]), String(more)).toBeUndefined();
+});
+// Plants: refuse the first word alone; compare the text as it was typed; let an argument through.
+it.effect.prop(
+  "K7 any other way to name Claude Code is no row, and any other command is the row it always was",
+  {
+    words: Arbitrary.array(written, { maxLength: 3 }),
+    more: Arbitrary.array(written, { minLength: 1, maxLength: 3 }),
+    under: oneOf(["/opt/claude-agent-acp", "/opt/kalfa-chat"]),
+    way: oneOf(["program", "argument", "dots", "slashes", "back", "inside", "quoted"]),
+    rest: oneOf(["", "/", "/claude", "/0.109.1/node_modules/.bin/claude-agent-acp", "/unchanged"]),
+  },
+  ({ words, more, under, way, rest }) =>
+    Effect.sync(() => {
+      const path = under + rest;
+      const [, , name = ""] = under.split("/");
+      const command: Record<typeof way, readonly [string, ...string[]]> = {
+        program: [path, ...more],
+        argument: ["/usr/bin/env", ...words, path],
+        dots: [`/opt/./${name}${rest}`],
+        slashes: [`//opt///${name}${rest}`],
+        back: [`/usr/../opt/x/../${name}${rest}`],
+        inside: ["/usr/bin/bash", "-c", `cd /tmp; exec ${path} --cli`],
+        quoted: ["/usr/bin/bash", "-c", `HOME=/x '${path}'`],
+      };
+      expect(rowOf(command[way]), way).toBeUndefined();
+      const others = [
+        ["/usr/bin/agent", ...words],
+        ["/opt/agent", ...words],
+        ["/opt/claude", ...words],
+        ["/usr/bin/bash", "-c", "exec /opt/claude-agent-acp-of-mine/run"],
+      ] as const;
+      for (const other of others) {
+        if (other.some((word) => word.includes("claude-agent-acp/") || word.includes("kalfa-chat")))
+          continue;
+        const row = rowOf(other);
+        expect(Object.keys(row ?? {}), String(other)).toEqual(["harness"]);
+      }
+    }),
+  { arbitrary: { runs: runsFor({ fast: 60, full: 400 }) } },
 );

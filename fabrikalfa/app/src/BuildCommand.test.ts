@@ -1,6 +1,6 @@
 // Ticket 4569: where the build host's containers get their data folder from. The files are in memory, and the container tool is a stand-in.
 import { expect, it } from "@effect/vitest";
-import { Sentence } from "@kalfa/agents/mac";
+import { Sentence, words } from "@kalfa/agents/mac";
 import { Build } from "@kalfa/ci";
 import * as Builds from "@kalfa/ci/local";
 import { runsFor } from "@kalfa/quality/vitest";
@@ -244,11 +244,12 @@ it.effect(
         ),
       );
       const agents = Sentence.literals.filter((say) => /container service|image/u.test(say));
-      expect(agents).toHaveLength(2);
+      expect(agents).toHaveLength(3);
       for (const say of [...builds, ...agents]) {
         // Whoever reads these may sit elsewhere, so they say what goes on without them.
         expect(say).toMatch(/ by itself\.$|Kalfa keeps trying to start it\.$/u);
-        if (!say.includes("image")) continue;
+        // The image that a chat needs may be there. Then it is another one, and no data folder mends that.
+        if (!say.includes("image") || say === words.chat) continue;
         const folder = say.indexOf("another data folder");
         expect(folder, say).toBeGreaterThan(0);
         const toBuild = say.search(/(?<!not )build (?:it|the image)/iu);
