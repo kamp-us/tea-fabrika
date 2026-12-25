@@ -462,3 +462,19 @@ no work on either API.
   least one new clash shows between the stopped-process rule and a resend.
 - **`listen-edit`.** The host's hard part shrinks by more than half on candidate 2, and the order of the two
   records' announcements stays a host matter on both. The forged place is stopped by a host rule, not by the API.
+
+## 08:23. A director's probe: does the lean go away when the rival has the migration?
+
+`split-res` found one lean toward candidate 2: on a second layout change stacked on the first, 38 changed lines and
+1 try against 67 and 2 on the rival, whose one function had to read three layouts and whose old questions all
+changed. That rival had no migration. `rival-migrate` then showed 26 lines that pass the kernel's migration
+through, on Notes. Nobody ran the two together.
+
+**Guess, before I write it.** With the migration the rival's second change is within 10 lines of candidate 2's 38,
+no old question changes, the key `holds` leaves the model, and it passes on the first run. So the lean was the
+missing pass-through. What would prove me wrong: more than 50 changed lines, or an old question that must change.
+
+**Found, 08:24.** Mostly right. Second change: 47 changed lines on the rival with migrations, 68 by hand, 39 on
+candidate 2. First change: 31 against candidate 2's 33, and the rival sets the next number inside the one
+migration where candidate 2 needs a second state and a mend in two handlers. 27 tests pass on the first run. Wrong
+on one point: four old questions change by one call each. [`x/lean/`](./x/lean/REPORT.md).
