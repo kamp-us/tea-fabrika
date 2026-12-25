@@ -116,8 +116,8 @@ _Avoid_: lent route, remote edge, subscription
 
 **Watch**:
 What a computer keeps in memory for a script job that waits, and for each room's flow: it looks every ten seconds
-whether a step said something the job or the room has not handled. For a room's flow it also looks right after a step
-saves something. A look only reads, so it saves nothing. When there is
+whether a step said something the job or the room has not handled. For a room's flow it also looks soon after
+anything that it read has grown. A look only reads, so it saves nothing. When there is
 news, the computer sends the job one more **start message**, its wake-up, in the name of the person behind the job. A
 room's flow gets a message that asks it to look, in the name of somebody behind that work who may still use the room.
 A pause holds the message back, and the end of the job or the flow ends the watch.

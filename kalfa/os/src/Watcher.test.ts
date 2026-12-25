@@ -27,6 +27,8 @@ const watched = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0]) {
   /** What the ledger's own signal does when somebody waits for it. */
   const signal: { is: "heard" | "never" | "fails" | "dies" } = { is: "heard" };
   let looks = 0;
+  /** The waits for a stream to grow that nobody has ended yet. */
+  let open = 0;
   let saved = 0;
   const save = Effect.suspend(() =>
     f.runner.append(source, EntryId.make("event-" + ++saved), { type: "event", body: {} }),
@@ -47,12 +49,16 @@ const watched = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0]) {
       ...f.runner,
       transaction: (step) => Effect.andThen(strike("heads"), f.runner.transaction(step)),
       wait: (stream, after) =>
-        Effect.suspend(() => {
-          if (signal.is === "never") return Effect.never;
-          if (signal.is === "fails") return new Unreachable(away);
-          if (signal.is === "dies") return Effect.die(new Error("a broken wait"));
-          return f.runner.wait(stream, after);
-        }),
+        Effect.acquireUseRelease(
+          Effect.sync(() => open++),
+          () => {
+            if (signal.is === "never") return Effect.never;
+            if (signal.is === "fails") return new Unreachable(away);
+            if (signal.is === "dies") return Effect.die(new Error("a broken wait"));
+            return f.runner.wait(stream, after);
+          },
+          () => Effect.sync(() => open--),
+        ),
     }),
   );
   const wait: Wait = {
@@ -74,7 +80,20 @@ const watched = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0]) {
         "told",
       ),
   };
-  return { ...f, to, faults, signal, during, told, save, stir, watches, wait, looks: () => looks };
+  return {
+    ...f,
+    to,
+    faults,
+    signal,
+    during,
+    told,
+    save,
+    stir,
+    watches,
+    wait,
+    looks: () => looks,
+    open: () => open,
+  };
 });
 const names = (count: number) => Array.from({ length: count }, (_, i) => "event-" + (i + 1));
 
@@ -365,12 +384,46 @@ it.effect.prop(
       expect(f.looks()).toBe(failed);
       yield* round;
       expect(f.told).toEqual(names(1));
-      // A watch that is over leaves no wait behind.
       yield* f.watches.end(f.to.id);
       const over = f.looks();
       yield* f.save;
       yield* round;
       expect(f.looks()).toBe(over);
     }).pipe(Effect.scoped),
+  depth,
+);
+
+// W10. Plants: run each wait in a fiber of its own; keep the old waits when a watch is replaced.
+it.effect.prop(
+  "W10 a watch holds one wait for each stream however often it looked, and none once it is over",
+  {
+    ...draws,
+    rounds: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 30 }))),
+    over: Arbitrary.schema(Schema.Literals(["turn", "end", "host"])),
+  },
+  ({ rounds, over, ...draw }) =>
+    Effect.gen(function* () {
+      const open = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const f = yield* watched(draw);
+          const wait = { ...f.wait, wakes: true };
+          for (let i = 0; i < rounds; i++) {
+            // A new wait takes the place of the old one, and a row that wakes it brings another.
+            if (i % 3 === 0) yield* f.watches.set(f.to, wait);
+            if (i % 2 === 0) yield* f.stir;
+            yield* round;
+            expect(f.open()).toBe(2);
+          }
+          if (over === "turn") yield* f.watches.set(f.to);
+          if (over === "end") yield* f.watches.end(f.to.id);
+          if (over !== "host") {
+            yield* settle;
+            expect(f.open()).toBe(0);
+          }
+          return f.open;
+        }),
+      );
+      expect(open()).toBe(0);
+    }),
   depth,
 );
