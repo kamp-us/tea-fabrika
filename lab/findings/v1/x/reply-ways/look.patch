@@ -1,0 +1,123 @@
+--- a/Process.ts
++++ b/Process.ts
+@@ -8,7 +8,7 @@
+ import type { Entry, RemoteLedger } from "@kalfa/ledger"
+ import { Cause, Context, Deferred, Duration, Effect, Exit, Fiber, Schedule, Schema, Scope, Semaphore, Stream, Supervisor } from "effect"
+ import * as Construction from "./Construction.ts"
+-import { type Answer, type Asked, codec, isAnswer, requests, strict, toSaved } from "./Construction.ts"
++import { type Answer, type Asked, codec, isAnswer, misfit, requests, strict, toSaved } from "./Construction.ts"
+ import * as Patch from "./Patch.ts"
+ import * as Program from "./Program.ts"
+ import { CurrentProcess, memberOf, type State } from "./State.ts"
+@@ -45,8 +45,17 @@
+ /** An event that was said by older code, in a form that today's program cannot read. */
+ export class Unreadable extends Schema.TaggedClass<Unreadable>("@kalfa/lab/joined/UnreadableEvent")("Unreadable", { tag: Schema.String, event: Schema.Json }) {}
+ 
++/** The message ran, once, and how it ended is kept. Today's code cannot read that: it was saved by a version with another shape. */
++export class ReplyUnreadable extends Schema.TaggedError<ReplyUnreadable>("@kalfa/lab/joined/ReplyUnreadable")("ReplyUnreadable", {
++  /** `replied`: its step was kept. `failed`: its handler failed, and nothing of the step was kept. */
++  outcome: Schema.Literals(["replied", "failed"]),
++  /** What was saved, as it was saved. None: that version gave no reply. */
++  saved: Schema.optionalKey(Schema.Json),
++  why: Schema.String
++}) {}
++
+ /** What may go wrong beside the program's own errors. */
+-export type Trouble = Step.StepRefused | Stopped | Store.TakenOver | Store.Unavailable
++export type Trouble = Step.StepRefused | ReplyUnreadable | Stopped | Store.TakenOver | Store.Unavailable
+ 
+ /** Outside work that was asked for and is not answered. */
+ export interface Request {
+@@ -144,6 +153,8 @@
+ export interface Look {
+   /** Why it would not open. None: it would. */
+   readonly problems: ReadonlyArray<string>
++  /** Saved replies that this code cannot give again. It would open: who asks for one gets `ReplyUnreadable`. */
++  readonly replies: ReadonlyArray<string>
+   /** The saved values that would change, once: renames and migrations. */
+   readonly changes: Store.Changes
+   /** The states this code makes that this process has no value for. */
+@@ -159,7 +170,7 @@
+   options: Options<P, R> & Arguments<P>
+ ): Effect.Effect<Look, Store.Unavailable, Needs<P, R>> =>
+   (open(program, options, "look") as Effect.Effect<Look, NotOpened | Store.Unavailable, any>).pipe(
+-    Effect.catchTag("NotOpened", ({ problems }) => Effect.succeed({ problems, changes: [], unsaved: [] })),
++    Effect.catchTag("NotOpened", ({ problems }) => Effect.succeed({ problems, replies: [], changes: [], unsaved: [] })),
+     Effect.scoped
+   ) as never
+ 
+@@ -438,6 +449,31 @@
+         }
+       }
+     })
++    /** Every reply and failure that is saved, against today's schemas. It reads the whole record, and names the first of each kind. */
++    const unanswerable = Effect.gen(function*() {
++      const found = new Map<string, { readonly text: string; more: number }>()
++      let [at, inbox]: [number, ReadonlyArray<Entry>] = [0, []]
++      while (true) {
++        const records = yield* store.records(at).pipe(Effect.catchTag("Unreadable", Effect.die))
++        if (records.length === 0) return [...found.values()].map(({ more, text }) => (more === 0 ? text : `${text} (and ${more} more)`))
++        for (const record of records) {
++          at += 1
++          if (record._tag !== "step" && record._tag !== "failed") continue
++          while ((inbox.at(-1)?.revision ?? 0) < record.cursor) inbox = yield* store.messages(inbox.at(-1)?.revision ?? 0)
++          const entry = inbox[record.cursor - inbox[0]!.revision]!
++          if (entry.type !== "input") continue
++          const tag = nameOf((entry.body as unknown as InputBody).input)
++          const [what, schema, value] = record._tag === "failed" ? ["failure", program.error, record.error] as const : ["reply", program.replies[tag], record.reply] as const
++          if (schema === undefined && value === undefined) continue
++          const why = schema === undefined ? "none is declared now" : value === undefined ? "none was given then" : misfit(schema, value)
++          if (why === undefined) continue
++          const key = `${what} ${tag}`
++          const before = found.get(key)
++          if (before !== undefined) before.more += 1
++          else found.set(key, { more: 0, text: `the ${what} of "${tag}" saved for the message "${entry.id.slice(3)}" does not fit: ${why}. A new field? Make it optional, or give it a default with Schema.withDecodingDefaultKey. Another shape? Write  Schema.Union([<the schema now>, <the schema before>])` })
++        }
++      }
++    })
+     let there = new Set<string>()
+     while (true) {
+       const checked = names.check(log.states, log.about())
+@@ -445,7 +481,7 @@
+       if (checked.problems.length + problems.length > 0) return yield* refuse(...checked.problems, ...problems)
+       if (act === "look") {
+         const saved = new Set([...log.states.keys()].map((name) => Construction.nowOf(checked.known.renamed, name)))
+-        return { problems: [], changes: checked.changes, unsaved: [...names.states.keys()].filter((name) => !saved.has(name)) }
++        return { problems: [], replies: yield* unanswerable, changes: checked.changes, unsaved: [...names.states.keys()].filter((name) => !saved.has(name)) }
+       }
+       there = answers
+       const claimed = yield* log.claim(checked.changes, checked.known).pipe(Effect.catchTag("TooBig", () => refuse("the renames and migrations of this start are more than one entry may hold")))
+@@ -583,9 +619,9 @@
+     const replyOf = (tag: string, record: Store.Record): Effect.Effect<any, any> => {
+       switch (record._tag) {
+         case "step":
+-          return record.reply === undefined ? Effect.void : decode(program.replies[tag]!, record.reply)
++          return kept("replied", program.replies[tag], record.reply)
+         case "failed":
+-          return Effect.flatMap(decode(program.error, record.error), Effect.fail)
++          return Effect.flatMap(kept("failed", program.error, record.error), Effect.fail)
+         case "refused":
+           return Effect.fail(new Step.StepRefused({ reason: record.reason }))
+         default:
+@@ -645,5 +681,10 @@
+ 
+ const encode = (schema: Schema.Top, value: unknown): Effect.Effect<Json> =>
+   Effect.sync(() => toSaved(schema, value))
++const kept = (outcome: ReplyUnreadable["outcome"], schema: Schema.Top | undefined, saved: Json | undefined): Effect.Effect<any, ReplyUnreadable> => {
++  if (schema === undefined && saved === undefined) return Effect.void
++  const exit = Schema.decodeUnknownExit(codec(schema ?? Schema.Never))(saved)
++  return Exit.isSuccess(exit) ? Effect.succeed(exit.value) : Effect.fail(new ReplyUnreadable({ outcome, ...spread(saved !== undefined, { saved: saved! }), why: short(exit.cause) }))
++}
+ const decode = (schema: Schema.Top, value: Json): Effect.Effect<any> =>
+   Effect.orDie(Schema.decodeUnknownEffect(codec(schema))(value)) as Effect.Effect<any>
+--- a/Store.ts
++++ b/Store.ts
+@@ -274,6 +274,8 @@
+     waitFor,
+     /** Messages after a place, some at a time. None: there are none now. */
+     messages: (after: number) => some(inbox, after, 64),
++    /** Records after a place, some at a time. */
++    records: (after: number) => Effect.flatMap(some(steps, after), Effect.forEach(recordOf)),
+     message: moved.bind(undefined, inbox) as (after: number) => Effect.Effect<void, Unavailable>,
+     /** The place of the newest step. */
+     place: headOf(steps),

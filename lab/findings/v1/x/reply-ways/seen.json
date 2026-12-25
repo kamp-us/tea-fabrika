@@ -1,0 +1,83 @@
+{
+  "same": {
+    "today": "as first given",
+    "refuse": "as first given",
+    "saved": "as first given",
+    "saved-fit": "as first given",
+    "named": "as first given",
+    "version": "as first given",
+    "look": "as first given"
+  },
+  "a new required field": {
+    "today": "defect",
+    "refuse": "not opened",
+    "saved": "as first given",
+    "saved-fit": "as first given",
+    "named": "ReplyUnreadable, replied",
+    "version": "{\"room\":\"a\",\"hour\":9,\"who\":\"ada\",\"held\":-1}",
+    "look": "ReplyUnreadable, replied"
+  },
+  "a field taken out": {
+    "today": "{\"room\":\"a\",\"hour\":9}",
+    "refuse": "not opened",
+    "saved": "as first given",
+    "saved-fit": "as first given",
+    "named": "{\"room\":\"a\",\"hour\":9}",
+    "version": "{\"room\":\"a\",\"hour\":9}",
+    "look": "{\"room\":\"a\",\"hour\":9}"
+  },
+  "a changed type": {
+    "today": "defect",
+    "refuse": "not opened",
+    "saved": "as first given",
+    "saved-fit": "as first given",
+    "named": "ReplyUnreadable, replied",
+    "version": "{\"room\":\"a\",\"hour\":\"9:00\",\"who\":\"ada\"}",
+    "look": "ReplyUnreadable, replied"
+  },
+  "a changed declared failure": {
+    "today": "defect",
+    "refuse": "not opened",
+    "saved": "as first given",
+    "saved-fit": "as first given",
+    "named": "ReplyUnreadable, failed",
+    "version": "{\"fails\":\"Taken\",\"by\":\"ada\",\"since\":0}",
+    "look": "ReplyUnreadable, failed"
+  },
+  "a default for the new field": {
+    "today": "{\"room\":\"a\",\"hour\":9,\"who\":\"ada\",\"held\":0}",
+    "refuse": "{\"room\":\"a\",\"hour\":9,\"who\":\"ada\",\"held\":0}",
+    "saved": "as first given",
+    "saved-fit": "{\"room\":\"a\",\"hour\":9,\"who\":\"ada\",\"held\":0}",
+    "named": "{\"room\":\"a\",\"hour\":9,\"who\":\"ada\",\"held\":0}",
+    "version": "{\"room\":\"a\",\"hour\":9,\"who\":\"ada\",\"held\":0}",
+    "look": "{\"room\":\"a\",\"hour\":9,\"who\":\"ada\",\"held\":0}"
+  },
+  "the same type with another meaning": {
+    "today": "as first given",
+    "refuse": "as first given",
+    "saved": "as first given",
+    "saved-fit": "as first given",
+    "named": "as first given",
+    "version": "{\"room\":\"a\",\"hour\":540,\"who\":\"ada\"}",
+    "look": "as first given"
+  },
+  "the reply taken out": {
+    "today": "defect",
+    "refuse": "not opened",
+    "saved": "as first given",
+    "saved-fit": "as first given",
+    "named": "ReplyUnreadable, replied",
+    "version": "ReplyUnreadable, replied",
+    "look": "ReplyUnreadable, replied"
+  },
+  "a mend: the new shape or the old one": {
+    "today": "as first given",
+    "refuse": "as first given",
+    "saved": "as first given",
+    "saved-fit": "as first given",
+    "named": "as first given",
+    "version": "as first given",
+    "look": "as first given"
+  }
+}

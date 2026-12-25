@@ -1,6 +1,6 @@
 # LOG: reply-ways
 
-## The guess, before any run (08:25 UTC)
+## The guess, before any run (08:22 UTC)
 
 Four kernel copies against the kernel as it is: `refuse` (at open), `saved` (raw), `named` (a declared failure), and a
 fourth, `version` (a version number kept with each reply, and a migration, with the named failure as its floor).

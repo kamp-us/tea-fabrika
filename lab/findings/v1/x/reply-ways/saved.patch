@@ -1,0 +1,14 @@
+--- a/Process.ts
++++ b/Process.ts
+@@ -583,9 +583,9 @@
+     const replyOf = (tag: string, record: Store.Record): Effect.Effect<any, any> => {
+       switch (record._tag) {
+         case "step":
+-          return record.reply === undefined ? Effect.void : decode(program.replies[tag]!, record.reply)
++          return Effect.succeed(record.reply)
+         case "failed":
+-          return Effect.flatMap(decode(program.error, record.error), Effect.fail)
++          return Effect.fail(record.error)
+         case "refused":
+           return Effect.fail(new Step.StepRefused({ reason: record.reason }))
+         default:

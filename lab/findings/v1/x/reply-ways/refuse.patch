@@ -1,0 +1,61 @@
+--- a/Process.ts
++++ b/Process.ts
+@@ -8,7 +8,7 @@
+ import type { Entry, RemoteLedger } from "@kalfa/ledger"
+ import { Cause, Context, Deferred, Duration, Effect, Exit, Fiber, Schedule, Schema, Scope, Semaphore, Stream, Supervisor } from "effect"
+ import * as Construction from "./Construction.ts"
+-import { type Answer, type Asked, codec, isAnswer, requests, strict, toSaved } from "./Construction.ts"
++import { type Answer, type Asked, codec, isAnswer, misfit, requests, strict, toSaved } from "./Construction.ts"
+ import * as Patch from "./Patch.ts"
+ import * as Program from "./Program.ts"
+ import { CurrentProcess, memberOf, type State } from "./State.ts"
+@@ -438,11 +438,37 @@
+         }
+       }
+     })
++    /** Every reply and failure that is saved, against today's schemas. It reads the whole record, and names the first of each kind. */
++    const unanswerable = Effect.gen(function*() {
++      const found = new Map<string, { readonly text: string; more: number }>()
++      let [at, inbox]: [number, ReadonlyArray<Entry>] = [0, []]
++      while (true) {
++        const records = yield* store.records(at).pipe(Effect.catchTag("Unreadable", Effect.die))
++        if (records.length === 0) return [...found.values()].map(({ more, text }) => (more === 0 ? text : `${text} (and ${more} more)`))
++        for (const record of records) {
++          at += 1
++          if (record._tag !== "step" && record._tag !== "failed") continue
++          while ((inbox.at(-1)?.revision ?? 0) < record.cursor) inbox = yield* store.messages(inbox.at(-1)?.revision ?? 0)
++          const entry = inbox[record.cursor - inbox[0]!.revision]!
++          if (entry.type !== "input") continue
++          const tag = nameOf((entry.body as unknown as InputBody).input)
++          const [what, schema, value] = record._tag === "failed" ? ["failure", program.error, record.error] as const : ["reply", program.replies[tag], record.reply] as const
++          if (schema === undefined && value === undefined) continue
++          const why = schema === undefined ? "none is declared now" : value === undefined ? "none was given then" : misfit(schema, value)
++          if (why === undefined) continue
++          const key = `${what} ${tag}`
++          const before = found.get(key)
++          if (before !== undefined) before.more += 1
++          else found.set(key, { more: 0, text: `the ${what} of "${tag}" saved for the message "${entry.id.slice(3)}" does not fit: ${why}. A new field? Make it optional, or give it a default with Schema.withDecodingDefaultKey. Another shape? Write  Schema.Union([<the schema now>, <the schema before>])` })
++        }
++      }
++    })
++    const late = yield* unanswerable
+     let there = new Set<string>()
+     while (true) {
+       const checked = names.check(log.states, log.about())
+       const { answers, problems } = yield* unread
+-      if (checked.problems.length + problems.length > 0) return yield* refuse(...checked.problems, ...problems)
++      if (checked.problems.length + problems.length + late.length > 0) return yield* refuse(...checked.problems, ...problems, ...late)
+       if (act === "look") {
+         const saved = new Set([...log.states.keys()].map((name) => Construction.nowOf(checked.known.renamed, name)))
+         return { problems: [], changes: checked.changes, unsaved: [...names.states.keys()].filter((name) => !saved.has(name)) }
+--- a/Store.ts
++++ b/Store.ts
+@@ -274,6 +274,8 @@
+     waitFor,
+     /** Messages after a place, some at a time. None: there are none now. */
+     messages: (after: number) => some(inbox, after, 64),
++    /** Records after a place, some at a time. */
++    records: (after: number) => Effect.flatMap(some(steps, after), Effect.forEach(recordOf)),
+     message: moved.bind(undefined, inbox) as (after: number) => Effect.Effect<void, Unavailable>,
+     /** The place of the newest step. */
+     place: headOf(steps),
