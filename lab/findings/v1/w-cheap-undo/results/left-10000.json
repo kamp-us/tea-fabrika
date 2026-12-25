@@ -1,0 +1,7 @@
+{
+  "notes": 10000,
+  "the kernel decodes the list for the watcher's read, and freezes it": 8.28,
+  "of which the deep copy that only this timing needs": 3.08,
+  "one mark of the list (the library makes two)": 4.42,
+  "the undo change put on the list, to know what it held before": 0.01
+}
