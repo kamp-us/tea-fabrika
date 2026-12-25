@@ -30,3 +30,12 @@ before any run.
   age. **Wrong.** Both are about 2.2 ms at 100 and at 40,000.
 - The fold's open jumped from 26 ms at 1,000 to 584 ms at 4,000. Ran 2,000 and 3,000 to see the curve.
 - Not run: events (3), a read through a fold's index (half of 4), 100,000 steps, any forgetting patch (2).
+
+## After the first push (07:10 to 07:16 UTC)
+
+- Undo with `keep: 50` on the keyed page reached 10,000: 56 ms a save, 4.3 s to open, 9.2 s for 100 at once. Not
+  predicted. My worst-case guess (the one-list page) was wrong: this is worse at the same size.
+- The control and the retry at 100,000 steps, each as its own record next to other runs. Open: 8 ms. Retry: 4.5 to
+  5.1 ms, up from 2.2, with a new message up too. So flat is shown to 40,000 for the retry, not past it.
+- The fold at 2,000 and 3,000: 39 ms and 262 ms. A jump, not a line.
+- The second commit's message names these numbers, but its report edit failed. The third commit holds the report.
