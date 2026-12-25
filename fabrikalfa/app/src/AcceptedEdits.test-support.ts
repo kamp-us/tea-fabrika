@@ -112,12 +112,22 @@ const Rows = Schema.Array(
     Schema.Struct({ _tag: Schema.Literals(["taken", "stuck", "verified"]) }),
   ]),
 );
+/**
+ * How long a law here waits for one thing to come. A word that crosses two scripts waits 20 of these seconds in the
+ * product alone (https://github.com/kamp-us/tea-fabrika/issues/4608), and the rest is work that grows on a slow
+ * machine. With 60 seconds N12 passed on CI's usual machines and ran out on one that ran the app's files 1.48 times
+ * slower (run 51768446670, "no answer 15 from deep"), with no fault found in the product. In run 51700282482 the
+ * job's own word never came in that time, on a change that was taken back with its cause not proven. Twice the time
+ * leaves room for a machine twice as slow. The shared limit of @kalfa/quality's base is for a law's whole run and is
+ * not raised here: these are waits inside laws that already have a longer limit of their own.
+ */
+const WAIT = "120 seconds";
 export const eventually = <A, E, R>(what: string, look: Effect.Effect<A | undefined, E, R>) =>
   Effect.repeat(Effect.andThen(Effect.sleep("5 millis"), look), {
     until: (found): found is A & {} => found !== undefined,
   }).pipe(
     Effect.timeoutOrElse({
-      duration: "60 seconds",
+      duration: WAIT,
       orElse: () => Effect.die(what + " never came"),
     }),
   );
@@ -480,7 +490,7 @@ export const publishing = Effect.gen(function* () {
       told.set(writer.id, count);
       const events = yield* seen.published(writer, count).pipe(
         Effect.timeoutOrElse({
-          duration: "60 seconds",
+          duration: WAIT,
           orElse: () =>
             Effect.flatMap(read(ledger, "os/branch-outcomes"), (rows) =>
               Effect.die(
