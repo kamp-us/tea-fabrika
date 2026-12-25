@@ -18,6 +18,10 @@ export const Write = Schema.Struct({
   now: Schema.Int,
   /** The state's `version`, when it is not 0. */
   version: Schema.optionalKey(Schema.Int),
+  /** The version of the value this write found, when it is another one. */
+  before: Schema.optionalKey(Schema.Int),
+  /** The state only moved forward when this was written. Asked of a state that the code no longer has. */
+  forward: Schema.optionalKey(Schema.Literal(true)),
 });
 export type Write = typeof Write.Type;
 

@@ -11,7 +11,7 @@ export const layer: Layer.Layer<Store, StoreError, SqlClient.SqlClient> = Layer.
     const sql = yield* SqlClient.SqlClient;
     yield* sql`CREATE TABLE IF NOT EXISTS kalfa_record (journal TEXT NOT NULL, seq INTEGER NOT NULL, id TEXT, text TEXT NOT NULL, PRIMARY KEY (journal, seq)) WITHOUT ROWID`;
     yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS kalfa_record_id ON kalfa_record (journal, id) WHERE id IS NOT NULL`;
-    yield* sql`CREATE TABLE IF NOT EXISTS kalfa_snapshot (journal TEXT PRIMARY KEY, seq INTEGER NOT NULL, text TEXT NOT NULL)`;
+    yield* sql`CREATE TABLE IF NOT EXISTS kalfa_snapshot (journal TEXT PRIMARY KEY, text TEXT NOT NULL)`;
     const texts = Effect.map((rows: ReadonlyArray<{ readonly text: string }>) => rows.map((row) => row.text));
     return Store.of({
       // One statement, so one transaction. A place or an id that is taken inserts no row, and so returns none.
@@ -37,8 +37,8 @@ export const layer: Layer.Layer<Store, StoreError, SqlClient.SqlClient> = Layer.
           Effect.map((found) => found[0]),
           Effect.mapError(failed),
         ),
-      saveSnapshot: (journal, seq, text) =>
-        sql`INSERT INTO kalfa_snapshot (journal, seq, text) VALUES (${journal}, ${seq}, ${text}) ON CONFLICT (journal) DO UPDATE SET seq = excluded.seq, text = excluded.text WHERE excluded.seq > kalfa_snapshot.seq`.pipe(
+      saveSnapshot: (journal, text) =>
+        sql`INSERT INTO kalfa_snapshot (journal, text) VALUES (${journal}, ${text}) ON CONFLICT (journal) DO UPDATE SET text = excluded.text`.pipe(
           Effect.asVoid,
           Effect.mapError(failed),
         ),

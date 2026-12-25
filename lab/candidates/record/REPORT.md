@@ -1,0 +1,283 @@
+# Report: the candidate "record"
+
+## Verdict
+
+*Draft: two fresh agents are still at work on it, one attacking and one building from the README. Not done yet.*
+
+**This is the model I would recommend, for the parts it covers: one input is one step, and one step is one kept record.**
+Kalfa owns the step and what follows from it. Effect does the rest. All five problems that no prototype had solved are
+closed by a check that a test turns red without. One of them, outside work inside a step, is closed for everything that
+waits and stays open for a side effect that is over at once.
+
+It is not free. The kernel is 1,245 code lines, about 60% more than its closest rival, and journals only grow.
+
+- Start with [`README.md`](./README.md), then [`programs/Notes.ts`](./programs/Notes.ts), [`Watch.ts`](./programs/Watch.ts) and [`Brief.ts`](./programs/Brief.ts).
+- Everything below was run on one machine with 4 cores, unless it says **read** or **belief**.
+
+### The findings that matter most
+
+1. **"A step never waits" is the one rule that closes the most holes** (`state/Journal.ts`, `runNow`). The kernel runs a
+   handler with Effect's own `runSyncExit`. So a promise, a sleep, a taken lock, a call to another process and a stuck
+   fiber are refused by name, at once. Then there is nothing to interrupt inside a step, no slow step, no step that
+   deadlocks on itself, and no need for `Effect.tx`. The handler stays an ordinary Effect with `yield*`.
+2. **Undo, outbox, audit, crash recovery and two live copies all come from one thing**: the record holds what the step
+   changed, as data, and the store refuses a place that is taken. `lib/Undo.ts` is 66 lines, `lib/Audit.ts` is 28, and neither has
+   a hook in the kernel.
+3. **Old code is stopped without a version number.** At the start every saved value is decoded strictly, and every saved
+   name must be listed, renamed or retired. The author has nothing to remember (`test/evolution.test.ts`).
+4. **A rename has to be a fact of the journal, not of the code.** I had it wrong at first: a record written under a new name
+   could be read only by code that still knew the old one. A test found it. Now the record says it.
+5. **The price of a value as state is real for lists.** 10,000 notes in one list cost 22 ms a save. A state for each note costs 0.14 ms
+   (`bench/results.txt`). The README says so, and nothing warns an author who does it.
+
+### What surprised me
+
+- How much `runSync` buys. I expected to need a lint rule or a marker type for "nothing waits in here".
+- That pending commands and connection positions need no machinery: they are two ordinary states marked "only moves forward".
+- My own mutation script lied to me: it reported 27 of 27 guards tested, because the copies failed to load. With a control
+  run, three guards had no test. They have one now.
+
+### What I could not do
+
+- Clean up old records. Undo, deduplication, connections and the audit trail each need them for another length of time.
+- Close the window between the world acting and Kalfa hearing of it. I give the work a stable id, and no more is possible.
+- Test a power cut, more than one machine, or a real person or agent writing many programs. One fresh agent tried it (see **A stranger**).
+
+## After a restart, what decides that an input was kept?
+
+**The record, and nothing else.** One row of `kalfa_record` holds the input's id, the changes, the events and the requests. The snapshot is a copy: it is
+used only if the record it was made from stands in its place, and the journal's birth mark fits. Until commit `951687485` this was not so. The study on
+`claude/lab-x-authority` put the records back to an earlier copy and left the snapshot, and the program came up as neither. The test is
+`step`: "the records alone decide". What is left: a snapshot whose own values were changed by hand is believed.
+
+## What today's product has, and this
+
+`lab/contenders/today/REPORT.md`, section 7, names three things that no prototype had.
+
+| Today's product | Here |
+| --- | --- |
+| An accepted input is safe without its sender | **Yes, in another way.** Nothing is accepted before it is done: `send` answers when the step is kept, and a step does not wait. What it set off is kept with it and goes on without the sender (`real/kill`) |
+| The host can refuse a whole step, and the program cannot catch it | **Yes.** `Process.make(impl, { permit })` is asked after the program's code is over and before the append. An input is `Denied`. An answer is held until it is allowed (`commands`, "the host refuses a whole step") |
+| The newest open owns the journal, at every write | **Half.** A stale copy cannot write and does not answer from old state. It is not ended: it reads on, and both copies do outside work |
+| A process's life is on record: parents, restarts, monitors | **No.** I did not build it. `claude/lab-k-tree` tries it as libraries |
+
+## Who owns what
+
+| Effect owns | Used for |
+| --- | --- |
+| `Effect`, `Exit`, `Cause`, `runSyncExitWith` | The body of a step, and the proof that it does not wait |
+| `Schema`, `toCodecJson`, `onExcessProperty`, decoding defaults | Every saved shape, its evolution, and seeing what would be dropped |
+| `JsonPatch` | What a step changed, and the way back |
+| `Context`, `R` | Host needs of a command. The two marker requirements for reading and writing a state |
+| `Stream`, `Schedule`, `Scope`, `Semaphore`, `Clock`, `TestClock` | Following a journal, trying again, lifetimes, one writer, time |
+| `effect/sql` | The store on SQLite. The only unstable module, and only this one file needs it |
+
+| Kalfa owns | Lines | Why it could not be handed over |
+| --- | ---: | --- |
+| The step: a draft, one append, then memory | about 200 | `Effect.tx` reruns the body with its side effects, has no part that can fail alone, and gives nothing for saved data (second opinion on tx, and `lab/upstream/tx-semantics`). `Ref` is not durable. `EventJournal` could be the store, but not the step |
+| The check at the start: names, shapes, versions, renames | about 130 | No upstream module compares saved data with code. The closest, `effect/ui`, replaces a value that does not fit by a fresh one in silence (report on `claude/lab-k-component`) |
+| `State`, `State.family` | 103 | `Context.Reference` has a key and a default, and no schema and no place to save. Its shape is copied |
+| `Store` and its laws | 44, and 43 for SQL | `KeyValueStore` has no "write only if absent". Without that, two copies lose data in silence |
+| `Program`, `implement` | 121 | `Entity` and `RpcGroup` declare inputs with no events, and bring a mailbox and a cluster. `effect/ui`'s `Component` is the closest and is experimental |
+| `Process` | 255 | A cluster entity freezes the whole file on one waiting step, and turns an input into a stored failure when code changes (second opinion on cluster) |
+| `Command` | 95 | `effect/ui`'s `Command` keeps nothing over a restart. `Activity` is the right idea, and needs the workflow engine's rules of replay |
+| `Connection` | 64 | Nothing upstream delivers a saved event once to another saved receiver, without its own storage beside ours |
+
+## What I chose where builders split
+
+| Split | Chosen | Why | What would flip it |
+| --- | --- | --- | --- |
+| Slow host: inside the step, or outside | Outside, always | Inside, one slow host stops the process, an interrupt falls between two effects, and a repeat repeats the work | A real program where one call as request and answer reads much worse than a wait, many times over |
+| Old answer after new state | One request of a command at a time, in order | Three of three prototypes with work outside told old news as new | Programs that mostly want `concurrent` |
+| State: a value, a fold, rows | A value, with a family for many | Six of eight builders. A fold rewrites the past when its code changes. Rows end the types | Lists of thousands turn out to be normal. Then rows for that one kind of state |
+| Undo: wrap, or read finished steps | Read the steps | No order of wrapping, no second copy of values, and it sees every library. 0.9 MB for 1,000 saves, where wrappers wrote 77 MB for 150 (tx) and 975 MB for 400 (service) | History must be dropped early |
+| Say an event in the middle, or return it | Return | A forgotten return does not compile, a forgotten `say` does. `readings/Saying.ts` gives the other reading in a dozen lines | Libraries that must say something from deep in a call |
+| Declaration and handlers | Two pieces | A listener or page can import the first without the second. `include` can check an input clash | Small programs feel heavy with it. Both can stand in one file |
+| States: listed in `uses`, or found when touched | Listed, and in the types | It is what finds a clash, a rename and dropped data before the first step. An unlisted one does not compile | No evidence I can think of |
+| Undo and counters: program, or the state's owner | The owner says `ForwardOnly` | Three workers reached this apart | A default that is wrong more often than right: see the critic |
+| An input: stored before its step, or with it | With it | A step does not wait, so storing first gains a moment and costs a second write. The sender still holds it | A step that may be refused by a full or slow store for long |
+| Is a typed failure final for its message id? (four prototypes yes, four no) | From a sender: no. It is as if never sent. **A refusal that must stand is an event**, and that is final. On a wire: kept with the reason, and the wire goes on | The author picks by returning or failing, with no new word (`commands`, "is a typed failure final"). On a wire one bad message must not hold up the rest | A network that delivers twice. Then a sender may be told no, and the late second copy says yes. I know of no cure but to make it an event |
+| A second live copy: ended, or allowed | Allowed. The one behind reads on and takes its step again | Safe by the store's answer, with no lease and no clock | Outside work that is dear: both copies do it |
+| Where renames live | One list on the program, `renamed: { old: "new" }` | It covers library states and commands too, and reads as one history | A state shared by many programs, each needing the same line |
+
+## The twelve questions and the two laws
+
+Tests are in [`test/`](./test/). `suite` is the lab's shared suite through [`conformance/adapter.ts`](./conformance/adapter.ts).
+
+| | Verdict | Test |
+| --- | --- | --- |
+| T1 all or nothing | holds. C7, two lists that look the same undo differently, passes too | `step`: "T1: a step that writes two states ...", "a part that fails and is caught ...". suite C1 |
+| T2 crash at every point | holds | suite C4, killed before and after each storage call. `real/kill`: real `SIGKILL`s |
+| T3 interruption | holds | `step`: "T3: a send that is interrupted before, during or after its append". Inside a step there is no place for one |
+| T4 concurrency | holds, for several live copies too | `step`: "a hundred saves at once", "three live copies on one store". suite C5. `real/kill`: two operating system processes |
+| T5 restart in a host call | holds: asked again, under the same id | `commands`: "T5, law 2, C-j". **The world may act twice if it ignores the id** |
+| T6 the same message twice | holds, and one id for two messages is refused | `step`: "a repeat gets the first answer". `identity`: "I-g". suite C3 |
+| T7 evolution, (a) to (f) | holds | `evolution`: one test or more for each letter. **Open:** the same shape with a new meaning, unless the author raises `version` |
+| T8 identity | holds | `identity`, seven tests |
+| T9 undo | holds, alone and in company | `undo`: "T9", "in company", 60 drawn histories |
+| T10 types | holds | [`types.ts`](./test/types.ts): 22 mistakes that do not compile. [`types.txt`](./test/types.txt): what the compiler says. Four that do compile are at the end of `types.ts` |
+| T11 a slow step | cannot be written. Slow work holds up only its own queue | `commands`: "T11" |
+| T12 time | holds | `commands`: "T12" twice |
+| Law 1: a stop at any step is no stop | holds | suite C2. `step`: "the sync test". `undo`: drawn histories |
+| Law 2: a repeat never repeats outside work | holds once the answer is kept | `commands`: "T5, law 2, C-j" |
+
+**The shared suite, at the count I stake it on** (`conformance/long.sh 200`, over a real SQLite file): no kill, 200 seeds of 80
+operations. A stop after every operation, 200 seeds of 40, with a snapshot every 5 steps. Repeats, 200 seeds of 60. Killed at
+storage calls 1 to 4, before and after the call, 50 seeds of 40 each. No parting. At calls 1 to 6 the armed kill fell in 120 of 120
+operations. The suite can fail through this adapter: with message ids left off, 4 of 4 seeds part (`conformance/faults.test.ts`).
+
+**Real kills** (`test/real/kill.test.ts`, one run): 50 `SIGKILL`s over three runs of 400 orders each. Nothing answered was lost, nothing was
+doubled, each order was paid in one step, and the listener heard each event once. In 6 cases the bank was asked again, each time under the
+same id. Two live processes on one file sent the same 200 messages: 200 steps, and 11 payments were asked for by both.
+
+## The five open problems, closed for real
+
+Each guard was taken out, and the tests run again (`node candidates/record/test/mutants.ts`, output in [`mutants.txt`](./test/mutants.txt)).
+27 guards, 27 with a test that goes red without it, and a copy with nothing changed is green.
+
+| Problem | Now | Red without it |
+| --- | --- | --- |
+| 1. Two libraries share a name in silence | Throws when the file loads, before any process | `identity`: "T8, I-a, I-c" |
+| 2. Old code drops what it does not know | `Refused`, reason `would-drop`, and names the field. A running old copy is stopped at its next step or query | `evolution`: "T7e", twice |
+| 3. Undo and what only moves forward | The state's owner marks it, and Undo reads the mark | `undo`: "T9", "U-a, U-b, U-c" |
+| 4. Outside work inside a step | A host service does not compile. Anything that waits is refused. **Still open: a side effect that is over at once** | `step`: "a step never waits" |
+| 5. A forgotten rename reads as empty | `Refused`, reason `unknown`, with the line to write | `evolution`: "T7b" |
+
+## Every counterexample, answered
+
+Codes are those of the red teams' own reports under `lab/redteam/`. "By shape" means that the thing cannot be written here.
+
+### Closed
+
+| From | Counterexample | How | Test |
+| --- | --- | --- | --- |
+| all | One name, one shared value. Two sequences by copy and paste. Which one works depends on the order of use (ideal I-a to I-c, eventlog P8, sql pattern 1, service, atom T8) | Listed in `uses`, checked when made | `identity` T8 |
+| tx, ideal I-d, atom, cluster, workflow | A key joined to a name meets another name: `words/next`, `a/b` with `c` | Two fields, never one string, in memory and in SQL | `identity`, `state/laws.ts` |
+| ideal I-e, sql T8 | Two libraries with one input name, the last wins | `Program.include` does not compile, and throws | `identity`, `types` 12 |
+| ideal I-f, eventlog E6 | Another program opens this one's journal | Its saved names are unknown: `Refused` | `identity` I-f |
+| ideal I-g, sql T6 | One id, two messages: the second is dropped and gets the first one's answer | `IdReused`. The kernel's own ids are never message ids | `identity` I-g |
+| service, eventlog E1, E5, atom T7e, sql, workflow, cluster | Old code drops a new field | Strict read at the start and on each foreign record | `evolution` T7e |
+| ideal, sql, atom, service | A renamed state starts empty. A forgotten rename | `renamed`, else `Refused` | `evolution` T7b |
+| tx finding 1 | A failed first step after a rename loses everything | A rename moves the value before the first step, and is kept with the first record | `evolution` |
+| ideal U-g, tx, service, atom, the change study | Undo or redo over a rename loses data or does nothing | History is renamed too, with or without a restart | `evolution` U-g |
+| service | An old name taken by a new state is deleted | Refused while the old name is still claimed | `evolution` |
+| ideal change 4 | A sequence cannot be renamed. Forgetting gives ids twice | `renamed` covers library states and commands | `evolution` |
+| atom T7f, T6, service, ideal C-l | A renamed event kills the stream, a repeat, or a wire | `renamedEvents`. Unsaid, a reader sees one `UnreadableEvent` and the rest | `evolution`, `connections` C-l |
+| sql T7, service T7f, workflow, cluster | Work or an input that waits over an upgrade is lost or failed for good | No input waits. A waiting request that no longer fits stops the start | `evolution` |
+| atom, cluster | Undo brings back a shape that today's code cannot read | `cannot-undo`, `unreadable`, and nothing is written | `evolution` |
+| ideal U-a to U-d, tx, eventlog U1 to U3, L3, sql pattern 3, service, atom | Undo takes back a limiter, an id, a clock, a background step, or stops the timer | `ForwardOnly`. A step with no input behind it is nobody's to undo | `undo`, `commands` |
+| ideal U-e, U-f, tx, atom, cluster, workflow | Undo wipes a later write it did not see, or patches the wrong thing | Each write names the place it found. Else `cannot-undo`, `overtaken` | `undo` |
+| sql, workflow | Undo takes back half of an input that asked the host | Undo takes back the input with all steps it set off | `undo` |
+| service, eventlog U5 | Two Undos in one program undo each other's books | Each has a name, and its books are `ForwardOnly` | `undo` U5 |
+| tx, service, atom, cluster, workflow, sql | The order of wrapping decides if undo erases the audit trail | Nothing wraps. The trail is a view | `undo`, `libraries` L2 |
+| ideal C-a to C-c, C-k | A lost store answer, or a second copy, makes a wire skip events | The sender's journal is the only source. The bell only wakes | `connections` |
+| ideal C-d, C-e, service, workflow, sql | Two wires, or two senders of one program, share a position | A position for each wire and each sender | `connections` |
+| ideal C-f, sql | A wiped sender is ignored until it passes its old count | A journal has a birth mark, and the position names it | `connections` C-f |
+| ideal C-g to C-i, tx, atom, eventlog P5 | One bad message, a defect or a busy store ends the wire for good or loses the message | A defect is tried again with an error in the log. A refusal is kept with its reason | `connections` |
+| ideal C-j, tx | Outside work asked for by a connected message is done again | Every command is kept, whoever asked | `commands` T5 |
+| service, eventlog P1, sql | A slow look that ends late tells old news as new. Two copies tell a change twice | One at a time, and the first answer stands | `commands` P1, `real/kill` |
+| workflow, cluster, sql, service, atom, eventlog | One failure of the host, or one bad tick, ends the clock for good | The timer is a command and does not depend on the tick | `commands` T12 |
+| tx, eventlog F8, ideal I-k, atom | A fiber that a step left behind writes into memory only | The draft is closed: it is told that the step is over | `step` I-k |
+| ideal I-l, eventlog F3, F4, service | A value changed in place leaks out of a failed step, or into another process | Saved JSON is frozen, and each read decodes anew | `step` I-l |
+| tx, service | A part that fails and is caught keeps its writes. A wrapper's retry keeps the failed tries | `Step.attempt` | `step`, `libraries` |
+| atom | A value its schema refuses is skipped, and the step still commits | The step dies, and nothing is kept | `step` |
+| ideal, eventlog P7, atom | A handler that sends to its own process waits for ever | Refused as `StepWaited` | `step` P7 |
+| sql T3 | A handler that interrupts itself blocks its file | It fails its own input alone | `libraries` |
+| sql T5 | An answer whose step dies is lost, though paid for | Kept beside the request, for code that can take it | `commands` |
+| tx finding 4, service, atom, cluster, sql | Two copies, or two operating system processes on one file, lose confirmed work | The store refuses the place. The loser reads on | `step`, `real/kill` |
+| service P3, eventlog P3 | A stale copy answers from old state | Each query reads on first | `evolution` T7e, `step` |
+| ideal finding 5 | An idle poll writes a line each time | No change, no event, no id: no record | `step` F10 |
+| tx, atom, ideal | Undo's history is a state that holds the state: files grow with the square or the cube | Undo keeps step numbers. 606 bytes a save, with 1,000 or 10,000 notes | `bench/results.txt` |
+| workflow | A library function that is a step runs once for each input | A step has no names to clash | `libraries` |
+| workflow, tx | The code between two steps runs again on a wake or a rerun | A handler runs once. It runs again only if another copy was first, and has done nothing outside | by shape, but see **Open** 1 |
+| sql, T10 | A library or an ask that is not listed compiles. An ask with no handler for its answer | None of the three compiles | `types` 1, 3, 17 |
+| service, T10 | A value the types allow and the schema does not is a defect for the sender | `InvalidInput` | `step` |
+
+### Kept open
+
+| | From | What happens | Why it is open |
+| --- | --- | --- | --- |
+| 1 | all | A side effect that is over at once, `Effect.sync(() => writeFileSync(...))`, compiles in a handler and is not seen. It runs again if another copy was first, and stays done when the step fails | Nothing in Effect tells such an effect from a pure one. A lint rule could catch the usual calls. An Elm `update` has the same hole, smaller |
+| 2 | service, sql, workflow, cluster | A kill after the world acted and before the answer is kept: the work is asked for again | True of any system. The request id is stable, and the outside must use it |
+| 3 | service, workflow, today | Two live copies both do the outside work | A lease needs a clock and a wait. The first answer stands |
+| 4 | all | The same shape with a new meaning (euros to cents) is not seen | Only the author knows. `version` is there for it |
+| 5 | here | Undo does not call back a request that still waits. Its answer lands later, as a change of its own | The world may have acted already, and hiding that is worse (`undo`, "OPEN") |
+| 6 | eventlog U7 | A step that nobody can undo, such as a timer's, may have decided on what an undo then takes back | Undo knows writes, not reasons |
+| 7 | ideal I-m | `{ ...note, archived: true }` compiles for a `Schema.Class` and dies when saved | Upstream's class check. Loud, and `Schema.Struct` does not have it |
+| 8 | workflow | A wire made later hears everything from the start | A choice. A wire that starts now would need an option |
+| 9 | atlas | A journal is never cleaned up | See the critic |
+| 10 | service | `ForwardOnly` relies on the library's author | Nothing can know it for them |
+| 11 | eventlog | A clock that jumps back makes a running timer wait that much longer. A restart cures it | Not tested. By reading `lib/Every.ts` |
+
+### Does not apply
+
+`COMMIT` in a handler, triggers, cascades, migrations and table names (sql T1, T8, T9): there is no SQL in a handler. Folds, their
+order and their snapshots (eventlog F1, F2, F5 to F9, S1 to S5): there is no fold. Two durable models side by side, renamed steps and sleeps
+(workflow): there is one. Annotations, `MessageRetention`, sharding locks and sleeping entities (cluster). Upstream's file store that
+tears a record (tx, atom): not a store here. Derived atoms and hydration (atom).
+
+## Numbers
+
+One machine, Node 22, SQLite on disk in WAL mode. Trust factors of two, not tenths. `bench/bench.ts`, `bench/lines.mjs`.
+
+| Notes with Undo | 1,000 saves | 10,000 saves |
+| --- | ---: | ---: |
+| Time, a state for each note | 0.27 s | 1.9 s |
+| Time, one list | 1.4 s | 104 s |
+| Disk | 0.92 MB | 9.6 MB |
+| One more save: state for each, one list | 0.22 ms, 2.2 ms | 0.14 ms, 22 ms |
+| Start, with a snapshot | 14 ms | 31 ms |
+| Start, with the snapshot lost | 12 ms | 107 ms |
+
+Code lines, without comments and blanks: `bench/lines.txt`.
+
+**Names.** Notes, Watch and Brief use 16 names of ours: six of `State`, three of `Program`, two of `Command`, and `make` with one or two more
+for each library. To run them takes three more: `Process.make`, `send`, `Connection.make`. A library that looks at steps adds five of `Step`.
+
+## A stranger
+
+(Still running.)
+
+## The strongest case against this model
+
+As its sharpest critic would put it:
+
+1. **You built a small database and called it a library.** 1,245 lines own append, replay, snapshots, patches, renames, a strict
+   reader, a command runner, a retry policy and delivery. "ideal" did the core in 523. The Elm candidate does the same questions in
+   772, and its state is one plain value. Each guard is reasonable, and the sum is the thing the owner wanted less of.
+2. **"A step never waits" moves work to the author.** Watch wants "ask the folder, then tell what changed", which is one sentence. Here it is a
+   command with a payload, a success, an error, a runner and two handlers. A flow of three calls becomes three commands and a state that says
+   where it is. That is a hand-written state machine, and workflow engines exist because people write those badly.
+3. **It leans on a side effect of `runSync`.** Effect does not promise which effects finish at once. A library that adds a yield in a patch release
+   would turn a working handler into a `StepWaited`. The error is loud, but it would come in production.
+4. **`uses` is a second list to keep.** The types catch what is missing. Nothing catches what is listed and no longer used.
+5. **Strict reading makes a rollback impossible after the first write of a new field.** Safe, and at three in the morning it is the wrong
+   answer: the old code will not start, and the only way is forward.
+6. **Journals only grow, and four features stand on that.** Whoever adds a clean-up must answer for undo, for repeated ids, for the audit
+   trail and for wires that are down, all at once. That is the hard part, and this report leaves it out.
+7. **The author's one-word choices carry the risk.** `family` or `make` decides between 0.14 ms and 22 ms. `queue` or `concurrent` decides whether
+   old news is told as new. `ForwardOnly` decides whether an id is given twice. All have safe defaults but the first.
+
+My answer: 1 and 2 are the real cost, and I would pay them, because most of the smaller prototypes of the first round were shown to lose data or messages by the second opinions. 3 can be
+pinned by a test, and is (`step`: "a step never waits"). 5 is a choice for the owner. 6 is work to do before a program lives for years.
+
+## Beside the other candidate
+
+`claude/lab-k-component` answers the same questions with one Model and a pure `update`. We agree on more than we differ: work outside the step as a
+command, a strict read at the start, a mark for what undo must not touch, one append behind a fence, patches.
+
+- **It is better at** purity (an Effect in `update` does not compile), one value to look at and test, a library that wraps a whole program in
+  one line, and size.
+- **This is better at** a library that a handler calls and that hands back a value (`yield* Sequence.next(ids)`), at state for each key without
+  writing the whole, at being used in parts (a script needs `state/` alone), and at standing on stable modules. `effect/ui` is experimental.
+- **The question that decides** is which kind of library Kalfa will have more of, and whether authors should write `yield*` or a returned pair. No test
+  of mine settles that.
+
+## What this cannot tell us
+
+- Whether people write good programs in it. One agent is one agent.
+- How it behaves with real load, a file of gigabytes, a network disk or a power cut. SQLite runs here with its client's defaults.
+- Whether `runSync` stays a fair test for "does not wait" over releases of Effect.
+- How undo, wires and repeated ids behave once old records are dropped, since nothing drops them.
+- What today's product does beyond a step: links, supervision, permission, a program that changes while it runs. I tried none of it here.
+- I wrote the model, its tests and its adapter. The attack in `attack/` is by a fresh agent, but on my brief.

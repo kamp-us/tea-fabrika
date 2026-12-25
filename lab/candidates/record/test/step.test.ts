@@ -242,7 +242,35 @@ it.effect("the sync test: a journal folded from its records, or from a snapshot 
       expect(yield* again).toEqual(live);
       disk.snapshots.clear();
       expect(yield* again).toEqual(live);
-      disk.snapshots.set("j", { seq: 9, text: "not a snapshot" });
+      disk.snapshots.set("j", "not a snapshot");
       expect(yield* again).toEqual(live);
     }
+  }));
+
+it.effect("the records alone decide: a snapshot put back, lost, or left behind when the records were put back changes nothing", () =>
+  Effect.gen(function* () {
+    const n = State.make("n", { schema: Schema.Int, defaultValue: () => 0 });
+    const steps = (disk: Store.Disk, values: ReadonlyArray<number>) =>
+      life(disk, Effect.gen(function* () {
+        const journal = yield* Journal.open("j", { states: [n], settings: { snapshotEvery: 2 } });
+        for (const value of values) yield* journal.step(State.set(n, value));
+        return [yield* journal.query(State.get(n)), journal.head()];
+      }));
+    const copy = (disk: Store.Disk) => structuredClone({ records: disk.records, snapshots: disk.snapshots }) as Store.Disk;
+    const disk = new Store.Disk();
+    yield* steps(disk, [1, 2]);
+    const early = copy(disk);
+    yield* steps(disk, [3, 4]);
+    const late = copy(disk);
+    const mixed = (records: Store.Disk, snapshots: Store.Disk | undefined): Store.Disk => ({ records: copy(records).records, snapshots: snapshots === undefined ? new Map() : copy(snapshots).snapshots });
+    expect(yield* steps(mixed(late, early), [])).toEqual([4, 4]);
+    expect(yield* steps(mixed(late, undefined), [])).toEqual([4, 4]);
+    expect(yield* steps(mixed(early, late), [])).toEqual([2, 2]);
+    expect(yield* steps(mixed(new Store.Disk(), late), [])).toEqual([0, 0]);
+    // Another history that has grown past the place of a snapshot that is not its own.
+    const other = mixed(early, late);
+    yield* steps(other, [7]);
+    other.snapshots.set("j", late.snapshots.get("j")!);
+    yield* life(other, Effect.flatMap(Journal.open("j", { states: [n], settings: { snapshotEvery: 100 } }), (journal) => journal.step(State.set(n, 8))));
+    expect(yield* steps(other, [])).toEqual([8, 4]);
   }));

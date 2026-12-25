@@ -1,0 +1,179 @@
+diff --git a/lab/candidates/record/lib/Undo.ts b/lab/candidates/record/lib/Undo.ts
+index f694981..ffe5804 100644
+--- a/lab/candidates/record/lib/Undo.ts
++++ b/lab/candidates/record/lib/Undo.ts
+@@ -53,7 +53,7 @@ export const make = <const Name extends string>(name: Name, options: { readonly
+     let stale = false;
+     for (const step of history) {
+       const writes = step.writes.filter(mine);
+-      if (step.root === undefined || writes.length === 0 || step.writes.some((write) => write.state === stacks.name)) continue;
++      if (step.root === undefined || step.root < (history[0]?.seq ?? 0) || writes.length === 0 || step.writes.some((write) => write.state === stacks.name)) continue;
+       const input = inputs.get(step.root);
+       if (input === undefined) inputs.set(step.root, { name: step.name ?? "", writes });
+       else input.writes.push(...writes);
+diff --git a/lab/candidates/record/program/Connection.ts b/lab/candidates/record/program/Connection.ts
+index 7e3e633..75c4f58 100644
+--- a/lab/candidates/record/program/Connection.ts
++++ b/lab/candidates/record/program/Connection.ts
+@@ -37,11 +37,13 @@ export const make = <From extends Any, To extends Any>(
+     const wires = Object.entries(routes as { readonly [tag: string]: string });
+     const known = new Set((from.program as Program.Any).events.map(tagOf));
+     const today = new Map(Object.entries((from.program as Program.Any).renamedEvents));
++    /** A wire keeps the first name its event had, so a renamed event goes on where it was. */
++    const wireOf = (tag: string, input: string) => `${[...today].find(([, name]) => name === tag)?.[0] ?? tag}>${input}`;
+     let passed = 0;
+     yield* from.journal.refresh;
+     const born = from.journal.born();
+     if (born !== undefined) {
+-      const places = yield* Effect.forEach(wires, ([tag, input]) => to.heard({ process: from.id, born, wire: `${tag}>${input}` }));
++      const places = yield* Effect.forEach(wires, ([tag, input]) => to.heard({ process: from.id, born, wire: wireOf(tag, input) }));
+       passed = Math.min(...places.map((place) => (place === undefined ? 0 : place.seq - 1)));
+     }
+     const what = `the connection from "${from.id}" to "${to.id}"`;
+@@ -59,7 +61,7 @@ export const make = <From extends Any, To extends Any>(
+               continue;
+             }
+             const event = { ...(stored as object), _tag: tag } as Schema.Json;
+-            const origin = { process: from.id, born: from.journal.born()!, wire: `${tag}>${input}`, seq: record.seq, index };
++            const origin = { process: from.id, born: from.journal.born()!, wire: wireOf(tag, input), seq: record.seq, index };
+             const outcome = yield* to.deliver(input, event, origin).pipe(
+               Effect.catchCause((cause) => Effect.fail(cause)),
+               Effect.tapError((cause) => Effect.logError(`${what} could not hand over "${tag}". It is tried again`, cause)),
+diff --git a/lab/candidates/record/program/Process.ts b/lab/candidates/record/program/Process.ts
+index 4ad5a1e..cf5924a 100644
+--- a/lab/candidates/record/program/Process.ts
++++ b/lab/candidates/record/program/Process.ts
+@@ -263,6 +263,12 @@ export const make = Effect.fnUntraced(function* <P extends Program.Any, Names ex
+       yield* Effect.mapError(decode(commandOf(asked.command)!.payload, asked.payload), (error) =>
+         refuse("unreadable", `process "${id}" asked for "${asked.command}" with a payload this code cannot read: ${error.message}`));
+   }
++  for (const [, asked] of yield* waitingNow) {
++    const command = commandOf(asked.command);
++    if (command === undefined || asked.answer === undefined) continue;
++    const read = "success" in asked.answer ? decode(command.success, asked.answer.success) : decode(command.error, asked.answer.failure);
++    yield* Effect.mapError(read, (error) => new Journal.Refused({ journal: id, name: asked.command, reason: "unreadable", message: `process "${id}" holds an answer of "${asked.command}" that this code cannot read: ${error.message}` }));
++  }
+   for (const start of starts)
+     yield* journal.commit(Effect.map(say(start), ({ kept }) => ({ value: undefined, note: { events: kept }, quiet: kept.length === 0 })), { name: "start" });
+   if (commands.size > 0)
+diff --git a/lab/candidates/record/state/Journal.ts b/lab/candidates/record/state/Journal.ts
+index df8b1b8..771d8b7 100644
+--- a/lab/candidates/record/state/Journal.ts
++++ b/lab/candidates/record/state/Journal.ts
+@@ -90,10 +90,14 @@ interface Kept {
+   readonly version: number;
+ }
+ 
++/** A key is the same key in whatever order its fields are declared. */
++const sorted = (json: any): any =>
++  Array.isArray(json) ? json.map(sorted) : typeof json === "object" && json !== null ? Object.entries(json).sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, value]) => [key, sorted(value)]).concat([["{}"]]) : json;
++
+ /** Values by state name, then by key. Two strings, never one joined string. */
+ class Cells {
+   readonly byName = new Map<string, Map<string, Kept>>();
+-  static member = (key: Schema.Json | undefined) => (key === undefined ? "" : JSON.stringify(key));
++  static member = (key: Schema.Json | undefined) => (key === undefined ? "" : JSON.stringify(sorted(key)));
+   get(name: string, key: Schema.Json | undefined): Kept | undefined {
+     return this.byName.get(name)?.get(Cells.member(key));
+   }
+@@ -118,11 +122,14 @@ const codec = (schema: Schema.Codec<any, any>) => {
+   let found = codecs.get(schema);
+   if (found === undefined) {
+     const json = Schema.toCodecJson(schema) as Schema.Codec<any, Schema.Json>;
+-    codecs.set(schema, (found = { decode: Schema.decodeUnknownSync(json), strict: Schema.decodeUnknownSync(json, { onExcessProperty: "error" }), encode: Schema.encodeUnknownSync(json) }));
++    codecs.set(schema, (found = { decode: Schema.decodeUnknownSync(json), strict: Schema.decodeUnknownSync(json, { onExcessProperty: "error" }), encode: Schema.encodeUnknownSync(json, { onExcessProperty: "error" }) }));
+   }
+   return found;
+ };
+ 
++/** A value of this version is read as it was checked. An older one may hold what a new version leaves out on purpose. */
++const valueOf = (state: State.Declaration, kept: Kept) => (kept.version < state.version ? codec(state.schema).decode : codec(state.schema).strict)(kept.json);
++
+ /** Saved JSON is shared by reference, so nobody may change it in place. */
+ const freeze = <A>(json: A): A => {
+   if (typeof json === "object" && json !== null && !Object.isFrozen(json)) {
+@@ -198,9 +205,10 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
+   const unsaid = new Map<string, string>();
+   const rename = (old: string, name: string): void => {
+     const members = cells.byName.get(old);
+-    if (members === undefined) return;
+-    cells.byName.delete(old);
+-    cells.byName.set(name, members);
++    if (members !== undefined) {
++      cells.byName.delete(old);
++      cells.byName.set(name, members);
++    }
+     const annotations = states.get(name)?.annotations ?? forward;
+     for (const [at, step] of past.entries())
+       if (step.writes.some((write) => write.state === old))
+@@ -347,8 +355,8 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
+       info,
+       get: (state) => {
+         usable(state, false);
+-        const json = find(state.name, state.key)?.json;
+-        return json === undefined ? state.defaultValue() : codec(state.schema).decode(json);
++        const kept = find(state.name, state.key);
++        return kept?.json === undefined ? state.defaultValue() : valueOf(state, kept);
+       },
+       entries: (family) => {
+         usable(family, false);
+@@ -356,7 +364,7 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
+         const fresh = [...(drafted.byName.get(family.name) ?? [])].filter(([member]) => !saved.has(member)).map(([, kept]) => kept);
+         return [...[...saved.values()].map((kept) => find(family.name, kept.key)!), ...fresh]
+           .filter((kept) => kept.json !== undefined)
+-          .map((kept) => [codec(family.keySchema).decode(kept.key), codec(family.schema).decode(kept.json)] as const);
++          .map((kept) => [codec(family.keySchema).decode(kept.key), valueOf(family, kept)] as const);
+       },
+       set: (state: Cell, value) => {
+         usable(state, true);
+@@ -385,7 +393,7 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
+         if ((now?.place ?? 0) !== from) return "overtaken";
+         const json = patched(now?.json, write[direction]);
+         try {
+-          if (json !== undefined) codec(state.schema).decode(json);
++          if (json !== undefined) codec(state.schema).strict(json); // what today's schema would drop cannot come back
+         } catch {
+           return "unreadable";
+         }
+@@ -448,7 +456,7 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
+ 
+   const commit: Journal<string>["commit"] = (effect, { id: input, name, root }) =>
+     Effect.gen(function* () {
+-      for (let first = true; ; first = false) {
++      for (let first = true, taken = false; ; first = false) {
+         if (refused !== undefined) return yield* refused;
+         const before = seq;
+         if (stale) yield* catchUp;
+@@ -456,7 +464,7 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
+           const repeated = yield* found(input);
+           if (Option.isSome(repeated)) return { _tag: "repeated" as const, record: repeated.value };
+         }
+-        if (!first && before === seq) return yield* Effect.die(new Error(`the store says that place ${seq + 1} of "${id}" is taken, and shows no record there`));
++        if (taken && before === seq) return yield* Effect.die(new Error(`the store says that place ${seq + 1} of "${id}" is taken, and shows no record there`));
+         const info: Info = {
+           seq: seq + 1,
+           at: yield* Clock.currentTimeMillis,
+@@ -469,6 +477,11 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
+           // A repeat may fail where the first one did not. The first one is the answer.
+           const repeated = input === undefined ? Option.none() : yield* found(input);
+           if (Option.isSome(repeated)) return { _tag: "repeated" as const, record: repeated.value };
++          // A copy that is behind may have failed on old news. Read on, and take the step again if there was any.
++          const at = seq;
++          yield* catchUp;
++          taken = false;
++          if (seq !== at) continue;
+           return yield* Effect.failCause(exit.cause);
+         }
+         const [{ note, quiet, value }, drafted] = exit.value;
+@@ -485,7 +498,10 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
+         stale = true;
+         const text = writeRecord(record);
+         const kept = yield* store.append(id, { seq: record.seq, id: input, text });
+-        if (!kept) continue;
++        if (!kept) {
++          taken = true;
++          continue;
++        }
+         take(record, drafted);
+         stale = false;
+         ring();

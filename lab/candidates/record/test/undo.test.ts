@@ -137,6 +137,17 @@ describe("in company", () => {
       yield* process.journal.commit(Effect.map(State.update(items, (all) => [...all, "synced"]), () => ({ value: undefined })), {});
       expect(yield* process.send("undo", {})).toMatchObject([{ _tag: "cannot-undo", state: "items", reason: "overtaken" }]);
       expect(yield* process.query(State.get(items))).toEqual(["typed", "synced"]);
+      // It is passed over, so that an older input is not stuck behind it.
+      expect(yield* process.send("undo", {})).toMatchObject([{ _tag: "nothing-to-undo" }]);
+    })));
+
+  it.effect("an undo that can take back one state and not the other takes back neither", () =>
+    life(new Store.Disk(), Effect.gen(function* () {
+      const list = yield* open;
+      yield* list.send("add", { text: "one" });
+      yield* list.journal.commit(Effect.map(State.update(items, (all) => [...all, "synced"]), () => ({ value: undefined })), {});
+      expect(yield* list.send("undo", {})).toMatchObject([{ _tag: "cannot-undo", state: "items" }]);
+      expect(yield* now(list)).toEqual([["one", "synced"], 1]);
     })));
 
   it.effect("service, U5: two undos in one program, each over its own states, do not see each other", () =>

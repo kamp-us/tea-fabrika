@@ -21,8 +21,10 @@ export interface Program<out Name extends string, out Inputs extends Schemas, ou
   readonly inputs: Inputs;
   readonly events: ReadonlyArray<Event>;
   readonly error: Failure;
-  /** Old event names, by today's name. */
-  readonly renamedEvents: { readonly [today: string]: ReadonlyArray<string> };
+  /** Today's name of each event that was renamed, by its old name. */
+  readonly renamedEvents: { readonly [old: string]: string };
+  /** Today's name of each input that was renamed, by its old name. */
+  readonly renamedInputs: { readonly [old: string]: string };
 }
 export type Any = Program<string, any, any, any>;
 export type EventOf<P extends Any> = P["events"][number]["Type"];
@@ -47,9 +49,10 @@ export const make = <
     readonly inputs: Inputs;
     readonly events?: Events;
     readonly error?: Failure;
-    readonly renamedEvents?: { readonly [today: string]: ReadonlyArray<string> };
+    readonly renamedEvents?: { readonly [old: string]: NoInfer<Events[number]["Type"]["_tag"]> };
+    readonly renamedInputs?: { readonly [old: string]: NoInfer<keyof Inputs & string> };
   },
-): Program<Name, { readonly [K in keyof Inputs]: ToSchema<Inputs[K]> }, Events[number], Failure> => ({
+): Program<Name, { readonly [K in keyof Inputs]: ToSchema<Inputs[K]> }, Events[number], Failure> => checked({
   ...Pipeable.Prototype,
   name,
   inputs: Object.fromEntries(
@@ -58,7 +61,35 @@ export const make = <
   events: options.events ?? [],
   error: (options.error ?? Schema.Never) as Failure,
   renamedEvents: options.renamedEvents ?? {},
+  renamedInputs: options.renamedInputs ?? {},
 });
+
+/** The `_tag` that an event schema's values carry. */
+export const tagOf = (schema: Schema.Codec<any, any>): string => {
+  const ast: any = Schema.toEncoded(schema).ast;
+  const tag = ast.propertySignatures?.find((each: any) => each.name === "_tag")?.type?.literal;
+  if (typeof tag !== "string") throw new Error("an event needs a `_tag` with one literal value, as `Schema.TaggedClass` gives it");
+  return tag;
+};
+
+/** Two things of one name, or an old name that is in use, would be read as each other. */
+const checked = <P extends Any>(program: P): P => {
+  const tags = new Map<string, EventSchema>();
+  for (const event of program.events) {
+    const tag = tagOf(event);
+    if (tags.has(tag) && tags.get(tag) !== event) throw new Error(`"${program.name}" has two events named "${tag}"`);
+    tags.set(tag, event);
+  }
+  const renames = (what: string, renamed: { readonly [old: string]: string }, has: (name: string) => boolean) => {
+    for (const [old, name] of Object.entries(renamed)) {
+      if (!has(name)) throw new Error(`"${program.name}" renames the ${what} "${old}" to "${name}", and has no ${what} of that name`);
+      if (has(old)) throw new Error(`"${program.name}" renames the ${what} "${old}", and still has one of that name`);
+    }
+  };
+  renames("event", program.renamedEvents, (name) => tags.has(name));
+  renames("input", program.renamedInputs, (name) => Object.hasOwn(program.inputs, name));
+  return program;
+};
 
 type Shared<P extends Any, Q extends Any> = Extract<keyof P["inputs"], keyof Q["inputs"]> & string;
 /** Adds the inputs and events a library brings. Two inputs with one name do not compile. */
@@ -69,14 +100,15 @@ export const include =
   ): Program<P["name"], P["inputs"] & Q["inputs"], P["events"][number] | Q["events"][number], P["error"] | Q["error"]> => {
     const twice = Object.keys(library.inputs).find((input) => input in self.inputs);
     if (twice !== undefined) throw new Error(`"${self.name}" and "${library.name}" both have an input "${twice}"`);
-    return {
+    return checked({
       ...Pipeable.Prototype,
       name: self.name,
       inputs: { ...self.inputs, ...library.inputs },
       events: [...self.events, ...library.events],
       error: Schema.Union([self.error, library.error]),
       renamedEvents: { ...self.renamedEvents, ...library.renamedEvents },
-    } as any;
+      renamedInputs: { ...self.renamedInputs, ...library.renamedInputs },
+    } as Any) as any;
   };
 
 /** What a library instance may bring to a program: states, commands, and a step to take at each start. */
@@ -114,9 +146,14 @@ export interface Implementation<out P extends Any, in out Names extends string, 
   readonly handlers: { readonly [input: string]: (payload: any) => Effect.Effect<Said<any>, any, any> };
   readonly starts: ReadonlyArray<Effect.Effect<Said<any>, never, any>>;
   readonly retired: ReadonlyArray<string>;
+  readonly renamed: { readonly [old: string]: string };
   readonly "~Names"?: (_: Names) => Names;
   readonly "~Needs"?: Needs;
 }
+
+/** A new name may be that of a command alone. The rest are states. */
+export const renamedStates = (states: ReadonlyArray<State.Declaration>, commands: ReadonlyMap<string, unknown>, renamed: { readonly [old: string]: string }) =>
+  Object.fromEntries(Object.entries(renamed).filter(([, name]) => !commands.has(name) || states.some((state) => state.name === name)));
 
 /**
  * Gives a program its handlers. `uses` lists by name every state, command and library instance they touch, in any
@@ -131,16 +168,22 @@ export const implement = <P extends Any, const U extends ReadonlyArray<Use>>(
     readonly start?: Effect.Effect<Said<EventOf<P>>, never, InStep<U[number]>>;
     /** Names of saved states and commands this code no longer has, on purpose. */
     readonly retired?: ReadonlyArray<string>;
+    /** Saved states, commands and library instances that have a new name: `{ old: "new" }`. Undo goes on over it. */
+    readonly renamed?: { readonly [old: string]: State.NamesOf<U[number]> | CommandsIn<U[number]>["name"] };
   },
 ): Implementation<P, State.NamesOf<U[number]>, CommandsIn<U[number]>["~Needs"]> => {
   const uses: ReadonlyArray<any> = options.uses;
   const states = uses.flatMap((use) => ("declaration" in use ? [use.declaration] : (use.states ?? [])));
-  Journal.declare(states, options.retired);
   const commands = new Map<string, Command.Any>();
   for (const command of uses.flatMap((use) => ("run" in use ? [use] : (use.commands ?? []))) as ReadonlyArray<Command.Any>) {
     if (commands.has(command.name) && commands.get(command.name) !== command) throw new Error(`"${program.name}" uses two commands named "${command.name}"`);
     commands.set(command.name, command);
   }
+  const renamed: { readonly [old: string]: string } = options.renamed ?? {};
+  for (const name of commands.keys())
+    if (Object.hasOwn(renamed, name) || options.retired?.includes(name))
+      throw new Error(`"${program.name}" uses the command "${name}", and also lists that name as renamed or retired. What waits under it would go to the wrong place`);
+  Journal.declare(states, options.retired, renamedStates(states, commands, renamed));
   return {
     program,
     states,
@@ -148,5 +191,6 @@ export const implement = <P extends Any, const U extends ReadonlyArray<Use>>(
     handlers: options.handlers as any,
     starts: [...uses.flatMap((use) => ("start" in use ? [use.start] : [])), ...(options.start === undefined ? [] : [options.start])],
     retired: options.retired ?? [],
+    renamed,
   };
 };

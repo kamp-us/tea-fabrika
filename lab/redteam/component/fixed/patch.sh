@@ -54,7 +54,7 @@ sed -i 's/, Effect.provideContext(services as Context.Context<any>))$/, Effect.p
 sed -i 's/\["m1", 0, "save"/["sent-m1", 0, "save"/' $d/candidates/component/test/libraries.test.ts
 sed -i 's/Effect.andThen(TestClock.adjust(1), process.idle)/Effect.andThen(TestClock.adjust(1), Effect.andThen(Effect.forEach(Array.from({ length: 100 }), () => Effect.yieldNow), process.idle))/' $d/candidates/component/test/steps.test.ts
 cp redteam/component/fixed/after.txt $d/redteam/component/breaks/after.test.ts
-rm $d/redteam/component/conformance/*upstream.test.ts $d/redteam/component/conformance/kills-*
+rm -f $d/redteam/component/conformance/*upstream.test.ts $d/redteam/component/conformance/kills-*
 npx tsc --noEmit -p $d/candidates/component | grep -v compare || true
 for part in redteam/component/breaks redteam/component/conformance candidates/component/test/ candidates/component/real; do
   npx vitest run "$d/$part" > "$d/$(basename $part).out" 2>&1 &

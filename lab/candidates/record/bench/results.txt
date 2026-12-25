@@ -1,0 +1,48 @@
+Node v22.24.0, 4 cores, Intel(R) Xeon(R) Processor @ 2.30GHz
+{
+ "shape": "a state for each note",
+ "saves": 1000,
+ "ms": 266,
+ "ms for one save at the end": 0.22,
+ "ms for one undo": 2.1,
+ "bytes in a record": 606,
+ "MB on disk": 0.92,
+ "ms to start": 13.7,
+ "ms to start with no snapshot": 12.4
+}
+Node v22.24.0, 4 cores, Intel(R) Xeon(R) Processor @ 2.30GHz
+{
+ "shape": "a state for each note",
+ "saves": 10000,
+ "ms": 1899,
+ "ms for one save at the end": 0.14,
+ "ms for one undo": 2.2,
+ "bytes in a record": 626,
+ "MB on disk": 9.64,
+ "ms to start": 30.7,
+ "ms to start with no snapshot": 106.5
+}
+Node v22.24.0, 4 cores, Intel(R) Xeon(R) Processor @ 2.30GHz
+{
+ "shape": "one list",
+ "saves": 1000,
+ "ms": 1422,
+ "ms for one save at the end": 2.23,
+ "ms for one undo": 2.8,
+ "bytes in a record": 606,
+ "MB on disk": 0.87,
+ "ms to start": 16.8,
+ "ms to start with no snapshot": 38.5
+}
+Node v22.24.0, 4 cores, Intel(R) Xeon(R) Processor @ 2.30GHz
+{
+ "shape": "one list",
+ "saves": 10000,
+ "ms": 104193,
+ "ms for one save at the end": 22.23,
+ "ms for one undo": 9.5,
+ "bytes in a record": 627,
+ "MB on disk": 8.6,
+ "ms to start": 66.1,
+ "ms to start with no snapshot": 2339.7
+}

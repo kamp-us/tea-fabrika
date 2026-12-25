@@ -6,9 +6,10 @@ import { Clock, Duration, Effect, Schema } from "effect";
 import { Command, type Program } from "../program/index.ts";
 import { State, Step } from "../state/index.ts";
 
-const sleepUntil = (at: number): Effect.Effect<void> =>
+/** A wait that is longer than the interval means that the clock was set back. Then it is over. */
+const sleepUntil = (at: number, every: number): Effect.Effect<void> =>
   Effect.flatMap(Clock.currentTimeMillis, (now) =>
-    now >= at ? Effect.void : Effect.andThen(Effect.sleep(Math.min(at - now, 86_400_000)), Effect.suspend(() => sleepUntil(at))),
+    now >= at || at - now > every ? Effect.void : Effect.andThen(Effect.sleep(Math.min(at - now, 86_400_000)), Effect.suspend(() => sleepUntil(at, every))),
   );
 
 /**
@@ -26,7 +27,7 @@ export const make = <const Name extends string, Said extends Program.Said<{ read
     payload: { at: Schema.Finite },
     success: Schema.Void,
     mode: "concurrent",
-    run: ({ at }) => sleepUntil(at),
+    run: ({ at }) => sleepUntil(at, every),
     onSuccess: (_, { at }) =>
       Effect.gen(function* () {
         // A wait that was replaced by a shorter one says nothing.

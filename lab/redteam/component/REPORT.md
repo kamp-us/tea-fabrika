@@ -1,6 +1,8 @@
 # Report: a second opinion on "component"
 
-Checked: branch `claude/lab-k-component`, first at `c56a721`, then again at `3919df3`, which this folder runs against.
+Checked: branch `claude/lab-k-component` at `04f32e6`. The work began at `c56a721`, and the builder pushed twice while I
+ran. Every test here was run again on `04f32e6`. The upstream replay and the size table are from `3919df3`, whose step
+is the same but for a hash.
 A name like **C2** is the start of a test's name in [`breaks/`](./breaks), [`real/`](./real) or [`lib/`](./lib).
 
 ## Verdict
@@ -45,7 +47,7 @@ same as before. The report names the clock. These are worse, since nobody did an
 | --- | --- | --- |
 | C2 | A payment waits. The process restarts with `currency: "USD"` in place of `"EUR"` | The payment is never made. The Model says "paying" for ever. It is noted in `refusals`, and `retry` cannot run it |
 | C9 | A Command waits, and the upgrade renames its message, or `update` now throws for it | **The whole process never opens again.** With nothing waiting the same upgrade is fine, so a test of the upgrade will not show it |
-| Size | Each waiting Command keeps the whole Model from before its step | 100 waiting Commands on a 1.3 MB Model write one snapshot of **131 MB**, and the step that writes it took 1.1 s. 20 waiting: 27 MB |
+| Size | Each waiting Command keeps the whole Model from before its step | 100 waiting Commands on a 1.3 MB Model write one snapshot of **131 MB** (120 MB at `04f32e6`). 20 waiting: 27 MB. The slowest step took 1.1 s |
 
 C9 has a small mend (put the Command aside and open). C2 and the size do not, while a Command carries a closure
 (`Command.map`, or a body that builds the message). `record` saves the arguments and lists its Commands by name, so it
@@ -257,11 +259,12 @@ first spend is lost.
 
 | | Result |
 | --- | --- |
-| The builder's own tests, at `c56a721` | 93 of 93, types clean |
-| The shared suite through my adapter, and kills at six places, on both runners | 13 of 13 on each. In one earlier run, beside five other test runs, statement 6 passed its 20 s limit on both. Alone it takes 2.5 to 2.9 s, six times of six. Killed lives pile up in my adapter's process, so the kills now have files of their own. 5,000 clean lives on each runner did not slow down or grow (`measure/reopen.ts`) |
+| The builder's own tests | 93 of 93 at `c56a721`, 99 of 99 at `04f32e6`, types clean |
+| The shared suite through my adapter, and kills at six places, on both runners | 26 of 26 |
+| Timeouts on the way | Beside other test runs, one kill test on each runner passed vitest's 20 s limit, in two different runs. I took it for a hang and it is not: alone, statement 6 takes under 3 s and the suite's C4 11 to 13 s, six of six each. The limit in my files is now 90 s. Killed lives pile up in my adapter's process, and I did not find out why. 5,000 clean lives on each runner did not slow down or grow (`measure/reopen.ts`) |
 | Is it awake? (`conformance/awake.sh`) | Four of five broken kernels fail. The fifth, an append with no transaction, passes: one row is whole by itself, and only the snapshot could part from it |
 | `breaks/`, `lib/`, `real/` | 41 tests pass: 32 show a failure, the rest hold or compare |
-| `fixed/patch.sh`: six mends in a copy | 11 of the tests, for 7 faults (C4, C7, C9, E1, L3, M1, M2), no longer show a failure. The builder's 82 tests there pass, two of them edited (one names a step id, one counted scheduler turns), and so does the suite |
+| `fixed/patch.sh`: six mends in a copy | 11 of the tests, for 7 faults (C4, C7, C9, E1, L3, M1, M2), no longer show a failure. The builder's 88 tests there pass (`test/` and `real/`), two of them edited (one names a step id, one counted scheduler turns), and so does the suite |
 
 From `lab/`: `npx vitest run redteam/component`, `npx tsc --noEmit -p redteam/component`,
 `sh redteam/component/fixed/patch.sh`.

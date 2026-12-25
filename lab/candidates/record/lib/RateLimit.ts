@@ -28,7 +28,8 @@ export const take = <Name extends string>(self: RateLimit<Name>): Effect.Effect<
   Effect.gen(function* () {
     const { at } = yield* Step.info;
     const used = yield* State.modify(self.states[0], (last) => {
-      const now = at - last.since < self.window ? { since: last.since, count: last.count + 1 } : { since: at, count: 1 };
+      // A clock that was far ahead, and was set right, starts a new window.
+      const now = Math.abs(at - last.since) < self.window ? { since: last.since, count: last.count + 1 } : { since: at, count: 1 };
       return [now, now];
     });
     if (used.count > self.limit) return yield* new RateLimited({ limit: self.name, retryAt: used.since + self.window });
