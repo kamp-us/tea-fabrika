@@ -17,6 +17,7 @@ import { script } from "../../study/reservations/client/script.ts";
 import { open as rivalBefore } from "../../study/reservations/rival/open.ts";
 import { open as c2Second } from "../split-res/c2-2/open.ts";
 import { open as c2After } from "../split-res/c2/open.ts";
+import { open as c2One } from "./c2-one/open.ts";
 import { open as rivalAfter } from "./rival-m/open.ts";
 import { open as rivalSecond } from "./rival-m2/open.ts";
 
@@ -29,6 +30,8 @@ for (const [name, before, after] of [
   ["second change from the first change, the rival with migrations", rivalAfter, rivalSecond],
   // The control: candidate 2's two changes from `split-res`, judged by the same checks in this file.
   ["control, candidate 2", c2Before, c2After],
+  // Candidate 2 with the next number inside the one state, moved by one migration.
+  ["candidate 2 with one wider state", c2Before, c2One],
   ["control, second change from the first change, candidate 2", c2After, c2Second],
 ] as ReadonlyArray<readonly [string, Open, Open]>)
   describe(`order of holds, ${name}`, () => {

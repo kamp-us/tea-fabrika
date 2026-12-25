@@ -3,7 +3,7 @@
 **Most of the lean was the missing migration. With the 26 lines of [`../rival-migrate/`](../rival-migrate/REPORT.md)
 the rival's second layout change is 47 changed lines, against 68 by hand and 39 on candidate 2. A gap of 8 lines
 stays. On the first change the rival is now the shorter one, 31 against 33, and it has no part of the trick that
-cost candidate 2 its second try.** All checks pass on the first run: 27 tests, from `lab/`:
+cost candidate 2 its second try.** All checks pass on the first run: 32 tests with the probe at the end, from `lab/`:
 `npx vitest run findings/v1/x/lean/`.
 
 [`../split-res/`](../split-res/REPORT.md) made two changes to the study's reservations builds. First: every hold
@@ -57,6 +57,34 @@ const top = Math.max(yield * State.get(made), held.seq); // in `cancel`: the sec
 
 That is the case `rival-migrate` named and did not build: data that a change must move between two states has no
 single home on candidate 2.
+
+## Can candidate 2 give the moved data one home?
+
+Yes, and it costs lines. [`c2-one/`](./c2-one/program.ts) makes the first change with the next number inside the
+one state: `holds` becomes `{ list, next }` with one migration from the old list. It passes the same five checks on
+the first run and has no `Math.max`. It is 39 lines added and 11 removed, 50 in all, against 33 for the two-state
+version and 31 for the rival. Every read and both handlers now go through the wider state: five reads changed by a
+word, and two updates grew.
+
+```ts
+const book =
+  yield *
+  State.make("holds", {
+    schema: Book, // { list, next }
+    defaultValue: () => ({ list: [], next: 1 }),
+    migrations: {
+      1: State.migration(Schema.Array(Hold), (old) => ({
+        list: old.map((hold, at) => ({ ...hold, seq: at + 1 })),
+        next: old.length + 1,
+      })),
+    },
+  });
+```
+
+So the difference is not what the API can do. It is what the short way leads to. On candidate 2 the short way is a
+new state beside the old one, and that way has the trap. On the rival the model is one value already, so the safe
+way is also the short one. My guess said the one-state version would be within 3 lines of the rival's 31: wrong,
+it is 19 more.
 
 ## Against my guess
 

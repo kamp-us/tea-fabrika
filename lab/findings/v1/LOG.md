@@ -478,3 +478,19 @@ missing pass-through. What would prove me wrong: more than 50 changed lines, or 
 candidate 2. First change: 31 against candidate 2's 33, and the rival sets the next number inside the one
 migration where candidate 2 needs a second state and a mend in two handlers. 27 tests pass on the first run. Wrong
 on one point: four old questions change by one call each. [`x/lean/`](./x/lean/REPORT.md).
+
+## 08:25. A director's probe: can candidate 2 give the moved data one home by widening one state?
+
+The lean probe showed candidate 2 keeping the next number in a second state, which no migration of `holds` can
+fill, so two handlers mend it with `Math.max`. `rival-migrate` said such data "has no single home on candidate 2".
+
+**Guess, before I write it.** It has one if the author widens the one state: `holds` becomes
+`{ list, next }` with one migration from the old list, as on the rival. The first change is then within 3 lines of
+the rival's 31, has no `Math.max`, and passes the same checks on the first run. So the difference is the grain an
+author picks, not what the API can do. What would prove me wrong: a migration that cannot turn a list into a
+record, or checks that fail on an old folder.
+
+**Found, 08:26.** Half right. It works: one state `{ list, next }`, one migration, no `Math.max`, the five checks
+pass on the first run. It is not small: 50 changed lines against 33 for the two-state version and 31 for the
+rival, since every read and both handlers go through the wider state. The short way on candidate 2 is the one with
+the trap. [`x/lean/REPORT.md`](./x/lean/REPORT.md).
