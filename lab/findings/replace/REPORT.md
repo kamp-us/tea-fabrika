@@ -1,8 +1,7 @@
 # One caller, Notes replaced under it
 
 Run by the research director, alone, on the joined kernel, for
-[the replacement request](https://github.com/kamp-us/tea-fabrika/issues/4078#issuecomment-8054566504). 31 tests, all
-pass, four runs in a row. Nothing outside `lab/` changed.
+[the replacement request](https://github.com/kamp-us/tea-fabrika/issues/4078#issuecomment-8054566504). 45 tests, all pass, two runs in a row. Nothing outside `lab/` changed.
 
 ## The answer
 
@@ -25,6 +24,9 @@ pass, four runs in a row. Nothing outside `lab/` changed.
 6. **A caller can tell an unavailable notebook from an empty one in two cases of three.** Nothing runs under the name,
    or the start was refused: told apart. A fresh process that is not filled yet answers with an empty list: not told
    apart, and Brief says no note is about a path that has one.
+7. **With one message a file, as the installed draft's Watch sends, one scan cannot keep to one reading and the next see
+   the archive, unless a message says which scan it is of.** That is one field more in Watch's event, and no batch is
+   needed. [The per-file trace](#the-per-file-trace) has the first failing trace and the passing control.
 
 My recommendation is in [the last section but one](#the-smallest-contract-that-survived). I am fairly sure of points 3
 to 6, which do not depend on which design is chosen. I am less sure which of the two designs is better: they differ in
@@ -154,6 +156,81 @@ notes as mine
 The note is active again. No line of the caller changed, nothing was refused, and no program has a bug. Test: "SMALLEST
 COUNTEREXAMPLE" in [`test/replace.test.ts`](./test/replace.test.ts).
 
+## The per-file trace
+
+Added after [the change of 03:44 UTC](https://github.com/kamp-us/tea-fabrika/issues/4078#issuecomment-8055000543). The
+installed draft's Watch says one `changed { path, change }` for each file, and `change` is the commit, so two scans of
+one commit say the same fields twice. The sections above assume one batch a scan. They stand for a batch.
+
+[`programs/PerFile.ts`](./programs/PerFile.ts) has the three programs in the draft's shape, with a fake source of commits.
+[`test/files.test.ts`](./test/files.test.ts) runs the trace: two notes, about `src/cart.ts` and `src/main.ts`. One scan
+names both paths. Note 2 is archived between the two deliveries. Everything reopens. The same commit is scanned again.
+
+The caller, [`caller-files.ts`](./caller-files.ts). `@eye scan` is fixed. One line differs by where Brief gets the notes:
+
+```text
+notes as mine
+brief as today                              # or: brief with { notebook: @mine } as today
+@mine: kept -> @today.heard                 # only with the first
+watch --branch main as eye
+@eye: changed -> @today.changed
+@mine save --text "src/cart.ts rounds the total wrong"
+@mine save --text "src/main.ts starts too slowly"
+@eye scan
+@mine archive --id 2
+@eye scan
+```
+
+**Checked how:** the test reads every line with the product's own reader (`kalfa/fabsh`, `read`) and expects no fault.
+That checks the grammar. It does not check the lines against the programs, and none ran in an installed fabsh. The same
+reader refuses the proposed edge that reads an output.
+
+| Brief                   | Where its notes come from                         | First scan                              | Second scan, same commit  | Readings  |                                                               |
+| ----------------------- | ------------------------------------------------- | --------------------------------------- | ------------------------- | --------- | ------------------------------------------------------------- |
+| `copy`, the draft's own | its copy, fed by `kept`                           | cart with note 1, **main with no note** | repeat, repeat            |           | **fails**: two readings in one scan                           |
+| `each`                  | asks at every message                             | cart with note 1, **main with no note** | repeat, repeat            | 2, then 4 | **fails** the same way                                        |
+| `commit`                | asks once a commit                                | cart with note 1, main with note 2      | **repeat, repeat**        | 1, then 1 | **fails, in silence**: the next scan does not see the archive |
+| `guess`                 | asks once a scan, and guesses where a scan begins | cart with note 1, main with note 2      | repeat, main with no note | 1, then 2 | passes this trace                                             |
+| `scan`                  | asks once a scan. Watch says which scan           | cart with note 1, main with note 2      | repeat, main with no note | 1, then 2 | **passes**                                                    |
+
+**The first failing trace** is the first row, with the existing messages and the draft's own Brief:
+
+```text
+@today changed --path src/cart.ts --change c1      (the edge's first delivery)   -> matched, note 1
+@mine archive --id 2
+@today changed --path src/main.ts --change c1      (the edge's second delivery)  -> no note is about it
+```
+
+In that row the two deliveries were made by hand, as the very messages the edge carries, so that the test could stand
+between them. In the other rows the scan is real, and the archive is made while a reading is on its way.
+
+**Why the existing messages cannot do both.** The second message of the first scan and the first message of the second
+scan have the same fields. To keep one reading through a scan, Brief must reuse on the first of those. To see the archive
+in the next scan, it must read again on the second. Nothing in the message tells them apart.
+
+**Two ways out, and a batch is not needed.**
+
+- **Say which scan.** Watch adds one field, a number that goes up with each scan. The edge line does not change, since
+  an edge carries every field. Brief keeps one reading under that number. This is the last row. It costs Watch's event
+  one field, and a path typed by hand then needs `--scan` too.
+- **Guess.** A scan never names a path twice, so a path that comes again, or another commit, is a new scan. It needs no
+  change to Watch and passes the trace. **It is wrong in silence with the walkthrough's own fixture line:** type a path
+  by hand, archive a note, scan. The typed path is taken for the start of the scan, and the scan is told with a reading
+  from before the archive: `matched src/cart.ts`, with a note that is archived. With the scan's number in the message
+  the same lines are right.
+
+**The lost acknowledgment.** The joined kernel's edge keeps only where it began. At every reopen it hands over every
+message since then again, and Brief's inbox knows each by the place of its event in the sender's record
+(`event:eye-changed:3.0`), not by its fields. After the reopen, in all five rows: no message more is kept and nothing more
+is said. And the second scan of the same commit is delivered, though its fields are the same, because its place is
+another one. An inbox that knew a message by its fields would drop it. I did not look at how the product's edge names a
+delivery.
+
+**What I would do:** add the scan's number to Watch's `changed` and key Brief's reading by it. Why: it is the smallest
+change that passes, it keeps the per-file messages and the edge line, and the guess that needs no change fails on a line
+the walkthrough already has. What it costs: one field in a contract, and a rule that messages of one step say which step.
+How sure: fairly. One trace, one kernel, a fake source.
+
 ## Unavailable or empty
 
 | What is under the name                 | A read of the active notes | Brief says           |
@@ -178,6 +255,8 @@ tell any of them apart: its copy is empty in all four.
 4. **A read through a name fails when nobody answers.** It is the only reason Brief could say `unavailable`.
 5. **Undo does not survive a change of layout, and says so.** If it should, that is a rule about private history, and
    it is not in the contract today.
+6. **Several messages from one step say which step they are of.** Without it a receiver cannot keep one reading for
+   the whole of a scan and take a new one for the next.
 
 What I would do, and why:
 
@@ -197,7 +276,7 @@ From `lab/`:
 ```sh
 node candidates/joined/setup.mjs && node findings/replace/setup.mjs
 npx tsc --noEmit -p findings/replace      # checks test/types.ts too
-npx vitest run findings/replace           # 31 tests, about 5 seconds
+npx vitest run findings/replace           # 45 tests, about 6 seconds
 ```
 
 ## What this cannot tell us
@@ -212,5 +291,7 @@ npx vitest run findings/replace           # 31 tests, about 5 seconds
 - **The engineering chief's own API.** These programs use the joined kernel's inputs, replies and views. They map one
   to one onto operations and outputs, and they are not his code.
 - **A read while a write is in flight.** Every read here is of saved state between steps.
+- **The product's own edge.** The per-file deliveries of the draft's Brief were made by hand, the other Briefs ran on
+  the joined kernel's edge, and I did not run the case where Brief is down at the scan and two edges race to it.
 - **More than one machine, a real Git, or a long history.** One process each, a fake provider that returns one change,
   and at most three scans.

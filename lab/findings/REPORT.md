@@ -77,7 +77,9 @@ already, in a costly form.**
     to the notes. In place, the data, the ids and the replies on record held. A fresh process under the old name
     wrote a wrong value in silence: a save sent again under its old id brought an archived note back. The engineering
     chief's proposal, a connection that reads an output, passed his trace. A simpler rival, the program asks for
-    itself, passed everything but the one stop that it cannot have, at two thirds of the rows
+    itself, passed everything but the one stop that it cannot have, at two thirds of the rows. With one message a
+    file, as the installed draft's Watch sends, neither keeps one reading through a scan unless each message says
+    which scan it is of
     ([the report](./replace/REPORT.md)).
 
 How sure: high on 1, 2 and 4, each rests on tests that an independent session reran. High that the numbers in 5 are

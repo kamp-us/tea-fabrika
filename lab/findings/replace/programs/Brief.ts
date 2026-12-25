@@ -12,20 +12,20 @@ import { Command, Program, State } from "../../../candidates/joined/kalfa/index.
 import { Note } from "../../../candidates/joined/programs/Notes.ts";
 import { Change } from "../../../candidates/joined/programs/Watch.ts";
 
-const events = {
+export const events = {
   matched: { path: Schema.String, notes: Schema.Array(Note) },
   unmatched: { path: Schema.String },
   repeated: { path: Schema.String },
   /** The notes could not be read, so nothing can be said of these paths. It is not the same as no note. */
   unavailable: { paths: Schema.Array(Schema.String) },
 };
-type Emit = (
+export type Emit = (
   tag: "matched" | "unmatched" | "repeated",
   event: any,
 ) => Effect.Effect<void, never, any>;
 
 /** Tells each change once for each set of notes about it. */
-const telling = (emit: Emit) =>
+export const telling = (emit: Emit) =>
   Effect.gen(function* () {
     /** What was told last about each path: the change, and the ids of its notes. */
     const told = yield* State.family("told", { schema: Schema.String, defaultValue: () => "" });

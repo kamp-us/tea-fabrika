@@ -65,6 +65,7 @@ export class World {
     readonly before?: () => Promise<void>;
     readonly after?: () => Promise<void>;
     readonly read?: () => Promise<void>;
+    readonly afterRead?: () => Promise<void>;
   } = {};
   /** Where a new connection starts. The product's rule is `now`. */
   since: "now" | "first" = "now";
@@ -107,10 +108,15 @@ export class World {
           new Unavailable({ why: this.down.get(name) ?? `@${name} is not running` }),
         );
       return Effect.tryPromise({
-        try: async () => (
-          await this.hold.read?.(),
-          await (handle.run(handle.p.view("active" as never)) as Promise<ReadonlyArray<any>>)
-        ),
+        try: async () => {
+          await this.hold.read?.();
+          const notes = await (handle.run(handle.p.view("active" as never)) as Promise<
+            ReadonlyArray<any>
+          >);
+          // A test stands here to change the notes while a reading is on its way.
+          await this.hold.afterRead?.();
+          return notes;
+        },
         catch: (error) => new Unavailable({ why: String(error).slice(0, 120) }),
       });
     });
