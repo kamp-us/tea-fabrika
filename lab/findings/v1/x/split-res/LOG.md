@@ -20,3 +20,14 @@ lines, and its first try fails when new code opens an old folder in the client's
 
 What would prove me wrong: the rival needs no more lines or tries than candidate 2, or candidate 2's migration
 fails across the switch while the rival's hand-kept layout passes. Then the split is not real.
+
+## What happened
+
+- The guess above was committed at 08:02 UTC by the clock, not 08:04 as its heading says. I wrote the time by guess.
+- The rival, done first: 1 try. 5 of 5 tests green on the first run.
+- Candidate 2: 2 tries. The first failed one test: an old folder, every old hold canceled, then a new claim got
+  `seq` 1 and not 4. My new counter state `made` starts at 0 in an old folder, and I had read the top number from
+  the holds that are left. The mend is 2 lines in `cancel`.
+- Then the attacks in `attack.test.ts`: the plain way (a required `seq`, nothing else) and a switch back to the old
+  code. All four refuse to open, with a message that names the key.
+- Decided without asking: `seq` never repeats, and an old hold's `seq` is its place in the old list.
