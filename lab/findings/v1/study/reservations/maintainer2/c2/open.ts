@@ -7,7 +7,10 @@ import { Reservations, ReservationsLive } from "./program.ts";
 const failure = (error: unknown, depth = 0): Reply | undefined => {
   if (typeof error !== "object" || error === null || depth > 6) return undefined;
   const { _tag: tag, ...data } = error as { readonly _tag?: unknown };
-  if (typeof tag === "string" && ["Taken", "Closed", "NotHeld", "NotYours", "Free", "Yours"].includes(tag))
+  if (
+    typeof tag === "string" &&
+    ["Taken", "Closed", "NotHeld", "NotYours", "Free", "Yours"].includes(tag)
+  )
     return { failed: { tag, data: JSON.parse(JSON.stringify(data)) } };
   for (const inner of Object.values(error)) {
     const found = failure(inner, depth + 1);
