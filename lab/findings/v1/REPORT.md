@@ -439,7 +439,7 @@ stays: a library that uses the kernel's watcher directly can still veto and stop
 | The value before a step           | The fold is given each state before and after                                                                                                                                          | the same file                                                                                          | none                                                                                                         |
 | A rule with a declared failure    | A function around the handler that reads the total before and after, inside the step. `Broken` is in the input's own failures                                                          | 9 lines on the page                                                                                    | none                                                                                                         |
 | Undo over keyed state             | `over([ids], { family: [account] })`. A transfer is taken back and put again, across a reopen                                                                                          | 30 lines in the Undo library                                                                           | none                                                                                                         |
-| Undo of a step that asked         | `Blocked, asked`, from the start                                                                                                                                                       | 6 lines in the Undo library                                                                            | none                                                                                                         |
+| Undo of a step that asked         | `Blocked, asked`, from the start                                                                                                                                                       | about 10 lines in the Undo library                                                                     | none                                                                                                         |
 | A read with an argument           | `reads: RpcGroup.make(Rpc.make("balance", ...))`: a read is declared like an input, typed by upstream's `Rpc`, and is no step. 10 reads, 0 rows. A write in a read does not compile    | 95 lines of wiring                                                                                     | **5 lines**: a view may be a function ([`candidate2/view-argument.patch`](./candidate2/view-argument.patch)) |
 
 **Control.** The kernel's own 155 tests pass before and after the five lines. The cases of questions 4 and 6 still
@@ -453,8 +453,9 @@ that must refuse (a permission check, a quota that is a hard limit) needs its ow
 declared one: a check before the handler, whose failure is in the input's contract, as the rule over `transfer` is.
 Not built.
 
-**What it costs the author's page.** Notes with three libraries is 100 lines against the rival's 91. The page has
-four more places for Undo than the rival and four fewer than before. It has no cast.
+**What it costs the author's page.** Notes with three libraries is 143 lines, about 40 of them the Audit and Search
+folds, which I wrote on the page. The rival's page is 91, with its libraries in their own files. The page has four
+places for Undo, against eight lines before and one in the rival. It has no cast.
 
 **What it costs in types.** `Fold.ts` has one cast: a struct over a schema that is a type parameter has no fields
 the compiler can read. The wiring for reads has four.
