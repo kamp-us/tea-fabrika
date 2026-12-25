@@ -155,7 +155,7 @@
    }
   },
   {
-   "result": "{\"status\":\"delivered\"}"
+   "result": "(left out: the answer of a session tool)"
   },
   {
    "tool": "SubagentHandback",

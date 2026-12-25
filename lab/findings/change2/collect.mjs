@@ -4,7 +4,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { join } from "node:path";
 const dir = process.argv[2],
   bench = process.env.BENCH,
-  out = new URL("./results/raw/", import.meta.url).pathname;
+  out = new URL("./results/raw/", import.meta.url).pathname,
+  repo = new URL("../../../", import.meta.url).pathname.replace(/\/$/, "");
 mkdirSync(out, { recursive: true });
 const plan = new Map(
   JSON.parse(readFileSync(new URL("./results/plan.json", import.meta.url))).map((p) => [p.id, p]),
@@ -20,7 +21,8 @@ for (const file of readdirSync(dir).filter((f) => f.endsWith(".jsonl"))) {
   )?.[1];
   if (!id || !plan.has(id)) continue;
   const usage = new Map(),
-    steps = [];
+    steps = [],
+    session = new Set();
   let last = "";
   for (const l of lines) {
     const m = l.message;
@@ -32,7 +34,10 @@ for (const file of readdirSync(dir).filter((f) => f.endsWith(".jsonl"))) {
           last = b.text;
           steps.push({ say: b.text });
         }
-        if (b.type === "tool_use") steps.push({ tool: b.name, input: b.input });
+        if (b.type === "tool_use") {
+          steps.push({ tool: b.name, input: b.input });
+          if (b.name.startsWith("mcp__")) session.add(b.id);
+        }
       }
     } else if (Array.isArray(m.content))
       for (const b of m.content)
@@ -41,7 +46,8 @@ for (const file of readdirSync(dir).filter((f) => f.endsWith(".jsonl"))) {
             typeof b.content === "string"
               ? b.content
               : (b.content ?? []).map((c) => c.text ?? "").join("\n");
-          steps.push({ result: text.slice(0, 6000) });
+          // What a session tool answered is about this session and its neighbors, and is not kept.
+          steps.push({ result: session.has(b.tool_use_id) ? "(left out: the answer of a session tool)" : text.slice(0, 6000) });
         }
   }
   const home = join(bench, "ws", id);
@@ -54,7 +60,7 @@ for (const file of readdirSync(dir).filter((f) => f.endsWith(".jsonl"))) {
       [...t.matchAll(/\/(?:home\/user|tmp)\/[^\s"';|)&]+/g)].some(([p]) => !p.startsWith(home)),
   );
   const sum = (k) => [...usage.values()].reduce((n, u) => n + (u?.[k] ?? 0), 0);
-  // List price of Haiku 5.5 for each call: $0.10 in, $0.50 out, a cache write 1.25 and a cache read 0.1 of the input price, all
+  // List price of the subjects' model for each call: $0.10 in, $0.50 out, a cache write 1.25 and a cache read 0.1 of the input price, all
   // five times as much for a prompt over 100K tokens.
   const dollars = [...usage.values()].reduce((n, u) => {
     const [i, w, r, o] = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"].map((k) => u?.[k] ?? 0);
@@ -105,6 +111,7 @@ for (const file of readdirSync(dir).filter((f) => f.endsWith(".jsonl"))) {
       1,
     )
       .replaceAll(home, "<ws>")
-      .replaceAll(bench, "<bench>"),
+      .replaceAll(bench, "<bench>")
+      .replaceAll(repo, "<repo>"),
   );
 }

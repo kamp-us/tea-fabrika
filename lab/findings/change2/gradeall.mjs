@@ -36,7 +36,7 @@ const one = async () => {
       child.stderr.on("data", (d) => (err += d));
       child.on("close", () => done(text || err));
     });
-    if (out.startsWith("{")) writeFileSync(join(graded, `${name}.json`), out.replaceAll(bench, "<bench>"));
+    if (out.startsWith("{")) writeFileSync(join(graded, `${name}.json`), out.replaceAll(bench, "<bench>").replaceAll(join(here, "../../.."), "<repo>"));
     else console.error("grading failed:", name, out.slice(0, 400));
   }
 };

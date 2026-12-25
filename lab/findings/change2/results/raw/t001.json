@@ -258,7 +258,7 @@
    }
   },
   {
-   "result": "Pages, and when to read each. Call again with the topic to read one.\ngithub.access: the work is about a codebase and no repository for it is in your container, a clone, push or pull request is refused, GitHub is not connected, the Claude GitHub App is not installed, or the person asks how to give access to a repository.\nconnectors.add: the work needs a service that has a claude.ai connector, and it is not connected to this session, or the person expected a server set up on their own computer to be here.\nconnectors.tool_off: the connector is there, but the tool you need is turned off, needs sign-in, or is denied.\nenvironment.secrets: no connector covers the service, and an API token or key in the environment would let you call it directly (not GitHub: see github.access).\nenvironment.network: the environment's network policy denied an outbound host, or the person asks how to allow one.\nenvironment.dependencies: a command-line tool, runtime or package the work needs is not installed.\nenvironment.setup_script: the environment's setup script failed or needs a change.\nsession.resources: the disk is full, memory ran out, or a time limit was hit.\nsession.permissions: the person asks how to stop or reduce confirmation or permission prompts, or asks about auto mode, plan mode or bypassing permissions.\nremote_control.setup: the work needs the person's own computer: a local build toolchain, an attached device, local data, a private network, or a desktop app."
+   "result": "(left out: the answer of a session tool)"
   },
   {
    "tool": "SubagentHandback",

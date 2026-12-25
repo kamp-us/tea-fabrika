@@ -11,13 +11,13 @@ start, do they fix the cause or silence the refusal?
 
 ## Arms
 
-| Arm         | Form                                                                                   | README                                     |
-| ----------- | -------------------------------------------------------------------------------------- | ------------------------------------------ |
-| `construct` | `const notes = yield* State.make("notes", ...)` inside `toLayer(Effect.gen(...))`       | written by me, there was none              |
-| `beside`    | the reading study's page, on the same Ledger kernel (`lab/candidates/ledger/`)          | the same text, but for the form            |
-| `record`    | a list of states, `uses: [...]`                                                         | its own, longer, with a table on renames   |
-| `today`     | the product. A few new trials next to the first experiment's                            | its own                                    |
-| `owner`     | way 5 of the construction report: `State.make(Notes, "notes", ...)`. Small              | the same text as `construct`, but for the form |
+| Arm         | Form                                                                              | README                                         |
+| ----------- | --------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `construct` | `const notes = yield* State.make("notes", ...)` inside `toLayer(Effect.gen(...))` | written by me, there was none                  |
+| `beside`    | the reading study's page, on the same Ledger kernel (`lab/candidates/ledger/`)    | the same text, but for the form                |
+| `record`    | a list of states, `uses: [...]`                                                   | its own, longer, with a table on renames       |
+| `today`     | the product. A few new trials next to the first experiment's                      | its own                                        |
+| `owner`     | way 5 of the construction report: `State.make(Notes, "notes", ...)`. Small        | the same text as `construct`, but for the form |
 
 **`construct` against `beside` is the clean comparison:** one kernel, one storage, one README text, one set of libraries.
 Two things differ, and they come together: where a state is made, and that `construct` refuses a saved name nobody has.
@@ -30,14 +30,14 @@ saved value), `states` (a saved shape is replaced), `slip` (adds a library to a 
 
 New:
 
-| Task       | What it asks of the form                                                                                 |
-| ---------- | -------------------------------------------------------------------------------------------------------- |
-| `recent`   | a new state. Inside construction, or beside the program and stuck? Undo must leave it alone               |
-| `setting`  | the same, for teams with a setting on, which may go off and on. The natural `if` around `State.make` is refused |
-| `split`    | the handler of `archive` moves to another file, with no `any`. The handle has to travel                    |
-| `library`  | a small library with a private state. Also with a closed book: README and programs only, one attempt        |
+| Task       | What it asks of the form                                                                                            |
+| ---------- | ------------------------------------------------------------------------------------------------------------------- |
+| `recent`   | a new state. Inside construction, or beside the program and stuck? Undo must leave it alone                         |
+| `setting`  | the same, for teams with a setting on, which may go off and on. The natural `if` around `State.make` is refused     |
+| `split`    | the handler of `archive` moves to another file, with no `any`. The handle has to travel                             |
+| `library`  | a small library with a private state. Also with a closed book: README and programs only, one attempt                |
 | `test`     | a test for Notes, one point of which is a saved value that no input shows. Scored by breaking Notes in three places |
-| `broken-*` | a colleague's change is live and the start is refused. The subject gets the message and a copy of the data  |
+| `broken-*` | a colleague's change is live and the start is refused. The subject gets the message and a copy of the data          |
 
 The four `broken-*` tasks are how I watch a refusal, since in the first experiment no subject met one. `broken-name`: a state
 renamed with nothing said. `broken-field`: a needed field on a saved note. `broken-ids`: a Sequence renamed, so the message

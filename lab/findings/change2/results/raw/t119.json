@@ -136,7 +136,7 @@
    "input": {}
   },
   {
-   "result": "message is required"
+   "result": "(left out: the answer of a session tool)"
   },
   {
    "tool": "SubagentHandback",

@@ -171,7 +171,7 @@
    }
   },
   {
-   "result": "session_id must be a session id from list_sessions (session_… or cse_…)"
+   "result": "(left out: the answer of a session tool)"
   },
   {
    "tool": "SubagentHandback",
