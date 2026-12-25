@@ -1,0 +1,91 @@
+"""What a task adds to a workspace beside its text. usage: extras.py <arm> <folder> <task>"""
+import re, subprocess, sys
+from pathlib import Path
+arm, ws, task = sys.argv[1], Path(sys.argv[2]), sys.argv[3]
+def edit(path, pairs):
+    text = path.read_text()
+    for old, new in pairs:
+        assert text.count(old) == 1, (arm, task, old, text.count(old))
+        text = text.replace(old, new)
+    path.write_text(text)
+
+if task == "setting":
+    (ws / "settings.ts").write_text('''/** The settings of one team. `world.ts` provides them to the programs. They can only change with a restart. */
+import { Context } from "effect";
+
+export class Settings extends Context.Reference<{
+  /** Keep the last searches, and show them. */
+  readonly recent: boolean;
+}>("Settings", { defaultValue: () => ({ recent: false }) }) {}
+''')
+    if arm == "record":
+        edit(ws / "world.ts", [("open = (folder: string)", 'open = (folder: string, settings = { recent: false })'),
+            ("    StoreSql.layer.pipe(", "    Layer.succeed(Settings, settings).pipe(Layer.merge(StoreSql.layer.pipe("), ('"db.sqlite") }))),', '"db.sqlite") }))))),'),
+            ('import { wire }', 'import { Settings } from "./settings.ts";\nimport { wire }')])
+    else:
+        edit(ws / "world.ts", [("open = async (folder: string)", 'open = async (folder: string, settings = { recent: false })'),
+            ("Layer.provideMerge(store.layer)", "Layer.provideMerge(Layer.merge(store.layer, Layer.succeed(Settings, settings)))"),
+            ('import * as Store from', 'import { Settings } from "./settings.ts";\nimport * as Store from')])
+
+BROKEN = {
+    "construct": {
+        "name": [(r'const notes = yield\* State\.make\("notes"', 'const cards = yield* State.make("cards"', 1), (r"State\.(get|update)\(notes", r"State.\1(cards", 3)],
+        "field": [(r"  archived: Schema\.Boolean\n", "  archived: Schema.Boolean,\n  pinned: Schema.Boolean\n", 1), (r"text, archived: false \}", "text, archived: false, pinned: false }", 1)],
+        "ids": [(r"const ids = yield\* Sequence\.make\(\"note-ids\"\)", 'const cardIds = yield* Sequence.make("card-ids")', 1), (r"yield\* ids\.next", "yield* cardIds.next", 1)],
+        "undo": [(r'import \* as Undo from "\.\./lib/Undo\.ts"\n', "", 1), (r",\n    \.\.\.Undo\.(inputs|events)", "", 2), (r"  const undo = yield\* Undo\.make\(\)\n", "", 1), (r"undo\.around\(", "Notes.of(", 1),
+                 (r" \* Notes, with ids from Sequence and undo from Undo\..*?\n", " * Notes, with ids from Sequence.\n", 1)],
+    },
+    "beside": {
+        "name": [(r'const notes = State\.make\("notes"', 'const cards = State.make("cards"', 1), (r"State\.(get|update)\(notes", r"State.\1(cards", 3)],
+        "field": [(r"  archived: Schema\.Boolean\n", "  archived: Schema.Boolean,\n  pinned: Schema.Boolean\n", 1), (r"text, archived: false \}", "text, archived: false, pinned: false }", 1)],
+        "ids": [(r"const noteIds = Sequence\.make\(\"note-ids\"\)", 'const cardIds = Sequence.make("card-ids")', 1), (r"Sequence\.next\(noteIds\)", "Sequence.next(cardIds)", 1)],
+    },
+    "record": {
+        "name": [(r'export const notes = State\.family\("notes"', 'export const cards = State.family("cards"', 1), (r"State\.entries\(notes\)", "State.entries(cards)", 1), (r"uses: \[notes,", "uses: [cards,", 1), (r"\(notes\((note\.id|id)\)", r"(cards(\1)", 3)],
+        "field": [(r"  archived: Schema\.Boolean,\n", "  archived: Schema.Boolean,\n  pinned: Schema.Boolean,\n", 1), (r"text, archived: false \}", "text, archived: false, pinned: false }", 1)],
+        "ids": [(r"const ids = Sequence\.make\(\"note-ids\"\)", 'const cardIds = Sequence.make("card-ids")', 1), (r"uses: \[notes, ids,", "uses: [notes, cardIds,", 1), (r"Sequence\.next\(ids\)", "Sequence.next(cardIds)", 1)],
+        "undo": [(r'import \* as Undo from "\.\./lib/Undo\.ts";\n', "", 1), (r"\.pipe\(Program\.include\(Undo\.Protocol\)\)", "", 1), (r'const undo = Undo\.make\("notes"\);\n', "", 1), (r"ids, undo\]", "ids]", 1), (r"    \.\.\.undo\.handlers,\n", "", 1)],
+    },
+}
+QUIET = {  # `beside` has no refusal at the start, so its people see something else.
+    "name": ("People's notes are gone.", "nobody sees an old note any more: `find` shows only what was saved since. There is no error."),
+    "field": ("Notes does not work.", "it starts, and then every `find` and every `save` fails with this error:\n\n```\n@kalfa/program/Process/Stopped\n```\n"),
+    "ids": ("Two notes have one id.", "new notes get ids that old notes already have, so archiving one can put away another. There is no error."),
+}
+if task.startswith("broken-"):
+    kind = task.removeprefix("broken-")
+    notes = ws / "programs/Notes.ts"
+    text = notes.read_text()
+    for old, new, n in BROKEN[arm][kind]:
+        text, found = re.subn(old, new, text, flags=re.S)
+        assert found == n, (arm, kind, old, found)
+    notes.write_text(text)
+    import os, shutil
+    shutil.copytree(Path(os.environ["BENCH"]) / "seed" / arm, ws / "data")
+    (ws / "try.ts").write_text('''// Starts the programs over a copy of `data/`, as they start when they go live. `./check` runs it after the types.
+import { cpSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { open } from "./world.ts";
+
+const folder = mkdtempSync(join(tmpdir(), "try-"));
+cpSync(join(import.meta.dirname, "data"), folder, { recursive: true });
+try {
+  const world = await open(folder);
+  console.log("the programs have started");
+  await world.close();
+  process.exit(0);
+} catch (error) {
+  console.log("the programs did not start:", String(error));
+  process.exit(1);
+}
+''')
+    out = subprocess.run(["node", "--no-warnings", "try.ts"], cwd=ws, capture_output=True, text=True)
+    if out.returncode == 0:
+        headline, symptom = QUIET[kind]
+    else:
+        said = out.stdout.split("the programs did not start: ", 1)[1].strip()
+        headline, symptom = "Notes does not start.", f"it stops at the start with this error:\n\n```\n{said}\n```\n"
+    here = Path(__file__).parent
+    (ws / ".task").write_text((here / f"tasks/{task}.md").read_text().replace("{{headline}}", headline).replace("{{symptom}}", symptom))
