@@ -61,7 +61,7 @@ it("L1: the legs of main's full run run every task of `turbo run test test:integ
 });
 
 it("L2: every leg is read from the matrix, its step passes the matrix's own words and counts, and no leg starts more workers than the runner's 4 cores", () => {
-  // Plant: give a leg of two tasks at once 4 workers; or write a count in the step in place of the matrix's; or add a
+  // Plant: give a leg of two tasks at once 4 workers; or set `TASKS=` in the script; or write a count in the step in place of the matrix's; or add a
   // leg in another shape than the six, which the pattern above would not read.
   const [, matrix = ""] = /^ {6}matrix:\n {8}include:\n((?: {10,}.*\n)+)/mu.exec(workflow) ?? [];
 
@@ -94,6 +94,8 @@ it("L2: every leg is read from the matrix, its step passes the matrix's own word
     .map((line) => line.trim())
     .filter((line) => !line.startsWith("#") && /\bturbo(?!\.json)\b/u.test(line));
 
+  // The words are the matrix's: the script reads `TASKS` and never sets it.
+  expect(script).not.toMatch(/\bTASKS=/u);
   expect(calls).toEqual([
     'INTEGRATION_RUNTIME="$runtime" INTEGRATION_REMAINDER=1 pnpm exec turbo run $TASKS --continue --concurrency="$CONCURRENCY" --root-turbo-json="$RUNNER_TEMP/integration.json"',
     'pnpm exec turbo run $TASKS --continue --concurrency="$CONCURRENCY"',
@@ -102,13 +104,13 @@ it("L2: every leg is read from the matrix, its step passes the matrix's own word
 
 it("L3: the legs run at full depth, and each leg's result counts: no leg may fail unseen and `broken-main` waits for all of them", () => {
   // Plant: set the tests job's depth to `fast`, or drop the line; or add `continue-on-error` or an `if:` to the job or
-  // its turbo step; or take `tests` out of `broken-main`'s `needs`.
+  // any of its steps, as a key or as a step's first key; or take `tests` out of `broken-main`'s `needs`.
   const [, job = ""] = /^ {2}tests:\n((?: {4}.*\n|\n)*)/mu.exec(workflow) ?? [];
 
   expect(job).toContain("    env:\n      KALFA_QUALITY_VITEST_DEPTH: full\n");
   expect(job.match(/KALFA_QUALITY_VITEST_DEPTH/gu)).toHaveLength(2);
   expect(job).toContain("      fail-fast: false\n");
   expect(job).not.toMatch(/continue-on-error/u);
-  expect(job.match(/^ {4,8}if:/gmu)).toBeNull();
+  expect(job.match(/^ +(?:- )?if:/gmu)).toBeNull();
   expect(workflow).toContain("    needs: [tests, visual, dead-exports]\n");
 });

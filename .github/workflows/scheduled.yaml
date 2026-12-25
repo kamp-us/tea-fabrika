@@ -26,10 +26,11 @@ on:
 
 # A newer push can replace a waiting run on its ref, and its tree holds the replaced commit. A run in progress always
 # finishes unless a person stops it, so every push is in a full run that ends (ticket 4359). One finished run per push would take
-# more of the 20 machines GitHub gives us than there are: 91 pushes in 18 hours. Daily runs have their own group so a
-# landing cannot displace the fresh check. Manual runs still share their ref's group with pushes. A run holds 8
-# machines at once (6 test legs, visual, dead exports). So a push's run beside the daily one holds 16, and a hand run
-# of a branch beside both would want 24 and waits for the 4 it lacks.
+# about 6 to 14 of the 20 machines GitHub gives us: 91 pushes in 18 hours, 69 to 169 machine-minutes a run when two
+# machines ran the tests. Daily runs have their own group so a landing cannot displace the fresh check. Manual runs
+# still share their ref's group with pushes. A run holds 8 machines at once (6 test legs, visual, dead exports). So a
+# push's run beside the daily one holds 16, and a hand run of a branch beside both would want 24 and waits for the 4
+# it lacks.
 concurrency:
   group: scheduled-${{ github.event_name == 'schedule' && 'daily' || github.ref }}
   cancel-in-progress: false
@@ -46,7 +47,7 @@ env:
   TURBO_RUN_TIMEOUT_MINUTES: 90
 
 jobs:
-  # The plain and integration tests, in one matrix of six legs, a machine each. On two machines the jobs took 68 to 90
+  # The plain and integration tests, in one matrix of six legs, a machine each. On two machines the longest job took 68 to 90
   # minutes: 142 minutes of plain test tasks on one and 133 of integration tasks on the other, two tasks at a time
   # (runs 51601186707 and 51725585548). Four tasks are most of it, so each has a machine and all 4 cores: the two
   # halves of @kalfa/os's plain tests (53 minutes each when they shared one) and the two halves of the app's
