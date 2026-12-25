@@ -7,8 +7,8 @@ the change had two halves, both in the host:
 
 - **How Brief hears the notebook: gone**, on both APIs. The host starts one feed and waits for it with one line. No
   copy of the notes in a message, no name made from a count, no third saved folder.
-- **How two records' announcements get one order: not touched by `listen/`.** With that library as it is, the host
-  got bigger than in `split-notes`, on both sides. I moved the order into the library (`inOrder`, about 45 lines).
+- **How two records' announcements get one order: not touched by `listen/`.** With that library as it is, the
+  host needed more new lines than in `split-notes` on both sides (41 against 23, 52 against 13). I moved the order into the library (`inOrder`, about 45 lines).
   It works because the place Brief saves is exactly the fact that the order needs.
 
 Once both programs listen, "edit a note" is an easy change: 24 lines on candidate 2 and 22 on the rival, **none in
@@ -31,8 +31,8 @@ only moved an import path is taken out.
 | tries               | 2                          | 3                 | 1                        | 1               |
 
 - **The host with `listen/` as it is** (my first commit of the builds): 41 / 36 and 52 / 25, with a shorter `retell`.
-- **The host's whole length**: 91 lines at first, 100 in `split-notes`, 80 here on candidate 2. On the rival 80,
-  85 and 88. So the host got shorter on candidate 2 only.
+- **The host's whole length**: 91 lines at first, 100 in `split-notes`, 96 with `listen/` as it is and 80 here on
+  candidate 2. On the rival 80, 85, 107 and 88. So the host got shorter on candidate 2 only.
 - **The library**: 117 lines before, 181 now, shared by both. That is where the order went.
 - **The edit alone**, from a build that already listens (`plain/`, the same `brief.ts`) to one with `edit`:
 
