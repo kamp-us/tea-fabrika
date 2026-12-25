@@ -64,3 +64,26 @@ export const generator = Pad.toLayer(
     };
   }),
 );
+
+// Q5. A write from an output, where no step runs. With a state of the kernel it does not compile.
+export const fromRead = Pad.toLayer(
+  // @ts-expect-error
+  Effect.gen(function* () {
+    const lines = yield* State.make("lines", {
+      schema: Schema.Array(Schema.String),
+      defaultValue: () => [],
+    });
+    return {
+      outputs: {
+        size: Effect.as(
+          State.update(lines, (all) => [...all, "x"]),
+          1,
+        ),
+      },
+      inputs: {
+        add: ({ text }) => State.modify(lines, (all) => [all.length + 1, [...all, text]]),
+        drop: ({ at }) => State.update(lines, (all) => all.filter((_, index) => index !== at)),
+      },
+    };
+  }),
+);

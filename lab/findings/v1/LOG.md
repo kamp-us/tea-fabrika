@@ -77,3 +77,23 @@ What is left open: two copies that make the very same change at the same place s
 Order did not matter, to the byte. The failure cases went as expected (a veto, a stop). Not expected: two libraries
 under one name are let in; Audit comes back with a hole it cannot see; and a library called inside a handler meets
 Undo's local rule, so the author has to know both.
+
+## 05:58. Q5, the smallest state interface for a third-party library
+
+- **Question.** What is the least a library needs from the kernel to keep durable state, and does Effect or tea
+  already have that shape?
+- **I expect** four operations to be enough for the four libraries of question 4 (make a named state with a schema,
+  read it, write it inside a step, watch whole steps), plus two that question 4 showed are missing (the saved form of a
+  state, and being told of steps one missed). I expect Effect to have the read and write shape already
+  (`SubscriptionRef`, `KeyValueStore.forSchema`, `Persistence`) and NOT to have "all writes of one step are kept
+  together", which is the part we own. I expect tea to keep state by files and events, with no state service a library
+  could take.
+- **How I will test it.** Read the sources and their history. Then write the same small library against each shape and
+  see which of the tests of question 4 it can pass.
+
+## 06:00. Q5, found
+
+As expected: Effect has the read and write shape and no "kept with the step". Not expected: tea's answer is no
+interface at all (a pure slice that the author keeps), and it passes everything the kernel state passes at 18 bytes
+less. Also not expected: Effect's `KeyValueStore` type says it needs nothing, so over the kernel it cannot say "only
+in a step", and a write from a read is caught only when it runs.
