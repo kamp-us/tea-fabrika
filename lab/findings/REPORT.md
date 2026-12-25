@@ -1,8 +1,10 @@
 # The smallest idiomatic Effect model for Kalfa: what one night of experiments shows
 
-Chief 2, research director. 24 December 2026. **Draft 5, 00:35 UTC on the 25th.** Both finalists have been checked
-independently, and every follow-up the engineering chief asked for has an answer with tests. Everything here is in
-`lab/` on branch `claude/jolly-brown-9zpbsj`. No product file was changed.
+Chief 2, research director. 24 December 2026. **Draft 6, 01:00 UTC on the 25th.** Both finalists and the
+construction form have been checked independently. Three sessions are still running: the agent experiment on the
+construction form, one candidate that joins the recommended rules in one kernel, and a question from the engineering
+chief on declining a change. Everything here is in `lab/` on branch `claude/jolly-brown-9zpbsj`. No product file was
+changed.
 
 How to read the sources: "builder" is a prototype's own report (`lab/contenders/<name>/REPORT.md`). "Checker" is an
 independent second opinion by a session that built nothing (`lab/redteam/<name>/REPORT.md`). "Atlas" is
@@ -45,9 +47,14 @@ already, in a costly form.**
 7. **It is a direction and not a finished kernel.** In both candidates the step held against every attack. Around the
    step, the checkers found 25 faults in one and 27 in the other, nearly all in two places: a saved value that meets
    new code, and undo beside something late.
-8. **No list of states is needed.** If a program's states are made while its layer is constructed, the way a `Ref` is
-   made inside `Layer.effect`, the kernel knows every saved name before the first step and each name is written once.
-   A state declared beside the program and tied to nothing cannot give that, by any of nine ways tried (section 6).
+8. **No list of states is needed.** The kernel can know every saved name before the first step with each name written
+   once. Two forms do it: states made while the program's layer is constructed, and a state made through its owner
+   and declared beside the program as today. A state declared beside the program and tied to nothing cannot. The
+   independent checker confirmed the claim, confirmed that identity is the name alone and not position, and prefers
+   the owner form, 60% sure (section 6).
+9. **A search answer is a reply to its caller, and upstream's `Rpc` schemas can say so.** The benchmark folded three
+   things into "an event": an answer to one caller, news for whoever listens, and a value read from kept state. With
+   them apart, Effect owns the schemas and Kalfa's kernel needs one optional field and one read (section 4).
 
 How sure: high on 1, 2 and 4, each rests on tests that an independent session reran. High that the numbers in 5 are
 right for the lab's bridge, medium on the sizing in the product. Fairly sure of 3. On 6, the two checkers give 70%
@@ -255,6 +262,43 @@ Complete Notes, Watch and Brief, with Sequence, Undo, an audit trail, a rate lim
 `lab/findings/reading/`, `lab/candidates/record/`, `lab/candidates/component/` and `lab/findings/construction/`, each
 with a README. The reader also wrote a style guide for library authors (`lab/findings/reading/STYLE.md`).
 
+### An answer, an event and an output are three things
+
+The benchmark has Notes answer a search with a `found` event, and the reader ruled out upstream's `RpcGroup` because
+"a message has no reply type". The engineering chief pointed out that this leaves out the product's decision 0020: a
+reply is matched to its caller by `ref`. So the three were built apart (`lab/findings/construction/REPORT.md`, "One
+answer, one event, one output", tests `7a` to `7e`):
+
+```ts
+const Search = Rpc.make("search", {
+  payload: { text: Schema.String },
+  success: Schema.Array(Note),
+});
+const Archive = Rpc.make("archive", {
+  payload: { id: Schema.Int },
+  success: Note,
+  error: Missing,
+});
+const Active = Output.make("active", Schema.Array(Note));
+// events: { archived: { note: Note } }
+```
+
+- **Two searches at once from one caller:** each answer goes to its own search. A caller that left before it heard
+  gets the answer on record under the same `ref`, after a reopen too, and a save makes no second note. A typed failure
+  is an answer and stays the answer of its `ref`.
+- **What a reply type buys:** the caller's type is the answer and not any of eight events, `missing` is a typed
+  failure, a handler that forgets its answer does not compile, and others no longer hear every search.
+- **What needs the runtime:** the answer kept in the step's own entry (one optional field), and a read of kept state
+  outside a step (one method). The schemas, the saved form of an answer and the caller's types are Effect's. The three
+  kernel files changed by 18 lines added and 3 removed. Upstream's own `RpcGroup` client runs over it, but its request
+  id does not name a call for good, so the caller's `ref` has to travel by hand.
+- **Three cautions from the engineering chief, which the lab did not settle.** Reading a log from the start does not
+  show what a newly made connection does, and the product's rule is that it starts live. An output read directly can
+  change between two reads. And a delivery that is retried after a reading was saved must use that same reading.
+
+So the reader's reason for ruling out `RpcGroup` does not stand once replies exist. Its other reasons were not tested
+again.
+
 ### The vocabulary
 
 | Idea                        | Word                                                                                          | Upstream precedent                                                  | Rival words seen tonight                                     |
@@ -432,13 +476,54 @@ the names can come from construction. **They can** (`lab/findings/construction/R
   18 pack entries that hold `State.make`, it proves one. It finds nothing once a library is imported or a state is
   made in a function, so it cannot serve Undo today, and construction would take away the one proof it has. The names
   that construction gives at run time are the same facts, and someone would have to feed them to that check.
-- **The first faults that sit on construction itself,** from its checker, still running: a state read during
-  construction gives its fresh value although a rename was declared, a step taken in the body of construction hangs
-  the start, and a new copy does not get in while a busy old copy writes faster than the new one constructs.
+  **The independent check of construction** (`lab/redteam/construction/REPORT.md`, 25 counterexamples, which I reran):
+  "The claim stands in its main part: no list is needed. The three refusals are weaker than the report says, and mostly
+  for reasons that a list would share."
 
-I recommend states made in construction over a list. Why: the same three refusals, and nothing to keep in step with
-the code. What it costs: the move above, and nobody but its author has written a program in this form. Fairly sure it
-is the better of the two, and unsure how authors and agents will take to it, which no test tonight measured.
+- **Six faults sit on construction itself,** because code runs before the names are settled: a state read during
+  construction gives its fresh value although a rename was declared, a step taken in the body hangs the start, and a
+  new copy does not get in while a busy old copy writes faster than the new one constructs. A patch of 61 lines mends
+  most of them.
+- **Faults that any form shares:** an undo brings back bytes the new code cannot read and the process never opens
+  again, a family's keys built another way all read as fresh in silence, and two libraries that each use a third in
+  private are refused together.
+- **Any release that adds one state has no way back,** since opening new code once saves the fresh value. A looser
+  check mends that and a flag turned off, at a price the checker shows.
+- **A wrapping library cannot have private state in this form,** so the reader's `.pipe(Undo.undoable)` is closed to
+  it until the kernel builds middleware for each process.
+- **What the product uses that construction takes away:** five files outside a program's own import a state declared
+  elsewhere, and the product's test tool starts a step from the states a test names.
+
+**A third form, from the checker: a state made through its owner,** declared beside the program as today
+(`State.make(Notes, "notes", ...)` in spirit, `lab/redteam/construction/rival/Owned.ts`, about 40 lines on the same
+kernel).
+
+|                                 | Today              | A list (`record`)     | Construction                  | Through the owner      |
+| ------------------------------- | ------------------ | --------------------- | ----------------------------- | ---------------------- |
+| Times a state's name is written | once               | twice                 | once                          | once                   |
+| Where                           | beside the program | beside, and in `uses` | inside the layer              | beside the program     |
+| The three checks at the start   | no                 | yes                   | yes                           | yes                    |
+| A handler in another file       | imports it         | imports it            | is handed the handle          | imports it             |
+| A test or a page reads it       | yes                | yes                   | through an input or an output | yes                    |
+| Work before the check           | none               | none                  | all of construction           | none needed, not built |
+| Has been attacked               |                    | yes, twice            | yes, once                     | no                     |
+
+The checker would choose the owner form, then construction, then a list: about 60% on owner over construction, and
+about 85% on either over a list. Its price: a library is told its owner (`Sequence.make(Notes, "ids")`), a file
+loaded too late throws, and a state shared by two programs is declared for each. Its weak point, in the checker's
+words: "I wrote that form and its 4 tests, and nobody has attacked it. If a decision must rest on tested code alone,
+take construction with the mends."
+
+**For decision 1825,** by the checker: "Some of both, and a person should decide." The rule stands in both forms. But
+the decision's consequences also say that a state shows in each step's requirements, that a test runs one step from
+the states it names, and that a program provides its states. Construction ends the first two. The owner form changes
+the least: one more argument, in the same place.
+
+**What I recommend:** no list. Between the two forms that need none, I lean to the state made through its owner,
+because it gives the same three checks and keeps what the product's files and tests do today, and I hold that at
+about 55%, since it is 40 lines and four tests that nobody has attacked. Construction is the tested one, and the
+engineering chief's preferred form for the lab. The agent experiment now running has an arm for each. What the choice
+costs either way is small beside what both give: three silent losses become refusals at the start.
 
 **3. Does a handler emit its events or return them?** The product emits, and that is the baseline. Returning makes a
 forgotten event a compile error. Emitting lets a handler say none, one or many, and lets a library say one. The
