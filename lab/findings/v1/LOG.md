@@ -819,3 +819,7 @@ other.
 **Guess, before I write it.** The same 12 faults, planted in the rival's first build of reservations, are caught
 the same way: 12 by the hidden checks and 10 by the client's script, with the same two getting past the client.
 What would prove me wrong: a fault that is caught on one API and not on the other.
+
+**Found, 09:33.** Right. Fault by fault the judge says the same on the rival as on candidate 2: the same number of
+checks fail for each, the same 10 are caught by the client's script, and the same two get past it.
+[`study/mutants/`](./study/mutants/REPORT.md).

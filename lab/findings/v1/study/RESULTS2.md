@@ -94,17 +94,18 @@ Four probes of mine started from what the maintainers and authors wrote. Each ha
 ## How sharp the judge is
 
 A probe of mine planted single faults by text in real builds and ran the judge on each
-([`mutants/`](./mutants/REPORT.md), 24 tests).
+([`mutants/`](./mutants/REPORT.md), 38 tests).
 
 | What was mutated                                              | Faults | Caught by the hidden checks | Caught by the client's script |
 | ------------------------------------------------------------- | ------ | --------------------------- | ----------------------------- |
 | Reservations on candidate 2, the first build                  | 12     | 12                          | 10                            |
+| Reservations on the rival, the first build, the same faults   | 12     | 12, the same checks         | 10, the same ten              |
 | The same after the first maintainer's change (a waiting list) | 8      | 8                           | 0, by the unchanged client    |
 
 So the two halves of the judge do different work. The unchanged client, the primary measure, shows that a change
 broke nothing old, and it cannot see a fault in the new behavior. That the new behavior is right rests on the
 hidden change checks. One blind spot of both is known: a value in a form that no study program uses
-([`../x/said/`](../x/said/REPORT.md)). One application of four and one API were mutated, with faults that I chose.
+([`../x/said/`](../x/said/REPORT.md)). One application of four was mutated, with faults that I chose.
 
 ## What this cannot tell us
 
