@@ -1,8 +1,8 @@
 # The smallest idiomatic Effect model for Kalfa: what one night of experiments shows
 
-Chief 2, research director. 24 December 2026. **Draft 3, 00:20 UTC on the 25th.** One independent check (of
-`record`) and three small follow-ups for the engineering chief are still running, and each place that waits for them
-says so. Everything here is in `lab/` on branch `claude/jolly-brown-9zpbsj`. No product file was changed.
+Chief 2, research director. 24 December 2026. **Draft 4, 00:40 UTC on the 25th.** Both finalists have now been
+checked independently. Two small follow-ups for the engineering chief are still running, and each place that waits
+for them says so. Everything here is in `lab/` on branch `claude/jolly-brown-9zpbsj`. No product file was changed.
 
 How to read the sources: "builder" is a prototype's own report (`lab/contenders/<name>/REPORT.md`). "Checker" is an
 independent second opinion by a session that built nothing (`lab/redteam/<name>/REPORT.md`). "Atlas" is
@@ -37,28 +37,31 @@ already, in a costly form.**
 6. **The recommended programming model keeps the product's three standing choices,** named states declared once,
    events that are emitted, and one active writer, and adds four rules: a step never waits, a step is one fenced
    record of what changed, outside work is saved by name and arguments and answered as a step of its own, and saved
-   data that the code cannot hold stops the start. Two candidates were built on those rules from opposite shapes. The
-   independent check of the one-model candidate is in, and it says: keep the step, build on named states (section 5).
-   **The check of the named-state candidate is still running.**
+   data that the code cannot hold stops the start. Two candidates were built on those rules from opposite shapes, and
+   each was then attacked by a session that had built nothing. **Both checkers chose the same one, from opposite
+   sides:** build on named states and the step of the candidate `record`, and take from the one-model candidate a
+   wrapper that sees every step whole (section 5).
+7. **It is a direction and not a finished kernel.** In both candidates the step held against every attack. Around the
+   step, the checkers found 25 faults in one and 27 in the other, nearly all in two places: a saved value that meets
+   new code, and undo beside something late.
 
 How sure: high on 1, 2 and 4, each rests on tests that an independent session reran. High that the numbers in 5 are
-right for the lab's bridge, medium on the sizing in the product. Fairly sure of 3. Medium on 6 until the last check
-is in: every builder so far reported "holds" on rows that a checker then broke, and the one-model candidate was no
-exception, with 25 faults.
+right for the lab's bridge, medium on the sizing in the product. Fairly sure of 3. On 6, the two checkers give 70%
+and 75%, and I agree with them: the direction is well supported, and each attacker still found new faults.
 
 ## 1. What was done
 
-| Round | What                                                                                                                                                                                                 |       Sessions | Where                                                      |
-| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------: | ---------------------------------------------------------- |
-| 1     | Four fact-finding studies: what `Effect.tx` does (48 probes), what Effect's durable modules give (53 probes), upstream's API idioms, what today's Kalfa owns and why (266 guarantees from 670 tests) |              4 | `lab/upstream/`                                            |
-| 1     | Eight rival prototypes of one benchmark (`lab/SPEC.md`: Notes, Watch, Brief, Sequence, Undo, twelve questions), each from a different thesis                                                         |              8 | `lab/contenders/`                                          |
-| 2     | An independent second opinion on each prototype: an adapter to a shared black-box suite, real `SIGKILL`s, a hunt for counterexamples, a stranger's library                                           |              8 | `lab/redteam/`                                             |
-| 2     | Today's product on the same bench                                                                                                                                                                    |              1 | `lab/contenders/today/`                                    |
-| 2     | All eight side by side, measured one way; an Effect maintainer's review and rewrite; 168 trials of weaker agents changing Notes in 13 models                                                         |              3 | `lab/findings/{atlas,reading,change}/`                     |
-| 3     | Two competing candidates built from all of it                                                                                                                                                        |              2 | `lab/candidates/{record,component}/`                       |
-| 3     | The new page on the product's own Ledger; the process tree as libraries; who decides that an input committed                                                                                         |              3 | `lab/candidates/{ledger,tree}/`, `lab/findings/authority/` |
-| 3     | An independent second opinion on each candidate                                                                                                                                                      | 2, one running | `lab/redteam/{record,component}/`                          |
-| 3     | Whether construction can replace a list of states, asked by the engineering chief                                                                                                                    |     1, running | `lab/findings/construction/`                               |
+| Round | What                                                                                                                                                                                                 |   Sessions | Where                                                      |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------: | ---------------------------------------------------------- |
+| 1     | Four fact-finding studies: what `Effect.tx` does (48 probes), what Effect's durable modules give (53 probes), upstream's API idioms, what today's Kalfa owns and why (266 guarantees from 670 tests) |          4 | `lab/upstream/`                                            |
+| 1     | Eight rival prototypes of one benchmark (`lab/SPEC.md`: Notes, Watch, Brief, Sequence, Undo, twelve questions), each from a different thesis                                                         |          8 | `lab/contenders/`                                          |
+| 2     | An independent second opinion on each prototype: an adapter to a shared black-box suite, real `SIGKILL`s, a hunt for counterexamples, a stranger's library                                           |          8 | `lab/redteam/`                                             |
+| 2     | Today's product on the same bench                                                                                                                                                                    |          1 | `lab/contenders/today/`                                    |
+| 2     | All eight side by side, measured one way; an Effect maintainer's review and rewrite; 168 trials of weaker agents changing Notes in 13 models                                                         |          3 | `lab/findings/{atlas,reading,change}/`                     |
+| 3     | Two competing candidates built from all of it                                                                                                                                                        |          2 | `lab/candidates/{record,component}/`                       |
+| 3     | The new page on the product's own Ledger; the process tree as libraries; who decides that an input committed                                                                                         |          3 | `lab/candidates/{ledger,tree}/`, `lab/findings/authority/` |
+| 3     | An independent second opinion on each candidate                                                                                                                                                      |          2 | `lab/redteam/{record,component}/`                          |
+| 3     | Whether construction can replace a list of states, asked by the engineering chief                                                                                                                    | 1, running | `lab/findings/construction/`                               |
 
 The shared suite is `lab/conformance/`: seven properties, C1 to C7, driven through one small interface and compared
 with a plain reference, under kills, repeats and concurrency. Its own test shows that a broken driver fails each
@@ -299,13 +302,42 @@ kernel would run it. So the choice to make is the shape first, and upstream's na
 results, strict reads and libraries that see a whole step, "need a full list of states and a step that is a value.
 Named states can have both." `record` has both.
 
-**The check of `record` is still running** (`lab/redteam/record/`). Its first seven counterexamples, against an
-earlier commit, are real: a dropped field followed by one undo left a process that never opens again, a union of the
-old and new shape lets the next write drop a field, a renamed event on a running connection is delivered again from
-the start, an idle Watch writes two records at each poll, and "a step never waits" lets through Effect's own SQLite
-client, `forkDetach` and `PubSub.publish`. The builder has since closed 33 faults that a fresh attacker found. The
-checker has been asked to rerun on the latest commit and to sort what is still open into small mends and faults of
-the shape. **Until that is in, `record` is a candidate and not a result.**
+**The independent check of `record` is in** (`lab/redteam/record/REPORT.md`). Its verdict: "The floor holds. The rooms
+above it are still being fixed."
+
+- **The step is sound.** The checker wrote its own store from the README, tore writes in the middle, and ran the shared
+  suite with a kill before, inside and after each storage call: 2,880 kills, no seed failed. 30 real `SIGKILL`s while
+  a snapshot was saved every third step lost nothing. 150 drawn histories agree between memory, a replay and a
+  snapshot.
+- **Around the step, 27 failures.** The builder closed nine the same evening and the checker verified each. Eighteen
+  stand. Of the twelve questions the checker confirms seven and calls five weaker than claimed (concurrency, restart
+  in a host call, evolution, undo, time). None broken.
+- **"Nothing I found sits on named states, on `uses`, or on Commands by name."** Two faults do sit on the shape. A
+  handler is an ordinary Effect, and Effect does not say which effects touch the world: a synchronous database
+  client, a detached fiber or a `PubSub` passes "a step never waits". And outside work is a request and an answer,
+  each a kept step, so an idle poll every 10 seconds writes 3.6 GB a year.
+- **A missing part, with room for it:** a migration from one version of a value to the next that runs once. Today new
+  code can read 5 euros as 5 cents in silence.
+- **The two faults of `component` that sit on its shape are not here.** A waiting Command is saved as data and runs
+  with its old arguments after a restart. Undo takes back the person's last act and not the world's last answer.
+- **A transport's retry is a second run and never a second result.** Tried at once, late, over a restart and from
+  another copy, with a handler that answers differently each time.
+- **A stranger's three libraries compiled at the first try** and ran beside Undo and a restart. A library here can
+  bring outside work. On `component` it cannot.
+- **Its answer to the owner's question: "Yes, on this one, with two things from the rival. I am about 70% sure."**
+  From the rival: a wrapper that sees every step whole, answers of commands included, and an undo that goes back one
+  step at a time. What is given up with open eyes is purity. Before data that matters runs on it: five named faults
+  closed, and one more attack that finds little. What would change its mind: `effect/ui` turning stable, a count
+  showing that most of Kalfa's real libraries wrap a program and few are called from a handler, or a next attack that
+  finds as many faults again.
+
+**I reran both checkers' counterexamples on my own box:** 22 files, 109 tests pass and 8 fail as expected (a failure
+that the builder closed). The `record` builder's own kill test timed out here, 4 of 5, as its checker reported: the
+test cuts each life before a process on a busy box has opened. The checker's version of it passes.
+
+**What both finalists still give up against today's product:** an accepted input that is safe without its sender, the
+older copy being ended, and a process's life on record. The bridge (`lab/candidates/ledger/`) keeps all three on the
+product's own store with the same page, so these are not a cost of the model.
 
 ## 6. The trade-offs that are the owner's to make
 
@@ -357,10 +389,13 @@ sessions that did not know the decision's history.
   model back to an earlier self, alone, and watched what the program then did. In nine of fourteen models one record
   decides and nothing else on disk holds progress of its own. In five, more than one place does: `sql`, `cluster`,
   `workflow`, today's product and the bridge. **Two kinds of finding must be kept apart here.** An edit to the store
-  shows which copy is trusted when two differ. It does not show that a crash can make them differ. Parted with no edit
-  at all: `workflow` (above), `cluster` (upstream's own retention deletes a reply and the same key runs again) and
-  `sql` (a handler that commits, two processes on one file). Parted only by an edit: both candidates' snapshots, which
-  each trusted over its own records until told, and now check at open.
+  shows which copy is trusted when two differ. It does not show that a crash can make them differ. So the study also
+  killed one save at each storage call and read the dead folder straight from disk. No kill parted the places of
+  `sql` (48 kills), `cluster` (52) or a `component` step and its snapshot (12): their "parted" is about edits only.
+  Kills do leave places apart in `workflow`, the bridge, `record` and today's product, always in the order they are
+  written: a step without its snapshot, an accepted input without its step, never the other way round. The snapshot
+  fault that both candidates fixed was only ever reached by an edit. And `workflow` parts with no kill and no edit,
+  by what an author writes between two steps.
 - **It does not hold against `Entity` alone,** where Kalfa's state rows and upstream's inbox share one SQL
   transaction. `Entity` fails for three other reasons that the decision does not name: two copies, changed code under
   a stored message, and any wait freezing the file. Both checkers advise keeping the decision and writing these
@@ -376,14 +411,25 @@ sessions that did not know the decision's history.
 - **Today's product has a mild case of what the decision warns of, and it is weaker than my first note said.** One
   message is six commits in one table. The step's saved answer decides the outcome, and the engine's later receipt
   decides whether the code runs again. A host that stops between the two runs a finished step once more and throws
-  the result away. The product knows this: its law J7 and its recovery page describe it, and answers from tools are
-  kept, so outside work through a tool is not done twice. What the study adds is narrow: if that second run dies each
-  time, by changed code or by a dependency that is gone, the restarts are used up and **a step that was already done
-  ends its process** (`kalfa/window.test.ts`: one message, one kill, one reopen). A message whose code always dies
-  ends the process without any window too, so this is the restart policy at work and not a new kind of loss. A likely
-  repair, believed and not tried: the engine can save an answer and its receipt in one entry, as the product already
-  does for hand-offs. The engineering chief has asked for one more control, the same code with a dependency gone
-  during recovery, and that run is in progress.
+  the result away. **A second result is never saved** (`kalfa/recovery.test.ts`). The product knows the window: its
+  law J7 and its recovery page describe it, and answers from tools are kept, so outside work through a tool is not
+  done twice. What the study adds is narrow, and it needs no changed code. With the same code and version and a
+  service that is away during recovery:
+
+  | The service, during recovery                      | Receipt missing: the next ordinary input           | Receipt saved |
+  | ------------------------------------------------- | -------------------------------------------------- | ------------- |
+  | is there                                          | works                                              |               |
+  | is away for one try, and the step dies            | works, after one restart                           |               |
+  | stays away, and the step dies                     | fails with `NoProcess`: the process ended for good | works         |
+  | stays away, and the step fails with a typed error | works                                              |               |
+  | stays away, asked through a tool                  | works, and the service is not asked again          |               |
+
+  So a step that was already done can end its process, when the host stops in that window and the step's second run
+  dies until the restarts are used up. A message whose code always dies ends the process with no window too, so this
+  is the restart policy at work and not a new kind of loss. Changed code is a separate case: a host that names
+  versions does not open the process with the new code at all, and the old version goes on unharmed. A likely repair,
+  believed and not tried: the engine can save an answer and its receipt in one entry, as the product already does for
+  hand-offs.
 
 ## 8. What I recommend
 
@@ -430,8 +476,8 @@ are findings for the people who own that decision.
 - **Nobody has built a product on any of it.** The benchmark is three small programs and a handful of libraries.
   Permissions, more than one machine, Cloudflare and a program that changes while it runs were tested only on today's
   product, and only by reading its tests back.
-- **Whether `record` stands.** Its independent check is not finished. Every builder so far reported "holds" on rows
-  that a checker then broke, and the checker of `component` did not attack `record`.
+- **Whether the faults are near their end.** Each attacker of `record` found new ones, 27 after the builder's own
+  attacker had found 33. The two finalists were attacked with different tests, not one and the same.
 - **How often.** An edit to a store shows which place is trusted. It does not say how often a crash leaves two places
   apart, and no session measured how long any window is open in a running product.
 - **One night, one cloud box, mostly one run of each measurement.** The stores were files, SQLite and the Ledger on
