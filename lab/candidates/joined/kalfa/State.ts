@@ -13,7 +13,7 @@
  */
 import { Context, Effect, type Schema } from "effect"
 import { dual } from "effect/Function"
-import { claim, type Construction } from "./Construction.ts"
+import { claim, Construction } from "./Construction.ts"
 import { CurrentStep } from "./Step.ts"
 
 export { retire, within } from "./Construction.ts"
@@ -84,6 +84,13 @@ const fromDefinition = <A>(name: string, definition: Definition): State<A> => ({
 /** Makes a state of the program that is being constructed. */
 export const make = <S extends Schema.Codec<any, any>>(name: string, options: Options<S>): Effect.Effect<State<S["Type"]>, never, Construction> =>
   claim(name, (names, full) => names.add("states", names.states, full, fromDefinition(full, define(full, full.slice(0, -name.length), options))))
+
+/** Describes a state with no process at hand. It is a value, and no process has it before `adopt`. For another way to write programs: see `forms/`. */
+export const describe = <S extends Schema.Codec<any, any>>(name: string, options: Options<S>): State<S["Type"]> => fromDefinition(name, define(name, "", options))
+
+/** Gives a described state to the program that is being constructed. */
+export const adopt = (state: Any): Effect.Effect<void, never, Construction> =>
+  Construction.use(({ names }) => Effect.sync(() => void names.add("states", names.states, state.name, state)))
 
 /** Makes one state for each key. The keys are not known at the start, so the family owns every name below its own. */
 export const family = <S extends Schema.Codec<any, any>>(

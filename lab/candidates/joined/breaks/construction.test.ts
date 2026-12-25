@@ -403,6 +403,50 @@ describe("the open in two parts", () => {
     await old.tell("save", { text: "bread" })
     expect(await all(old)).toEqual(["milk", "bread"])
   })
+  it("A REFUSED START leaves the running copy and its saved data as they were, whatever the refusal", async () => {
+    const dir = folder()
+    const running = await one(dir, P, undoable())
+    await running.tell("save", { text: "milk" })
+    const before = rows(dir, "")
+    const refused: ReadonlyArray<readonly [string, any]> = [
+      ["a state is gone", undoable(Effect.void, "cards")],
+      ["two states of one name", undoable(State.make("texts", Zero))],
+      ["the value does not fit", undoable(Effect.void, "texts", { schema: Schema.Array(Schema.Int) })],
+      ["construction dies", undoable(Effect.die("a bug"))],
+      ["construction waits", undoable(Effect.sleep(1))],
+      ["construction leaves work", undoable(Effect.forkDetach(Effect.never))],
+      ["a migration throws", undoable(Effect.void, "texts", { migrations: { 1: State.migration(Texts.schema, () => { throw new Error("a bug") }) } })]
+    ]
+    for (const [why, layer] of refused) {
+      expect([why, await opening(dir, layer)]).not.toEqual([why, "opened"])
+      expect([why, rows(dir, "")]).toEqual([why, before])
+    }
+    // The same copy goes on, and undo with it. After a stop, the same code opens the same data.
+    await running.tell("save", { text: "bread" })
+    await undo(dir, running)
+    expect(await all(running)).toEqual(["milk"])
+    await running.kill()
+    expect(await all(await one(dir, P, undoable()))).toEqual(["milk"])
+  })
+  it("A DECLINED CHANGE: the look names the accepted message that the new code cannot read. Declined, the old code finishes that message", async () => {
+    const dir = folder()
+    const a = await one(dir, P, plain())
+    a.disk.killAt(2) // the input is kept, its step is not
+    void a.exit("save", { text: "milk" }).catch(() => undefined)
+    await a.disk.died
+    await a.kill()
+    const Next = Program.make("p", { inputs: { save: { text: Schema.String, list: Schema.String } } })
+    const next = Next.toLayer(Effect.as(State.make("texts", Texts), Next.of({ save: () => Effect.void })))
+    const before = rows(dir, "")
+    expect((await looking(dir, next, Next)).problems).toEqual([`a message "save" waits, and this code cannot read it`])
+    expect(rows(dir, "")).toEqual(before)
+    for (let i = 0; i < 2; i++) {
+      const old = await one(dir, P, plain())
+      await until(async () => (await all(old)).length === 1)
+      expect(await all(old)).toEqual(["milk"])
+      await old.kill()
+    }
+  })
   it("HOLDS: two new copies that open at once over an old one: one owns the process in the end, and nothing is lost or doubled", async () => {
     for (let round = 0; round < 10; round++) {
       const dir = folder()

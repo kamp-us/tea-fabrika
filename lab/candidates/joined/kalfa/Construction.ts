@@ -138,7 +138,9 @@ export class Names {
 
   /** Holds the names against what is saved, and says what an open has to write. It writes nothing. */
   check(saved: ReadonlyMap<string, Json>, known: Known): { readonly problems: ReadonlyArray<string>; readonly changes: Changes; readonly known: Known } {
-    const problems = [...this.clashes]
+    // Which of two is held against the data would depend on the order they were made in. So nothing is, until one has another name.
+    if (this.clashes.length > 0) return { problems: [...new Set(this.clashes)], changes: [], known }
+    const problems: Array<string> = []
     for (const name of this.states.keys()) if (this.families.has(name)) problems.push(`a state and a family are named "${name}"`)
 
     const definitions = [...[...this.states.values()].map(({ definition }) => definition), ...this.families.values()]

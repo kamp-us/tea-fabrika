@@ -49,3 +49,27 @@ it("a listener that comes late asks for the whole once, and from then on hears o
   await until(async () => Object.keys(await all()).length === 3)
   expect(await all()).toEqual({ a: "book a", b: "book b", "c/d": "book c/d" })
 })
+
+it("two searches at once from one caller, a lost reply and a reopen: each question keeps its own answer, and an event is said once", async () => {
+  const dir = folder()
+  const notes = await one(dir, Notes, NotesLayer, { id: "notes" })
+  for (const text of ["oat milk", "rye bread"]) await notes.tell("save", { text })
+  const find = DeskLayer.pipe(Layer.provide(Layer.succeed(Search, (text, id) => Effect.promise(() => notes.run(notes.p.send("find", { text }, { id }))) as Effect.Effect<any>)))
+  const desk = await one(dir, Desk, find, { id: "desk" })
+  await Promise.all([desk.tell("ask", { about: "milk" }), desk.tell("ask", { about: "bread" })])
+  await until(() => said(dir, "desk").length === 2)
+  expect(said(dir, "desk").map(({ answered }) => [answered.about, answered.notes.map((note: any) => note.text)]).sort()).toEqual([["bread", ["rye bread"]], ["milk", ["oat milk"]]])
+  // The reply to "q1" is lost with its caller, and the note is put away before the question comes again.
+  await notes.post("find", { text: "milk" }, "q1")
+  await notes.tell("archive", { id: 1 }, "a1")
+  await notes.kill()
+  const again = await one(dir, Notes, NotesLayer, { id: "notes" })
+  const texts = (all: any) => all.map((note: any) => note.text)
+  expect(texts(await again.tell("find", { text: "milk" }, "q1"))).toEqual(["oat milk"]) // what was true at its step
+  expect(texts(await again.tell("find", { text: "milk" }, "q2"))).toEqual([])
+  await again.tell("archive", { id: 1 }, "a1")
+  expect(said(dir, "notes").filter(({ archived }) => archived).length).toBe(1)
+  const before = rows(dir, "").length
+  expect(texts(await again.run(again.p.view("active")))).toEqual(["rye bread"])
+  expect(rows(dir, "").length).toBe(before) // a view leaves no row
+})
