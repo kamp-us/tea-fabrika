@@ -83,9 +83,9 @@
     "preview and original clash": false,
     "adoption keeps the preview's id": false,
     "ids": {
-      "preview": "r:f68447c7-4",
-      "original": "r:2e742d1a-a",
-      "adopted": "r:91fa532c-0"
+      "preview": "r:7358c95d-c",
+      "original": "r:f6891d85-3",
+      "adopted": "r:27a6d01b-c"
     },
     "undo and redo": "undone, redone",
     "redo gives the same id": true,
