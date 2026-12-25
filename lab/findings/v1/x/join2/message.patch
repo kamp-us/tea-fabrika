@@ -1,0 +1,102 @@
+--- join/Process.ts
++++ join2/Process.ts
+@@ -140,7 +140,6 @@
+     sleep: () => Effect.never
+   }
+ }
+-let stepTime: number | undefined
+ const spread = <A extends object>(when: boolean, value: A) => (when ? value : {})
+ const short = (cause: Cause.Cause<unknown>) => String(Cause.squash(cause)).slice(0, 1000)
+ /** Work that dies is tried again after 1, 2, 4, 8 and 16 seconds. */
+@@ -227,6 +226,9 @@
+     const nameOf = (tag: string) => program.renamed[tag] ?? tag
+     const requested = (request: string) => log.states.get(`${requests}${request}`) as Asked | undefined
+ 
++    /** The message that this process handles now. Of the process, since one host may run many. */
++    let message: { readonly id: string; readonly at: number; readonly time: number | undefined } | undefined
++
+     // ---- reading ----
+     const decoded = new Map<string, { readonly from: Json; readonly value: unknown }>()
+     const valueOf = <A>(state: State<A>, from: Json): A => {
+@@ -321,8 +323,9 @@
+             asked.push({ command, payload })
+           })
+       })
+-      const held = Context.add(Context.add(inside, Step.CurrentStep, step), CurrentProcess, reader)
+-      const context = stepTime === undefined ? held : Context.add(held, Clock.Clock, fixed(stepTime))
++      const { time, ...handled } = message!
++      const held = Context.add(Context.add(Context.add(inside, Step.CurrentStep, step), CurrentProcess, reader), Step.CurrentMessage, handled)
++      const context = time === undefined ? held : Context.add(held, Clock.Clock, fixed(time))
+       const died = (cause: Cause.Cause<unknown>) => Effect.die(Cause.hasInterruptsOnly(cause) ? new Error(`${id}: a step interrupted itself`) : Cause.squash(cause))
+ 
+       const exit = atOnce(`the step "${about.name}"`, context, handler)
+@@ -389,7 +392,7 @@
+     }
+     const recordFor = (entry: Entry): Effect.Effect<Store.NewRecord> => {
+       const at = entry.revision as number
+-      stepTime = (entry.body as { readonly time?: number }).time
++      message = { id: entry.id, at, time: (entry.body as { readonly time?: number }).time }
+       switch (entry.type) {
+         case "input": {
+           const { input, payload } = entry.body as unknown as InputBody
+--- join/Step.ts
++++ join2/Step.ts
+@@ -75,7 +75,10 @@
+   readonly request: (command: string, payload: Json) => Effect.Effect<void>
+ }>()("@kalfa/lab/joined/CurrentStep") {}
+ 
+-export type Watcher = (step: Whole) => Effect.Effect<void, StepRefused, CurrentStep | State.CurrentProcess>
++/** The message that the step handles: its id, the same each time the message is handled, and the step's place, which is new in a replay. */
++export class CurrentMessage extends Context.Service<CurrentMessage, { readonly id: string; readonly at: number }>()("@kalfa/lab/x-ids/CurrentMessage") {}
++
++export type Watcher = (step: Whole) => Effect.Effect<void, StepRefused, CurrentStep | CurrentMessage | State.CurrentProcess>
+ 
+ /**
+  * Looks at every step of the program when its handler is done: inputs, answers of commands, undo, all of them.
+@@ -91,7 +94,7 @@
+ export const after = <R = never>(
+   name: string,
+   watcher: (step: Whole) => Effect.Effect<void, StepRefused, R>
+-): Effect.Effect<void, never, Construction | Exclude<R, CurrentStep | State.CurrentProcess>> =>
++): Effect.Effect<void, never, Construction | Exclude<R, CurrentStep | CurrentMessage | State.CurrentProcess>> =>
+   claim(name, (names, full) => void names.add("watchers", names.watchers, full, watcher as Watcher))
+ 
+ /** Turns a change around, so that applying it puts back what was there. */
+--- join/Program.ts
++++ join2/Program.ts
+@@ -25,6 +25,7 @@
+ import { Context, Effect, Layer, Schema } from "effect"
+ import { claim, type Construction, type Outside, toSaved } from "./Construction.ts"
+ import type { CurrentProcess } from "./State.ts"
++import type { CurrentMessage } from "./Step.ts"
+ import { CurrentStep } from "./Step.ts"
+ 
+ const TypeId = "~@kalfa/lab/joined/Program"
+@@ -48,7 +49,7 @@
+ }
+ 
+ /** What a handler may use. Nothing of the host is here: a step asks for a command instead. */
+-export type InStep<Name extends string> = CurrentStep | CurrentProcess | Running<Name>
++export type InStep<Name extends string> = CurrentStep | CurrentMessage | CurrentProcess | Running<Name>
+ 
+ /** One handler for each input. A handler is one step, and what it returns is the reply. */
+ export type Handlers<Name extends string, Inputs extends Structs, Replies extends Schemas, E> = {
+--- join/Command.ts
++++ join2/Command.ts
+@@ -8,6 +8,7 @@
+ import { Effect, Schema, type Schedule } from "effect"
+ import { claim, type Construction, type Outside, toSaved } from "./Construction.ts"
+ import type { CurrentProcess } from "./State.ts"
++import type { CurrentMessage } from "./Step.ts"
+ import { CurrentStep } from "./Step.ts"
+ 
+ const TypeId = "~@kalfa/lab/joined/Command"
+@@ -34,7 +35,7 @@
+ }
+ 
+ type Fields = Schema.Struct.Fields
+-type StepNeeds<R> = Exclude<R, CurrentStep | CurrentProcess>
++type StepNeeds<R> = Exclude<R, CurrentStep | CurrentMessage | CurrentProcess>
+ 
+ interface Common<Payload extends Fields, Success extends Schema.Codec<any, any>> {
+   readonly payload: Payload
