@@ -52,7 +52,7 @@ export const table: ReadonlyArray<Row> = [
   renewed,
 ].flat();
 
-export interface Selection {
+interface Selection {
   /** The image, as `sha256:...`. */
   readonly digest: string;
   readonly commit: string;
@@ -81,7 +81,7 @@ export interface Given {
   readonly limit?: number;
 }
 /** How an attempt ended. After "refused" the tool had no call, and nothing new was recorded. */
-export type Ended =
+type Ended =
   | "passed"
   | "refused"
   | "other image"

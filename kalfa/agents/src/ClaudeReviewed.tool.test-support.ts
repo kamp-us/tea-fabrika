@@ -17,7 +17,7 @@ export interface Act {
   /** It says nothing until its container is deleted. */
   readonly hangs?: boolean;
 }
-export interface Script {
+interface Script {
   /** The digest of the image that is there. */
   readonly digest: string;
   readonly acts: Readonly<Record<string, Act>>;
