@@ -21,6 +21,7 @@ export const call = async (
 ): Promise<RpcMessage.FromServerEncoded> => {
   const body = JSON.stringify({ _tag: "Request", id: 0, tag, payload: payload ?? null, headers });
   const response = await handler(new Request("http://door/", { method: "POST", body }));
+  if (!response.ok) return { _tag: "Defect", defect: `the door is closed: ${response.status}` };
   return JSON.parse(await response.text())[0];
 };
 

@@ -2,9 +2,10 @@
  * A candidate 2 program served by upstream's `RpcServer` over upstream's JSON. What is ours: one handler for every
  * declared `Rpc`, which passes the call to the process, and the names a caller sees when the process itself says no.
  */
-import { Context, Effect, Schema, type Scope } from "effect";
+import { Context, Deferred, Effect, Schema, type Scope } from "effect";
 import * as HttpEffect from "effect/http/HttpEffect";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import { type Rpc, RpcGroup, RpcMiddleware, RpcSerialization, RpcServer } from "effect/rpc";
 
 import { Process } from "../../../../candidates/joined/kalfa/index.ts";
@@ -65,8 +66,16 @@ export const serve = Effect.fnUntraced(function* (
       Effect.provideContext(server, context) as ReturnType<typeof RpcServer.toHttpEffect<never>>,
     Effect.provideService(RpcSerialization.RpcSerialization, RpcSerialization.json),
   );
+  // Upstream's loop is only forked by now. A call that comes before it runs is run by the loop's own fiber, and one that
+  // is interrupted there ends the loop for every later caller. So the loop gets its turn first.
+  yield* Effect.yieldNow;
+  // A closed upstream server leaves a call with no answer for good. This answers it, and a call that comes later too.
+  const closed = yield* Deferred.make<HttpServerResponse.HttpServerResponse>();
+  yield* Effect.addFinalizer(() =>
+    Deferred.succeed(closed, HttpServerResponse.empty({ status: 503 })),
+  );
   // Upstream runs each call with this context, so a tracer of the host sees its spans.
   return HttpEffect.toWebHandlerWith<never, HttpServerRequest.HttpServerRequest | Scope.Scope>(
     yield* Effect.context<never>(),
-  )(http);
+  )(Effect.raceFirst(Deferred.await(closed), http));
 });
