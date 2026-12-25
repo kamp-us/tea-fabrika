@@ -19,6 +19,7 @@ import { ChildProcess } from "effect/process";
 import { law, repository, scene, until } from "./LocalHosts.test-support.ts";
 import { Place } from "./LocalHosts.ts";
 import { BRANCH, LINES, type Mode, Order, Seen } from "./LocalPrograms.process.test-support.ts";
+import { reading } from "./SavedRows.test-support.ts";
 
 const whole = Effect.gen(function* () {
   const s = yield* scene;
@@ -239,7 +240,7 @@ it.live.prop(
         // The second build of the commit is over, and each program has looked again.
         yield* Effect.sleep("1 second");
         expect(yield* checks(commit)).toEqual(red);
-        const file = new DatabaseSync(place.changes, { readOnly: true });
+        const file = reading(place.changes);
         expect(file.prepare("SELECT position FROM queue_entries").all()).toEqual([]);
         file.close();
         expect(bare("rev-parse", "main")).toBe(base);
