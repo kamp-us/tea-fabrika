@@ -88,7 +88,8 @@ export const removals = [
   "after remove",
   "after removed",
 ] as const;
-export type Point = (typeof points)[number] | (typeof removals)[number];
+/** `after chat` is a chat's alone, so no law over every point draws it. */
+export type Point = (typeof points)[number] | (typeof removals)[number] | "after chat";
 
 /** A process that ends at its point: nothing it calls answers any more, and it cleans nothing up. */
 export const ending = (at: Point | undefined, ended = () => {}) => {
