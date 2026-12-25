@@ -16,8 +16,6 @@ import {
 export interface Row extends Case {
   /** Why no request reaches the model. Else a row with none is a fault: it would say nothing. */
   readonly silent?: string;
-  /** What the person may read beside the model's words. Only a run on a given image asks (`ClaudeReviewed.test-support.ts`). */
-  readonly says?: ReadonlyArray<string>;
   /** What the row has to show beside the faults that no row may have. */
   readonly also?: (seen: Seen) => ReadonlyArray<string | false>;
 }
@@ -178,7 +176,6 @@ export const written: ReadonlyArray<Row> = [
   ...Object.entries(commands).map(([command, prompt]) => ({
     name: `the command ${command}`,
     steps: [{ prompt }, hello],
-    says: [`${command} isn't available in this environment.`],
     also: ({ asked, said }: Seen) => [
       // Claude Code puts the name of a command that it turns into a prompt in the talk that the model gets.
       asked.some((all) => all.includes("<command-name>")) && "the model got a command's prompt",
