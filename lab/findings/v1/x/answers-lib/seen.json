@@ -1,0 +1,164 @@
+{
+  "same": {
+    "kernel": {
+      "ok": {
+        "room": "a",
+        "hour": 9,
+        "who": "ada"
+      }
+    },
+    "door, no migration": {
+      "ok": {
+        "room": "a",
+        "hour": 9,
+        "who": "ada"
+      }
+    },
+    "door, a migration": {
+      "ok": {
+        "room": "a",
+        "hour": 9,
+        "who": "ada"
+      }
+    }
+  },
+  "a new required field": {
+    "kernel": {
+      "fails": "StepRefused",
+      "reason": "outdated"
+    },
+    "door, no migration": "not opened",
+    "door, a migration": {
+      "ok": {
+        "room": "a",
+        "hour": 9,
+        "who": "ada",
+        "held": -1
+      }
+    }
+  },
+  "a field taken out": {
+    "kernel": {
+      "ok": {
+        "room": "a",
+        "hour": 9
+      }
+    },
+    "door, no migration": "not opened",
+    "door, a migration": {
+      "ok": {
+        "room": "a",
+        "hour": 9
+      }
+    }
+  },
+  "a changed type": {
+    "kernel": {
+      "fails": "StepRefused",
+      "reason": "outdated"
+    },
+    "door, no migration": "not opened",
+    "door, a migration": {
+      "ok": {
+        "room": "a",
+        "hour": "9:00",
+        "who": "ada"
+      }
+    }
+  },
+  "a changed declared failure": {
+    "kernel": {
+      "fails": "StepRefused",
+      "reason": "outdated"
+    },
+    "door, no migration": {
+      "fails": "AnswerLost",
+      "id": "m2"
+    },
+    "door, a migration": {
+      "fails": "AnswerLost",
+      "id": "m2"
+    }
+  },
+  "a default for the new field": {
+    "kernel": {
+      "ok": {
+        "room": "a",
+        "hour": 9,
+        "who": "ada",
+        "held": 0
+      }
+    },
+    "door, no migration": {
+      "ok": {
+        "room": "a",
+        "hour": 9,
+        "who": "ada",
+        "held": 0
+      }
+    },
+    "door, a migration": {
+      "ok": {
+        "room": "a",
+        "hour": 9,
+        "who": "ada",
+        "held": 0
+      }
+    }
+  },
+  "the same type with another meaning": {
+    "kernel": {
+      "ok": {
+        "room": "a",
+        "hour": 9,
+        "who": "ada"
+      }
+    },
+    "door, no migration": {
+      "ok": {
+        "room": "a",
+        "hour": 9,
+        "who": "ada"
+      }
+    },
+    "door, a migration": {
+      "ok": {
+        "room": "a",
+        "hour": 540,
+        "who": "ada"
+      }
+    }
+  },
+  "no reply any more": {
+    "kernel": {
+      "fails": "StepRefused",
+      "reason": "outdated"
+    },
+    "door, no migration": "not opened",
+    "door, a migration": {}
+  },
+  "a reply where there was none": {
+    "kernel": "{}",
+    "door, no migration": "\"not opened\"",
+    "door, a migration": "{\"ok\":{\"room\":\"?\",\"hour\":-1,\"who\":\"?\"}}"
+  },
+  "no change, a reply with a date": {
+    "kernel": "a date",
+    "door, no migration": "a date",
+    "door, a migration": "a date"
+  },
+  "taken over while the caller waits": {
+    "kernel": {
+      "fails": "StepRefused",
+      "reason": "outdated"
+    },
+    "door, no migration": {
+      "fails": "TakenOver",
+      "process": "p"
+    },
+    "door, a migration": {
+      "fails": "TakenOver",
+      "process": "p"
+    }
+  }
+}
