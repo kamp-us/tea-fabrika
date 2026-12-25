@@ -1164,7 +1164,7 @@ To run anything: `cd lab && npm install`, then the commands at the top of the re
   (`claude/v1-*`, `claude/study-*`, `claude/future-*`) are merged here and can be deleted. The one
   exception is `claude/study-notes-maint2`, which holds a note that nothing was done and is not merged.
 - **To check the last hour.** `cd lab && npm install`, then `npx tsc --noEmit -p findings/v1` (clean) and
-  `npx vitest run findings/v1/study/ --maxWorkers=2` (341 tests). One worker folder at a time:
+  `npx vitest run findings/v1/study/ --maxWorkers=2` (343 tests). One worker folder at a time:
   `npx vitest run findings/v1/w-week/`. A run rewrites a few tracked result files (`results/*.json`,
   `w-week/results/*.txt`): `git checkout -- lab/findings/v1` puts them back.
 - **Revisions.** The study's authors, testers and client authors started from `df9638f25`, the maintainers from

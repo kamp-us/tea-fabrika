@@ -304,3 +304,18 @@ in order, the three reply words mapped). If not, the mapping is where we differ.
 best way to replay ties the command by the skeptic's scorer, as the engineering chief said. 1 test,
 `study/futures/teach/director.test.ts`. What this cannot show: the tie on the moment's four places, which I did
 not replay.
+
+## 07:33. A replay of the engineering chief's tie on the moment, written before the run
+
+The engineering chief says the pointer and find in page tie on "where is the storage line now" at revisions 6 to 9,
+with the honest miss at revision 8 on both. My guess: I get right, right, honest miss, right from each side.
+
+**Found, 07:33.** As guessed, on both sides: right at 6, right at 7, honest miss at 8, right at 9, for each handle on
+the storage line. So the pointer ties with find in page on the four current places. 1 test,
+`study/futures/moment/director.test.ts`. What this cannot show: the engineering chief's case of a reworded line at
+revision 8, which I did not build.
+
+## 07:34. Last checks before the handoff
+
+`npx vitest run candidates/joined/ --maxWorkers=2`: 155 passed, 2 skipped, the kernel's own suite, unchanged.
+`npx tsc --noEmit -p findings/v1`: clean. No file outside `lab/` differs from main.
