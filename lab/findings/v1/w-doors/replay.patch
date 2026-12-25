@@ -1,0 +1,45 @@
+--- /tmp/claude-0/s/401420719162/scratchpad/Process.rule.ts	2026-12-25 06:49:33.328457728 +0000
++++ kernel/Process.ts	2026-12-25 06:49:33.377166733 +0000
+@@ -93,6 +93,12 @@
+   readonly retry: (request: string) => Effect.Effect<void, Store.Unavailable>
+   /** Gives up on a request: its answer is not taken any more. The outside may have acted already. */
+   readonly abandon: (request: string) => Effect.Effect<void, Store.Unavailable>
++  /**
++   * Runs again a message whose step died, by its place, at a new place. Asked for by a person, after the code is mended. The old
++   * message id keeps its answer. One place is replayed once: asked again, it gives the first replay's record. A replay that
++   * died too is replayed by its own place.
++   */
++  readonly replay: (of: number) => Effect.Effect<Store.Record, Stopped | Store.Unavailable>
+   /** Waits until this copy works no more. */
+   readonly ended: Effect.Effect<Store.TakenOver | Stopped>
+   /** @internal */
+@@ -404,6 +410,14 @@
+           const { request } = entry.body as unknown as AnswerBody
+           return Effect.succeed(requested(request) === undefined ? nothing(at) : { _tag: "step", cursor: at, changes: [{ state: `${requests}${request}`, patch: { unset: true } }] })
+         }
++        case "replay": {
++          // A person asked for a message that died to run again. It runs here, at a new place: the old id keeps its old answer.
++          const { of } = entry.body as unknown as { readonly of: number }
++          return Effect.flatMap(Effect.orDie(Effect.all([store.messages(of - 1), store.outcomeOf(of)])), ([[old], outcome]) => {
++            if (old?.revision !== of || outcome?._tag !== "refused" || !outcome.reason.startsWith("died:")) return Effect.succeed<Store.NewRecord>({ _tag: "refused", cursor: at, reason: "nothing to replay" })
++            return recordFor({ ...old, revision: entry.revision } as Entry)
++          })
++        }
+         default:
+           return Effect.die(new Error(`${id}: a message of a kind that this kernel does not know: ${entry.type}`))
+       }
+@@ -641,6 +655,14 @@
+         const read = schema === undefined ? undefined : Schema.decodeUnknownExit(codec(schema))(event)
+         return read !== undefined && Exit.isSuccess(read) ? ({ _tag: nameOf(tag), ...(read.value as object) }) as Program.Event<P> : new Unreadable({ tag, event })
+       })),
++      replay: (of) =>
++        Effect.gen(function*() {
++          const at = yield* Effect.catchTag(store.accept(`replay:${of}`, "replay", { of }, () => true), "TooBig", Effect.die)
++          if (at <= log.cursor()) return (yield* readable(store.outcomeOf(at)))!
++          let waiter = waiting.get(at)
++          if (waiter === undefined) waiting.set(at, (waiter = Deferred.makeUnsafe<Store.Record>()))
++          return yield* Effect.raceFirst(Deferred.await(waiter), elsewhere(at))
++        }),
+       requests: Effect.sync(() => [...pending()].map(([id, { command, payload, stuck }]) => ({ id, command, payload, stuck }))),
+       retry: (request) => Effect.asVoid(Effect.catchTag(store.accept(`retry:${crypto.randomUUID()}`, "retry", { request }, () => false), "TooBig", Effect.die)),
+       abandon: (request) => Effect.asVoid(Effect.catchTag(store.accept(`abandon:${crypto.randomUUID()}`, "abandon", { request }, () => false), "TooBig", Effect.die))
