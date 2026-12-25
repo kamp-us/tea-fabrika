@@ -43,7 +43,7 @@ Each line was run again on a kernel with that one patch alone, and failed there 
 | ------------------------------------------------------------------------ | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | kernel `breaks/record.test.ts`, C2                                       | `w-doors`    | Known (`w-doors/REPORT.md`). It waits for the process to stop after `onSuccess` dies. Under the rule the process goes on.                                                                          |
 | kernel `breaks/component.test.ts`, M1 and M2                             | `w-doors`    | Known. The test deletes the dead message by hand. Under the rule the message has a record already.                                                                                                 |
-| kernel `breaks/component.test.ts`, T1                                    | `w-time`     | **New.** After the reopen the timer beats once and the look does not look (beats +1, looks +0, one print). See below.                                                                              |
+| kernel `breaks/component.test.ts`, T1                                    | `w-time`     | **New.** After the reopen the timer beats once and the look does not look. The saved time is now right, so nothing is late. See below.                                                             |
 | `w-sender/test/kill.test.ts`                                             | `w-doors`    | **New.** The test stands for a kill with a step that waits for ever. That is a step that dies. Under the rule it is one refused record, so the reopen does not run it again.                       |
 | `w-doors`, 3 tests named "before"                                        | `w-doors`    | Not real. They pin the lab's kernel, and my run swaps that kernel too.                                                                                                                             |
 | `w-contract/guard.test.ts`, 4 tests, and `w-replace/contract.test.ts`, 3 | `w-contract` | Known for `w-replace` (`w-contract/patched.sh` says so). Their snapshots pin a defect where the patch gives the refusal `outdated`. The 4 in `guard.test.ts` are the same change, not said before. |
@@ -51,13 +51,20 @@ Each line was run again on a kernel with that one patch alone, and failed there 
 So: 3 kernel tests of 155 change (2 known, 1 new), and 1 test of another worker changes (new). The other 10 are
 tests that pin the old answer on purpose.
 
-**T1, as far as I got.** The test sets the clock a year ahead once, kills, reopens with a right clock, and expects one
-beat and one look at once. Both come from a guard in `lib/Every.ts`: a time that is more than one period ahead means
-the clock was set back, so act now. On the lab's kernel the look's step reads the clock when it runs, after the jump,
-and saves a time a year ahead. With `w-time` the step reads the time its answer came, before the jump, so the saved
-time is right and the guard has nothing to mend: the look waits its minute. I read this from the code and one print
-of the two counters. I did not print the saved time. If it is right, the test is wrong for the new rule and the
-kernel is not. I am about 70% sure.
+**T1, with the saved times printed.** The test sets the clock a year ahead once, kills, reopens with a right clock,
+and expects one beat and one look at once. Both come from a guard in `lib/Every.ts`: a saved time more than one
+period ahead means the clock was set back, so act now. I printed the look's saved time on both kernels:
+
+| Kernel         | The look's saved time before the kill | After the reopen, clock at 0 |
+| -------------- | ------------------------------------- | ---------------------------- |
+| the lab's      | 31,536,060,000 (a year and a minute)  | the guard fires, a look now  |
+| `w-time` alone | 60,000 (one minute, right)            | it waits its minute, no look |
+
+On the lab's kernel the look's step reads the clock when it runs, after the jump, and saves a time a year ahead.
+With `w-time` the step reads the time its answer came, before the jump. The saved time is right, so the guard has
+nothing to mend. The test is wrong for the new rule and the kernel is not: `w-time` removes the damage the test was
+written to recover from, in this one race. A step whose message comes after the jump still saves a bad time, and
+the beat shows that the guard still works then.
 
 **The kill test.** Here two workers' ideas meet. `w-sender` proves "a killed step runs again and sees the same
 sender" with `Effect.never` in a step. A real kill (the process gone) keeps nothing, with or without the rule, so
@@ -99,7 +106,7 @@ record and runs nothing.
 
 Sure that the patches join and of the line counts: `build.sh` builds the kernel from the workers' own patch files,
 and `joined.patch` is the result. Sure of which patch moves which test: each was run on a one-patch kernel. Fairly
-sure of the reason for the kill test, from reading it. Less sure of the reason for T1 (above).
+sure of the reason for the kill test, from reading it. Sure of the reason for T1 since the print of the saved times.
 
 ## What this cannot tell us
 
