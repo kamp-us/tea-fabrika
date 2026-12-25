@@ -2,7 +2,7 @@
  * Room reservations on the rival API. One model: the list of holds. Each input is a pure step over that list.
  * To change a rule, change the handler of its input. To add a question, add an output.
  */
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 
 import * as Machine from "../../../../rival/Machine.ts";
 
@@ -23,7 +23,11 @@ export class Yours extends Schema.TaggedError<Yours>()("Yours", {}) {}
 const Place = Schema.Struct({ room: Schema.String, hour: Schema.Number, position: Schema.Number });
 
 /** `lines` is the waiting list: one entry for each person in line, oldest first, all slots together. */
-const R = Machine.model({ holds: Schema.Array(Hold), lines: Schema.Array(Hold) });
+const R = Machine.model({
+  holds: Schema.Array(Hold),
+  // A record saved before the change has no `lines`: it opens with an empty line.
+  lines: Schema.Array(Hold).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+});
 
 const isOpen = (hour: number) => Number.isInteger(hour) && hour >= FIRST_HOUR && hour <= LAST_HOUR;
 const holdOf = (holds: ReadonlyArray<Hold>, room: string, hour: number) =>
@@ -48,7 +52,11 @@ export const reservations = Machine.make("reservations", {
         const hold = { room, hour, who };
         // Claiming your own slot again: the same answer, nothing new.
         if (held !== undefined) return { answer: hold };
-        return { model: { holds: [...holds, hold], lines }, answer: hold, events: [["claimed", hold]] };
+        return {
+          model: { holds: [...holds, hold], lines },
+          answer: hold,
+          events: [["claimed", hold]],
+        };
       },
     }),
     cancel: R.input({

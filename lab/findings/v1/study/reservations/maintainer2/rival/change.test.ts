@@ -1,9 +1,9 @@
 /** The three judged things for the changed rival version: the unchanged client, and the tester's checks. */
 import { describe, expect, it } from "vitest";
 
-import { open as before } from "../../rival/open.ts";
 import { playAcross } from "../../client/run.ts";
 import { script } from "../../client/script.ts";
+import { open as before } from "../../rival/open.ts";
 import { changeChecks, startChecks } from "../../tester/checks.ts";
 import { open as after } from "./open.ts";
 
