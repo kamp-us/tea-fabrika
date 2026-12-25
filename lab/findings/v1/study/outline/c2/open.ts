@@ -27,10 +27,7 @@ export const open: Open = async (dir) => {
     }),
     // The announcements are read from the saved record itself.
     events: async () =>
-      said(dir).map((event) => {
-        const [[tag, data]] = Object.entries(event);
-        return { tag, data };
-      }),
+      said(dir).flatMap((event) => Object.entries(event).map(([tag, data]) => ({ tag, data }))),
     reopen: async () => {
       await copy.kill();
       copy = await start(dir, Outline, OutlineLive);

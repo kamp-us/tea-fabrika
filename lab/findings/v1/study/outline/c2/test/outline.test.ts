@@ -27,7 +27,9 @@ describe("the outline", () => {
     expect(await app.say("add", { text: "c", under: null })).toEqual({
       ok: { id: 3, text: "c", under: null, at: 1 },
     });
-    expect(await app.read("item", { id: 2 })).toEqual({ ok: { id: 2, text: "b", under: 1, at: 0 } });
+    expect(await app.read("item", { id: 2 })).toEqual({
+      ok: { id: 2, text: "b", under: 1, at: 0 },
+    });
     expect(await app.read("item", { id: 7 })).toEqual({ ok: null });
     expect(await app.read("path", { id: 2 })).toEqual({ ok: [1, 2] });
     expect(await app.read("path", { id: 7 })).toEqual({ ok: null });
@@ -89,9 +91,13 @@ describe("the outline", () => {
     expect(await ids(app, 2)).toEqual([4]);
     expect(await app.read("path", { id: 4 })).toEqual({ ok: [1, 2, 4] });
     expect(await app.say("remove", { id: 1 })).toEqual({ ok: { removed: [1, 2, 4] } });
-    expect(await app.say("remove", { id: 1 })).toEqual({ failed: { tag: "NoItem", data: { id: 1 } } });
+    expect(await app.say("remove", { id: 1 })).toEqual({
+      failed: { tag: "NoItem", data: { id: 1 } },
+    });
     expect(await ids(app, null)).toEqual([3]);
-    expect(await app.say("add", { text: "5", under: null })).toMatchObject({ ok: { id: 5, at: 1 } });
+    expect(await app.say("add", { text: "5", under: null })).toMatchObject({
+      ok: { id: 5, at: 1 },
+    });
   });
 
   it("gives the first reply to a message sent again, and keeps everything over a reopen", async () => {
@@ -109,5 +115,19 @@ describe("the outline", () => {
     expect(before.map((event) => event.tag)).toEqual(["added", "removed", "added"]);
     expect(await app.read("outline")).toEqual({ ok: [{ id: 2, text: "b", depth: 0 }] });
     expect(await app.say("add", { text: "c", under: null })).toMatchObject({ ok: { id: 3 } });
+  });
+
+  it("never holds a loop when two moves cross", async () => {
+    const app = await start();
+    for (const text of ["a", "b"]) await app.say("add", { text, under: null });
+    const replies = await Promise.all([
+      app.say("move", { id: 1, under: 2, at: 0 }),
+      app.say("move", { id: 2, under: 1, at: 0 }),
+    ]);
+    expect(replies.filter((reply) => "ok" in reply)).toHaveLength(1);
+    expect(
+      replies.filter((reply) => "failed" in reply && reply.failed.tag === "Cycle"),
+    ).toHaveLength(1);
+    expect(((await app.read("outline")) as { ok: Array<unknown> }).ok).toHaveLength(2);
   });
 });
