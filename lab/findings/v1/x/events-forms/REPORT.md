@@ -66,9 +66,16 @@ Four more kinds, the same on the lab's kernel and on the mended one. Bytes and a
 | Lines added, removed               | 4, 4 in three files                           | 6, 1 in one file                                   |
 | The kernel's suite                 | 155 pass, 2 skip                              | 155 pass, 2 skip                                   |
 | Who must change                    | Each reader of `events`: `e.n` is `e.event.n` | Each program with such an event                    |
-| Lab tests that change their answer | WIDER_PLACE                                   | WIDER_REFUSE                                       |
+| Lab tests that change their answer | 3, in 3 files                                 | 3, in 1 file                                       |
 | A tagged struct as an event        | works                                         | does not compile                                   |
 | An old record with an own `_tag`   | read well, nothing to migrate                 | **can still take another event's name**, see below |
+
+**The wider runs.** I ran the rest of `findings/v1` on both copies, about 4,580 tests each. On the mended one three
+tests change, one each in `w-contract/`, `w-rpc/` and `x/door-rpc/`: each reads an event's field straight from
+`events`. On the refusing one three change, all in `x/said/forms.test.ts`, which declares the three bad kinds on purpose. The
+same 8 tests in `late/` fail on the lab's kernel as it is, and `late/RESULTS.md` names them. `test/cost.test.ts`, which
+compares times, failed once on the mended copy while two suites ran at once, and passed when run alone. Many folders in
+`x/` bring a kernel copy of their own, so those runs say nothing about the mend.
 
 **I would choose the first**, against my guess. The refusal looks at the declaration and the lie is in the reader. When
 the field is taken out to satisfy it and the event has no other field, the old record is still heard as `closed`,
@@ -101,7 +108,7 @@ on whole, and the 155.
 Wrong:
 
 - **The mend I would choose.** I wrote "refuse". The old record that still lies changed my mind.
-- **"20 or more uses" to change** under the other mend: far fewer, see the table.
+- **"20 or more uses" to change** under the other mend: three tests in the lab.
 - **"Every other way gives all eight back"**: not the payload of outside work.
 - My first table called the own `_tag` "same", because I compared only the value and forgot the name. The same slip as
   the kernel's, in the test for it.
