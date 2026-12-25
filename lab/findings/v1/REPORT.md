@@ -625,7 +625,7 @@ and the limits, is in [`study/RESULTS.md`](./study/RESULTS.md). The controls wer
 
 | Application        | Candidate 2 after the change                                          | The rival after the change |
 | ------------------ | --------------------------------------------------------------------- | -------------------------- |
-| Reservations       | client works at 41 switch points, 10 of 10 and 13 of 13 checks, 1 try | the same counts, 1 try     |
+| Reservations       | client works at 40 switch points, 10 of 10 and 13 of 13 checks, 1 try | the same counts, 1 try     |
 | Notes with a brief | client works at 8 swap points, 16 of 16 and 12 of 12 checks, 2 tries  | the same counts, 1 try     |
 
 **What it adds to the comparison in section 7.** Three things, each small.

@@ -1,7 +1,7 @@
 # Research log, Program v1
 
 Each entry is written before its experiment runs: the question, what I expect, and the control. What was found is in
-[`REPORT.md`](./REPORT.md). Times are UTC, 25 December 2026. The window is 05:41 to 07:41.
+[`REPORT.md`](./REPORT.md). Times are UTC, 25 December 2026. The window is 05:41 to 07:41, extended by the owner at 07:35 to 07:58.
 
 ## 05:44. Q1, one complete Notes program
 
@@ -319,3 +319,15 @@ revision 8, which I did not build.
 
 `npx vitest run candidates/joined/ --maxWorkers=2`: 155 passed, 2 skipped, the kernel's own suite, unchanged.
 `npx tsc --noEmit -p findings/v1`: clean. No file outside `lab/` differs from main.
+
+## 07:36. Thirty late probes, started after the owner extended the window to 07:58 UTC
+
+The engineering chief's ten questions, three workers each: an example, a plain control, a counterexample. One brief,
+`late/BRIEF.md`. My guesses before any reports: (1) the retry after an edit keeps the count on both APIs, since
+replies belong to the kernel. (2) Going back after a mere read is refused on candidate 2, as my own probe showed. (3)
+Two tasks with the same words cannot be told apart by words alone, and the control with ids can. (4) The pointer
+picks the copy, as the engineering chief saw. (5) Nothing keeps a preview's work local today. (6) The sender is
+lost on forwarding unless the forwarder passes it by hand. (7) No typed missing read on candidate 2 today. (8) Undo
+says "undone" for a step whose outside work ran, unless the program says otherwise. (9) An Undo survives an
+upgrade in place. (10) 40 switch points, not 41. 29 started at once. The thirtieth was refused by the platform for
+a limit.
