@@ -2,11 +2,16 @@
 
 ## The answer
 
-**The split was not real. I picked the change I was most sure would favor candidate 2, a saved layout that changes,
-and it came out as a tie in lines, with the one failed try on candidate 2.** The rival has no migration hook and
-did not need one here: one small function that reads either layout did the job in the same number of lines. The
-migration on candidate 2 worked the first time. What cost candidate 2 a try was the thing beside the migration: a
-new state cannot see another state when it gets its first value.
+**The first change did not split them. A second layout change stacked on the first did, a little, toward candidate
+2: 38 changed lines and 1 try against 67 changed lines and 2 tries.** I picked the change I was most sure would
+favor candidate 2, a saved layout that changes. Once, it was a tie in lines, and the one failed try was on
+candidate 2. The rival has no migration hook and did not need one: one small function that reads either layout
+did the job. Twice, the rival's function reads three layouts, an old key cannot leave its one model, and every old
+question had to be changed to go through that function. I missed those three questions on the first try. On
+candidate 2 the second change was one more migration, and the old questions changed by one word each.
+
+The split is small and it is one agent's run, with candidate 2 done second both times. I would call it a lean,
+not a result.
 
 ## The change
 
@@ -26,7 +31,7 @@ the change gets its place in the old list as `seq`. The old inputs, replies and 
 | The plain way (required `seq` only) on an old folder   | refuses to open, names the key       | refuses to open, names the key     |
 | The old code on a folder the new code wrote            | refuses: "no excess property `next`" | refuses: "`holds` is of version 1" |
 
-14 tests in 2 files, all green. From `lab/`: `npx vitest run findings/v1/x/split-res --maxWorkers=2`.
+34 tests in 2 files, all green, with the second change below counted in. From `lab/`: `npx vitest run findings/v1/x/split-res --maxWorkers=2`.
 `npx tsc --noEmit -p findings/v1` is clean. The 41 points are 40 real switches and one round on the first build
 alone, as `../../study/RESULTS.md` says of its own count.
 
@@ -59,6 +64,41 @@ The smallest input that broke candidate 2's first try: an old folder with holds,
 code, claim once. The claim got `seq` 1. On the rival the same input passes, since the whole model is one value
 and `next` is worked out from the old list in the same place as `seq`.
 
+## The second change, on top of the first
+
+Holds are saved by room, `{ [room]: [{ hour, who, seq }] }`. No new behavior. A folder from the first build and a
+folder from the first change must both open. The second guess is in [`LOG.md`](./LOG.md), committed first.
+
+|                                                  | The rival (done first)             | Candidate 2 |
+| ------------------------------------------------ | ---------------------------------- | ----------- |
+| Lines against the first change, comments counted | +45, -22                           | +27, -11    |
+| Tries                                            | 2                                  | 1           |
+| What the failed try was                          | 3 old questions still read `holds` | none        |
+| Would the compiler have said so                  | yes, 3 errors                      | not needed  |
+| The 5 tests, from the first build                | 5 of 5 on try 2                    | 5 of 5      |
+| The 5 tests, from the first change               | 5 of 5 on try 2                    | 5 of 5      |
+
+The rival ([`rival-2/reservations.ts`](./rival-2/reservations.ts)): the one model now holds all three layouts.
+
+```ts
+const R = Machine.model({
+  holds: Schema.optionalKey(Schema.Array(Saved)), // the first two layouts. It cannot leave, so it is kept, empty
+  byRoom: Schema.optionalKey(ByRoom),
+  next: Schema.optionalKey(Schema.Number),
+});
+```
+
+Candidate 2 ([`c2-2/program.ts`](./c2-2/program.ts)): one line joins the chain, and the type of the state is only
+the newest layout.
+
+```ts
+2: State.migration(Schema.Array(Numbered), kept),
+```
+
+The rival's failed try was my fault and the compiler's to catch: I ran the tests before the type check. With the
+type check first it would have been 1 try and 3 compile errors. `Machine.make` has a `retired` list for a
+library's key. I did not try it for an author's own key.
+
 ## The first wrong assumption on each side
 
 - **The rival:** none that a run caught. I assumed an optional key in the model and in a saved hold would be taken
@@ -73,7 +113,9 @@ and `next` is worked out from the old list in the same place as `seq`.
   partly my own doing: I knew from the study that the rival has no hook, so I never wrote the plain way as a try.
   The plain way is a probe in [`attack.test.ts`](./attack.test.ts), and it fails the same on both APIs.
 - I expected candidate 2 to take 1 try. It took 2. Wrong.
-- I expected a split. There was none.
+- I expected a split on the first change. There was none.
+- On the second change I expected about 10 lines against 20 and a failed try on the rival. It was 38 against 67
+  changed lines and a failed try on the rival. Right in direction, and the lines were three times my guess.
 
 ## What differs, though it did not show in the numbers
 
@@ -96,7 +138,7 @@ include comments, about 6 on each side.
 
 - Nothing about the two changes I did not build: `swap` (I expected the rival to win) and a question that can
   refuse (unsure). The split may be there.
-- Nothing about a second layout change on top of this one. The rival's `current` would then read three layouts,
-  and candidate 2 would add one migration. That is where I would look next for a real split.
+- Whether the lean grows with a third and fourth layout. Two points are not a trend.
+- Whether the order made it: candidate 2 was second both times, with the tests and the helper `kept` ready.
 - Nothing about a model too big to renumber on each read, or about what a stranger would do: one worker, one
   application, one change, 14 tests.

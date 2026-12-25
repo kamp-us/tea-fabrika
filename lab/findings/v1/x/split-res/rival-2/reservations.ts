@@ -26,17 +26,39 @@ const Oldest = Schema.NullOr(
 );
 type Numbered = Hold & { readonly seq: number };
 
-/** `next` is missing in a record saved before the change. */
-const R = Machine.model({ holds: Schema.Array(Saved), next: Schema.optionalKey(Schema.Number) });
-type Model = { readonly holds: ReadonlyArray<typeof Saved.Type>; readonly next?: number };
+const InRoom = Schema.Struct({ hour: Schema.Number, who: Schema.String, seq: Schema.Number });
+const ByRoom = Schema.Record(Schema.String, Schema.Array(InRoom));
 
 /**
- * The model as the new code wants it, whatever was saved. An old hold gets its place in the old list as `seq`.
- * Every handler and every question starts here, since there is no hook that upgrades a saved model.
+ * Three layouts may be saved. The first build: `holds` without `seq`, no `next`. The first change: `holds` with
+ * `seq`, and `next`. Now: `byRoom` and `next`. The key `holds` cannot leave the one model, so it is kept, empty.
  */
+const R = Machine.model({
+  holds: Schema.optionalKey(Schema.Array(Saved)),
+  byRoom: Schema.optionalKey(ByRoom),
+  next: Schema.optionalKey(Schema.Number),
+});
+type Model = {
+  readonly holds?: ReadonlyArray<typeof Saved.Type>;
+  readonly byRoom?: typeof ByRoom.Type;
+  readonly next?: number;
+};
+
+/** The holds as one list and the next number, whatever layout was saved. Every handler and question starts here. */
 const current = (model: Model): { holds: ReadonlyArray<Numbered>; next: number } => {
-  const holds = model.holds.map((hold, at) => ({ ...hold, seq: hold.seq ?? at + 1 }));
+  const holds =
+    model.byRoom === undefined
+      ? (model.holds ?? []).map((hold, at) => ({ ...hold, seq: hold.seq ?? at + 1 }))
+      : Object.entries(model.byRoom).flatMap(([room, all]) =>
+          all.map((hold) => ({ room, ...hold })),
+        );
   return { holds, next: model.next ?? holds.length + 1 };
+};
+/** The model as it is saved now. */
+const kept = (holds: ReadonlyArray<Numbered>, next: number) => {
+  const byRoom: Record<string, Array<typeof InRoom.Type>> = {};
+  for (const { room, hour, who, seq } of holds) (byRoom[room] ??= []).push({ hour, who, seq });
+  return { holds: [], byRoom, next };
 };
 
 const isOpen = (hour: number) => Number.isInteger(hour) && hour >= FIRST_HOUR && hour <= LAST_HOUR;
@@ -45,7 +67,7 @@ const holdOf = (holds: ReadonlyArray<Hold>, room: string, hour: number) =>
 
 export const reservations = Machine.make("reservations", {
   model: R.fields,
-  init: () => ({ holds: [] }),
+  init: () => ({ byRoom: {}, next: 1 }),
   events: { claimed: Hold, freed: Slot },
   inputs: {
     claim: R.input({
@@ -62,7 +84,7 @@ export const reservations = Machine.make("reservations", {
         // Claiming your own slot again: the same answer, nothing new.
         if (held !== undefined) return { answer: hold };
         return {
-          model: { holds: [...holds, { ...hold, seq: next }], next: next + 1 },
+          model: kept([...holds, { ...hold, seq: next }], next + 1),
           answer: hold,
           events: [["claimed", hold]],
         };
@@ -79,7 +101,10 @@ export const reservations = Machine.make("reservations", {
         if (held.who !== who) return Machine.fail(new NotYours({ by: held.who }));
         const slot = { room, hour };
         return {
-          model: { holds: holds.filter((hold) => hold !== held), next },
+          model: kept(
+            holds.filter((hold) => hold !== held),
+            next,
+          ),
           answer: slot,
           events: [["freed", slot]],
         };
@@ -89,11 +114,12 @@ export const reservations = Machine.make("reservations", {
   outputs: {
     holder: R.output(
       Schema.NullOr(Schema.String),
-      ({ holds }, { room, hour }: typeof Slot.Type) => holdOf(holds, room, hour)?.who ?? null,
+      (saved, { room, hour }: typeof Slot.Type) =>
+        holdOf(current(saved).holds, room, hour)?.who ?? null,
     ),
-    mine: R.output(Schema.Array(Slot), ({ holds }, { who }: { readonly who: string }) =>
-      holds
-        .filter((hold) => hold.who === who)
+    mine: R.output(Schema.Array(Slot), (saved, { who }: { readonly who: string }) =>
+      current(saved)
+        .holds.filter((hold) => hold.who === who)
         .map(({ room, hour }) => ({ room, hour }))
         .toSorted((a, b) => (a.room === b.room ? a.hour - b.hour : a.room < b.room ? -1 : 1)),
     ),
@@ -103,14 +129,12 @@ export const reservations = Machine.make("reservations", {
         .toSorted((a, b) => a.seq - b.seq)[0];
       return first === undefined ? null : { hour: first.hour, who: first.who, seq: first.seq };
     }),
-    free: R.output(
-      Schema.Array(Schema.Number),
-      ({ holds }, { room }: { readonly room: string }) => {
-        const hours: Array<number> = [];
-        for (let hour = FIRST_HOUR; hour <= LAST_HOUR; hour++)
-          if (holdOf(holds, room, hour) === undefined) hours.push(hour);
-        return hours;
-      },
-    ),
+    free: R.output(Schema.Array(Schema.Number), (saved, { room }: { readonly room: string }) => {
+      const { holds } = current(saved);
+      const hours: Array<number> = [];
+      for (let hour = FIRST_HOUR; hour <= LAST_HOUR; hour++)
+        if (holdOf(holds, room, hour) === undefined) hours.push(hour);
+      return hours;
+    }),
   },
 });

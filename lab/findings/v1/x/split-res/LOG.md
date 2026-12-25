@@ -39,3 +39,11 @@ new behavior. A folder from the first build and a folder from the first change m
 here: candidate 2 adds one migration (about 10 lines, 1 try), and the rival's `current` must read three layouts
 and cannot drop the old key `holds` from its one model (about 20 lines, a failed try). Wrong if the rival is again
 within a few lines and no try behind. The rival first.
+
+## The second change, what happened
+
+- The rival, first: 2 tries. Try 1 failed the client at switch point 0: `free` answered `BadArgument`. The three
+  old questions still read `holds` from the model, and it is now empty or missing. `tsc` shows it as 3 errors. I
+  had run the tests before the type check.
+- Candidate 2: 1 try. One migration, and the reads go through one `load`.
+- 34 tests green, `tsc` clean, at 08:06 UTC.

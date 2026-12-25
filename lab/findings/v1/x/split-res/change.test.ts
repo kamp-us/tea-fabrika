@@ -13,7 +13,9 @@ import { open as c2Before } from "../../study/reservations/c2/open.ts";
 import { playAcross } from "../../study/reservations/client/run.ts";
 import { script } from "../../study/reservations/client/script.ts";
 import { open as rivalBefore } from "../../study/reservations/rival/open.ts";
+import { open as c2Second } from "./c2-2/open.ts";
 import { open as c2After } from "./c2/open.ts";
+import { open as rivalSecond } from "./rival-2/open.ts";
 import { open as rivalAfter } from "./rival/open.ts";
 
 const fresh = () => fs.mkdtempSync(path.join(os.tmpdir(), "split-res-"));
@@ -22,6 +24,11 @@ const claim = (room: string, hour: number, who: string) => ({ room, hour, who })
 for (const [name, before, after] of [
   ["the rival", rivalBefore, rivalAfter],
   ["candidate 2", c2Before, c2After],
+  // The second change, holds saved by room: from the first build, and from the first change.
+  ["second change from the first build, the rival", rivalBefore, rivalSecond],
+  ["second change from the first change, the rival", rivalAfter, rivalSecond],
+  ["second change from the first build, candidate 2", c2Before, c2Second],
+  ["second change from the first change, candidate 2", c2After, c2Second],
 ] as ReadonlyArray<readonly [string, Open, Open]>)
   describe(`order of holds, ${name}`, () => {
     it("control: the unchanged client plays on the first build alone", async () => {
