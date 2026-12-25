@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, readdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { expect, it } from "vitest";
+import { afterEach, expect, it } from "vitest";
 
 import { reading } from "./SavedRows.test-support.ts";
 
@@ -30,16 +30,37 @@ const writer = `
   setInterval(() => {}, 1000);
 `;
 
+const folders: string[] = [];
+
+afterEach(() => {
+  for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+});
+
+/** A folder of this law's own, removed after it. */
+const fresh = () => {
+  const folder = mkdtempSync(join(tmpdir(), "saved-rows-"));
+
+  folders.push(folder);
+
+  return folder;
+};
+
 /** The file of a writer killed in the middle of its write, and what lies beside it. */
 const killed = async () => {
-  const folder = mkdtempSync(join(tmpdir(), "saved-rows-"));
+  const folder = fresh();
   const file = join(folder, "x.db");
   const child = spawn(process.execPath, ["-e", writer, file], {
     stdio: ["ignore", "pipe", "inherit"],
   });
   const ended = new Promise((resolve) => child.once("exit", resolve));
 
-  await new Promise((resolve) => child.stdout.once("data", resolve));
+  // A writer that ends before it says `ready` fails the law at once, with its own error on stderr.
+  await new Promise((resolve, reject) => {
+    child.stdout.once("data", resolve);
+    child.once("exit", (code) =>
+      reject(new Error("the writer ended before its write, with " + code)),
+    );
+  });
   child.kill("SIGKILL");
   await ended;
 
@@ -77,4 +98,12 @@ it("SR2 scenario: the same file refuses even a read through an open with `readOn
   } finally {
     db.close();
   }
+});
+
+it("SR3 scenario: `reading` refuses a file that is not there, and makes none", () => {
+  // Plant: drop `?mode=rw` from the open in `reading`, so SQLite makes an empty file.
+  const file = join(fresh(), "missing.db");
+
+  expect(() => reading(file)).toThrow("unable to open database file");
+  expect(existsSync(file)).toBe(false);
 });
