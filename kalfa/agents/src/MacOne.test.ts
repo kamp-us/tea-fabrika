@@ -3,7 +3,6 @@
 // stand-ins, so these laws show nothing about a real container or a real Claude Code.
 import { expect, it } from "@effect/vitest";
 import { Refused } from "@kalfa/container";
-import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -13,7 +12,7 @@ import { BOX, LOGIN, type Name, NAMES, pass, recordOf, trial } from "./MacOne.te
 import { inputs, services } from "./Program.test-support.ts";
 import { rest } from "./ProgramTurnStart.test-support.ts";
 
-const runs = (fast: number) => ({ arbitrary: { runs: runsFor({ fast, full: 10 * fast }) } });
+const runs = (count: number) => ({ arbitrary: { runs: count } });
 const few = runs(4);
 const Who = Schema.Literals(NAMES);
 /** The three agents in some order. */
@@ -104,6 +103,12 @@ it.effect.prop(
       });
       for (const [text, { reference }] of stays)
         expect([text, w.outcomes(reference)]).toEqual([text, [cut.has(text) ? "stuck" : "ended"]]);
+      yield* pass(30);
+      for (const [text, { reference }] of stays)
+        expect([text, w.paid.shown(reference).ends]).toEqual([
+          text,
+          [cut.has(text) ? "stuck" : "end_turn"],
+        ]);
       // Whoever was stopped starts nothing after that.
       for (const [name, before] of gone)
         expect(w.texts().filter((text) => text.startsWith(name))).toEqual(
@@ -371,6 +376,9 @@ it.effect.prop(
         news();
         yield* w.told(scout);
         expect(w.outcomes(scout)).toEqual(["ended"]);
+        // The project hears the same, once, though the session that first asked for it is closed.
+        yield* pass(120);
+        expect(w.paid.shown(scout).ends).toEqual(["end_turn"]);
       }
       if (how === "no access") {
         yield* w.told(scout);

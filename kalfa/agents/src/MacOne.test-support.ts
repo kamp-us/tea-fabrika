@@ -324,4 +324,3 @@ export const trial = Effect.fnUntraced(function* (
     now: () => now.host!,
   };
 });
-export type Trial = Effect.Success<ReturnType<typeof trial>>;
