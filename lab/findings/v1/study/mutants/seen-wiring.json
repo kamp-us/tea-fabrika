@@ -22,5 +22,43 @@
     "passed": 258,
     "failed": 0,
     "first failures": []
+  },
+  "the rival: an answer that does not fit its schema is let through": {
+    "tests": 258,
+    "passed": 258,
+    "failed": 0,
+    "first failures": []
+  },
+  "the rival: an input that throws is not turned into a refusal": {
+    "tests": 258,
+    "passed": 258,
+    "failed": 0,
+    "first failures": []
+  },
+  "the rival: a library whose fold throws is not marked as behind": {
+    "tests": 258,
+    "passed": 258,
+    "failed": 0,
+    "first failures": []
+  },
+  "control, candidate 2: every question answers null": {
+    "tests": 258,
+    "passed": 165,
+    "failed": 93,
+    "first failures": [
+      "one door: reservations, candidate 2: the starting behavior a claim works, and holder, mine, free and the announcements show it",
+      "one door: reservations, candidate 2: the starting behavior claiming a slot you hold is ok again and announces nothing new",
+      "one door: reservations, candidate 2: the starting behavior a claim on a held slot is Taken with the holder, and changes nothing"
+    ]
+  },
+  "control, the rival: an input saves nothing": {
+    "tests": 258,
+    "passed": 131,
+    "failed": 127,
+    "first failures": [
+      "one door: reservations, the rival: the starting behavior a claim works, and holder, mine, free and the announcements show it",
+      "one door: reservations, the rival: the starting behavior claiming a slot you hold is ok again and announces nothing new",
+      "one door: reservations, the rival: the starting behavior a claim on a held slot is Taken with the holder, and changes nothing"
+    ]
   }
 }

@@ -220,8 +220,7 @@ already, in a costly form.**
     behavior.** Of 12 single faults planted in one study build the hidden checks catch 12 and the client's script
     10, fault by fault the same on candidate 2 and on the rival. Two more applications with other testers: 12 of 12 and 10 of 10. Five crude faults planted in the kernel fail 46 to
     252 of 258 tests, the same number on each API. Of 8 faults planted in a changed version the change checks catch
-    8 and the unchanged client none. Four faults planted in candidate 2's own wiring, each in a guard for a program that
-    misbehaves, fail none of the 258: the study's programs are all well behaved. So the tie on the unchanged client says that neither API made a maintainer
+    8 and the unchanged client none. Seven faults planted in the two APIs' own layers, each in a guard for a program that misbehaves, fail none of the 258: the study's programs are all well behaved. So the tie on the unchanged client says that neither API made a maintainer
     break old behavior, and no more ([`mutants`](./v1/study/mutants/REPORT.md)).
 
 How sure: high on 1, 2 and 4, each rests on tests that an independent session reran. High that the numbers in 5 are
@@ -1273,6 +1272,7 @@ To run anything: `cd lab && npm install`, then the commands at the top of the re
   lists ten things the evidence asks of a proposal, each with its folder and how sure I am. The tables are in
   [`v1/x/RESULTS.md`](./v1/x/RESULTS.md) and [`v1/study/RESULTS2.md`](./v1/study/RESULTS2.md). Every guess stands
   in [`v1/LOG.md`](./v1/LOG.md) before its run.
+- **Added after the handoff was posted, 09:25 to 09:36 UTC.** The planted-fault probe grew: 34 of 34 faults in three applications' first builds are caught by the hidden checks, 5 of 5 crude kernel faults, and 0 of 7 faults in the guards of the two APIs' own layers ([`mutants`](./v1/study/mutants/REPORT.md)). The study compares the APIs on well-behaved programs alone.
 - **To check it.** `cd lab && npm install`, then `npx tsc --noEmit -p findings/v1` (clean) and
   `npx vitest run findings/v1/x/ findings/v1/study/ --maxWorkers=3`: 111 files pass and 1 is skipped, 3,987 tests pass, 27 are expected to fail and 1 is skipped, on my run at 09:24 UTC. Three files of 40 tests in all were added after that run and pass when their folder is run alone (`findings/v1/study/mutants/`, 64 tests in five files). A test marked `it.fails` states a
   wanted behavior that is missing. A run rewrites a few tracked result files (`times.json`, `results/table.json`):

@@ -877,3 +877,13 @@ four, since no study program has a bug or sends a bad argument. What would prove
 
 **Found, 09:57.** Right: none of the four is seen, 258 of 258 pass with each. The study's programs are all well
 behaved, so the judge never reaches a guard of the wiring. [`study/mutants/`](./study/mutants/REPORT.md).
+
+## 09:59. The same on the rival's own layer
+
+**Guess, before I run it.** Three single faults in a copy of `rival/Machine.ts`, under the same 258 tests: an
+answer that does not fit let through, a thrown input no longer turned into a refusal, and a library whose fold
+throws no longer marked as behind. None is caught, as on candidate 2. What would prove me wrong: any one caught.
+
+**Found, 10:01.** Right: none of the three is seen on the rival's layer either. Two gross faults as controls are
+seen, by 93 tests on candidate 2's side alone and by 127 on the rival's side alone, so the copies were the code
+under test. [`study/mutants/`](./study/mutants/REPORT.md).
