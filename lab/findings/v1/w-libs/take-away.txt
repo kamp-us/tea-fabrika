@@ -1,0 +1,8 @@
+lines changed in Step.ts: 2
+errors before: 644, after: 650. New ones:
+candidates/joined/lib/Permission.ts(7,20): error TS2345: Argument of type '(step: Whole) => Effect<void, never, never> | Effect<never, StepRefused, never>' is not assignable to parameter of type '(step: Whole) => Effect<void, never, never>'.
+candidates/joined/lib/RateLimit.ts(30,5): error TS2375: Type 'Effect<undefined, StepRefused, CurrentProcess | CurrentStep> | Effect<void, never, never>' is not assignable to type 'Effect<void, never, CurrentProcess | CurrentStep>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+candidates/joined/stranger/Quota.ts(10,20): error TS2345: Argument of type '(step: Whole) => Effect<undefined, StepRefused, R>' is not assignable to parameter of type '(step: Whole) => Effect<void, never, R>'.
+findings/edits/lib/Recorded.ts(163,5): error TS2345: Argument of type '(step: Whole) => Effect<undefined, StepRefused, CurrentProcess>' is not assignable to parameter of type '(step: Whole) => Effect<void, never, CurrentProcess>'.
+findings/v1/lib/Audit.ts(30,9): error TS2345: Argument of type '(step: Whole) => Effect<undefined, StepRefused, CurrentProcess | CurrentStep>' is not assignable to parameter of type '(step: Whole) => Effect<void, never, CurrentProcess | CurrentStep>'.
+findings/v1/programs/Bank.ts(81,9): error TS2375: Type 'Effect<undefined, StepRefused, CurrentProcess | CurrentStep>' is not assignable to type 'Effect<void, never, CurrentProcess | CurrentStep>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
