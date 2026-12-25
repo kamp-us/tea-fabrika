@@ -1,0 +1,58 @@
+{
+  "no undo, 2 notes": {
+    "tick": 37,
+    "find": 2,
+    "type": 39,
+    "archive": 151,
+    "history": 0
+  },
+  "stepwide, 2 notes": {
+    "tick": 37,
+    "find": 2,
+    "type": 295,
+    "archive": 686,
+    "history": 1594
+  },
+  "recorded, 2 notes": {
+    "tick": 37,
+    "find": 2,
+    "type": 190,
+    "archive": 550,
+    "history": 1058
+  },
+  "recorded, strong, 2 notes": {
+    "tick": 37,
+    "find": 2,
+    "type": 190,
+    "archive": 550,
+    "history": 1058
+  },
+  "no undo, 100 notes": {
+    "tick": 37,
+    "find": 2,
+    "type": 39,
+    "archive": 151,
+    "history": 0
+  },
+  "stepwide, 100 notes": {
+    "tick": 37,
+    "find": 2,
+    "type": 301,
+    "archive": 697,
+    "history": 53227
+  },
+  "recorded, 100 notes": {
+    "tick": 37,
+    "find": 2,
+    "type": 192,
+    "archive": 9724,
+    "history": 496556
+  },
+  "recorded, strong, 100 notes": {
+    "tick": 37,
+    "find": 2,
+    "type": 192,
+    "archive": 9724,
+    "history": 496556
+  }
+}
