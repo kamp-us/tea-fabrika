@@ -18,7 +18,7 @@ parts. What fails is again around the step, where saved data and new code meet, 
 4. **`B5` is still there with much saved data** (`B5b`). With two real processes and 5,000 saved values, the new copy did not get in until the old one had finished. Each lost claim reads every saved value again.
 5. **A host's permission does not see all outside work** (`S1`). A watcher may ask for a command, and no other watcher sees it. For a product where people grant rights to agents, this is a hole and not a detail.
 
-**Against the others.** Better than construction alone: 16 of my 25 old faults are truly gone, and most went by leaving a part out. Against `record`, it adds what the product promises (an accepted input that is safe without its sender, the older
+**Against the others.** Better than construction alone: I accept 14 of my 25 old faults as truly gone, and most went by leaving a part out. Against `record`, it adds what the product promises (an accepted input that is safe without its sender, the older
 copy ended, the product's own store) and pays with items 2 and 3, which a kernel without an inbox cannot have. I did not run tonight's new attacks on `record`, so I cannot say it would do better on the rest.
 
 **What would change my mind:** if `args` cannot be opened up without letting services back into construction. Or if a way to skip a message turns out to need a second queue.
