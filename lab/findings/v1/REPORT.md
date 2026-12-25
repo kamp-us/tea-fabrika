@@ -10,20 +10,21 @@ These are research candidates, not product decisions. Each hypothesis was writte
 run. Everything here runs: `node findings/v1/setup.mjs`, then `npx vitest run findings/v1/` and
 `npx tsc --noEmit -p findings/v1` from `lab/`. 92 tests pass, 177 with the two folders this one builds on.
 
-| Question                                      | File                                               | Tests                                                 |
-| --------------------------------------------- | -------------------------------------------------- | ----------------------------------------------------- |
-| 1. One complete Notes program                 | [`Notes.ts`](./Notes.ts), [`types.ts`](./types.ts) | [`notes.test.ts`](./test/notes.test.ts), 3            |
-| 2. An answer that cannot be saved             | [`Flawed.ts`](./Flawed.ts)                         | [`recover.test.ts`](./test/recover.test.ts), 6        |
-| 3. The name of a captured edit                | [`../edits/lib/Scoped.ts`](../edits/lib/Scoped.ts) | [`identity.test.ts`](./test/identity.test.ts), 18     |
-| 4. Three libraries                            | [`Shelf.ts`](./Shelf.ts), [`lib/`](./lib/)         | [`shelf.test.ts`](./test/shelf.test.ts), 20           |
-| 5. The state a library needs                  | [`state/`](./state/)                               | [`state.test.ts`](./test/state.test.ts), 8            |
-| 6. Three programs that are not Notes          | [`programs/`](./programs/)                         | [`programs.test.ts`](./test/programs.test.ts), 13     |
-| 7. A rival Program API                        | [`rival/`](./rival/)                               | [`rival.test.ts`](./test/rival.test.ts), 13           |
-| 8. The rival's parts in the candidate's shape | [`candidate2/`](./candidate2/)                     | [`candidate2.test.ts`](./test/candidate2.test.ts), 11 |
-| 9. What a step costs as the list grows        | [`cost/`](./cost/)                                 | [`cost.test.ts`](./test/cost.test.ts), 1              |
-| 10. A library that must refuse                | [`candidate2/guards.ts`](./candidate2/guards.ts)   | [`guards.test.ts`](./test/guards.test.ts), 7          |
-| 11. What the workers found                    | [`w-*/`](#11-what-the-workers-found)               | each folder's own                                     |
-| 12. A matched study, and three futures        | [`study/`](./study/RESULTS.md)                     | `study/`, each folder's own                           |
+| Question                                       | File                                               | Tests                                                 |
+| ---------------------------------------------- | -------------------------------------------------- | ----------------------------------------------------- |
+| 1. One complete Notes program                  | [`Notes.ts`](./Notes.ts), [`types.ts`](./types.ts) | [`notes.test.ts`](./test/notes.test.ts), 3            |
+| 2. An answer that cannot be saved              | [`Flawed.ts`](./Flawed.ts)                         | [`recover.test.ts`](./test/recover.test.ts), 6        |
+| 3. The name of a captured edit                 | [`../edits/lib/Scoped.ts`](../edits/lib/Scoped.ts) | [`identity.test.ts`](./test/identity.test.ts), 18     |
+| 4. Three libraries                             | [`Shelf.ts`](./Shelf.ts), [`lib/`](./lib/)         | [`shelf.test.ts`](./test/shelf.test.ts), 20           |
+| 5. The state a library needs                   | [`state/`](./state/)                               | [`state.test.ts`](./test/state.test.ts), 8            |
+| 6. Three programs that are not Notes           | [`programs/`](./programs/)                         | [`programs.test.ts`](./test/programs.test.ts), 13     |
+| 7. A rival Program API                         | [`rival/`](./rival/)                               | [`rival.test.ts`](./test/rival.test.ts), 13           |
+| 8. The rival's parts in the candidate's shape  | [`candidate2/`](./candidate2/)                     | [`candidate2.test.ts`](./test/candidate2.test.ts), 11 |
+| 9. What a step costs as the list grows         | [`cost/`](./cost/)                                 | [`cost.test.ts`](./test/cost.test.ts), 1              |
+| 10. A library that must refuse                 | [`candidate2/guards.ts`](./candidate2/guards.ts)   | [`guards.test.ts`](./test/guards.test.ts), 7          |
+| 11. What the workers found                     | [`w-*/`](#11-what-the-workers-found)               | each folder's own                                     |
+| 12. A matched study, and three futures         | [`study/`](./study/RESULTS.md)                     | `study/`, each folder's own                           |
+| 13. Thirty late probes of ten wanted behaviors | [`late/`](./late/RESULTS.md)                       | `late/`, each folder's own                            |
 
 ## 1. One complete Notes program
 
@@ -657,3 +658,27 @@ a library. One maintainer and one order for each application.
 
 **To run it.** From `lab/`: `npx vitest run findings/v1/study/`. The authors started from revision `df9638f25`, the
 maintainers from `5e1d79542`.
+
+## 13. Thirty late probes of ten wanted behaviors
+
+**The answer.** After the owner extended the window, the engineering chief's ten questions were each probed by
+three workers who did not see each other: an example on the lab's code, a plain control, a counterexample. Two
+behaviors hold, four hold in part, four are missing, and every plain control took a few lines. The table, my ten
+guesses with the three that were wrong, and the limits are in [`late/RESULTS.md`](./late/RESULTS.md).
+
+What it changes in this report:
+
+- **Section 12, going back.** A read through the port writes nothing and closes nothing. A step that reads a new
+  state saves its default and closes the way back. I had written "merely read".
+- **Undo and outside work (sections 1 and 6).** The step that asks for outside work is blocked from Undo, as built.
+  A plain input that records that work's result is not, and undoing it gave two `ended` events for one run
+  ([`late/q8-counter`](./late/q8-counter/NOTE.md)).
+- **Undo across an upgrade (section 3).** A held Undo survives new code with the same state. A rename of the state
+  alone ends it, safely: it answers `changed` ([`late/q9-counter`](./late/q9-counter/NOTE.md)).
+- **Who sent a message (section 11).** One name in the saved message is the last hop. A forward loses the first
+  sender, and a name in the body is not read ([`late/q6-counter`](./late/q6-counter/NOTE.md)).
+
+**How sure.** Each is one tiny input. I ran every test and read every note. Ten reviewers checked the rows against
+the probes, and what they said is at the end of the results file.
+
+**To run it.** From `lab/`: `npx vitest run findings/v1/late/ --maxWorkers=2`. Seven tests are red on purpose.
