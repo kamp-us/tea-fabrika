@@ -5,6 +5,7 @@ import * as ProgramMcp from "@kalfa/program/mcp";
 import {
   Cause,
   Clock,
+  Context,
   Duration,
   Effect,
   Equal,
@@ -210,6 +211,11 @@ const message = ({ reference, token, outcome, reason }: Reply): Message => ({
         ),
 });
 const hidden = Effect.withTracerEnabled(false);
+/**
+ * Noted beside a failure that ended a prompt before it was sent. It says of this one report what the error does not, so no public
+ * type changes. The lines of the agents process read it under this name, in `AgentsLines.ts` of the app.
+ */
+const Unsent = Context.Reference<boolean>("@kalfa/agents/Unsent", { defaultValue: () => false });
 const mentions = ({ request }: Binding) => request._tag === "prompt" && request.mention === true;
 /** A failure that says nothing about the request, so the same request can be tried again. */
 const passing = Schema.is(Schema.Union([AgentsUnavailable, AgentsRefused, UnknownTurn]));
@@ -1297,7 +1303,8 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
         Effect.result,
       );
       if (Result.isFailure(result)) {
-        yield* lost(result.failure);
+        // No prompt was sent. A login that ends in a turn comes by the turn's own end.
+        yield* lost(result.failure, Context.make(Unsent, true));
         return yield* refuse(state, b);
       }
       if (result.success === "refused") return yield* refuse(state, b);
@@ -1327,12 +1334,13 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
     Effect.tapError(use, (error) =>
       error._tag === "HarnessFailed" ? failed(live)(Cause.fail(error)) : Effect.void,
     );
-  /** Tell a refusal from a failure that says nothing about the request. */
+  /** Tell a refusal from a failure that says nothing about the request. `notes` go with it into the private log. */
   const lost = Effect.fnUntraced(function* (
     error: HarnessError | Effect.Error<ReturnType<typeof resume>>,
+    notes = Context.empty(),
   ) {
     if (passing(error)) return yield* error;
-    yield* host.failure(Cause.fail(error));
+    yield* host.failure(Cause.annotate(Cause.fail(error), notes));
   });
   /** Whether a request that is over used its session. A prompt refused before it had one leaves the session for the next. */
   const spentOn = Effect.fnUntraced(function* (
