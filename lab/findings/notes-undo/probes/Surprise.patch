@@ -1,0 +1,13 @@
+--- writers/Notes.mts
++++ writers/Surprise.mts
+@@ -93,7 +93,9 @@
+     Scratchpad.use((ref) => TxRef.update(ref, (s) => s + text));
+   const clear = () => Scratchpad.use((ref) => TxRef.set(ref, ""));
+   const copyFromScratchpad = Effect.fnUntraced(function* () {
+-    return yield* save({ text: yield* text });
++    const newNote = yield* save({ text: yield* text });
++    yield* clear();
++    return newNote;
+   });
+   const saveFromScratchpad = Effect.fnUntraced(function* () {
+     const note = yield* copyFromScratchpad();

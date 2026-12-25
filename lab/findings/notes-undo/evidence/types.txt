@@ -1,0 +1,8 @@
+Omitted.mts(113,5): error TS2322: Type '() => Effect<{ id: number; text: string; archived: boolean; }, "empty draft", Scratchpad>' is not assignable to type 'Closed | ((...args: never[]) => Closed)'.
+  Type '() => Effect<{ id: number; text: string; archived: boolean; }, "empty draft", Scratchpad>' is not assignable to type '(...args: never[]) => Closed'.
+    Type 'Effect<{ id: number; text: string; archived: boolean; }, "empty draft", Scratchpad>' is not assignable to type 'Closed'.
+      Type 'Scratchpad' is not assignable to type 'never'.
+Surprise.mts(114,5): error TS2322: Type '() => Effect<{ id: number; text: string; archived: boolean; }, "empty draft", Scratchpad>' is not assignable to type 'Closed | ((...args: never[]) => Closed)'.
+  Type '() => Effect<{ id: number; text: string; archived: boolean; }, "empty draft", Scratchpad>' is not assignable to type '(...args: never[]) => Closed'.
+    Type 'Effect<{ id: number; text: string; archived: boolean; }, "empty draft", Scratchpad>' is not assignable to type 'Closed'.
+      Type 'Scratchpad' is not assignable to type 'never'.

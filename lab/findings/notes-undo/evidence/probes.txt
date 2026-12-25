@@ -1,0 +1,28 @@
+undo [ 'tea' ] [ 'coffee' ]
+redo restored both, unknown field rejected
+{"recorded":{"before":{"notes":[],"pins":[]},"after":{"notes":[{"id":7,"text":"milk"}],"pins":[7]},"text":"milk"},"encodedBefore":"{\"notes\":[],\"pins\":[]}","afterFailure":{"book":{"notes":[{"id":7,"text":"milk"}],"pins":[7],"nextId":8},"pad":""},"afterRestore":{"book":{"nextId":8,"notes":[],"pins":[]},"pad":"milk"},"bookInJournal":{"unrelated":false,"observed":true}}
+[
+  {
+    observe: 'draft',
+    attempts: 1,
+    reason: undefined,
+    readsBook: false,
+    text: 'b'
+  },
+  {
+    observe: 'all',
+    attempts: 2,
+    reason: 'conflict',
+    readsBook: true,
+    text: 'b'
+  },
+  {
+    observe: 'journal',
+    attempts: 1,
+    reason: undefined,
+    readsBook: false,
+    text: 'b'
+  }
+]
+{ registered: false, undo: 'ok', notes: [], draft: '', ids: 8 }
+{ registered: true, undo: 'ok', notes: [], draft: 'milk', ids: 8 }

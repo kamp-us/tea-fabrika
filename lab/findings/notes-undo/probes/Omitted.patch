@@ -1,0 +1,11 @@
+--- writers/Notes.mts
++++ writers/Omitted.mts
+@@ -110,7 +110,7 @@
+     save: edits.record(save),
+     archive: edits.record(archive),
+     copyFromScratchpad: edits.record(copyFromScratchpad),
+-    saveFromScratchpad: edits.with(draft).record(saveFromScratchpad),
++    saveFromScratchpad: edits.record(saveFromScratchpad),
+     type: draft.record(type),
+     clear: draft.record(clear),
+     undo: edits.undo,

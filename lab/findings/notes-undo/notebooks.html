@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Undo one Save in two notebooks</title>
+<style>
+:root {color-scheme:light dark; --background:light-dark(#fcfcf9,#151817); --foreground:light-dark(#192222,#f1f3ee); --muted-foreground:light-dark(#54615e,#b4bfbd); --border:light-dark(#c9d2cf,#464947); --secondary:light-dark(#eff2f0,#303735);--secondary-foreground:var(--foreground);--viz-series-1:light-dark(#227e70,#73cfb8);--viz-series-2:light-dark(#6252aa,#b5aafa);--green:var(--viz-series-1);--orange:light-dark(#a44a14,#f3ad69)}
+body{margin:0 auto;padding:clamp(1rem,4vw,3rem);max-width:60rem;font:1rem/1.5 system-ui,sans-serif;color:var(--foreground);background:var(--background)}
+h1{font-size:clamp(1.6rem,4vw,2.1rem);letter-spacing:-.035em;line-height:1.18}
+h3{margin:.5em 0}
+p{max-width:70ch}
+#notes-undo-dec25{padding-top:1em;margin-top:2em;border-top:1px solid var(--border)}
+button{font:inherit;color:inherit;cursor:pointer;background:transparent;padding:.35em .7em;border-radius:.5em;border:1px solid var(--border)}
+button:hover:enabled{background:var(--secondary)}
+button:disabled{opacity:.45;cursor:default}
+button.btn-primary{font-weight:600;border-color:var(--tint)}
+button:focus-visible {outline:2px solid var(--viz-series-1);outline-offset:2px}
+.text-muted,footer{font-size:.87rem;color:var(--muted-foreground)}
+footer{border-top:1px solid var(--border);margin-top:2em;padding-top:1em}
+</style>
+<main>
+<h1>Two empty drafts. Can both saves be undone?</h1>
+<p>Save “milk” from the scratchpad. That creates note 7 and clears the draft. Type “bread”. In A undo the typing. In B clear the draft. Close and reopen both notebooks.</p>
+<p>Try <strong>Notes → Undo</strong> in each. In B, undo the last two scratchpad edits and try Notes again. Follow the changes to the draft and the next ID.</p>
+<button type="button" onclick="location.reload()">Start over</button>
+<div id="notes-undo-dec25">
+  <style>
+    #notes-undo-dec25 { container-type:inline-size; color:var(--foreground); --book:var(--viz-series-1); --pad:var(--viz-series-2) }
+    #notes-undo-dec25 .notebooks {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.2em;margin-top:.8em}
+    #notes-undo-dec25 .case {min-width:0;display:flex;flex-direction:column;gap:.85em}
+    #notes-undo-dec25 .case:nth-child(2) {border-inline-start:1px solid var(--border);padding-inline-start:1.2em}
+    #notes-undo-dec25 .case-name {font-weight:500;display:flex;gap:.5em;align-items:center;line-height:1.4}
+    #notes-undo-dec25 .letter {width:1.7em;height:1.7em;display:inline-grid;place-content:center;background:var(--secondary);color:var(--secondary-foreground);border-radius:50%;flex-shrink:0;font-size:.88em}
+    #notes-undo-dec25 .channels, #notes-undo-dec25 .steps {display:grid;grid-template-columns:1fr 1fr;gap:6px}
+    #notes-undo-dec25 .channel {display:grid;gap:5px;min-width:0}
+    #notes-undo-dec25 .actions {display:flex;gap:4px;flex-wrap:wrap}
+    #notes-undo-dec25 .lbl {display:flex;align-items:center;gap:6px;font-size:.88em;line-height:1.5}
+    #notes-undo-dec25 .lbl::before {content:"";width:.62em;height:.62em;background:var(--tint);border-radius:2px}
+    #notes-undo-dec25 .note {--tint:var(--book)}
+    #notes-undo-dec25 .pad {--tint:var(--pad)}
+    #notes-undo-dec25 .pad .lbl::before {border-radius:50%}
+    #notes-undo-dec25 .value {font-size:1.18em;line-height:1.55;font-weight:500;overflow-wrap:anywhere}
+    #notes-undo-dec25 .value[data-empty="true"] {color:var(--muted-foreground);font-weight:400}
+    #notes-undo-dec25 .overview {font-size:.84em;line-height:1.3;color:var(--muted-foreground);display:flex;justify-content:space-between;gap:4px;flex-wrap:wrap}
+    #notes-undo-dec25 .steps {grid-auto-flow:row;gap:4px;margin-top:.5em;align-content:start}
+    #notes-undo-dec25 .edit {grid-column:2;border-radius:6px;padding:.38em .12em;line-height:1.3;font-size:.85em;text-align:center;background:color-mix(in srgb,var(--pad) 17%,var(--background));color:var(--foreground);overflow-wrap:anywhere}
+    #notes-undo-dec25 .joint {grid-column:1/-1;background:linear-gradient(90deg,color-mix(in srgb,var(--book) 21%,var(--background)),color-mix(in srgb,var(--pad) 21%,var(--background)));font-weight:500}
+    #notes-undo-dec25 .edit[data-undone="true"] {text-decoration:line-through;background:var(--secondary);color:var(--secondary-foreground)}
+    #notes-undo-dec25 .feedback {font-size:.9em;line-height:1.4;min-height:1.6em}
+    #notes-undo-dec25 .feedback[data-result="ok"] {color:color-mix(in srgb,var(--green) 58%,var(--foreground))}
+    #notes-undo-dec25 .feedback[data-result="blocked"], #notes-undo-dec25 .feedback[data-result="use"] {color:color-mix(in srgb,var(--orange) 54%,var(--foreground))}
+    #notes-undo-dec25 .head {display:flex;flex-wrap:wrap;gap:.35em 1em;align-items:baseline;padding-inline-end:60px}
+    @container (max-width:650px) {
+      #notes-undo-dec25 .notebooks {grid-template-columns:minmax(0,1fr);gap:.9em}
+      #notes-undo-dec25 .case:nth-child(2) {padding-inline-start:0;border-inline-start:none;padding-block-start:.9em;border-top:1px solid var(--border)}
+      #notes-undo-dec25 .feedback {min-height:1.4em}
+      #notes-undo-dec25 .case {gap:.6em}
+    }
+    @container (max-width:350px) {
+      #notes-undo-dec25 .actions {display:grid;grid-template-columns:1fr}
+    }
+  </style>
+  <div class="head"><h3>After reopening</h3><span class="text-small text-muted"><s>Undone</s> edits are in the redo stack</span></div>
+  <div class="notebooks"></div>
+  <template>
+    <section class="case">
+      <div class="case-name"><span class="letter"></span><span class="scenario"></span></div>
+      <div class="channels">
+        <div class="channel note">
+          <span class="lbl">Notes</span>
+          <span class="value"></span>
+          <div class="actions"><button type="button" class="btn btn-primary" data-action="0">Undo</button><button type="button" class="btn" data-action="2">Redo</button></div>
+        </div>
+        <div class="channel pad">
+          <span class="lbl">Scratchpad</span>
+          <span class="value"></span>
+          <div class="actions"><button type="button" class="btn" data-action="1">Undo</button><button type="button" class="btn" data-action="3">Redo</button></div>
+        </div>
+      </div>
+      <div class="feedback" role="status" aria-live="polite"></div>
+      <div>
+        <div class="overview"><span>Edits in order</span><span class="next tabular-nums"></span></div>
+        <div class="steps"></div>
+      </div>
+    </section>
+  </template>
+</div>
+<script>
+(() => {
+  const root = document.getElementById("notes-undo-dec25")
+  const states = [{"note":"milk","nextId":8,"draft":"","past":2,"future":1,"transitions":[[2,"ok"],[0,"use"],[0,"empty"],[3,"ok"]]},{"note":"milk","nextId":8,"draft":"","past":4,"future":0,"transitions":[[1,"blocked"],[4,"ok"],[1,"empty"],[1,"empty"]]},{"note":null,"nextId":8,"draft":"milk","past":1,"future":2,"transitions":[[2,"empty"],[5,"ok"],[0,"ok"],[2,"use"]]},{"note":"milk","nextId":8,"draft":"bread","past":3,"future":0,"transitions":[[3,"blocked"],[0,"ok"],[3,"empty"],[3,"empty"]]},{"note":"milk","nextId":8,"draft":"bread","past":3,"future":1,"transitions":[[4,"blocked"],[6,"ok"],[4,"empty"],[1,"ok"]]},{"note":null,"nextId":8,"draft":"","past":0,"future":3,"transitions":[[5,"empty"],[5,"empty"],[5,"blocked"],[2,"ok"]]},{"note":"milk","nextId":8,"draft":"","past":2,"future":2,"transitions":[[7,"ok"],[6,"use"],[6,"empty"],[4,"ok"]]},{"note":null,"nextId":8,"draft":"milk","past":1,"future":3,"transitions":[[7,"empty"],[8,"ok"],[6,"ok"],[7,"use"]]},{"note":null,"nextId":8,"draft":"","past":0,"future":4,"transitions":[[8,"empty"],[8,"empty"],[8,"blocked"],[7,"ok"]]}]
+  const actions = ["Undo save","Undo draft edit","Redo save","Redo draft edit"]
+  const labels = ["Type “milk”","Save note 7 and clear draft","Type “bread”","Clear draft"]
+  const letters = ["A","B"]
+  const names = ["Typed “bread” then Undo","Typed “bread” then Clear"]
+  const group = root.querySelector(".notebooks")
+  const panels = names.map((name, i) => {
+    const panel = root.querySelector("template").content.firstElementChild.cloneNode(true)
+    panel.setAttribute("aria-label",letters[i] + ". " + name)
+    panel.querySelector(".letter").textContent = letters[i]
+    panel.querySelector(".scenario").textContent = name
+    for (const btn of panel.querySelectorAll("button")) {
+      const command = Number(btn.dataset.action)
+      btn.setAttribute("aria-label",actions[command] + " in " + letters[i])
+      btn.addEventListener("click", () => choose(i,command))
+    }
+    group.append(panel)
+    return panel
+  })
+  let indices = [0,1]
+  let last = [null,null]
+  const valid = (s,i) => Number.isInteger(s) && states[s] && states[s].past + states[s].future === 3+i
+  function feedback(i) {
+    const prior = last[i]
+    if (!prior) return ["","Reopened with note 7 pinned"]
+    const [s,command] = prior
+    const [next,status] = states[s].transitions[command]
+    const after = states[next]
+    if(status === "use") return [status, command === 1 ? "Undo this save in Notes" : "Redo the save in Notes first"]
+    if(status === "blocked") return [status,command === 0 ? "Undo blocked by a newer draft edit" : "Redo the draft edit first"]
+    if(status === "empty") return ["","No edit available"]
+    if(command === 0) return [status,"Note 7 removed, “milk” restored to draft"]
+    if(command === 2) return [status,"Note 7 restored, draft cleared"]
+    return [status, after.draft ? "Draft restored to “" + after.draft + "”" : "Draft is empty"]
+  }
+  function render(i) {
+    const panel = panels[i]
+    const state = states[indices[i]]
+    const values = [state.note ? "7 · " + state.note : "",state.draft]
+    panel.querySelectorAll(".value").forEach((el,k) => {
+      el.textContent = values[k] || "Empty"
+      el.dataset.empty = String(!values[k])
+    })
+    panel.querySelector(".next").textContent = "Next ID " + state.nextId
+    panel.querySelectorAll("button").forEach(btn => {
+      btn.disabled = state.transitions[Number(btn.dataset.action)][1] === "empty"
+    })
+    const [status,message] = feedback(i)
+    const line = panel.querySelector(".feedback")
+    line.dataset.result = status
+    line.textContent = message
+    const events = panel.querySelector(".steps")
+    events.replaceChildren()
+    labels.slice(0,state.past + state.future).forEach((label,k) => {
+      const el = document.createElement("div")
+      el.className = "edit" + (k === 1 ? " joint" : "")
+      el.dataset.undone = String(k >= state.past)
+      el.textContent = label
+      el.setAttribute("aria-label",label + (k >= state.past ? ", undone" : ", applied"))
+      events.append(el)
+    })
+  }
+  function choose(i,command) {
+    const s = indices[i]
+    last[i] = [s,command]
+    indices[i] = states[s].transitions[command][0]
+    render(i)
+  }
+  panels.forEach((_,i) => render(i))
+})()
+</script>
+<footer>Notes prototype · Plays back all four commands on nine saved states computed by the Effect example. Nothing is saved by this page.</footer>
+</main>
+</html>

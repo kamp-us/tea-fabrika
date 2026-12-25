@@ -1,0 +1,12 @@
+Same screen on reopen. Undo after typing + Undo ok  / after typing + Clear { blockedBy: 'draft' }
+Redo restored note 7, then draft bread. ID counter stayed at 8.
+New work dropped dependent redo and kept independent redo.
+Rollback restored the draft, history, notes and next ID. No-op and read left no edits.
+Rejected an unreadable old history value and refused a visibly stale inverse.
+Same screen on reopen. Undo after typing + Undo ok  / after typing + Clear { blockedBy: 'draft' }
+Redo restored note 7, then draft bread. ID counter stayed at 8.
+New work dropped dependent redo and kept independent redo.
+Rollback restored the draft, history, notes and next ID. No-op and read left no edits.
+Rejected an unreadable old history value and refused a visibly stale inverse.
+Undo and redo of Copy preserved a newer draft. Redo kept the original text and ID.
+A draft-only edit kept the notebook out of the transaction journal.
