@@ -142,4 +142,12 @@ describe("what goes round construction", () => {
     const other = await one(folder(), P, P.toLayer(Effect.as(State.make("n", Zero), { save: () => State.set(leaked!, 5) })))
     expect(String(await other.exit("save", { text: "" }))).toMatch(/was not made while this process was constructed/)
   })
+
+  it("undo made and not put around the handlers does not compile: `undo` and `redo` have no handler", () => {
+    const Undoable = Program.make("u", { inputs: { save: {}, ...Undo.inputs } })
+    // @ts-expect-error: `undo` and `redo` are missing
+    const forgotten = Undoable.toLayer(Effect.as(Undo.make(), { save: () => Effect.void }))
+    const given = Undoable.toLayer(Effect.map(Undo.make(), (undo) => undo.around({ save: () => Effect.void })))
+    expect([forgotten, given].length).toBe(2)
+  })
 })
