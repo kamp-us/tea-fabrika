@@ -17,3 +17,13 @@
 
 What would prove me wrong: a new red test on my kernel that is green on `join/`'s, a replay that sees another id,
 or a second process whose first step reads no time and no message of the first one.
+
+## What happened
+
+- 08:23. The message id joins with no conflict. I put the message and the time in the process, not in the module.
+- 08:24. 13 of the first 14 attacks passed as written, and the one that failed was my test (its list was not emptied).
+- 08:25. Race: 99 of 100 and 23 of 6,000 steps read another process's time on `join/kernel`, 0 on mine.
+- 08:26. The two pairs about time are green alone and red together. The pin test goes red on a kernel with a defect.
+- 08:30 to 08:39. The rest of the lab on both kernels, and each file that fails on each patch alone. My first try at
+  that ran whole folders and hit its time limit, so I ran the failing files alone.
+- Decided: the kernel copy stays unformatted, as `join/kernel` is. Its times and refusals are not changed, only shown.
