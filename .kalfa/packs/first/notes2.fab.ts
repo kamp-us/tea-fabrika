@@ -7,6 +7,8 @@ type Note = typeof Note.Type;
 const notes = State.make("notes", { schema: Schema.Array(Note), defaultValue: () => [] });
 /** The last number given, here or by the job whose notes came over. Its archived notes stay there, so their numbers are not seen here. */
 const last = State.make("last", { schema: Schema.Int, defaultValue: () => 0 });
+/** Whether another job's notes came over, also when it had none. */
+const taken = State.make("taken", { schema: Schema.Boolean, defaultValue: () => false });
 
 const say = (lines: readonly string[]) => ({ _tag: "notice" as const, text: lines.join(" · ") });
 const events = {
@@ -63,6 +65,9 @@ export const implementation = Program.implement(declaration, {
   inputs: {
     take: (from) =>
       Program.gen(function* () {
+        // The old job tells its notes after each line that it takes, so while the two are connected more of them come.
+        if (yield* taken) return;
+        yield* taken.set(true);
         if ((yield* notes).length === 0) yield* notes.set(from.notes);
         yield* last.set(Math.max(yield* last, from.last));
         const active = (yield* notes).filter((note) => !note.archived);

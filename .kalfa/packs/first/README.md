@@ -89,7 +89,8 @@ with one more input, `take`, for the notes of an older job.
    ```
 
 Then start the changed program beside the old one and move the active notes over. Archived notes stay with the old job.
-The new job goes on with the old one's numbers, so no number comes twice in it:
+The new job goes on with the old one's numbers, so no number comes twice in it. It takes notes over once: what you save in the old
+job after that stays there, also while the two are connected:
 
 ```text
 notes3 as better
