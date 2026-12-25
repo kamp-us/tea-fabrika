@@ -1,7 +1,8 @@
 # Late probes: one tiny check each
 
-You are one of thirty workers. Your name is `q<N>-<role>`, given in your prompt. **Hard stop: 07:39 UTC** by
-`date -u +%H:%M`. Push what you have at 07:38 UTC, finished or not. You have about three minutes of work. Work
+You are one of thirty workers. Your name is `q<N>-<role>`, given in your prompt. **Hard stop: 07:50 UTC** by
+`date -u +%H:%M`. Push what you have at 07:49 UTC, finished or not. If your prompt names another time, this file wins.
+You have about ten minutes of work. Work
 alone: start no subagents. These probes are kept apart from the scored study.
 
 ## What to do, in this order
