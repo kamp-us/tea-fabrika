@@ -108,6 +108,32 @@ describe("handlers by upstream", () => {
     expect(answers).toEqual([2, 11]);
   });
 
+  it("COUNTEREXAMPLE: `accessHandler` provides the context of BUILD time over the one of call time. A service that is there at build, as the kernel's `CurrentProcess` may be, wins over the step's", async () => {
+    const Fake = Context.Service<{ readonly n: number }>("fake-step");
+    const group = RpcGroup.make(Rpc.make("next", { success: Schema.Int }));
+    const layer = group.toLayer({ next: () => Effect.map(Effect.service(Fake), ({ n }) => n + 1) });
+    const options = {
+      client: undefined,
+      requestId: 0,
+      remoteParentSpan: undefined,
+      headers: {},
+    } as never;
+    const answer = await Effect.runPromise(
+      Effect.gen(function* () {
+        const next = yield* group.accessHandler("next");
+        return yield* Effect.provideService(
+          next(undefined, options) as Effect.Effect<number>,
+          Fake as never,
+          { n: 1 } as never,
+        );
+      }).pipe(
+        Effect.provide(layer as Layer.Layer<any>),
+        Effect.provideService(Fake as never, { n: 100 } as never),
+      ) as Effect.Effect<number>,
+    );
+    expect(answer).toBe(101); // not 2
+  });
+
   it("the undeclared handler is dropped in silence at run time: upstream keeps only the declared tags", async () => {
     const context = await Effect.runPromise(
       Layer.build(extra).pipe(Effect.scoped) as Effect.Effect<Context.Context<never>>,

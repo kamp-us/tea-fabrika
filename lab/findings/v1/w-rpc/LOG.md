@@ -45,3 +45,36 @@ group is better for the author, and one group with an annotation is better for t
 
 Hypothesis, before the run: `process.events` fits an Rpc with `stream: true` on the client side: the adapter writes
 `Chunk` messages and the caller gets a `Stream`. It is a read, not an input, so it belongs with the reads.
+
+## Results so far (06:46 UTC)
+
+- Experiment 1: all of the hypothesis held. 8 tests in `client.test.ts`. One thing more than I guessed: with
+  `recover: "refuse"` the stand-in turns a handler's death into the failure `Unanswerable`, which no Rpc declares, so
+  upstream's client type is wrong about it at run time.
+- Experiment 2: all of the hypothesis held, checked by `tsc` with `@ts-expect-error` in `handlers.test.ts`.
+
+## Experiment 3, a sharper hypothesis after reading `RpcServer.ts:268-420` and the kernel's `atOnce` (`Process.ts:118`)
+
+`RpcServer` forks one fiber for each request (`Effect.runForkWith`, line 414). The kernel runs a step with the
+synchronous runner and calls any fiber left behind a defect. So a step cannot go through `RpcServer`: I expect "waits,
+or leaves work running". The writer's context does reach the handler (`handlerContext` merges it), so outside a step it
+would work.
+
+## Experiment 4, one more option to test
+
+A middleware IS in an Rpc's type, and it can say `provides`. So a read could be marked by a middleware that provides
+`State.CurrentProcess` alone, in the same group as the inputs, whose middleware provides the step. I expect a read that
+writes to leave `Step.CurrentStep` in the Layer's needs, which is a compile error where the Layer is used.
+
+## Results (06:49 UTC)
+
+- Experiment 3: the hypothesis was WRONG. `RpcServer` inside the synchronous runner works: the forked fiber ends before
+  the step goes on. What does break is a handler that dies (a `Defect` for the client, no `Exit` for the request).
+- Experiment 4: held, and the middleware option works at the type level: a read that writes leaves `Step.CurrentStep`
+  in the Layer's needs.
+- Experiment 5: held. One test.
+- Extra: `standin.ts` puts experiments 1 and 2 on the real kernel. One counterexample found on the way: `accessHandler`
+  provides the build's context over the call's.
+
+Decisions made alone: the durable id rides in a header named `kalfa-message-id`. An interrupt of the caller is not
+passed to the process. The stand-in reads upstream's handler entry from the context and does not call `accessHandler`.
