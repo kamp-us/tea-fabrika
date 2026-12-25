@@ -1,5 +1,5 @@
 // The integration laws alone: the package's own config with only `*.integration.test.*` included. The default config
-// leaves them out, so only `test:integration` (CI's scheduled integration leg) runs them (ticket 3275). They are more
+// leaves them out, so only `test:integration` (two legs of CI's full run) runs them (ticket 3275). They are more
 // than one project, because Vitest runs a project's own setup only when one of its files was asked for: the laws that run
 // this app's built `kalfa` share one build (ticket 4387), and the others share one compiled pack (ticket 4359).
 // Turbo runs them as two tasks, so they need not wait for a whole free machine at the end of CI's leg (ticket 4682). The

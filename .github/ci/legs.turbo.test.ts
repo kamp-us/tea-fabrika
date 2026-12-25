@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { expect, it } from "vitest";
 
-// Covers the legs of main's full run (scheduled.yaml's `tests` job): six machines must run what two ran. The matrix is
+// Covers the legs of main's full run (scheduled.yaml's `tests` job): six machines must run what two ran, as deep. The matrix is
 // read as text, as in required.test.ts, and each leg's words go to turbo's own dry run, which reads the workspace and
 // starts no task. The files outside this package that decide the result are this package's turbo.json inputs.
 
@@ -82,9 +82,33 @@ it("L2: every leg is read from the matrix, its step passes the matrix's own word
     expect(workflow).toContain(line);
   }
 
-  // Both of the step's turbo calls run the leg's words at the leg's count, and nothing else names a task.
-  expect(
-    workflow.match(/pnpm exec turbo run \$TASKS --continue --concurrency="\$CONCURRENCY"/g),
-  ).toHaveLength(2);
-  expect(workflow.match(/pnpm exec turbo run (?!\$TASKS|test:visual|lint:dead)/g)).toBeNull();
+  // The step calls turbo twice, each with the leg's words at the leg's count and no word more, but for the first
+  // call's own turbo.json (the Git comparison). Every line of the step's script that names turbo is one of these.
+  const [, script = ""] =
+    /^ {10}VITEST_MAX_WORKERS: \$\{\{ matrix\.workers \}\}\n {8}run: \|-\n((?: {10}.*\n|\n)*)/mu.exec(
+      workflow,
+    ) ?? [];
+  const calls = script
+    .replaceAll(/ \\\n +/gu, " ")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => !line.startsWith("#") && /\bturbo(?!\.json)\b/u.test(line));
+
+  expect(calls).toEqual([
+    'INTEGRATION_RUNTIME="$runtime" INTEGRATION_REMAINDER=1 pnpm exec turbo run $TASKS --continue --concurrency="$CONCURRENCY" --root-turbo-json="$RUNNER_TEMP/integration.json"',
+    'pnpm exec turbo run $TASKS --continue --concurrency="$CONCURRENCY"',
+  ]);
+});
+
+it("L3: the legs run at full depth, and each leg's result counts: no leg may fail unseen and `broken-main` waits for all of them", () => {
+  // Plant: set the tests job's depth to `fast`, or drop the line; or add `continue-on-error` or an `if:` to the job or
+  // its turbo step; or take `tests` out of `broken-main`'s `needs`.
+  const [, job = ""] = /^ {2}tests:\n((?: {4}.*\n|\n)*)/mu.exec(workflow) ?? [];
+
+  expect(job).toContain("    env:\n      KALFA_QUALITY_VITEST_DEPTH: full\n");
+  expect(job.match(/KALFA_QUALITY_VITEST_DEPTH/gu)).toHaveLength(2);
+  expect(job).toContain("      fail-fast: false\n");
+  expect(job).not.toMatch(/continue-on-error/u);
+  expect(job.match(/^ {4,8}if:/gmu)).toBeNull();
+  expect(workflow).toContain("    needs: [tests, visual, dead-exports]\n");
 });
