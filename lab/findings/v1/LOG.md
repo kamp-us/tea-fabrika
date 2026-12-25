@@ -494,3 +494,22 @@ record, or checks that fail on an old folder.
 pass on the first run. It is not small: 50 changed lines against 33 for the two-state version and 31 for the
 rival, since every read and both handlers go through the wider state. The short way on candidate 2 is the one with
 the trap. [`x/lean/REPORT.md`](./x/lean/REPORT.md).
+
+## 08:28. A director's probe: is the host's door one function?
+
+Eight authors each wrote a host file that turns the study's port into calls on their program: 38 to 91 lines, 457
+in all for the six one-program builds and the two Notes hosts. They all do the same four jobs by hand: send an
+input by its name with a payload nobody typed, ask a question by its name, turn a failure into a name and its
+fields, and read the announcements from the saved record. Two kept a hand-made list of failure names, and a
+maintainer had to extend one. All four of candidate 2's authors cast the view call.
+
+**Guess, before I write it.** One function for each API, under 40 lines, with no name of any application in it,
+passes every hidden start check and the client's script for the three one-program applications (reservations,
+inbox, outline). So the door is a missing piece of the API and not a matter of each application. What would prove
+me wrong: a check that needs an application's own failure list or its own way to refuse a bad payload.
+
+**Found, 08:29.** Right on the claim, wrong on the size. One door for each API serves reservations, inbox and
+outline: every hidden start check, each client's script, and both reservations maintainers' changed programs, 258
+tests, green on the first run (one type error in candidate 2's door, mended with a cast). 56 and 40 lines against
+286 in the authors' six host files. All of candidate 2's authors cast the call of a question, and none of the
+rival's did. [`study/door/`](./study/door/REPORT.md).
