@@ -17,7 +17,7 @@ const HearLayer = Hear.toLayer({
   copy: ({ text }) => State.update(texts, (all) => [...all, `copy of ${text}`])
 })
 
-const world = async (dir: string, senders: ReadonlyArray<string>, receiver: boolean, inputs: ReadonlyArray<"heard" | "copy"> = ["heard"], listen: any = HearLayer) => {
+const world = async (dir: string, senders: ReadonlyArray<string>, receiver: boolean, inputs: ReadonlyArray<"heard" | "copy"> = ["heard"], listen: any = HearLayer, since?: "first") => {
   const disk = Disk.open(join(dir, "ledger.db"), { busy: 2000 })
   const runtime = ManagedRuntime.make(Layer.mergeAll(SayLayer, listen as typeof HearLayer).pipe(Layer.provideMerge(disk.layer)))
   const scope = Effect.runSync(Scope.make())
@@ -25,7 +25,7 @@ const world = async (dir: string, senders: ReadonlyArray<string>, receiver: bool
     const from = yield* Effect.forEach(senders, (id) => Process.make(Say, { id }))
     if (!receiver) return { from, hear: undefined }
     const hear = yield* Process.make(Hear, { id: "hear" })
-    for (const one of from) for (const input of inputs) yield* Connection.make({ from: one, event: "said", to: hear, input })
+    for (const one of from) for (const input of inputs) yield* Connection.make({ from: one, event: "said", to: hear, input, since })
     return { from, hear }
   }), scope))
   return {
@@ -41,6 +41,7 @@ const world = async (dir: string, senders: ReadonlyArray<string>, receiver: bool
 describe("a connection", () => {
   it("what was said while the receiver was down is heard when it is back, in order, once", async () => {
     const dir = folder()
+    await (await world(dir, ["a"], true)).kill()
     const alone = await world(dir, ["a"], false)
     for (const text of ["1", "2", "3"]) await alone.say(0, text)
     await alone.kill()
@@ -51,6 +52,23 @@ describe("a connection", () => {
       await both.kill()
     }
     expect(rows(dir, "inbox/hear").length).toBe(3)
+  })
+
+  it("a new one starts with the next event, also after a restart. What was said before is carried only when asked for", async () => {
+    const dir = folder()
+    const alone = await world(dir, ["a"], false)
+    for (const text of ["1", "2"]) await alone.say(0, text)
+    await alone.kill()
+    const first = await world(dir, ["a"], true)
+    await first.say(0, "3")
+    await until(async () => (await first.heard()).length > 0)
+    expect(await first.heard()).toEqual(["3"])
+    await first.kill()
+    // It is an old one now. A second connection, of the same event into another input, asks for all.
+    const second = await world(dir, ["a"], true, ["heard", "copy"], HearLayer, "first")
+    await until(async () => (await second.heard()).length === 4)
+    expect(await second.heard()).toEqual(["3", "copy of 1", "copy of 2", "copy of 3"])
+    await second.kill()
   })
 
   it("two senders of one program, and one event into two inputs, are kept apart", async () => {
@@ -78,7 +96,7 @@ describe("a connection", () => {
     for (let i = 0; i < 150; i++) await first.say(0, String(i))
     await until(async () => (await first.heard()).length === 150)
     await first.kill()
-    expect(rows(dir, "connections/").map((row) => row.body)).toEqual([64, 128])
+    expect(rows(dir, "connections/").map((row) => row.body)).toEqual([1, 64, 128])
     const second = await world(dir, ["a"], true)
     await second.say(0, "last")
     await until(async () => (await second.heard()).length === 151)

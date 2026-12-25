@@ -279,6 +279,8 @@ export const make = (id: string, settings: Settings) =>
       outcomeOf,
       waitFor,
       messages: (after: number) => tail(inbox, after),
+      /** The place of the newest step entry. */
+      place: headOf(steps),
       /** Every event with the place it has for good. */
       said: (after: number) =>
         Stream.flatMap(tail(steps, after), (entry) => {
