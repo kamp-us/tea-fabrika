@@ -1,6 +1,6 @@
-/** Saved data that meets new code. Each test passes while the failure is there. */
+/** Saved data that meets new code. Each test passes while the failure is there. `it.effect.fails` marks one that the builder has closed: it would turn red if the failure came back. */
 import { it } from "@effect/vitest";
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Stream } from "effect";
 import { expect } from "vitest";
 import * as Undo from "../../../candidates/record/lib/Undo.ts";
 import { Connection, Process, Program } from "../../../candidates/record/program/index.ts";
@@ -10,7 +10,7 @@ import { life, quiet } from "../kit.ts";
 const Doc = Program.make("doc", { inputs: { set: { text: Schema.String } } }).pipe(Program.include(Undo.Protocol));
 const json = (state: State.State<any, any>) => State.get(state) as Effect.Effect<any, never, any>;
 
-it.effect("V1: a field dropped on purpose, as the README says (`version: 1`), then one undo: the process never opens again", () =>
+it.effect.fails("closed at e330e90, V1: a field dropped on purpose, as the README says (`version: 1`), then one undo: the process never opens again", () =>
   Effect.gen(function* () {
     const disk = new Store.Disk();
     const undo = Undo.make("doc");
@@ -31,7 +31,7 @@ it.effect("V1: a field dropped on purpose, as the README says (`version: 1`), th
     expect(yield* Effect.flip(life(disk, Process.make(impl, { id: "d" })))).toMatchObject({ _tag: "Refused", reason: "would-drop" });
   }));
 
-it.effect("V2: a renamed state, a snapshot, and the `renamed` line removed later: undo takes back half of an input and says `undone`", () =>
+it.effect.fails("closed at e330e90, V2: a renamed state, a snapshot, and the `renamed` line removed later: undo takes back half of an input and says `undone`", () =>
   Effect.gen(function* () {
     const run = (snapshotEvery: number) => Effect.gen(function* () {
       const disk = new Store.Disk();
@@ -57,7 +57,7 @@ it.effect("V2: a renamed state, a snapshot, and the `renamed` line removed later
     expect(yield* run(1)).toEqual(["undone", ["two", "one"]]); // read from the snapshot: one input, half taken back
   }) as any);
 
-it.effect("V3: a renamed Undo and a snapshot, `renamed` still listed: undo no longer steps back", () =>
+it.effect.fails("closed at e330e90, V3: a renamed Undo and a snapshot, `renamed` still listed: undo no longer steps back", () =>
   Effect.gen(function* () {
     const run = (snapshotEvery: number) => Effect.gen(function* () {
       const disk = new Store.Disk();
@@ -96,7 +96,7 @@ it.effect("V4: `version: 1` for a new meaning stops old code, and new code then 
     expect(yield* life(disk, Effect.flatMap(Journal.open("j", { states: [cents] }), (j) => j.query(State.get(cents))))).toBe(5); // five cents
   }));
 
-it.effect("V5: a union of both shapes, old one first, as the README offers: the check passes, and the new field is dropped", () =>
+it.effect.fails("closed at e330e90, V5: a union of both shapes, old one first, as the README offers: the check passes, and the new field is dropped", () =>
   Effect.gen(function* () {
     const disk = new Store.Disk();
     const Old = Schema.Struct({ text: Schema.String });
@@ -114,7 +114,7 @@ it.effect("V5: a union of both shapes, old one first, as the README offers: the 
     expect(write).toContain("remove");
   }));
 
-it.effect("V6: the fields of a family's key declared in another order: every saved member reads empty, with no error", () =>
+it.effect.fails("closed at e330e90, V6: the fields of a family's key declared in another order: every saved member reads empty, with no error", () =>
   Effect.gen(function* () {
     const disk = new Store.Disk();
     const S = Schema.String;
@@ -130,7 +130,7 @@ it.effect("V6: the fields of a family's key declared in another order: every sav
     }));
   }));
 
-it.effect("V7: a family's key gains a field with a decoding default: the old members can be listed and not found", () =>
+it.effect.fails("closed at e330e90, V7: a family's key gains a field with a decoding default: the old members can be listed and not found", () =>
   Effect.gen(function* () {
     const disk = new Store.Disk();
     const S = Schema.String;
@@ -157,7 +157,7 @@ it.effect("V8, broken at 9b7d553 and fixed at a33787f: a sender's own retry over
     expect(yield* send(v2, { text: "tea", pinned: false })).toEqual([]);
   }) as any);
 
-it.effect("V9: an event renamed with `renamedEvents`, on a wire that is already running: the receiver handles every old event again", () =>
+it.effect.fails("closed at e330e90, V9: an event renamed with `renamedEvents`, on a wire that is already running: the receiver handles every old event again", () =>
   Effect.gen(function* () {
     const disk = new Store.Disk();
     class Said extends Schema.TaggedClass<Said>()("said", { n: Schema.Int }) {}
@@ -182,7 +182,7 @@ it.effect("V9: an event renamed with `renamedEvents`, on a wire that is already 
     }));
   }));
 
-it.effect("V9b: the receiver renames an input, and the wire says so: every old event is handled again. There is nothing to write that prevents it", () =>
+it.effect("V9b: the receiver renames an input and forgets `renamedInputs` (new at e330e90): every old event is handled again, and nothing says so", () =>
   Effect.gen(function* () {
     const disk = new Store.Disk();
     class Said extends Schema.TaggedClass<Said>()("said", { n: Schema.Int }) {}
@@ -230,3 +230,23 @@ it.effect("holds: a rename and a new shape in one release, a rename over two rel
     yield* life(disk, Effect.flatMap(Journal.open("k", { states: [loose] }), (j) => j.step(State.set(loose, 1.5))));
     expect(yield* Effect.flip(life(disk, Journal.open("k", { states: [tight] })))).toMatchObject({ reason: "unreadable" });
   }));
+
+it.effect("holds: an event gains a needed field: the process opens, a reader sees one `UnreadableEvent`, a wire goes on", () =>
+  Effect.gen(function* () {
+    const disk = new Store.Disk();
+    const event = (fields: any) => Schema.Struct({ _tag: Schema.tag("said"), ...fields }) as any;
+    const make = (fields: any, more: any) => Program.implement(Program.make("from", { inputs: { say: { n: Schema.Int } }, events: [event(fields)] }), { uses: [], handlers: { say: ({ n }: any) => Effect.succeed({ _tag: "said", n, ...more }) } } as any) as any;
+    const got = State.make("got", { schema: Schema.Array(Schema.Int), defaultValue: () => [] });
+    const to = Program.implement(Program.make("to", { inputs: { take: { n: Schema.Int } } }), { uses: [got], handlers: { take: ({ n }) => Effect.as(State.update(got, (all) => [...all, n]), []) } });
+    yield* life(disk, Effect.flatMap(Process.make(make({ n: Schema.Int }, {}), { id: "from" }) as any, (p: any) => p.send("say", { n: 1 })) as any);
+    yield* life(disk, Effect.gen(function* () {
+      const from: any = yield* Process.make(make({ n: Schema.Int, why: Schema.String }, { why: "because" }), { id: "from" }) as any;
+      const receiver = yield* Process.make(to, { id: "to" });
+      yield* from.send("say", { n: 2 });
+      yield* (Connection.make as any)(from, receiver, { said: "take" });
+      yield* quiet;
+      const said = [...(yield* Stream.runCollect(from.events()) as any)] as Array<any>;
+      expect(said.map(({ event }) => event._tag)).toEqual(["UnreadableEvent", "said"]);
+      expect(yield* receiver.query(State.get(got))).toEqual([1, 2]);
+    }) as any);
+  }) as any);

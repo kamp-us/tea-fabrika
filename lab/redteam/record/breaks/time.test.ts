@@ -73,7 +73,7 @@ it.effect("C3: an answer that lands after its input was undone can never be undo
     expect(yield* p.query(State.get(texts))).toEqual(["one", "answer"]);
   })));
 
-it.effect("C4: at the edge of undo's memory, one undo takes back half of an input and says `undone`", () =>
+it.effect.fails("closed at e330e90, C4: at the edge of undo's memory, one undo takes back half of an input and says `undone`", () =>
   life(new Store.Disk(), Effect.gen(function* () {
     const undo = Undo.make("doc");
     const [busy, got, other] = [State.make("busy", { schema: Schema.Boolean }), State.make("got", { schema: Schema.String }), State.make("other", { schema: Schema.Int }).annotate(State.ForwardOnly, true)];

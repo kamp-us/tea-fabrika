@@ -1,0 +1,80 @@
+diff --git a/lab/candidates/record/program/Process.ts b/lab/candidates/record/program/Process.ts
+index 01644f0..5722b00 100644
+--- a/lab/candidates/record/program/Process.ts
++++ b/lab/candidates/record/program/Process.ts
+@@ -293,6 +293,12 @@ export const make = Effect.fnUntraced(function* <P extends Program.Any, Names ex
+     yield* Effect.mapError(decode(command.payload, asked.payload), (error) =>
+       refuse("unreadable", `process "${id}" asked for "${asked.command}" with a payload this code cannot read: ${error.message}`));
+   }
++  for (const [, { answer, command: name }] of old) {
++    const command = commandOf(name);
++    if (answer === undefined || command === undefined) continue;
++    yield* Effect.mapError("success" in answer ? decode(command.success, answer.success) : decode(command.error, answer.failure), (error) =>
++      new Journal.Refused({ journal: id, name, reason: "unreadable", message: `process "${id}" holds an answer of "${name}" that this code cannot read: ${error.message}` }));
++  }
+   // What is retired is asked for no more, and what was renamed waits under its new name.
+   yield* journal.step(
+     Effect.forEach(old, ([request, asked]) => {
+diff --git a/lab/candidates/record/state/Journal.ts b/lab/candidates/record/state/Journal.ts
+index 633d283..a9400e1 100644
+--- a/lab/candidates/record/state/Journal.ts
++++ b/lab/candidates/record/state/Journal.ts
+@@ -131,7 +131,15 @@ const codec = (schema: Schema.Codec<any, any>) => {
+         return loose(value);
+       }
+     };
+-    codecs.set(schema, (found = { decode, strict, encode: Schema.encodeUnknownSync(json) }));
++    const [exact, some] = [Schema.encodeUnknownSync(json, { onExcessProperty: "error" }), Schema.encodeUnknownSync(json)];
++    const writes = (value: unknown) => {
++      try {
++        return exact(value);
++      } catch {
++        return some(value);
++      }
++    };
++    codecs.set(schema, (found = { decode, strict, encode: writes }));
+   }
+   return found;
+ };
+@@ -500,7 +508,7 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
+ 
+   const commit: Journal<string>["commit"] = (effect, { id: input, name, root }) =>
+     Effect.gen(function* () {
+-      for (let first = true; ; first = false) {
++      for (let first = true, taken = false; ; first = false) {
+         if (refused !== undefined) return yield* refused;
+         const before = seq;
+         if (stale) yield* catchUp;
+@@ -508,7 +516,7 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
+           const repeated = yield* found(input);
+           if (Option.isSome(repeated)) return { _tag: "repeated" as const, record: repeated.value };
+         }
+-        if (!first && before === seq) return yield* Effect.die(new Error(`the store says that place ${seq + 1} of "${id}" is taken, and shows no record there`));
++        if (taken && before === seq) return yield* Effect.die(new Error(`the store says that place ${seq + 1} of "${id}" is taken, and shows no record there`));
+         const info: Info = {
+           seq: seq + 1,
+           at: yield* Clock.currentTimeMillis,
+@@ -521,6 +529,11 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
+           // A repeat may fail where the first one did not. The first one is the answer.
+           const repeated = input === undefined ? Option.none() : yield* found(input);
+           if (Option.isSome(repeated)) return { _tag: "repeated" as const, record: repeated.value };
++          // A copy that is behind may have failed on old news. Read on, and take the step again if there was any.
++          const at = seq;
++          yield* catchUp;
++          taken = false;
++          if (seq !== at) continue;
+           return yield* Effect.failCause(exit.cause);
+         }
+         const [{ note, quiet, value }, drafted] = exit.value;
+@@ -537,7 +550,10 @@ export const open = Effect.fnUntraced(function* <const S extends ReadonlyArray<S
+         stale = true;
+         const text = writeRecord(record);
+         const kept = yield* store.append(id, { seq: record.seq, id: input, text });
+-        if (!kept) continue;
++        if (!kept) {
++          taken = true;
++          continue;
++        }
+         take(record);
+         stale = false;
+         ring();

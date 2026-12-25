@@ -1,0 +1,7 @@
+60000 steps: 9628 ms
+file: 22 MB
+open with the snapshot: 14 ms
+a repeat of the first message: 13 ms
+a wire with one silent route, made again: read all, deliver one (its receiver heard `a` up to the end): 1535 ms
+read every event: 835 ms
+open with no snapshot: 617 ms

@@ -33,7 +33,7 @@ const main = Effect.gen(function* () {
   yield* timed("a repeat of the first message", Effect.scoped(Effect.flatMap(open, (p) => p.send("say", { n: 0 }, { id: "0" }))));
   yield* timed("a wire with one silent route, made again: read all, deliver one (its receiver heard `a` up to the end)", Effect.scoped(Effect.gen(function* () {
     const p = yield* open, r = yield* Process.make(to, { id: "to" });
-    yield* r.deliver("one", { _tag: "a", n: 0 }, { process: "from", born: p.journal.born()!, wire: "a>one", seq: count, index: 0 });
+    yield* r.deliver("one", { _tag: "a", n: 0 }, { process: "from", born: p.journal.born()!, wires: [["a", "one"]], seq: count, index: 0 });
     const wire = yield* Connection.make(p, r, { a: "one", b: "two" });
     while ((yield* wire.behind) > 0) yield* Effect.sleep(5);
   })));
