@@ -8,10 +8,18 @@ import { DatabaseSync } from "node:sqlite";
 import * as SqliteLedger from "@kalfa/ledger/sqlite";
 import { Effect, Exit, Layer, ManagedRuntime, Scope } from "effect";
 
-import { failed } from "../../study/door/c2.ts";
 import type { App, Open, Reply } from "../../study/port.ts";
 import { Process } from "./kernel/index.ts";
 
+/** A failure as the port wants it: its tag, and its own fields when it has any. An `Error`'s own parts are left out. */
+export const failed = (error: unknown): Reply => {
+  if (typeof error !== "object" || error === null || !("_tag" in error))
+    return { failed: { tag: "Refused" } };
+  const { _tag, ...fields } = JSON.parse(JSON.stringify({ ...error })) as Record<string, unknown>;
+  for (const key of ["name", "message", "stack", "cause"]) delete fields[key];
+  const tag = String(_tag);
+  return { failed: Object.keys(fields).length === 0 ? { tag } : { tag, data: fields } };
+};
 const refused = (): Reply => ({ failed: { tag: "Refused" } });
 
 /** What the test kit's `open` did for the door: the file, the runtime, the scope, and an end with no goodbye. */
