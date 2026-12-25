@@ -1,4 +1,4 @@
-You are an author in a small matched study in the research lab of kamp-us/tea-fabrika (a PUBLIC repo). You did not design the API you will use. Work alone: do not start subagents. Push by 08:36 UTC by `date -u +%H:%M` (the clock is the limit; check it).
+You are an author in a small matched study in the research lab of kamp-us/tea-fabrika (a PUBLIC repo). You did not design the API you will use. Work alone: do not start subagents. Push by 08:30 UTC by `date -u +%H:%M` (the clock is the limit; check it).
 
 YOUR TASK: build the application described in `lab/findings/v1/study/outline/SPEC.md` on the API called THE RIVAL, and give it an `open` function for the public port `lab/findings/v1/study/port.ts`. The application will be judged only through that port, by checks you do not see, and later another person will be asked to change your program. Write it so that a stranger can change it.
 
@@ -14,4 +14,4 @@ Write ONLY inside `lab/findings/v1/study/outline/rival/`:
 
 Rules: change nothing outside your folder. No paid API calls, no network services. Public repo: no secrets, no personal names. Plain everyday words, short sentences, no em dashes, American English. Format with `pnpm exec oxfmt <your paths>` from the repo root. `npx tsc --noEmit -p findings/v1` from `lab/` must be clean with your files in it.
 
-Finish: commit (end the message with the attribution lines your session gives you), push to your branch `claude/study-outline-rival`, open NO pull request. Send no message. Make sure your notes or report end with: the branch, the commit, whether your own tests pass, and the two hardest things. If the clock runs out, push what you have at 08:35 UTC and say what is not done. Do not ask questions: decide, and write the decision in `NOTES.md`.
+Finish: commit (end the message with the attribution lines your session gives you), push to your branch `claude/study-outline-rival`, open NO pull request. Send no message. Make sure your notes or report end with: the branch, the commit, whether your own tests pass, and the two hardest things. If the clock runs out, push what you have at 08:29 UTC and say what is not done. Do not ask questions: decide, and write the decision in `NOTES.md`.
