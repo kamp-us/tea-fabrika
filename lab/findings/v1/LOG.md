@@ -851,3 +851,15 @@ catch 11 or 12 and the client's script 8 to 10. What would prove me wrong: fewer
 
 **Found, 09:46.** Right for the checks: 12 of 12, by 2 to 16 of the 56 checks each. The client's script catches 11,
 one more than I said. [`study/mutants/`](./study/mutants/REPORT.md).
+
+## 09:49. The planted faults on the outline, a third application
+
+**Guess, before I write it.** Of 10 single faults planted in candidate 2's outline program, the hidden start checks
+catch 9 or 10 and the client's script 7 to 9. What would prove me wrong: fewer than 8 caught by the checks.
+
+A note on the clock. The times in this window's headings are the times I planned, and from 08:34 on they run up to
+fifteen minutes ahead of the real clock. The commits carry the real times.
+
+**Found, 09:52.** Right for the cases: 10 of 10, by 1 to 8 of the 37 cases each. The client's script catches all 10,
+one more than I said. Over three applications: 34 faults in a first build, 34 caught by the hidden checks, 31 by
+the client's script. [`study/mutants/`](./study/mutants/REPORT.md).

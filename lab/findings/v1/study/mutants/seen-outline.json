@@ -1,0 +1,76 @@
+{
+  "summary": {
+    "mutants": 10,
+    "caught by the hidden checks": 10,
+    "caught by the client's script": 10,
+    "caught by neither": []
+  },
+  "seen": {
+    "control": {
+      "checks": 0,
+      "of": 37,
+      "firstCheck": null,
+      "client": "passes"
+    },
+    "an empty text is fine": {
+      "checks": 3,
+      "of": 37,
+      "firstCheck": "add fails: Empty for an empty text or only spaces, NoItem for a missing parent, Empty first",
+      "client": "caught"
+    },
+    "an item may be added under no item": {
+      "checks": 3,
+      "of": 37,
+      "firstCheck": "add fails: Empty for an empty text or only spaces, NoItem for a missing parent, Empty first",
+      "client": "caught"
+    },
+    "an add is not announced": {
+      "checks": 8,
+      "of": 37,
+      "firstCheck": "announcements: added, moved and removed, once each, in order of happening",
+      "client": "caught"
+    },
+    "an item may move under its own child": {
+      "checks": 7,
+      "of": 37,
+      "firstCheck": "move fails: Cycle when the parent is the item itself or an item below it, before NoPlace",
+      "client": "caught"
+    },
+    "a place one past the end is fine": {
+      "checks": 2,
+      "of": 37,
+      "firstCheck": "move: the example of the spec (1, 2, 3 becomes 2, 3, 1, and at 3 is NoPlace)",
+      "client": "caught"
+    },
+    "a move to the same place is announced": {
+      "checks": 1,
+      "of": 37,
+      "firstCheck": "move: to the place the item already has is ok, changes nothing and announces nothing",
+      "client": "caught"
+    },
+    "the first item may be indented": {
+      "checks": 4,
+      "of": 37,
+      "firstCheck": "indent fails: NoItem, and NoSiblingAbove for the first child of its parent",
+      "client": "caught"
+    },
+    "an indent puts the item first, not last": {
+      "checks": 4,
+      "of": 37,
+      "firstCheck": "indent: the item becomes the last child of the sibling just above it, with its own children",
+      "client": "caught"
+    },
+    "a remove leaves the children": {
+      "checks": 5,
+      "of": 37,
+      "firstCheck": "remove: the item and everything below it go, and `removed` holds their ids, rising",
+      "client": "caught"
+    },
+    "a remove is not announced": {
+      "checks": 4,
+      "of": 37,
+      "firstCheck": "announcements: added, moved and removed, once each, in order of happening",
+      "client": "caught"
+    }
+  }
+}
