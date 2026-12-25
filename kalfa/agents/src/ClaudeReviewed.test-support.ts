@@ -69,17 +69,23 @@ export interface Given {
   readonly allowed: string;
   /** The image that is there, as `name@sha256:...`. */
   readonly image: string;
-  /** A folder that is there. Each list gets one folder in it for good. */
-  readonly records: string;
   /** The container tool's path. */
   readonly tool: string;
-  /** The checkout that has to be at the list's commit. The laws give one of their own. */
-  readonly tree?: string;
   /** Ends the attempt. */
   readonly signal?: AbortSignal;
   /** Milliseconds for each call of the tool. A whole law has as long in the ordinary run. */
   readonly limit?: number;
 }
+export interface Places {
+  /** The checkout that has to be at the list's commit. */
+  readonly tree: string;
+  /** A folder that is there. Each list gets one folder in it for good. */
+  readonly records: string;
+}
+export const PLACES: Places = {
+  tree: fileURLToPath(new URL("../../..", import.meta.url)),
+  records: "",
+};
 /** How an attempt ended. After "refused" the tool had no call, and nothing new was recorded. */
 type Ended =
   | "passed"
@@ -94,16 +100,10 @@ const sum = (all: string) => createHash("sha256").update(all).digest("hex");
 const exec = promisify(execFile);
 
 /** The rows of the list, where it is the one that is allowed and everything beside it is as it says. */
-const selected = async ({ list, allowed, image, tree }: Given) => {
+const selected = async ({ list, allowed, image }: Given, { tree }: Places) => {
   const all = await readFile(list, "utf8");
   const git = async (...args: ReadonlyArray<string>) =>
-    (
-      await exec("git", [
-        "-C",
-        tree ?? fileURLToPath(new URL("../../..", import.meta.url)),
-        ...args,
-      ])
-    ).stdout.trim();
+    (await exec("git", ["-C", tree, ...args])).stdout.trim();
   const { digest, commit, cases }: Selection = JSON.parse(all);
   const rows = cases.map((name) => table.find((row) => row.name === name));
   const right =
@@ -210,16 +210,16 @@ const digestIn = (output: string): unknown => {
 };
 
 /** Runs the cases of an allowed list, and says how that ended. It throws where the record cannot be written. */
-export const attempt = async (given: Given): Promise<Ended> => {
+export const attempt = async (given: Given, places: Places = PLACES): Promise<Ended> => {
   const world = await readFile(
     new URL("./ClaudeChat.guest.test-support.ts", import.meta.url),
     "utf8",
   );
-  const selection = await selected(given).catch(() => undefined);
+  const selection = await selected(given, places).catch(() => undefined);
   if (selection === undefined) return "refused";
   const { all, digest, commit, rows } = selection;
   const id = sum(all);
-  const folder = join(given.records, id);
+  const folder = join(places.records, id);
   try {
     // The disk makes a folder once. So this is what uses the list up, before the tool has any call.
     mkdirSync(folder);
