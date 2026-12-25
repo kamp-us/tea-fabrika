@@ -12,19 +12,19 @@ A build is in one state: `waiting` (asked, no result), `ready` (a result is in, 
 
 **Inputs** (`send`)
 
-| Input    | Payload                                         | `ok`                 | `failed`, the first that applies                                                                                                                                                             |
-| -------- | ----------------------------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ask`    | `{ build: string, who: string }`                | `{ build }`          | `Known` with `{ state }` when that name was asked before, in any state                                                                                                                       |
-| `result` | `{ build: string, outcome: "passed" \| "failed" }` | `{ build, outcome }` | `Unknown` with `{ build }` when it was never asked. `Closed` when it is closed. `Settled` with `{ outcome }` when it has the other outcome already                                           |
-| `take`   | `{ build: string, who: string }`                | `{ build, who }`     | `Unknown` with `{ build }`. `Closed`. `Waiting` when it has no result. `Taken` with `{ by: string }` when someone else took it                                                               |
-| `snooze` | `{ build: string, who: string, until: number }` | `{ build, until }`   | `Unknown` with `{ build }`. `Closed`. `Waiting`. `NotYours` with `{ by: string }` when someone else took it. `BadTime` with `{ until }` when `until` is not a whole number of 0 or more |
-| `close`  | `{ build: string, who: string }`                | `{ build }`          | `Unknown` with `{ build }`. `NotYours` with `{ by: string }` when someone else took it                                                                                                       |
+| Input    | Payload                                            | `ok`                 | `failed`, the first that applies                                                                                                                                                        |
+| -------- | -------------------------------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ask`    | `{ build: string, who: string }`                   | `{ build }`          | `Known` with `{ state }` when that name was asked before, in any state                                                                                                                  |
+| `result` | `{ build: string, outcome: "passed" \| "failed" }` | `{ build, outcome }` | `Unknown` with `{ build }` when it was never asked. `Closed` when it is closed. `Settled` with `{ outcome }` when it has the other outcome already                                      |
+| `take`   | `{ build: string, who: string }`                   | `{ build, who }`     | `Unknown` with `{ build }`. `Closed`. `Waiting` when it has no result. `Taken` with `{ by: string }` when someone else took it                                                          |
+| `snooze` | `{ build: string, who: string, until: number }`    | `{ build, until }`   | `Unknown` with `{ build }`. `Closed`. `Waiting`. `NotYours` with `{ by: string }` when someone else took it. `BadTime` with `{ until }` when `until` is not a whole number of 0 or more |
+| `close`  | `{ build: string, who: string }`                   | `{ build }`          | `Unknown` with `{ build }`. `NotYours` with `{ by: string }` when someone else took it                                                                                                  |
 
 - A failure with no fields listed has no `data`.
 - The same `result` again under a new message id, with the same outcome, is `ok` again and changes nothing. The
   runner may answer twice.
-- Taking a build you already took is `ok` again and changes nothing. So is closing a closed build, whoever sends it, and a snooze
-  with the `until` the build already has.
+- Taking a build you already took is `ok` again and changes nothing. So is closing a closed build,
+  whoever sends it, and a snooze with the `until` the build already has.
 - Anyone may snooze or close a `ready` build. A `waiting` build can be closed by anyone: this is how a build that
   the runner never answers leaves the list. A result that comes after the close is `Closed`.
 - A snooze with a new `until` replaces the old one. A snooze does not change the state. A close clears it.
@@ -32,12 +32,12 @@ A build is in one state: `waiting` (asked, no result), `ready` (a result is in, 
 
 **Questions** (`read`)
 
-| Name      | Argument       | `ok`                                                                                                         |
-| --------- | -------------- | ------------------------------------------------------------------------------------------------------------ |
-| `build`   | `{ build }`    | `{ build, who, state, outcome, by, until }`, or `null` when it was never asked                               |
-| `inbox`   | `{ now }`      | the `ready` builds that are not snoozed at `now`, as `[{ build, outcome }]`, by build name                   |
-| `mine`    | `{ who, now }` | the `taken` builds that person took that are not snoozed at `now`, as `[{ build, outcome }]`, by build name  |
-| `waiting` | none           | the names of the `waiting` builds, by name                                                                   |
+| Name      | Argument       | `ok`                                                                                                        |
+| --------- | -------------- | ----------------------------------------------------------------------------------------------------------- |
+| `build`   | `{ build }`    | `{ build, who, state, outcome, by, until }`, or `null` when it was never asked                              |
+| `inbox`   | `{ now }`      | the `ready` builds that are not snoozed at `now`, as `[{ build, outcome }]`, by build name                  |
+| `mine`    | `{ who, now }` | the `taken` builds that person took that are not snoozed at `now`, as `[{ build, outcome }]`, by build name |
+| `waiting` | none           | the names of the `waiting` builds, by name                                                                  |
 
 - In `build`: `who` is the person who asked. `outcome` is `null` until a result is in. `by` is the person who took
   it, or `null`. `until` is the last snooze, or `null`. A closed build keeps `who`, `outcome` and `by` as they were.
