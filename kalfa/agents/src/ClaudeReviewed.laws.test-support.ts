@@ -329,21 +329,45 @@ for (const [how, spoil] of Object.entries(bad))
     expect(await readdir(world.at("records"))).toStrictEqual([]);
   });
 
-it("S2 no variable of Git leads to another, clean checkout: the tool gets no call", async () => {
-  const world = await setup([one]);
-  const clean = await setup([one]);
-  await appendFile(world.at("tree/file"), "more\n");
-  const given = await world.listed(clean.right);
-  try {
-    vi.stubEnv("GIT_DIR", clean.at("tree/.git"));
-    vi.stubEnv("GIT_WORK_TREE", clean.at("tree"));
-    const ended = await go(given);
-    expect(await world.calls()).toStrictEqual([]);
-    expect(ended).toBe("refused");
-  } finally {
-    vi.unstubAllEnvs();
-  }
-});
+/** What a hook, a person or another program may leave in the variables, over a checkout that is not the list's. */
+const variables: Record<
+  string,
+  (world: World) => Promise<readonly [string, Record<string, string>]>
+> = {
+  "another, clean checkout": async (world) => {
+    const clean = await setup([one]);
+    await appendFile(world.at("tree/file"), "more\n");
+    const more = { GIT_DIR: clean.at("tree/.git"), GIT_WORK_TREE: clean.at("tree") };
+    return [clean.commit, more];
+  },
+  "another repository with the same files": async () => {
+    const same = await setup([one]);
+    await appendFile(same.at("tree/file"), "more\n");
+    same.committed();
+    await writeFile(same.at("tree/file"), "as committed\n");
+    return [same.committed(), { GIT_DIR: same.at("tree/.git") }];
+  },
+  "a setting that hides a new file": async ({ at, commit }) => {
+    await writeFile(at("tree/new"), "");
+    await writeFile(at("hides"), "new\n");
+    const more = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.excludesFile" };
+    return [commit, { ...more, GIT_CONFIG_VALUE_0: at("hides") }];
+  },
+};
+for (const [what, spoil] of Object.entries(variables))
+  it(`S2 Git's variables name ${what}: the tool gets no call`, async () => {
+    const world = await setup([one]);
+    const [commit, more] = await spoil(world);
+    const given = await world.listed(listOf({ digest: DIGEST, commit, cases: [one] }));
+    try {
+      for (const [name, value] of Object.entries(more)) vi.stubEnv(name, value);
+      const ended = await go(given);
+      expect(await world.calls()).toStrictEqual([]);
+      expect(ended).toBe("refused");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 
 it("S3 the records and the checkout have one fixed place, and only a law can give another", async () => {
   expect(PLACES.tree).toBe(path("../../.."));
