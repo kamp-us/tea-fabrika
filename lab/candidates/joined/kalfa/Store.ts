@@ -277,12 +277,12 @@ export const make = Effect.fnUntraced(function*(id: string, settings: Settings) 
     message: moved.bind(undefined, inbox) as (after: number) => Effect.Effect<void, Unavailable>,
     /** The place of the newest step. */
     place: headOf(steps),
-    /** Every event with the place it has for good. */
+    /** The events of each step, with the place it has for good. A step that said nothing is there too, with none. */
     said: (after: number) =>
-      Stream.flatMap(tail(steps, after), (entry) => {
-        const events = entry.type === "step" ? (entry.body as { readonly events?: ReadonlyArray<typeof Said.Type> }).events ?? [] : []
-        return Stream.fromIterable(events.map((said, index) => ({ ...said, revision: entry.revision as number, index })))
-      })
+      Stream.map(tail(steps, after), ({ body, revision, type }) => ({
+        at: revision as number,
+        events: (type === "step" ? (body as { readonly events?: ReadonlyArray<typeof Said.Type> }).events : undefined) ?? []
+      }))
   }
 })
 export type Store = Effect.Success<ReturnType<typeof make>>

@@ -66,6 +66,14 @@ export const isAnswer = Schema.is(Answer)
 /** Data with a field that this code does not know is refused, so that old code never drops what newer code wrote. */
 export const strict = { onExcessProperty: "error" } as const
 export const codec = (schema: Schema.Top) => Schema.toCodecJson(schema) as unknown as Codec
+/**
+ * @internal The saved form of a value. Strictly first: of a union, the member that knows every field is the one that is meant,
+ * where the first that fits would drop one.
+ */
+export const toSaved = (schema: Schema.Top, value: unknown): Json => {
+  const exact = Schema.encodeUnknownExit(codec(schema))(value, strict)
+  return Exit.isSuccess(exact) ? exact.value : Schema.encodeUnknownSync(codec(schema))(value)
+}
 /** @internal Why a saved value does not fit, or nothing. */
 export const misfit = (schema: Schema.Top, value: Json): string | undefined => {
   const exit = Schema.decodeUnknownExit(codec(schema))(value, strict)
@@ -171,7 +179,7 @@ export class Names {
       const definition = this.of(now)
       if (definition === undefined) {
         const olds = Object.keys(renamed).filter((old) => renamed[old] === (familyIn(now) ?? now))
-        problems.push(`no state is named "${name}", and one is saved${olds.length > 0 ? ` (its old names: ${olds.join(", ")})` : ""}`)
+        problems.push(`no state is named "${name}", and one is saved${olds.length > 0 ? ` (its old names: ${olds.join(", ")})` : ""}. Renamed? Say renamedFrom. Gone on purpose? State.retire("${base}")`)
         continue
       }
       if (now !== name) changes.push({ state: name, patch: { unset: true } })
@@ -193,7 +201,7 @@ export class Names {
   #checkRequest(name: string, asked: Asked, problems: Array<string>, changes: Array<Changes[number]>): void {
     if (this.retired.has(asked.command)) return void changes.push({ state: name, patch: { unset: true } })
     const command = this.command(asked.command)
-    if (command === undefined) return void problems.push(`no command is named "${asked.command}", and a request waits for it`)
+    if (command === undefined) return void problems.push(`no command is named "${asked.command}", and a request waits for it. Renamed? Say renamedFrom. Gone on purpose? State.retire("${asked.command}")`)
     const why = misfit(command.payload, asked.payload)
     if (why !== undefined) problems.push(`a waiting request of "${asked.command}" does not fit: ${why}`)
     const late = asked.answer === undefined ? undefined : this.unanswerable(command, asked.answer as Answer)
@@ -221,7 +229,7 @@ const migrate = (definition: State.Definition, at: number, value: Json): string 
       if (migration === undefined) return `is of version ${at}, and this code has no migration to ${next}`
       now = migration.to(now)
     }
-    return { value: Schema.encodeUnknownSync(codec(schema))(now, strict) as Json }
+    return { value: toSaved(schema, now) }
   } catch (error) {
     return `could not be moved to version ${version}: ${String(error).slice(0, 300)}`
   }

@@ -5,7 +5,7 @@
  * late, after something else had changed the same place, stands alone: it is taken back by itself first, and the act with
  * the next undo. What the process did of its own, such as a timer's step, is never taken back.
  */
-import { Array, Effect, Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { State, Step } from "../kalfa/index.ts"
 
 const Act = Schema.Struct({
@@ -15,7 +15,7 @@ const Act = Schema.Struct({
   root: Schema.optionalKey(Schema.Int),
   /** An answer that stands alone. */
   late: Schema.optionalKey(Schema.Literal(true)),
-  /** It cannot be taken back any more, and stands in the way of what it touched. */
+  /** It is never taken back, and stands in the way of what it touched before. Only the places are kept. */
   stands: Schema.optionalKey(Schema.Literal(true)),
   changes: Schema.Array(Step.Change)
 })
@@ -46,6 +46,16 @@ const say = (tag: keyof typeof events, event: Schema.Json = {}) => Step.CurrentS
 const apart = (a: Act, b: Act) => a.changes.every((one) => b.changes.every((two) => Step.apart(one, two)))
 /** Whether it can be lifted out from under all that came after it. */
 const isFree = (acts: ReadonlyArray<Act>, at: number) => acts.slice(at + 1).every((later) => apart(acts[at]!, later))
+/** Two that stand next to each other are one, so that a timer that ticks for a year takes the room of one. */
+const PLACES = 64
+const standing = (acts: ReadonlyArray<Act>, { changes, of }: Act): ReadonlyArray<Act> => {
+  const last = acts.at(-1)
+  if (last === undefined) return []
+  const all = [...(last.stands ? last.changes : []), ...changes.map(Step.place)]
+  const places = [...new Map(all.map((change) => [JSON.stringify(change), change])).values()]
+  const few = places.length <= PLACES ? places : [...new Set(places.map(({ state }) => state))].map((state) => ({ state, redo: { set: null }, undo: { set: null } }))
+  return [...(last.stands ? acts.slice(0, -1) : acts), { of, stands: true, changes: few }]
+}
 
 /** Makes undo for the program that is being constructed. It gives the two handlers: `{ save, archive, ...undo }`. */
 export const make = Effect.fnUntraced(function*({ depth = 100 }: { readonly depth?: number } = {}) {
@@ -64,8 +74,9 @@ export const make = Effect.fnUntraced(function*({ depth = 100 }: { readonly dept
     const own: Act = root === undefined ? { of, changes } : { of, root, changes }
     if (step.kind === "input") {
       const all = [...done, own]
-      const gone = all.slice(0, Math.max(0, all.length - depth)).map((act) => act.root ?? 0)
-      return yield* State.set(history, { done: Array.takeRight(all, depth), undone: [], forgotten: Math.max(forgotten, ...gone) })
+      const acts = all.filter((act) => act.stands === undefined)
+      const from = acts.length <= depth ? 0 : all.indexOf(acts.at(-depth)!)
+      return yield* State.set(history, { done: all.slice(from), undone: [], forgotten: Math.max(forgotten, ...all.slice(0, from).map((act) => act.root ?? 0)) })
     }
     // What was undone can still come back if this touched other places.
     const redo = undone.some((act) => !apart(act, own)) ? [] : undone
@@ -74,9 +85,8 @@ export const make = Effect.fnUntraced(function*({ depth = 100 }: { readonly dept
       const whole = done.with(cause, { ...done[cause]!, changes: [...done[cause]!.changes, ...changes] })
       return yield* State.set(history, { done: whole, undone: redo, forgotten })
     }
-    const stands = root === undefined || root <= forgotten
-    const act: Act = { ...own, ...(stands ? { stands: true } : { late: true }) }
-    yield* State.set(history, { done: Array.takeRight([...done, act], depth), undone: redo, forgotten })
+    const next = root === undefined || root <= forgotten ? standing(done, own) : [...done, { ...own, late: true as const }]
+    yield* State.set(history, { done: next, undone: redo, forgotten })
   }))
 
   const undo = Effect.fnUntraced(function*() {
@@ -86,12 +96,15 @@ export const make = Effect.fnUntraced(function*({ depth = 100 }: { readonly dept
     const at = act >= 0 && (isFree(done, act) || late < act) ? act : late
     if (at < 0) return yield* say("nothingToUndo")
     const { changes, of } = done[at]!
-    yield* Step.apply(changes.toReversed().map(Step.invert)).pipe(
+    // A list that something else has moved may hold an item that looks right at the place of another. So this is not tried.
+    const under = done.slice(at + 1).flatMap((later) => later.changes).find((later) => changes.some((change) => !Step.apart(change, later)))
+    const lift = under === undefined ? Step.apply(changes.toReversed().map(Step.invert)) : Effect.fail(new Step.CannotApply({ state: under.state, reason: "moved" }))
+    yield* lift.pipe(
       Effect.andThen(State.set(history, { done: done.toSpliced(at, 1), undone: [...undone, done[at]!], forgotten })),
       Effect.andThen(say("undone", { of })),
       // It stands from now on, so that the next undo goes on to the act before it.
       Effect.catch(({ reason, state }) =>
-        Effect.andThen(State.set(history, { done: done.with(at, { ...done[at]!, stands: true }), undone, forgotten }), say("cannotUndo", { of, state, reason })))
+        Effect.andThen(State.set(history, { done: done.with(at, { of, stands: true, changes: changes.map(Step.place) }), undone, forgotten }), say("cannotUndo", { of, state, reason })))
     )
   })
   const redo = Effect.fnUntraced(function*() {

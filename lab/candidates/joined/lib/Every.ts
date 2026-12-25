@@ -51,8 +51,10 @@ export const look = <S extends Schema.Codec<any, any>, E, Needs, R>(name: string
       run: Effect.fnUntraced(function*({ at, last }) {
         const before = last === null ? undefined : Schema.decodeUnknownOption(saved)(last)
         for (let next = at;; next += every) {
-          const late = (yield* Clock.currentTimeMillis) - next
-          if (before !== undefined && late > 0) next += Math.ceil(late / every) * every
+          const now = yield* Clock.currentTimeMillis
+          // The first look, or a clock that was set back: now. Late: at the next of the fixed times.
+          if (before === undefined || next - now > every) next = now
+          else if (now > next) next += Math.ceil((now - next) / every) * every
           yield* sleepUntil(next, every)
           const found = yield* Effect.option(Effect.tapError(options.run, (error) => Effect.logWarning(`"${name}" failed, and looks again next time`, error)))
           if (found._tag === "Some" && !(before?._tag === "Some" && same(before.value, found.value))) return found.value

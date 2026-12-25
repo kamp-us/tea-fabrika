@@ -6,7 +6,7 @@
  * not happen twice hands that id to whoever does it.
  */
 import { Effect, Schema, type Schedule } from "effect"
-import { claim, codec, type Construction, type Outside } from "./Construction.ts"
+import { claim, type Construction, type Outside, toSaved } from "./Construction.ts"
 import type { CurrentProcess } from "./State.ts"
 import { CurrentStep } from "./Step.ts"
 
@@ -92,8 +92,5 @@ export const request = <Payload>(self: Command<Payload>, payload: NoInfer<Payloa
   CurrentStep.use((step) => {
     const { name, payload: schema } = self as unknown as Any
     const made = (schema as Schema.Struct<any>).makeEffect(payload as never)
-    return Effect.flatMap(
-      Effect.orDie(Effect.flatMap(made, Schema.encodeUnknownEffect(codec(schema)))) as Effect.Effect<Schema.Json>,
-      (json) => step.request(name, json)
-    )
+    return Effect.flatMap(Effect.orDie(made), (made) => step.request(name, toSaved(schema, made)))
   })

@@ -23,7 +23,7 @@
  * ```
  */
 import { Context, Effect, Layer, Schema } from "effect"
-import { claim, codec, type Construction, type Outside, strict } from "./Construction.ts"
+import { claim, type Construction, type Outside, toSaved } from "./Construction.ts"
 import type { CurrentProcess } from "./State.ts"
 import { CurrentStep } from "./Step.ts"
 
@@ -196,8 +196,8 @@ export const make = <
     emit: (tag: string, event: unknown) =>
       CurrentStep.use((step) =>
         Effect.flatMap(
-          Effect.orDie(Effect.flatMap(events[tag]!.makeEffect(event as never), (made) => Schema.encodeUnknownEffect(codec(events[tag]!))(made, strict))),
-          (json) => step.emit(tag, json)
+          Effect.orDie(events[tag]!.makeEffect(event as never)),
+          (made) => step.emit(tag, toSaved(events[tag]!, made))
         )),
     view: (tag: string, read: Effect.Effect<unknown, never, any>) => claim(tag, (names) => void names.add("views", names.views, tag, read)),
     of: (handlers: unknown) => handlers,

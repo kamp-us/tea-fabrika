@@ -104,6 +104,10 @@ export const print = (text: string): number => {
   return print
 }
 
+/** The places that a change touches, with the values left out. It is for `apart` alone, and never applied. */
+export const place = (patch: Patch): Patch =>
+  "ops" in patch ? { ops: patch.ops.map((op) => (op.op === "remove" ? op : { ...op, value: null })) } : { set: null }
+
 /** What one change leans on: the places it touches. To add or remove an item of a list moves the others, so it leans on the whole list. */
 const reach = (patch: Patch): ReadonlyArray<string> =>
   "ops" in patch

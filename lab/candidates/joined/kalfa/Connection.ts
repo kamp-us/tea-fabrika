@@ -17,7 +17,7 @@ export type InputFor<P extends Program.Any, Event> = {
   [K in keyof Program.Payloads<P> & string]: Event extends Program.Payloads<P>[K] ? K : never
 }[keyof Program.Payloads<P> & string]
 
-/** After how many events the connection notes how far it is. A stop carries at most these again. */
+/** After how many of the sender's steps the connection notes how far it is. A stop reads at most these again. */
 const NOTE = 64
 const isNote = Schema.is(Schema.Struct({ from: Schema.String, at: Schema.Int }))
 
@@ -62,24 +62,27 @@ export const make = <From extends Program.Any, const Tag extends keyof From["eve
 
     const carry = Effect.gen(function*() {
       const noted = yield* place
-      let carried = 0
-      yield* from.store.said(isNote(noted) ? noted.at : 0).pipe(
-        Stream.filter((said) => (from.program.renamed[said.tag] ?? said.tag) === event),
-        Stream.runForEach(Effect.fnUntraced(function*(said) {
-          // What cannot be read or taken here is handed on as it is and marked, so the receiver's record says that it was refused.
-          const payload = yield* Schema.decodeUnknownEffect(out)(said.event).pipe(
-            Effect.flatMap(Schema.encodeUnknownEffect(into)),
-            Effect.tap(Schema.decodeUnknownEffect(into)),
-            Effect.map((json) => json as Json),
-            Effect.exit
-          )
-          const id = `event:${name}:${said.revision}.${said.index}`
-          yield* (Exit.isSuccess(payload)
-            ? to.store.accept(id, "input", { input, payload: payload.value }, () => true)
-            : to.store.accept(id, "unfit", { input, payload: said.event }, () => true)).pipe(
-              Effect.catchTag("TooBig", () => to.store.accept(id, "unfit", { input, payload: null }, () => true)))
-          // All events of the steps before this one are carried for sure.
-          if (++carried % NOTE === 0) yield* Effect.ignore(note(`at:${said.revision - 1}`, said.revision - 1))
+      let after = isNote(noted) ? noted.at : 0
+      yield* from.store.said(after).pipe(
+        Stream.runForEach(Effect.fnUntraced(function*({ at, events }) {
+          for (const [index, said] of events.entries()) {
+            if ((from.program.renamed[said.tag] ?? said.tag) !== event) continue
+            // What cannot be read or taken here is handed on as it is and marked, so the receiver's record says that it was refused.
+            const payload = yield* Schema.decodeUnknownEffect(out)(said.event).pipe(
+              Effect.flatMap(Schema.encodeUnknownEffect(into)),
+              Effect.tap(Schema.decodeUnknownEffect(into)),
+              Effect.map((json) => json as Json),
+              Effect.exit
+            )
+            const id = `event:${name}:${at}.${index}`
+            yield* (Exit.isSuccess(payload)
+              ? to.store.accept(id, "input", { input, payload: payload.value }, () => true)
+              : to.store.accept(id, "unfit", { input, payload: said.event }, () => true)).pipe(
+                Effect.catchTag("TooBig", () => to.store.accept(id, "unfit", { input, payload: null }, () => true)))
+          }
+          if (at - after < NOTE) return
+          after = at
+          yield* Effect.ignore(note(`at:${at}`, at))
         }))
       )
     })

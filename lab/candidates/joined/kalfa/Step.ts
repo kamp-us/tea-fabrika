@@ -44,14 +44,22 @@ export interface Whole {
 /** The step was refused, not by its own code. Nothing of it is kept, and the process goes on. */
 export class StepRefused extends Schema.TaggedError<StepRefused>("@kalfa/lab/joined/StepRefused")("StepRefused", {
   reason: Schema.String
-}) {}
+}) {
+  override get message() {
+    return `the step was refused: ${this.reason}`
+  }
+}
 
 /** A change cannot be applied to what the state holds now. Nothing was written. */
 export class CannotApply extends Schema.TaggedError<CannotApply>("@kalfa/lab/joined/CannotApply")("CannotApply", {
   state: Schema.String,
   /** `moved`: something else is there now. `unknown`: no state has the name. `version`: the value means something else now. `unreadable`: today's schema cannot read it. */
   reason: Schema.Literals(["moved", "unknown", "version", "unreadable"])
-}) {}
+}) {
+  override get message() {
+    return `a change of the state "${this.state}" cannot be applied: ${this.reason}`
+  }
+}
 
 /** The step that is running. Code that writes a state, says an event or asks for a command requires it. */
 export class CurrentStep extends Context.Service<CurrentStep, {
@@ -92,6 +100,9 @@ export const invert = ({ redo, undo, ...self }: Change): Change => ({ ...self, r
  */
 export const apply = (changes: ReadonlyArray<Change>): Effect.Effect<void, CannotApply, CurrentStep> =>
   CurrentStep.use((step) => step.apply(changes))
+
+/** Where a change was made, without what was there. */
+export const place = ({ redo, state }: Change): Change => ({ state, redo: Patch.place(redo), undo: Patch.place(redo) })
 
 /** Whether two changes touch different places, so that either can be taken back while the other stays. */
 export const apart = (a: Change, b: Change): boolean => a.state !== b.state || Patch.apart(a.redo, b.redo)

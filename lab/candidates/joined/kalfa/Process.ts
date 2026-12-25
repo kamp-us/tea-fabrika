@@ -8,7 +8,7 @@
 import type { Entry, RemoteLedger } from "@kalfa/ledger"
 import { Cause, Context, Deferred, Duration, Effect, Exit, Fiber, Schedule, Schema, Scope, Semaphore, Stream, Supervisor } from "effect"
 import * as Construction from "./Construction.ts"
-import { type Answer, type Asked, codec, isAnswer, requests, strict } from "./Construction.ts"
+import { type Answer, type Asked, codec, isAnswer, requests, strict, toSaved } from "./Construction.ts"
 import * as Patch from "./Patch.ts"
 import * as Program from "./Program.ts"
 import { CurrentProcess, type State } from "./State.ts"
@@ -122,6 +122,40 @@ const short = (cause: Cause.Cause<unknown>) => String(Cause.squash(cause)).slice
 /** Work that dies is tried again after 1, 2, 4, 8 and 16 seconds. */
 const tries = Schedule.exponential("1 second").pipe(Schedule.upTo({ times: 5 }))
 
+interface Options<P extends Program.Any, R> {
+  readonly id: string
+  /** The host's own part. */
+  readonly with?: Effect.Effect<unknown, never, R> | undefined
+  readonly settings?: Partial<Settings> | undefined
+}
+type Arguments<P extends Program.Any> = {} extends P["argsSchema"]["Type"] ? { readonly args?: P["argsSchema"]["~type.make.in"] }
+  : { readonly args: P["argsSchema"]["~type.make.in"] }
+type Making = Construction.Construction | Construction.Outside<any>
+type Needs<P extends Program.Any, R> = RemoteLedger | Program.Implementation<P["name"]> | (R extends Construction.Outside<infer Needs> ? Needs : never)
+
+/** What opening a process with this code would do. */
+export interface Look {
+  /** Why it would not open. None: it would. */
+  readonly problems: ReadonlyArray<string>
+  /** The saved values that would change, once: renames and migrations. */
+  readonly changes: Store.Changes
+  /** The states this code makes that this process has no value for. */
+  readonly unsaved: ReadonlyArray<string>
+}
+
+/**
+ * Says what {@link make} would do with this code, and does none of it. It writes nothing, a copy that runs goes on, and nothing
+ * outside is asked, since construction cannot. So a new version can be looked at, and declined.
+ */
+export const look = <P extends Program.Any, R extends Making = never>(
+  program: P,
+  options: Options<P, R> & Arguments<P>
+): Effect.Effect<Look, Store.Unavailable, Needs<P, R>> =>
+  (open(program, options, "look") as Effect.Effect<Look, NotOpened | Store.Unavailable, any>).pipe(
+    Effect.catchTag("NotOpened", ({ problems }) => Effect.succeed({ problems, changes: [], unsaved: [] })),
+    Effect.scoped
+  ) as never
+
 /**
  * Starts a process, or starts it again from what the Ledger holds under its id. It runs until the scope closes. The newest
  * start owns the process: an older copy ends, and can write nothing more.
@@ -129,28 +163,19 @@ const tries = Schedule.exponential("1 second").pipe(Schedule.upTo({ times: 5 }))
  * `with` is the host's own part: what it makes is made as if the program had made it, such as a budget or a permission that
  * looks at every step with `Step.after`.
  */
-export const make = <P extends Program.Any, R extends Construction.Construction | Construction.Outside<any> = never>(
+export const make = <P extends Program.Any, R extends Making = never>(
   program: P,
-  options:
-    & {
-      readonly id: string
-      readonly with?: Effect.Effect<unknown, never, R> | undefined
-      readonly settings?: Partial<Settings> | undefined
-    }
-    & ({} extends P["argsSchema"]["Type"] ? { readonly args?: P["argsSchema"]["~type.make.in"] }
-      : { readonly args: P["argsSchema"]["~type.make.in"] })
-): Effect.Effect<
-  Process<P>,
-  NotOpened | Store.Unavailable,
-  RemoteLedger | Scope.Scope | Program.Implementation<P["name"]> | (R extends Construction.Outside<infer Needs> ? Needs : never)
-> =>
+  options: Options<P, R> & Arguments<P>
+): Effect.Effect<Process<P>, NotOpened | Store.Unavailable, Scope.Scope | Needs<P, R>> => open(program, options, "make") as never
+
+const open = <P extends Program.Any>(program: P, options: Options<P, any> & { readonly args?: unknown }, act: "look" | "make"): Effect.Effect<Process<P> | Look, NotOpened | Store.Unavailable, any> =>
   Effect.gen(function*() {
     const id = options.id
     const settings: Settings = { ...Store.defaults, patience: "30 seconds", ...options.settings }
     const around = yield* Effect.context<never>()
     const built = yield* Program.implementationKey(program.name)
     const store = yield* Store.make(id, settings)
-    const args = yield* Effect.orDie(program.argsSchema.makeEffect(options.args ?? {}))
+    const args = yield* Effect.orDie(program.argsSchema.makeEffect((options.args ?? {}) as never))
     const savedArgs = yield* encode(program.argsSchema, args)
     const refuse = (...problems: ReadonlyArray<string>) => new NotOpened({ process: id, problems })
 
@@ -174,7 +199,7 @@ export const make = <P extends Program.Any, R extends Construction.Construction 
       if (waiter === undefined) return
       waiting.delete(record.cursor)
       Deferred.doneUnsafe(waiter, Effect.succeed(record))
-    }).pipe(Effect.catchTag("Unreadable", ({ reason }) => refuse(reason)))
+    }).pipe(Effect.catchTags({ Unreadable: ({ reason }) => refuse(reason), TakenOver: Effect.die }))
     const nameOf = (tag: string) => program.renamed[tag] ?? tag
     const requested = (request: string) => log.states.get(`${requests}${request}`) as Asked | undefined
 
@@ -221,7 +246,7 @@ export const make = <P extends Program.Any, R extends Construction.Construction 
       const current = (name: string, definition: State<any>["definition"]): Json | undefined => {
         const held = now(name)
         if (held !== undefined || definition.name !== name) return held
-        const first = Schema.encodeUnknownSync(codec(definition.schema))(definition.defaultValue(), strict) as Json
+        const first = toSaved(definition.schema, definition.defaultValue())
         if (!draft.has(name)) fresh.set(name, first)
         return first
       }
@@ -242,7 +267,7 @@ export const make = <P extends Program.Any, R extends Construction.Construction 
           Effect.flatMap(reader.read(state), (value) =>
             writing(state.definition, () => {
               const [result, next] = f(value)
-              draft.set(state.name, Schema.encodeUnknownSync(codec(state.definition.schema))(next, strict) as Json)
+              draft.set(state.name, toSaved(state.definition.schema, next))
               return result
             })),
         remove: (state) => Effect.andThen(owned(state, () => undefined), writing(state.definition, () => void draft.set(state.name, undefined))),
@@ -411,6 +436,10 @@ export const make = <P extends Program.Any, R extends Construction.Construction 
       const checked = names.check(log.states, log.about())
       const { answers, problems } = yield* unread
       if (checked.problems.length + problems.length > 0) return yield* refuse(...checked.problems, ...problems)
+      if (act === "look") {
+        const saved = new Set([...log.states.keys()].map((name) => Construction.nowOf(checked.known.renamed, name)))
+        return { problems: [], changes: checked.changes, unsaved: [...names.states.keys()].filter((name) => !saved.has(name)) }
+      }
       there = answers
       const claimed = yield* log.claim(checked.changes, checked.known).pipe(Effect.catchTag("TooBig", () => refuse("the renames and migrations of this start are more than one entry may hold")))
       if (claimed) break
@@ -498,11 +527,14 @@ export const make = <P extends Program.Any, R extends Construction.Construction 
     const serve = (scope: Scope.Scope) =>
       Effect.gen(function*() {
         yield* lock.withPermit(log.readOn)
-        while (true) {
+        for (let idle = false; ;) {
           const found = yield* store.messages(log.cursor())
           misses = 0
           for (const entry of found) yield* handle(entry, scope)
-          if (found.length === 0) yield* store.message(log.cursor())
+          // A copy with nothing to do still asks now and then whether it was replaced: its outside work must end then.
+          if (found.length === 0 && idle) yield* lock.withPermit(log.readOn)
+          idle = found.length === 0
+          if (idle) yield* store.message(log.cursor())
         }
       })
     const patience = Duration.toMillis(Duration.fromInputUnsafe(settings.patience))
@@ -537,7 +569,7 @@ export const make = <P extends Program.Any, R extends Construction.Construction 
         const same = ({ body }: Entry) => {
           const { input, payload } = body as unknown as InputBody
           const first = Schema.decodeUnknownExit(codec(schema))(payload)
-          return nameOf(input) === tag && Exit.isSuccess(first) && Patch.same(Schema.encodeUnknownSync(codec(schema))(first.value) as Json, json)
+          return nameOf(input) === tag && Exit.isSuccess(first) && Patch.same(toSaved(schema, first.value), json)
         }
         return yield* store.accept(`in:${messageId}`, "input", { input: tag, payload: json }, same)
       }).pipe(Effect.catchTag("TooBig", () => Effect.fail(new Step.StepRefused({ reason: "too big" }))))
@@ -578,19 +610,19 @@ export const make = <P extends Program.Any, R extends Construction.Construction 
           yield* readable(confirm)
           return yield* atOnce(`the view "${view}"`, Context.add(inside, CurrentProcess, outside), names.views.get(view)!)
         }) as never,
-      events: store.said(0).pipe(Stream.mapEffect(({ event, tag }) => {
+      events: store.said(0).pipe(Stream.flatMap(({ events }) => Stream.fromIterable(events)), Stream.map(({ event, tag }) => {
         const schema = program.events[nameOf(tag)]
         const read = schema === undefined ? undefined : Schema.decodeUnknownExit(codec(schema))(event)
-        return Effect.succeed(read !== undefined && Exit.isSuccess(read) ? ({ _tag: nameOf(tag), ...(read.value as object) }) as Program.Event<P> : new Unreadable({ tag, event }))
+        return read !== undefined && Exit.isSuccess(read) ? ({ _tag: nameOf(tag), ...(read.value as object) }) as Program.Event<P> : new Unreadable({ tag, event })
       })),
       requests: Effect.sync(() => [...pending()].map(([id, { command, payload, stuck }]) => ({ id, command, payload, stuck }))),
       retry: (request) => Effect.asVoid(Effect.catchTag(store.accept(`retry:${crypto.randomUUID()}`, "retry", { request }, () => false), "TooBig", Effect.die)),
       abandon: (request) => Effect.asVoid(Effect.catchTag(store.accept(`abandon:${crypto.randomUUID()}`, "abandon", { request }, () => false), "TooBig", Effect.die))
     }
     return process
-  }) as never
+  })
 
 const encode = (schema: Schema.Top, value: unknown): Effect.Effect<Json> =>
-  Effect.orDie(Schema.encodeUnknownEffect(codec(schema))(value, strict)) as Effect.Effect<Json>
+  Effect.sync(() => toSaved(schema, value))
 const decode = (schema: Schema.Top, value: Json): Effect.Effect<any> =>
   Effect.orDie(Schema.decodeUnknownEffect(codec(schema))(value)) as Effect.Effect<any>
