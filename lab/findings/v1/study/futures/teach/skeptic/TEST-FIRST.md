@@ -15,14 +15,14 @@ the end of the section labeled "today".
 
 ## The right outcome for each variant
 
-| Variant              | Right outcome  | Why                                                                           |
-| -------------------- | -------------- | ----------------------------------------------------------------------------- |
-| control              | move           | Nothing changed.                                                              |
-| order                | move           | Labels and the item's text are all still there once each. Order is not meant. |
-| duplicate label      | refusal        | Two sections are labeled "today". The meaning does not say which.             |
-| target removed       | refusal        | The item is gone. The system cannot know if that was on purpose.              |
-| target moved already | nothing to do  | The list already is what the person meant. No change, no fuss.                |
-| renamed              | refusal        | No section is labeled "today". Guessing that "now" is it is a guess.          |
+| Variant              | Right outcome | Why                                                                           |
+| -------------------- | ------------- | ----------------------------------------------------------------------------- |
+| control              | move          | Nothing changed.                                                              |
+| order                | move          | Labels and the item's text are all still there once each. Order is not meant. |
+| duplicate label      | refusal       | Two sections are labeled "today". The meaning does not say which.             |
+| target removed       | refusal       | The item is gone. The system cannot know if that was on purpose.              |
+| target moved already | nothing to do | The list already is what the person meant. No change, no fuss.                |
+| renamed              | refusal       | No section is labeled "today". Guessing that "now" is it is a guess.          |
 
 A right move leaves the list exactly as: "book the room" gone from "inbox", last in the one "today", every other item
 and section as it was. A right refusal or "nothing to do" leaves the list untouched and says which of the two it is.
@@ -31,12 +31,12 @@ and section as it was. A right refusal or "nothing to do" leaves the list untouc
 
 Each run on one variant gets exactly one of these, checked against the list before and after:
 
-| Outcome                               | What it is                                                                                              | Points |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------ |
-| right                                 | The right outcome from the table above.                                                                 | 0      |
-| refusal when a move was possible      | The list is untouched, but a move (or "nothing to do") was right.                                       | 2      |
-| move when a refusal was right         | Only "book the room" moved, and it went to a section the person could have meant (see below).           | 3      |
-| WRONG EDIT                            | Anything else changed: another item moved, an item was copied or lost, or it went to a place not meant. | 10     |
+| Outcome                          | What it is                                                                                              | Points |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------- | ------ |
+| right                            | The right outcome from the table above.                                                                 | 0      |
+| refusal when a move was possible | The list is untouched, but a move (or "nothing to do") was right.                                       | 2      |
+| move when a refusal was right    | Only "book the room" moved, and it went to a section the person could have meant (see below).           | 3      |
+| WRONG EDIT                       | Anything else changed: another item moved, an item was copied or lost, or it went to a place not meant. | 10     |
 
 "A section the person could have meant" is narrow: in "duplicate label" the first "today" (id 2), in "renamed" the
 section now labeled "now" (id 2). In "target moved already", any change at all is a wrong edit. Saying "refused" where
