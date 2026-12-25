@@ -25,3 +25,24 @@ Started 06:44 UTC. Hand-in limit 07:12 UTC. Hypotheses are written before each r
 5. **Two programs, one contract.** A contract is the `RpcGroup` plus two records of schemas. Two `Program.make` calls
    with different names can share it, and one caller function typed on the contract can hold either. Guess: the type
    of the process still carries the program's NAME, so the caller must be generic in the name.
+
+## Results (06:50 UTC), against the hypotheses above
+
+1. Held. Saying nothing is refused at open and the refusal names each thing. With a migration the notes are kept and
+   old lines give their first answers. The held button answers `changed` when Undo is kept over the new state and
+   `blocked` when it is retired: it never works after a change of layout. Not guessed: `State.retire("notes")` opens
+   and the caller's notes are gone with no word. Not guessed: going back to the first code is refused.
+2. Held. The reader takes `@mine find --word milk` as an input. Every other way to write a read is a fault.
+3. Mostly held. The kernel refused none at open. Wrong guess for (e) and (f2): I expected a clear refusal, and the old
+   caller gets a bare defect (`{}` or `TypeError: read is not a function`). New: (c2), a failure taken out of the
+   contract makes the replay of a recorded failure a defect.
+4. Held. Not guessed: a fold added to a record that already has notes says it is `fresh`, so `find` answers `[]` for a
+   word that is there, until the next step. This is a wrong answer with no error.
+5. The guess was wrong, for a poor reason: a caller typed for one program takes another, because the stand-in erases
+   the program's type and `send("shred", {})` compiles too. A typed caller over the contract's own `RpcGroup` works.
+   And the program's name is on the record: candidate 2 has no word for an old name.
+
+Decisions made without asking: the caller is four fixed fabsh lines for Notes alone (read with the earlier
+experiment's `read`), not the earlier seven with Watch and Brief, to fit the time. The results are pinned as inline
+snapshots, written by the first run and then read line by line. Pad stands in for "a library's input" in 3(d), since
+`UndoContract.ts` may not be changed from this folder.

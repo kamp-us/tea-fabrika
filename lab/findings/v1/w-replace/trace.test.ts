@@ -162,6 +162,25 @@ describe("experiment 1: the same trace, the code replaced over the same record",
       }
     `);
   });
+  it("repetition: the second code opened twice more moves nothing again, and every old line still gives its first answer", async () => {
+    const dir = folder();
+    let p = await start(dir, Notes, notesLayer());
+    const first = [answer(await send(p, 0)), answer(await send(p, 1)), answer(await send(p, 2))];
+    await p.kill();
+    const how = { notes: "migrate", undo: "keep", folds: "keep" } as const;
+    const sizes = [];
+    for (let round = 0; round < 3; round++) {
+      p = await start(dir, Notes, secondLayer(how));
+      expect([
+        answer(await send(p, 0)),
+        answer(await send(p, 1)),
+        answer(await send(p, 2)),
+      ]).toEqual(first);
+      sizes.push(rows(dir, "steps/p").filter(({ type }) => type === "step").length);
+      await p.kill();
+    }
+    expect(sizes).toEqual([3, 3, 3]);
+  });
   it("and back again: the first code cannot open what the second one left", async () => {
     const dir = folder();
     let p = await start(dir, Notes, notesLayer());
