@@ -6,6 +6,8 @@ import { Effect, Fiber, Schema, Scope } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { describe, expect, it } from "vitest";
 
+import * as Store from "../../../../candidates/joined/kalfa/Store.ts";
+import { sleep } from "../../../../candidates/joined/test/support.ts";
 import { Program, State } from "../../candidate2/kalfa.ts";
 import { open as firstC2 } from "../../study/notes/c2/open.ts";
 import { play, playAcross } from "../../study/notes/client/run.ts";
@@ -84,7 +86,7 @@ for (const [name, side] of Object.entries(sides))
     });
 
     it("two edits of one note before Brief hears either: both are announced, the last text wins", async () => {
-      const { dir, book, brief } = pair(side);
+      const { dir, book } = pair(side);
       const notebook = await book();
       await notebook.ask("save", { text: "see a.ts" });
       await notebook.ask("edit", { id: 1, text: "see b.ts" });
@@ -187,8 +189,35 @@ for (const [name, side] of Object.entries(sides))
       );
       await notebook.ask("save", { text: "a.ts" });
       await b.run(Effect.timeoutOption(feed.caughtUp, "20 millis"));
+      await sleep(100); // The step ran after the wait was cut off, and nobody had sent the message again.
       await b.run(feed.caughtUp);
       expect(await b.ask("connect", {})).toEqual({ heard: 1 });
+    });
+
+    it("a hearing that a killed run left in the inbox is refused, and the feed brings the event again", async () => {
+      const { dir, book, brief } = pair(side);
+      const notebook = await book();
+      await (await side.brief(join(dir, "brief"))).kill();
+      await notebook.ask("save", { text: "a.ts" });
+      // Another process on Brief's ledger puts the message in Brief's inbox while Brief is down.
+      const other = await openProgram(join(dir, "brief"), Notebook, NotebookLive, "other");
+      const event = { id: 1, text: "a.ts" };
+      const payload = { at: 2, index: 1, seal: "an-older-run:2.1", event };
+      const store = await other.run(Store.make("p", Store.defaults) as Effect.Effect<Store.Store>);
+      await other.run(
+        store.accept(
+          "in:left",
+          "input",
+          { input: "hear", payload },
+          () => false,
+        ) as Effect.Effect<any>,
+      );
+      const b = await brief(notebook);
+      await b.caughtUp();
+      expect(await b.ask("connect", {})).toEqual({ heard: 1 });
+      const ends = rows(join(dir, "brief"), "steps/p").map(({ type }) => type);
+      // Two opens, the refused hearing, the true one, and `connect`.
+      expect(ends).toEqual(["opened", "opened", "failed", "step", "step"]);
     });
 
     it("control for `retell`: the builds of `listen/` on a first build's record", async () => {
@@ -237,7 +266,10 @@ describe("the feed itself", () => {
           return {
             outputs: { ears: State.get(at) },
             reads: {},
-            inputs: { hear: ({ event: _, ...from }) => Listen.take(at, from, Effect.void) },
+            inputs: {
+              hear: ({ at: step, index, seal }) =>
+                Listen.take(at, { at: step, index, seal }, Effect.void),
+            },
           };
         }),
       ),

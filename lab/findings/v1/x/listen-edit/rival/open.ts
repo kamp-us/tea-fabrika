@@ -39,7 +39,9 @@ export const open: Open = async (dir) => {
   const start = async () => {
     const book = await run(join(dir, "notebook"), notebook);
     const listener = await run(join(dir, "brief"), brief);
-    await book.send("retell", "retell", {}); // Runs once in the life of a record.
+    // Runs once in the life of a record: the ids are fixed, and so is the first `null`.
+    for (let after: number | null = 0; after !== null;)
+      after = await book.p.ask("retell", { after }, `retell:${after}`);
     const feed = await listener.p.run(
       Effect.provideService(
         Listen.open(ears, book.p.p, listener.p.p),

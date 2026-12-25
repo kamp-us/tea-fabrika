@@ -1,0 +1,88 @@
+/**
+ * Opens the application for the port: the notebook and Brief, each on its own folder under `dir`.
+ * Brief hears the notebook through `Listen`. This file starts the feed and waits for it before an input to Brief.
+ */
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+
+import { Effect, Scope } from "effect";
+
+import type { Machine } from "../../../../rival/Machine.ts";
+import type { App, Open, Reply } from "../../../../study/port.ts";
+import { open as start } from "../../../../test/kit.ts";
+import * as Listen from "../../Listen.ts";
+import { brief, ears } from "../../rival/brief.ts";
+import { notebook } from "./notebook.ts";
+
+const TAGS = ["Empty", "NotConnected"];
+/** Turns a thrown failure into the port's `failed`. An unknown failure is thrown on. */
+const failed = (error: unknown): Reply => {
+  const text = JSON.stringify(error) + String(error);
+  const tag = TAGS.find((name) => text.includes(name));
+  if (tag === undefined) throw error;
+  return { failed: { tag } };
+};
+const run = async (dir: string, machine: Machine) => {
+  mkdirSync(dir, { recursive: true });
+  const p = await start(dir, machine, machine.layer);
+  return {
+    p,
+    send: (id: string, input: string, payload: unknown): Promise<Reply> =>
+      p.ask(input, payload, id).then((ok) => ({ ok }), failed),
+    out: async (output: string, argument?: unknown) =>
+      machine.read(await p.read("model"), output, argument),
+    kill: () => p.kill(),
+  };
+};
+
+export const open: Open = async (dir) => {
+  const start = async () => {
+    const book = await run(join(dir, "notebook"), notebook);
+    const listener = await run(join(dir, "brief"), brief);
+    // Runs once in the life of a record: the ids are fixed, and so is the first `null`.
+    for (let after: number | null = 0; after !== null;)
+      after = await book.p.ask("retell", { after }, `retell:${after}`);
+    const feed = await listener.p.run(
+      Effect.provideService(
+        Listen.open(ears, book.p.p, listener.p.p),
+        Scope.Scope,
+        listener.p.scope,
+      ),
+    );
+    return { book, listener, caughtUp: () => listener.p.run(feed.caughtUp) };
+  };
+  let { book, listener, caughtUp } = await start();
+  const app: App = {
+    send: async (id, input, payload) => {
+      if (input === "save") return book.send(id, input, payload);
+      if (input === "connect" || input === "changed") {
+        await caughtUp();
+        return listener.send(id, input, payload);
+      }
+      return { failed: { tag: "UnknownInput", data: { input } } };
+    },
+    read: async (name, argument) => {
+      if (name === "search" || name === "notes") return { ok: await book.out(name, argument) };
+      if (name === "about") return { ok: await listener.out(name, argument) };
+      return { failed: { tag: "UnknownQuestion", data: { name } } };
+    },
+    events: async () => {
+      const log = (await listener.out("log")) as ReadonlyArray<{
+        after: Listen.Place | number;
+        match: unknown;
+      }>;
+      const matches = log.map(({ after, match }) => ({ after, tag: "matched", data: match }));
+      return listener.p.run(Listen.inOrder(ears, book.p.p, matches));
+    },
+    reopen: async () => {
+      await book.kill();
+      await listener.kill();
+      ({ book, listener, caughtUp } = await start());
+    },
+    close: async () => {
+      await book.kill();
+      await listener.kill();
+    },
+  };
+  return app;
+};

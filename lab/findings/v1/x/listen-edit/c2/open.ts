@@ -27,7 +27,9 @@ export const open: Open = async (dir) => {
   const start = async () => {
     const notebook = await openProgram(notebookDir, Notebook, NotebookLive);
     const brief = await openProgram(briefDir, Brief, BriefLive);
-    await notebook.ask("retell", {}, "retell"); // Runs once in the life of a record.
+    // Runs once in the life of a record: the ids are fixed, and so is the first `null`.
+    for (let after: number | null = 0; after !== null;)
+      after = await notebook.ask("retell", { after }, `retell:${after}`);
     const feed = await brief.run(
       Effect.provideService(Listen.open(ears, notebook.p, brief.p), Scope.Scope, brief.scope),
     );
