@@ -33,18 +33,25 @@ no way round that. So the choice is between a list and a move (or a tie to the p
 **Only the second check truly needs all names at the start.** The third needs a strict read before the first write and no names at all, so
 today's product could have it with no change to the author's page. The first can also be had by saving each name's owner with it.
 
-**What it means for decision 1825.** Its main rule stands: named states, each declared once, and no list of what a program keeps. So do
-events that are emitted and one active writer, which are both in this prototype. Two of its consequences change: a state is made
-inside construction and not beside it, and it no longer shows on the program's type. A person should decide whether that counts as
-a change of the decision. I think it is a note on it, and a list would be a reversal.
+**What Effect can own, and what Kalfa must.** Undo restores its private history from saved bytes with `effect` and `Schema` alone. What
+it lacks is one atomic write with the notes: without that, a stop between the two makes undo take back the wrong step (example 1).
+
+**It is not a hook.** A state is known by its name. Its place, the order of the lines, loops and helpers change nothing, and there is a
+test for each ([below](#it-carries-no-rule-of-order)). The one price: a state that was saved must be made at every start. Under a condition that is false in this life, the
+start is refused. It does not read as retired, and nothing is lost.
+
+**Decision 1825 keeps its rule and loses some of its consequences.** "Declared once" stands, and so do emitted events and one active
+writer. What a state declared beside the program has and this form does not is in [a table below](#against-decision-1825). A person
+should decide whether that is a change of the decision. I think the rule stands and its page needs a note, where a list would go against its reason.
 
 **How sure.** That it can be done: very sure, it runs. That a state tied to nothing cannot get the second check: sure, since
 one test shows two histories that differ and look the same to the kernel (way 9 below). That authors will find it as easy as today's
 form: not tested.
 
 **What I recommend:** drop `uses: [...]` from the draft's recommendation 6 and keep its three refusals. Make states in construction. Why:
-it gives the same refusals, and there is no list to keep in step with the code. It costs a move of 23 declarations in 15 files
-(counted by text search in the packs, `kalfa/os`, `kalfa/agents` and `kalfa/fabsh`, tests left out), and `Program.implement` must take
+it gives the same refusals, and there is no list to keep in step with the code. It also breaks the product's build proof for the listener,
+which must then be got another way (see the table on 1825). It costs a move of 33 declarations in 25 files
+(counted by text search, tests left out; the first push of this report said 23 in 15, which was a counting mistake), and `Program.implement` must take
 an effect that builds the handlers. Fairly sure.
 
 ## The five examples
@@ -98,9 +105,52 @@ are on record at the first open. Each check has a test that it stops the start w
 **5. A fresh process has its own history** (`5-own-history.test.ts`). Two processes side by side from one program value, and one made after
 another has run, share no history and no counter.
 
+## It carries no rule of order
+
+`examples/6-order.test.ts`, 19 tests. Each starts from a process that holds a = 1, b = 20 and c = 300, saved by three lines in that order.
+
+| How the states are made                                             | What happens                                                                         |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| The lines in another order, or a new state put before them          | the same values                                                                      |
+| In a loop, turned round. In helper functions. All at once, finishing in the order c, b, a | the same values                                                |
+| Under a condition that holds                                        | the same values                                                                      |
+| **Under a condition that is false, and it was made before**         | **refused at the start: `no state is named "c", and one is saved`.** Nothing is written, and its value is there when it is made again |
+| The same, though nothing ever wrote to it                           | refused too, since its fresh value was saved when it was made                        |
+| Left out at the first start and made at a later one                 | fine, it starts fresh then                                                           |
+| Two lines with one name, one declaration made twice, one line run twice by a loop | refused at the start: `two states are named "a"`                       |
+| A loop that no longer reaches a saved name                          | refused at the start                                                                 |
+| In a handler                                                        | does not compile, and is a defect if forced (example 4)                              |
+| **In a forked fiber that comes after construction ended**           | a defect in that fiber alone. **A fresh process starts without the state and nobody is told.** With data under the name, the start is refused |
+
+So a condition is a price and not a hole. A program behind a flag must make the state always and put the condition where it is used. The
+same start would be refused with a list whose entry is behind the flag.
+
+The forked fiber is the one quiet case. No saved data is at risk in it, since nothing can be written through a state that was not made.
+
+## Against decision 1825
+
+"Declared once" holds: one line gives the name, the schema and the fresh value, and a second one is refused. What moves is where the line works.
+
+| Today, with a state declared beside the program                    | Made in construction                                                                                                          | How I know                       |
+| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| One declaration used by two programs, or by two files              | **has.** `State.make(...)` is a plain value, so it can sit in a shared file. Each program makes it once, and hands the result to its other files | `6-order`, first HAS             |
+| A library's state used outside a handler                           | **has,** in work that construction starts. Not from outside the process                                                       | `6-order`, second HAS            |
+| A clash of one name and two types does not compile                 | **loses** the compile error, **gets** a refusal at the start for every clash, also of one type                                | example 4                        |
+| The state shows in a handler's requirements and on the program's type | **loses.** They say only "reads" or "writes"                                                                               | `6-order`, first LOSES           |
+| A test runs one step from the states it names, and reads them after | **loses.** There is no declaration to name them by. A test goes through inputs, or the program hands the handle out          | `6-order`, second LOSES; `kalfa/program/src/ProgramTest.test-support.ts` |
+| The build reads the states from the source                         | **loses,** see below                                                                                                          | I ran `scan` on both forms       |
+| The kernel knows every name before the first step                  | **gets** it                                                                                                                   | example 4                        |
+
+**The build already makes a list, and nobody writes it.** `kalfa/os/src/build-states.ts` reads a program's source for its states, and its
+caller says that only a proved build may replace a service that has already written state (`build-api.ts`). It is a tenth way. It needs each state
+at the top level of the entry, and gives up on any import but `@kalfa/program`. I ran it on the 18 pack entries that hold the text
+`State.make`: **it proves one, the listener.** On a small entry it finds a state declared beside the program, and finds nothing once a library is imported or
+the state is made inside a function. So it cannot serve Undo, and construction would take the listener's proof away. The names and
+schemas that construction gives at run time are the same facts, but someone must feed them to that check. I did not look into how.
+
 ## The ways I tried
 
-In `examples/4-ways.test.ts` unless named. Way 1 runs on the ledger candidate's real kernel. Ways 2 to 9 are small models of a
+In `examples/4-ways.test.ts` unless named. Way 1 runs on the ledger candidate's real kernel. Way 10 is the product's own code, run by hand. Ways 2 to 9 are small models of a
 few lines, enough to show the reason and no more.
 
 | Way                                                        | Result                    | Smallest case, or the price                                                                                      |
@@ -115,6 +165,7 @@ few lines, enough to show the reason and no more.
 | 7. A library that takes the program: `Undo.of(Notes)`      | cannot, alone             | it brings its own names, and the program inside stays closed                                                     |
 | 8. Library values handed to the program                    | works at a price          | the list again in larger pieces. One that is used and not handed over is not seen                                |
 | 9. No names at the start, the owner saved with each name   | works for the clash only  | at the first touch of `cards`, "renamed from `notes`" and "`notes` not touched yet" look the same                |
+| 10. Read from the source by the build, as the product does for replacing a service | works for a program with no library | one import of a library, and it proves nothing                                          |
 
 If moving the declaration is not wanted, way 5 is the one to look at next.
 
@@ -123,7 +174,7 @@ If moving the declaration is not wanted, way 5 is the one to look at next.
 - **A state is not on the program's type any more,** and not in a step's requirements. Today two states with one name and different
   types do not compile. Here every clash is a refusal at the start, also the ones today's compiler cannot see.
 - **The names are known only after the program was constructed,** and that needs the host's services. A tool that wants the names without
-  running anything cannot have them. A list could give that. Today's `Program.inspect` does not promise states, so nothing is lost now.
+  running anything cannot have them. The product's build proof for the listener is such a tool. A list could give that.
 - **A handle cannot be used from outside.** A page or a test asks through an input or an output, not with `State.get(notes)`.
 - **Construction runs before the refusal.** Work it forks can reach outside before the start is refused. An empty step first
   makes it wait (`test/kernel.test.ts`, last test). A library author has to know that.
