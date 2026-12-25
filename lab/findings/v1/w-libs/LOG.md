@@ -68,3 +68,13 @@ All runs: `npx vitest run findings/v1/w-libs/` from `lab/`, 12 tests pass. `npx 
   `Fold.ts`, `Scoped.ts`, `Search.ts` compile unchanged, as I expected. Full output: `take-away.txt`.
 - **H6: held.** The parked answer lives through a kill, the work ran once, and a release while locked takes
   nothing each time. The failure I expected is real: it is the author's code, on the author's page.
+
+## H7 (a host's rule from outside), written 06:51 before the run
+
+The contract is data and the construction is an effect. So I expect a host can take an author's declaration
+and build, put its own middleware on every input, and add the code and its state, with no change to the
+author's page and no right to refuse in the kernel. I expect it to refuse `peek` too, like the old
+`RateLimit.steps`. I expect it to fail when the author hands out a finished layer and not the build.
+
+**H7: held.** The wrapped page refuses `save` and `peek` with `TooFast` after two inputs, and the author's page
+is untouched. Not tested: an author who hands out a layer only. 13 tests pass, types clean.
