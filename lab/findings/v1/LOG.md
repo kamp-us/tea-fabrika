@@ -398,3 +398,21 @@ that the first study named is measured and not only named.
 - **Order.** The version done second takes fewer tries in at least three of the four maintainer runs.
 - **The primary measure** (the unchanged client across every switch) ties on both applications. If it does, four
   applications tie, and the study says the two APIs do not differ in what a caller can see after a change.
+
+## 08:08. A director's probe while the workers run: a saved reply and a later version that changes its shape
+
+The first window tested a handler that gives an answer of the wrong value (question 2). It did not test the plain
+maintenance case: an old version saved a good reply, and a later version changes that reply's schema. The saved
+reply is then a thing of the old shape under an id that a caller may send again.
+
+**Guess, before any run.** The kernel does not look at saved replies at open, so the open works. The first reply
+is given back as it was saved, with no check, on both APIs: a new required field is simply missing in it, and a
+caller that reads the new field gets `undefined` where the type says a number. So the failure is silent, and it is
+the same on candidate 2 and on the rival, since both hand the reply to the kernel. A field taken out of the reply
+is still there in the old one. Control: a reply saved by the new version has the new field, and an optional new
+field is honest about it.
+
+**Found, 08:10. Wrong.** The saved reply is read through today's schema (`replyOf` in the kernel). A new required
+field or a changed type: the open works, and `m1` again is an undeclared `SchemaError`, for good, on both builds. A
+field taken out is cut from the old reply. A default gives `held: 0` for a person who held one slot. The program is
+not stopped. 18 tests in [`study/shape/`](./study/shape/REPORT.md).

@@ -1,0 +1,47 @@
+{
+ "more": {
+  "opened": "true",
+  "again": "{\"failed\":{\"tag\":\"SchemaError\",\"data\":{\"issue\":{\"~effect/SchemaIssue/Issue\":\"~effect/SchemaIssue/Issue\",\"_tag\":\"Composit",
+  "read": "{\"ok\":\"ada\"}",
+  "new": "{\"ok\":{\"room\":\"a\",\"hour\":10,\"who\":\"ada\",\"held\":2}}",
+  "againAfterReopen": "{\"failed\":{\"tag\":\"SchemaError\",\"data\":{\"issue\":{\"~effect/SchemaIssue/Issue\":\"~effect/SchemaIssue/Issue\",\"_tag\":\"Composit",
+  "newAgain": "{\"ok\":{\"room\":\"a\",\"hour\":10,\"who\":\"ada\",\"held\":2}}",
+  "events": "[{\"tag\":\"claimed\",\"data\":{\"room\":\"a\",\"hour\":9,\"who\":\"ada\"}},{\"tag\":\"claimed\",\"data\":{\"room\":\"a\",\"hour\":10,\"who\":\"ada\"}}]"
+ },
+ "maybe": {
+  "opened": "true",
+  "again": "{\"ok\":{\"room\":\"a\",\"hour\":9,\"who\":\"ada\"}}",
+  "read": "{\"ok\":\"ada\"}",
+  "new": "{\"ok\":{\"room\":\"a\",\"hour\":10,\"who\":\"ada\",\"held\":2}}",
+  "againAfterReopen": "{\"ok\":{\"room\":\"a\",\"hour\":9,\"who\":\"ada\"}}",
+  "newAgain": "{\"ok\":{\"room\":\"a\",\"hour\":10,\"who\":\"ada\",\"held\":2}}",
+  "events": "[{\"tag\":\"claimed\",\"data\":{\"room\":\"a\",\"hour\":9,\"who\":\"ada\"}},{\"tag\":\"claimed\",\"data\":{\"room\":\"a\",\"hour\":10,\"who\":\"ada\"}}]"
+ },
+ "less": {
+  "opened": "true",
+  "again": "{\"ok\":{\"room\":\"a\",\"hour\":9}}",
+  "read": "{\"ok\":\"ada\"}",
+  "new": "{\"ok\":{\"room\":\"a\",\"hour\":10}}",
+  "againAfterReopen": "{\"ok\":{\"room\":\"a\",\"hour\":9}}",
+  "newAgain": "{\"ok\":{\"room\":\"a\",\"hour\":10}}",
+  "events": "[{\"tag\":\"claimed\",\"data\":{\"room\":\"a\",\"hour\":9,\"who\":\"ada\"}},{\"tag\":\"claimed\",\"data\":{\"room\":\"a\",\"hour\":10,\"who\":\"ada\"}}]"
+ },
+ "other": {
+  "opened": "true",
+  "again": "{\"failed\":{\"tag\":\"SchemaError\",\"data\":{\"issue\":{\"~effect/SchemaIssue/Issue\":\"~effect/SchemaIssue/Issue\",\"_tag\":\"Composit",
+  "read": "{\"ok\":\"ada\"}",
+  "new": "{\"ok\":{\"room\":\"a\",\"hour\":\"10:00\",\"who\":\"ada\"}}",
+  "againAfterReopen": "{\"failed\":{\"tag\":\"SchemaError\",\"data\":{\"issue\":{\"~effect/SchemaIssue/Issue\":\"~effect/SchemaIssue/Issue\",\"_tag\":\"Composit",
+  "newAgain": "{\"ok\":{\"room\":\"a\",\"hour\":\"10:00\",\"who\":\"ada\"}}",
+  "events": "[{\"tag\":\"claimed\",\"data\":{\"room\":\"a\",\"hour\":9,\"who\":\"ada\"}},{\"tag\":\"claimed\",\"data\":{\"room\":\"a\",\"hour\":10,\"who\":\"ada\"}}]"
+ },
+ "mended": {
+  "opened": "true",
+  "again": "{\"ok\":{\"room\":\"a\",\"hour\":9,\"who\":\"ada\",\"held\":0}}",
+  "read": "{\"ok\":\"ada\"}",
+  "new": "{\"ok\":{\"room\":\"a\",\"hour\":10,\"who\":\"ada\",\"held\":2}}",
+  "againAfterReopen": "{\"ok\":{\"room\":\"a\",\"hour\":9,\"who\":\"ada\",\"held\":0}}",
+  "newAgain": "{\"ok\":{\"room\":\"a\",\"hour\":10,\"who\":\"ada\",\"held\":2}}",
+  "events": "[{\"tag\":\"claimed\",\"data\":{\"room\":\"a\",\"hour\":9,\"who\":\"ada\"}},{\"tag\":\"claimed\",\"data\":{\"room\":\"a\",\"hour\":10,\"who\":\"ada\"}}]"
+ }
+}

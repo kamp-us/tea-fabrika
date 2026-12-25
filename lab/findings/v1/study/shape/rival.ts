@@ -1,0 +1,96 @@
+/**
+ * A copy of the rival build with one thing open: the shape of the reply to `claim`. Made for `shape.test.ts`.
+ * Room reservations on the rival API. One model: the list of holds. Each input is a pure step over that list.
+ * To change a rule, change the handler of its input. To add a question, add an output.
+ */
+import { Schema } from "effect";
+
+import * as Machine from "../../rival/Machine.ts";
+
+/** The hours a room can be held, both ends included. */
+export const FIRST_HOUR = 8;
+export const LAST_HOUR = 17;
+
+const Slot = Schema.Struct({ room: Schema.String, hour: Schema.Number });
+const Hold = Schema.Struct({ room: Schema.String, hour: Schema.Number, who: Schema.String });
+type Hold = typeof Hold.Type;
+
+export class Taken extends Schema.TaggedError<Taken>()("Taken", { by: Schema.String }) {}
+export class Closed extends Schema.TaggedError<Closed>()("Closed", { hour: Schema.Number }) {}
+export class NotHeld extends Schema.TaggedError<NotHeld>()("NotHeld", {}) {}
+export class NotYours extends Schema.TaggedError<NotYours>()("NotYours", { by: Schema.String }) {}
+
+const R = Machine.model({ holds: Schema.Array(Hold) });
+
+const isOpen = (hour: number) => Number.isInteger(hour) && hour >= FIRST_HOUR && hour <= LAST_HOUR;
+const holdOf = (holds: ReadonlyArray<Hold>, room: string, hour: number) =>
+  holds.find((hold) => hold.room === room && hold.hour === hour);
+
+export const make = <S extends Schema.Top>(
+  success: S,
+  answer: (hold: Hold, holds: ReadonlyArray<Hold>) => S["Type"],
+) =>
+  Machine.make("reservations", {
+    model: R.fields,
+    init: () => ({ holds: [] }),
+    events: { claimed: Hold, freed: Slot },
+    inputs: {
+      claim: R.input({
+        payload: Hold.fields,
+        success,
+        error: Schema.Union([Taken, Closed]),
+        run: ({ holds }, { room, hour, who }) => {
+          if (!isOpen(hour)) return Machine.fail(new Closed({ hour }));
+          const held = holdOf(holds, room, hour);
+          if (held !== undefined && held.who !== who)
+            return Machine.fail(new Taken({ by: held.who }));
+          const hold = { room, hour, who };
+          // Claiming your own slot again: the same answer, nothing new.
+          if (held !== undefined) return { answer: answer(hold, holds) };
+          const next = [...holds, hold];
+          return {
+            model: { holds: next },
+            answer: answer(hold, next),
+            events: [["claimed", hold]],
+          };
+        },
+      }),
+      cancel: R.input({
+        payload: Hold.fields,
+        success: Slot,
+        error: Schema.Union([NotHeld, NotYours]),
+        run: ({ holds }, { room, hour, who }) => {
+          const held = holdOf(holds, room, hour);
+          if (held === undefined) return Machine.fail(new NotHeld());
+          if (held.who !== who) return Machine.fail(new NotYours({ by: held.who }));
+          const slot = { room, hour };
+          return {
+            model: { holds: holds.filter((hold) => hold !== held) },
+            answer: slot,
+            events: [["freed", slot]],
+          };
+        },
+      }),
+    },
+    outputs: {
+      holder: R.output(
+        Schema.NullOr(Schema.String),
+        ({ holds }, { room, hour }: typeof Slot.Type) => holdOf(holds, room, hour)?.who ?? null,
+      ),
+      mine: R.output(Schema.Array(Slot), ({ holds }, { who }: { readonly who: string }) =>
+        holds
+          .filter((hold) => hold.who === who)
+          .map(({ room, hour }) => ({ room, hour }))
+          .toSorted((a, b) => (a.room === b.room ? a.hour - b.hour : a.room < b.room ? -1 : 1)),
+      ),
+      free: R.output(
+        Schema.Array(Schema.Number),
+        ({ holds }, { room }: { readonly room: string }) => {
+          const hours: Array<number> = [];
+          for (let hour = FIRST_HOUR; hour <= LAST_HOUR; hour++)
+            if (holdOf(holds, room, hour) === undefined) hours.push(hour);
+          return hours;
+        },
+      ),
+    },
+  });
