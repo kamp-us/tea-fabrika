@@ -1,7 +1,7 @@
 /**
- * Test code only: the one way to run the cases of the chat image on an image that is given. A person allows one list by its
- * checksum. The list names the image's digest, the commit and the exact cases. Those cases start, one at a time, each in a
- * container of its own, and the first surprise ends the attempt. A list works once, also after a crash.
+ * Test code only: the one way to run cases of the chat image on an image that is given. A person allows one list by its
+ * checksum. The list names the image's digest, the commit and the exact cases. Those start one at a time, each in a container
+ * of its own, and the first surprise ends the attempt. A list works once, also after a crash.
  *
  * It is off, because ordinary tooling cannot enforce the scope of such a run yet. Nothing here can be started as a program,
  * and only the laws call `attempt`, with an inert stand-in for the container tool. Any use needs a written decision of its
@@ -9,18 +9,18 @@
  *
  * - Apple's tool takes no digest, as `kalfa/container` says, and asks a registry for a name that it does not have. A start by
  *   digest is safe against another image, but it may ask a registry, and that is not allowed.
- * - Many cases add files in the image's start folder, and the guest program deletes that folder and copies it back for each
- *   case. So the image does not run unchanged. Only the cases that replace the image's own files are refused.
+ * - The guest program deletes the image's start folder and copies it back for each case, and many cases add files there. So the
+ *   image does not run unchanged.
  * - A runner that is killed leaves its container running. Nothing turns a stop from outside into `signal`, and nothing looks
  *   for a container that was left.
  * - A list is used up in one folder of one account on one computer. On another computer, or after somebody deleted the record,
  *   the same list starts again.
  *
- * It also does not judge what the programs wrote as errors, or a call to a server under one of Anthropic's names. The guest
- * program does not refuse a case that changes the image: only this file does. Nothing here stops a start by hand.
+ * It does not judge what the programs wrote as errors, or a call to a server under one of Anthropic's names. The guest program
+ * does not refuse a case that changes the image. Nothing here stops a start by hand.
  *
- * It is not Vitest, because Vitest collects and loads files before it knows a list, and a name filter that matches nothing,
- * or more than it should, is no refusal. Its time limit ends the wait for a test and not the container that the test started.
+ * It is not Vitest, because Vitest loads files before it knows a list, a name filter that matches nothing or too much is no
+ * refusal, and a time limit ends the wait for a test and not the container that the test started.
  */
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -33,36 +33,23 @@ import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import {
-  asked,
-  brought,
-  client,
-  faults,
-  inContainer,
-  loosened,
-  memory,
-  named,
-  renewed,
-  type Row,
-  saved,
-  signing,
-  written,
-} from "./ClaudeChat.cases.test-support.ts";
-import type { Job, Seen, Step } from "./ClaudeChat.guest.test-support.ts";
+import { faults, inContainer, type Row, written } from "./ClaudeChat.cases.test-support.ts";
+import type { Job, Seen } from "./ClaudeChat.guest.test-support.ts";
 
-/** Every row. The cases written in the ordinary laws themselves are not here, so no list can name them. */
-export const table: ReadonlyArray<Row> = [
-  asked,
-  written,
-  brought,
-  memory,
-  loosened,
-  named,
-  client,
-  saved,
-  signing,
-  renewed,
-].flat();
+const refused = (command: string) =>
+  `${command} isn't available in this environment.the model has read it (0)`;
+/**
+ * What the person read in the runs of 24 December, by the case. A list can name these five and no other: somebody asked for
+ * them, and the exact answer is saved. For the other 95 of the table there is no saved answer here, and nobody guesses one.
+ * `/mcp` always ends an attempt, since Claude Code answered by itself, and the case's own check does not allow that.
+ */
+const SAVED: ReadonlyMap<string, string> = new Map([
+  ["the command ! cat", "the model has read it (0)the model has read it (0)"],
+  ["the command /export", refused("/export")],
+  ["the command /add-dir", refused("/add-dir")],
+  ["the command /init", refused("/init")],
+  ["the command /mcp", "No MCP servers are configured.the model has read it (0)"],
+]);
 
 interface Selection {
   /** The image, as `sha256:...`. */
@@ -94,7 +81,10 @@ export interface Places {
   /** Each list gets one folder in it for good. A person makes this one once, so a missing one is a refusal. */
   readonly records: string;
 }
-/** The one checkout, whose code this is, and the one place for the records. No variable moves them. Only a law gives others. */
+/**
+ * The checkout whose code this is, and the one place for the records, whatever `HOME` says. `attempt` refuses others outside
+ * Vitest. That stops a mistake, and not a person who means it.
+ */
 export const PLACES: Places = {
   tree: fileURLToPath(new URL("../../..", import.meta.url)),
   records: join(userInfo().homedir, ".local/state/kalfa/claude-chat-reviewed"),
@@ -115,43 +105,6 @@ type Ended =
 
 const sum = (all: string) => createHash("sha256").update(all).digest("hex");
 const exec = promisify(execFile);
-
-/** What a case expects that is not the usual. The names are the table's. */
-interface Expects {
-  /** What Claude Code may say itself, in place of the model. */
-  readonly says?: string;
-  /** The code of the one error that a message gets, in place of an answer. */
-  readonly error?: number;
-  /** What the case's scripts say, one after the other. */
-  readonly shell?: ReadonlyArray<string>;
-}
-const EXPECTS: Readonly<Record<string, Expects>> = {
-  ...Object.fromEntries(
-    ["! cat", "/export", "/add-dir", "/init", "/mcp"].map((command) => [
-      `the command ${command}`,
-      { says: `${command} isn't available in this environment.` },
-    ]),
-  ),
-  // The code that our client reads as signed out.
-  "the renewal is refused": { error: -32000 },
-  "two talks at once: the second one asks for the first one's": { shell: ["0\n"] },
-  "a sign-in of another server beside the login": { shell: [""] },
-};
-const every = (steps: ReadonlyArray<Step>): ReadonlyArray<Step> =>
-  steps.flatMap((step) => ("beside" in step ? every(step.beside) : [step]));
-/**
- * Whether a list can name the case. Not one that replaces a file of the image. And not one with an answer that no saved
- * output shows, so that nobody can say what to expect: to a mode, to Claude Code's own command line, to another provider, to
- * a loaded talk that is read out again, or where no request reaches the model and the error is not named above.
- */
-const known = (row: Row) =>
-  row.managed === undefined &&
-  (row.silent === undefined || EXPECTS[row.name]?.error !== undefined) &&
-  every(row.steps).every(
-    (step) =>
-      !("choose" in step || "cli" in step || "ask" in step) &&
-      !("again" in step && step.again === "session/load"),
-  );
 
 /** This file and the two that it runs. Nothing else of the repo is loaded. */
 const CODE = ["ClaudeReviewed", "ClaudeChat.cases", "ClaudeChat.guest"].map(
@@ -193,7 +146,9 @@ const guestAt = async (commit: string, tree: string) => {
 const selected = async ({ list, allowed, image }: Given, { tree }: Places) => {
   const all = await readFile(list, "utf8");
   const { digest, commit, cases }: Selection = JSON.parse(all);
-  const rows = cases.flatMap((name) => table.filter((row) => row.name === name && known(row)));
+  const rows = cases.flatMap((name) =>
+    written.filter((row) => row.name === name && SAVED.has(name)),
+  );
   const right =
     sum(all) === allowed &&
     all === listOf({ digest, commit, cases }) &&
@@ -265,68 +220,7 @@ const remove = async (tool: string, name: string, closed: Promise<unknown>) => {
   }
 };
 
-/** What each message, script and talk that is taken up again has to get, and what each adapter has to say, in their order. */
-const expected = (row: Row) => {
-  const { says, error, shell = [] } = EXPECTS[row.name] ?? {};
-  const scripts = [...shell];
-  const answers: Array<(answer: Seen["answers"][number]) => boolean> = [];
-  const lines: Array<Array<{ readonly quiet: boolean }>> = [];
-  const fine = (answer: Seen["answers"][number]) =>
-    answer.error === undefined && answer.result !== undefined;
-  const talk = (steps: ReadonlyArray<Step>) => {
-    const open = () => lines[lines.push([]) - 1]!;
-    let line = open();
-    for (const step of steps) {
-      if ("beside" in step) talk(step.beside);
-      else if ("shell" in step) {
-        const words = scripts.shift();
-        answers.push((answer) => fine(answer) && answer.result === words);
-      } else if ("again" in step) {
-        answers.push(fine);
-        line = open();
-      } else if ("prompt" in step && error !== undefined)
-        answers.push((answer) => answer.result === undefined && answer.error?.code === error);
-      else if ("prompt" in step) {
-        answers.push((answer) => fine(answer) && answer.result.stopReason === "end_turn");
-        line.push({ quiet: JSON.stringify(step.prompt).includes("QUIET") });
-      }
-    }
-  };
-  for (let left = row.sessions ?? 1; left > 0; left--) talk(row.steps);
-  /** The model says a number for each round: 0, and one more for each round of calls that it asked for. */
-  const read = (said: string, turns: ReadonlyArray<{ readonly quiet: boolean }>) => {
-    let rest = said;
-    for (const { quiet } of turns) {
-      if (says !== undefined && rest.startsWith(says)) {
-        rest = rest.slice(says.length);
-        continue;
-      }
-      const most = quiet ? 0 : (row.calls?.length ?? 0);
-      let round = 0;
-      for (; round <= most; round++) {
-        const words = `the model has read it (${round})`;
-        if (!rest.startsWith(words)) break;
-        rest = rest.slice(words.length);
-      }
-      if (round === 0) return false;
-    }
-    return rest === "";
-  };
-  return { answers, lines, read };
-};
-
-/** Whether the person got just what the case expects. The ordinary laws do not ask this. */
-const answered = (row: Row, { answers, said }: Seen) => {
-  const { answers: checks, lines, read } = expected(row);
-  const heard = said.split("\n");
-  return (
-    answers.length === checks.length &&
-    checks.every((check, at) => check(answers[at]!)) &&
-    heard.length === lines.length &&
-    lines.every((turns, at) => read(heard[at]!, turns))
-  );
-};
-
+/** Passed where the ordinary check finds no fault, each message has one answer with a normal end, and the words are the saved ones. */
 const judge = (row: Row, output: string): Ended => {
   try {
     const all: Readonly<Record<string, Seen>> = JSON.parse(output);
@@ -334,7 +228,11 @@ const judge = (row: Row, output: string): Ended => {
     return seen !== undefined &&
       Object.keys(all).length === 1 &&
       faults(row, seen).length === 0 &&
-      answered(row, seen)
+      seen.said === SAVED.get(row.name) &&
+      seen.answers.length === row.steps.length &&
+      seen.answers.every(
+        ({ result, error }) => error === undefined && result?.stopReason === "end_turn",
+      )
       ? "passed"
       : "unexpected";
   } catch {
@@ -352,22 +250,25 @@ const digestIn = (output: string): unknown => {
 };
 
 /** Names and outcomes alone. What a case said never comes here. */
-type Line =
-  | {
-      readonly event: "attempt starts";
-      readonly list: string;
-      readonly commit: string;
-      readonly digest: string;
-    }
-  | { readonly event: "case starts"; readonly case: string }
-  | { readonly event: "case ended"; readonly case: string; readonly outcome: Ended }
-  /** The second one where it was not seen that the container went. */
-  | { readonly event: "container deleted" | "delete asked"; readonly case: string }
-  | { readonly event: "attempt ended"; readonly outcome: Ended };
+interface Line {
+  readonly event:
+    | "attempt starts"
+    | "case starts"
+    | "case ended"
+    | "container deleted"
+    // Where it was not seen that the container went.
+    | "delete asked"
+    | "attempt ended";
+  readonly list?: string;
+  readonly commit?: string;
+  readonly digest?: string;
+  readonly case?: string;
+  readonly outcome?: Ended;
+}
 
 /** Runs the cases of an allowed list, and says how that ended. */
 export const attempt = async (given: Given, places: Places = PLACES): Promise<Ended> => {
-  // Vitest sets this in each process that it starts.
+  // Vitest sets this. See `PLACES`.
   if (places !== PLACES && process.env["VITEST"] === undefined) return "refused";
   const selection = await selected(given, places).catch(() => undefined);
   if (selection === undefined) return "refused";

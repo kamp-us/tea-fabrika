@@ -202,7 +202,6 @@
     "vitest.config.ts",
     "vitest.integration.config.ts",
     "vitest.setup.ts",
-    "vitest.reviewed.config.ts",
     "oxlint.config.ts"
   ],
   "configImports": ["kalfa-quality"]
