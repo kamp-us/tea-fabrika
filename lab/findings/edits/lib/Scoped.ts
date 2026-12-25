@@ -67,6 +67,17 @@ type Ops = Extract<Patch.Patch, { readonly ops: unknown }>;
 const under = (fields: ReadonlyArray<string>, path: string) =>
   fields.some((field) => path === field || path.startsWith(`${field}/`));
 
+/** What a button is shown. A program declares its output with this, and does not write the shape again. */
+export const Choice = Schema.Union([
+  Schema.TaggedStruct("Empty", {}),
+  Schema.TaggedStruct("Blocked", { of: Schema.String, reason: Schema.String }),
+  Schema.TaggedStruct("Ready", { of: Schema.String, edit: Schema.Number }),
+]);
+/** The payload of an undo or a redo that names its edit, and what it answers. */
+export const Edit = { edit: Schema.Number };
+export const Undone = Schema.Literals(["undone", "changed", "blocked"]);
+export const Redone = Schema.Literals(["redone", "changed", "blocked"]);
+
 export interface Options {
   readonly marks?: boolean;
   /** `false` is the library as it was first: a new edit gives up only the redos it wrote over itself. Kept to show what that loses. */
@@ -252,6 +263,50 @@ export const make = (
           );
         });
 
+        /** The same for redo: what this command would bring back next. */
+        const decideRedo = Effect.gen(function* () {
+          const all = yield* State.get(log);
+          const at = all.undone.findLastIndex(touches);
+          if (at < 0) return { _tag: "Empty" as const };
+          const act = all.undone[at]!;
+          const blocked = (reason: string) => ({ _tag: "Blocked" as const, of: act.of, reason });
+          if (away(all.marks, yield* values) !== undefined) return blocked("away");
+          if (foreign(act) !== undefined) return blocked("shared");
+          return { _tag: "Ready" as const, of: act.of, edit: act.at ?? -1, act, index: at, all };
+        });
+        const redoChoice = Effect.map(decideRedo, (next) =>
+          next._tag === "Ready" ? { _tag: next._tag, of: next.of, edit: next.edit } : next,
+        );
+        /** Brings back the edit a button was shown, and only that one. An edit that no longer fits is given up, with what was made on top of it. */
+        const redoThe = Effect.fnUntraced(function* (edit: number) {
+          const next = yield* decideRedo;
+          if (next._tag === "Blocked") {
+            const still = (yield* State.get(log)).undone.findLast(touches);
+            return still?.at === edit ? ("blocked" as const) : ("changed" as const);
+          }
+          if (next._tag === "Empty" || next.edit !== edit) return "changed" as const;
+          const { act, all, index } = next;
+          return yield* Step.apply(act.changes).pipe(
+            Effect.andThen(
+              State.set(log, {
+                ...all,
+                done: [...all.done, act],
+                undone: all.undone.toSpliced(index, 1),
+              }),
+            ),
+            Effect.as("redone" as const),
+            Effect.catch(() =>
+              Effect.as(
+                State.set(log, {
+                  ...all,
+                  undone: remaining(all.undone.toSpliced(index, 1), act, true),
+                }),
+                "blocked" as const,
+              ),
+            ),
+          );
+        });
+
         const undo = Effect.fnUntraced(function* () {
           const all = yield* looked("cannotUndo");
           if (all === undefined) return;
@@ -308,7 +363,7 @@ export const make = (
             ),
           );
         });
-        return { undo, redo, choice, undoThe };
+        return { undo, redo, choice, undoThe, redoChoice, redoThe };
       };
       return { over, log };
     }),
