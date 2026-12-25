@@ -4,6 +4,8 @@ Branch `claude/lab-x-construction`, folder `lab/findings/construction/`, 25 Dece
 
 ## Latest
 
+**Done.** Every run this report names has passed on the final kernel.
+
 **Added: a reply is not an event** ([the section](#one-answer-one-event-one-output)). The benchmark folded three things into `found`. Taken apart, each has its own rule:
 
 | | One search answer | One archive event | The active notes |
@@ -280,8 +282,15 @@ finds damage, not a forger. This holds only while no old step is ever deleted.
 | An accepted input is safe           | the copy dies right after it took the input, new code is refused, and the old code does the input with no sender                                       |
 | A host refuses a whole step         | no catch and no retry sees it, and nothing is kept, not in undo's private history either                                                               |
 
-The shared suite passes C1 to C7 with 25 seeds of 40 operations each, before the reply field was added. **Still running as this is pushed:** the
-same again on the final kernel, a kill at each committed write, real `SIGKILL`s and two real processes.
+The long runs, all on the final kernel, all passed:
+
+| Run | Result |
+| --- | --- |
+| Shared suite, C1 to C7, 25 seeds of 40 operations | passes |
+| A kill at committed write 1 to 15 of every operation, and at 16 places between statement 1 and 90 | 32 of 32 pass |
+| 30 real `SIGKILL`s at uneven moments | 123 saves confirmed, 123 on file, once each, in order |
+| Two live Node processes on one file | 436 saves confirmed to the two, all there once, no id twice. The older copy heard `TakenOver` |
+| `examples/` and `test/kernel.test.ts` | 78 and 11 tests pass, and `tsc` is clean |
 
 ## Bytes and time
 
@@ -322,8 +331,7 @@ that says whether a schema has one. The refusal of missing and unknown fields, n
 ## What I built on
 
 The ledger candidate, `lab/candidates/ledger/`, since it already runs on the product's Ledger. Its page, steps, patches, tools and
-host refusal are used as they are, by import. Three files differ: `kalfa/State.ts` with `kalfa/Names.ts` (making a state, and the checks,
-139 lines), `kalfa/Process.ts` (about 47 lines added, 25 removed) and `kalfa/Store.ts` (about 47 added, 39 removed). The main change there is that an
+host refusal are used as they are, by import. Three files differ: `kalfa/State.ts` with `kalfa/Names.ts` (making a state, and the checks), `kalfa/Process.ts` (about 55 lines added, 27 removed) and `kalfa/Store.ts` (about 50 added, 40 removed). The main change there is that an
 open is now two parts: `look` reads, and `claim` makes the first write. Before, opening took the process from a running copy and only then
 looked at the data. **Any design that refuses at the start needs that order, list or no list.**
 
@@ -346,7 +354,7 @@ looked at the data. **Any design that refuses at the start needs that order, lis
 ```sh
 pnpm install --frozen-lockfile                                # at the root
 cd lab && npm install && node findings/construction/setup.mjs
-npx vitest run findings/construction/examples findings/construction/test/kernel   # 3 seconds
+npx vitest run findings/construction/examples findings/construction/test/kernel   # seconds
 npx tsc --noEmit -p findings/construction
 npx vitest run findings/construction/test/conformance         # minutes
 npx vitest run findings/construction/test/kills               # minutes
