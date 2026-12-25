@@ -7,9 +7,8 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs
 import { dirname, join } from "node:path";
 import { text } from "node:stream/consumers";
 
-/** What a `run` does for a case. Without one it answers as a case that passes does. */
+/** What a `run` does for a case, in place of an answer that passes. */
 export interface Act {
-  /** Over what a case that passes says. */
   readonly seen?: object;
   /** This in place of the whole answer. */
   readonly output?: string;
@@ -21,40 +20,13 @@ export interface Script {
   /** The digest of the image that is there. */
   readonly digest: string;
   readonly acts: Readonly<Record<string, Act>>;
+  /** What the person reads in each case that passes. */
+  readonly said: Readonly<Record<string, string>>;
   /** So many times `delete` finds no container, as while one is still being made. */
   readonly deaf?: number;
   /** The look at the image says nothing, for ten seconds or until a law is done. */
   readonly blind?: boolean;
 }
-/** What the stand-in reads of a case: its steps, as the guest program takes them. */
-interface Case {
-  readonly name: string;
-  readonly sessions?: number;
-  readonly steps: ReadonlyArray<Step>;
-}
-type Step = Readonly<Record<string, unknown>>;
-/** What a case gets where all is well: each message has one answer and the model's words, and each adapter has a line. */
-const well = ({ steps, sessions = 1 }: Case) => {
-  const answers: Array<object> = [];
-  const lines: Array<string> = [];
-  const talk = (all: ReadonlyArray<Step>) => {
-    let at = lines.push("") - 1;
-    for (const step of all) {
-      if (Array.isArray(step["beside"])) talk(step["beside"]);
-      else if (typeof step["shell"] === "string")
-        answers.push({ result: step["shell"].startsWith("grep -c") ? "0\n" : "" });
-      else if ("again" in step) {
-        answers.push({ result: {} });
-        at = lines.push("") - 1;
-      } else if ("prompt" in step) {
-        answers.push({ result: { stopReason: "end_turn" } });
-        lines[at] += "the model has read it (0)";
-      }
-    }
-  };
-  for (let left = sessions; left > 0; left--) talk(steps);
-  return { answers, said: lines.join("\n") };
-};
 /** One line for each call, and one more when a `run` is done. */
 export interface Call {
   readonly args: ReadonlyArray<string>;
@@ -66,49 +38,34 @@ const main = async () => {
   const folder = dirname(process.argv[1]!);
   const args = process.argv.slice(2);
   const note = (call: Call) => appendFileSync(join(folder, "calls"), JSON.stringify(call) + "\n");
-  const {
-    digest,
-    acts,
-    deaf = 0,
-    blind,
-  }: Script = JSON.parse(readFileSync(join(folder, "script.json"), "utf8"));
+  const script: Script = JSON.parse(readFileSync(join(folder, "script.json"), "utf8"));
+  const { digest, acts, said, deaf = 0, blind } = script;
   if (args[0] === "image") {
     note({ args });
     for (let left = 500; left > 0 && blind && existsSync(folder); left--)
       await new Promise((resolve) => setTimeout(resolve, 20));
     process.stdout.write(JSON.stringify([{ configuration: { descriptor: { digest } } }]));
   } else if (args[0] === "run") {
-    const all: ReadonlyArray<Case> = JSON.parse(await text(process.stdin)).cases;
+    const all: ReadonlyArray<{ name: string }> = JSON.parse(await text(process.stdin)).cases;
     const cases = all.map(({ name }) => name);
+    const act = acts[cases[0]!];
     note({ args, cases });
     const gone = join(folder, args[args.indexOf("--name") + 1]!);
     // It ends by itself too, so a law that is red leaves nothing running.
-    for (let left = 500; left > 0 && acts[cases[0]!]?.hangs && !existsSync(gone); left--)
+    for (let left = 500; left > 0 && act?.hangs && !existsSync(gone); left--)
       await new Promise((resolve) => setTimeout(resolve, 20));
-    const passes = {
-      marks: [],
-      ran: [],
-      wrote: [],
-      tools: [],
-      offered: [0],
-      asked: ["x"],
-      calls: [],
-      strangers: [],
-      watched: 2,
-      ended: [],
-      permissions: 0,
-      errors: "",
-      renewed: [],
-      paid: [],
-      login: "same",
-      paths: {},
-      loose: [],
-    };
+    // The parts of the guest program's answer that the checks read.
+    const answers = [
+      { result: { stopReason: "end_turn" } },
+      { result: { stopReason: "end_turn" } },
+    ];
+    const passes = { asked: ["x"], offered: [0], tools: [], permissions: 0, watched: 2, answers };
+    const none = { marks: [], ran: [], wrote: [], strangers: [], ended: [] };
     const seen = Object.fromEntries(
-      all.map((one) => [one.name, { ...passes, ...well(one), ...acts[one.name]?.seen }]),
+      cases.map((name) => [name, { ...passes, ...none, said: said[name], ...acts[name]?.seen }]),
     );
-    process.stdout.write(acts[cases[0]!]?.output ?? JSON.stringify(seen));
-    process.exitCode = acts[cases[0]!]?.exit ?? 0;
+    process.stdout.write(act?.output ?? JSON.stringify(seen));
+    process.exitCode = act?.exit ?? 0;
     note({ args, cases, done: true });
   } else {
     note({ args });
