@@ -27,3 +27,20 @@ Hypothesis: `who` leaves four payloads, `unsay` goes, and the payload cast in th
 ## 5. Cost to the model
 
 Hypothesis: it is one field of the message, next to the id, not a new concept.
+
+## Results (07:00 UTC)
+
+1. Held. The envelope needed no kernel line. First run failed: `Sender.asEffect` is not a function in 4.2.2, a
+   Reference is read with `yield*`. Second run: `Rpc.make` with no payload is `Void`, and the door sends `{}`, so
+   `join` and `leave` got `payload: {}`. Design (b) was read, not built.
+2. Held for inputs. Timer and outside answer not run.
+3. Half wrong. I first kept `makers` outside Undo's scope and popped it by hand. The library then answered
+   `Blocked: shared` for every say. With `makers` in the scope, Undo moves it itself and my pop went away.
+   Skipping others' edits was argued and shown by refusal, not built.
+4. Held: see the report's counts.
+5. Held, and the product already does it (`kalfa/identity/README.md`).
+
+A kill mid-step was run after the report was first written: hypothesis, the sender is in the accepted message, so
+the rerun sees it. Held on the first run (`test/kill.test.ts`).
+
+Not run: a changed copy of `Scoped.ts`, a kernel patch for `{ id, from }`.
