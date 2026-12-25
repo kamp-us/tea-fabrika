@@ -1,7 +1,7 @@
 /**
  * Opens the application for the port: the notebook and Brief, each on its own folder under `dir`.
- * This file is the only place that knows both. It hands Brief the notebook's public `notes` output
- * with each `connect` and `changed`, so Brief knows every note before it answers.
+ * This file is the only place that knows both. It sends Brief the notebook's public `notes` output
+ * before each `connect` and `changed`, so Brief knows every note before it answers.
  */
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -26,7 +26,8 @@ const run = async (dir: string, machine: Machine) => {
   return {
     send: (id: string, input: string, payload: unknown): Promise<Reply> =>
       p.ask(input, payload, id).then((ok) => ({ ok }), failed),
-    out: async (output: string, argument?: unknown) => machine.read(await p.read("model"), output, argument),
+    out: async (output: string, argument?: unknown) =>
+      machine.read(await p.read("model"), output, argument),
     kill: () => p.kill(),
   };
 };
@@ -37,9 +38,13 @@ export const open: Open = async (dir) => {
   const app: App = {
     send: async (id, input, payload) => {
       if (input === "save") return book.send(id, input, payload);
-      // Brief is told the notebook's notes with the input. A message id sent again gives the first reply.
-      if (input === "connect" || input === "changed")
-        return listener.send(id, input, { ...(payload as object), notes: await book.out("notes") });
+      if (input === "connect" || input === "changed") {
+        // Brief hears the notebook's notes first. The kernel refuses a message id sent again with other content,
+        // so the id is named by the count of notes: notes are only added, so the same count is the same content.
+        const notes = (await book.out("notes")) as ReadonlyArray<unknown>;
+        await listener.send(`hear:${notes.length}`, "hear", { notes });
+        return listener.send(id, input, payload);
+      }
       return { failed: { tag: "UnknownInput", data: { input } } };
     },
     read: async (name, argument) => {
@@ -52,7 +57,9 @@ export const open: Open = async (dir) => {
       const log = (await listener.out("log")) as ReadonlyArray<{ after: number; match: unknown }>;
       // A match was made when Brief knew `after` notes, so it comes after that many `saved`.
       const matchedAfter = (count: number) =>
-        log.filter(({ after }) => after === count).map(({ match }) => ({ tag: "matched", data: match }));
+        log
+          .filter(({ after }) => after === count)
+          .map(({ match }) => ({ tag: "matched", data: match }));
       return [
         ...matchedAfter(0),
         ...notes.flatMap(({ id }, at) => [{ tag: "saved", data: { id } }, ...matchedAfter(at + 1)]),

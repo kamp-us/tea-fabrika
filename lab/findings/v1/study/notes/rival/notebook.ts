@@ -18,7 +18,11 @@ export const notebook = make("notebook", {
       run: (model, { text }) => {
         if (text.trim() === "") return fail({ _tag: "Empty" as const });
         const note = { id: model.notes.length + 1, text };
-        return { model: { notes: [...model.notes, note] }, answer: note, events: [["saved", { id: note.id }]] };
+        return {
+          model: { notes: [...model.notes, note] },
+          answer: note,
+          events: [["saved", { id: note.id }]],
+        };
       },
     }),
   },

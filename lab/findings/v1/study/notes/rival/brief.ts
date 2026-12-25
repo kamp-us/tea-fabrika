@@ -26,28 +26,36 @@ export const brief = make("brief", {
   init: () => ({ connected: false, notes: [], last: {}, log: [] }),
   events: { matched: Match },
   inputs: {
-    connect: m.input({
+    /** Not a port input. `open.ts` sends it with the notebook's notes before each `connect` and `changed`. */
+    hear: m.input({
       payload: { notes: Schema.Array(Note) },
       success: Schema.Struct({ heard: Schema.Number }),
       run: (model, { notes }) => {
         const all = merged(model.notes, notes);
-        return { model: { connected: true, notes: all }, answer: { heard: all.length } };
+        return { model: { notes: all }, answer: { heard: all.length } };
       },
     }),
+    connect: m.input({
+      payload: {},
+      success: Schema.Struct({ heard: Schema.Number }),
+      run: (model) => ({ model: { connected: true }, answer: { heard: model.notes.length } }),
+    }),
     changed: m.input({
-      payload: { path: Schema.String, notes: Schema.Array(Note) },
+      payload: { path: Schema.String },
       success: Match,
       error: Schema.Struct({ _tag: Schema.Literal("NotConnected") }),
-      run: (model, { path, notes }) => {
+      run: (model, { path }) => {
         if (!model.connected) return fail({ _tag: "NotConnected" as const });
-        const all = merged(model.notes, notes);
+        const all = model.notes;
         const match = {
           path,
-          notes: all.filter(({ text }) => text.includes(path)).map(({ id }) => id).toSorted((a, b) => a - b),
+          notes: all
+            .filter(({ text }) => text.includes(path))
+            .map(({ id }) => id)
+            .toSorted((a, b) => a - b),
         };
         return {
           model: {
-            notes: all,
             last: { ...model.last, [path]: match },
             log: [...model.log, { after: all.length, match }],
           },
@@ -58,7 +66,10 @@ export const brief = make("brief", {
     }),
   },
   outputs: {
-    about: m.output(Schema.NullOr(Match), (model, { path }: { path: string }) => model.last[path] ?? null),
+    about: m.output(
+      Schema.NullOr(Match),
+      (model, { path }: { path: string }) => model.last[path] ?? null,
+    ),
     log: m.output(m.fields.log, (model) => model.log),
   },
 });
