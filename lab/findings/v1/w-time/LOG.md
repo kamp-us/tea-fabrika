@@ -42,3 +42,10 @@ of the message on the copy. Result: so, 14 of 14 on both.
 
 Experiment 2 (c) and experiment 5 were read in upstream's source and not run. Experiment 3 has no test of its own. A
 real kill in the middle of a step did not run: the test moves the clock inside the handler in its place.
+
+## 07:01 Experiment 5 after all, before the run
+
+Read first: `Persistence.layerKvs` takes `Clock` once when its layer is built. Hypothesis: it works over `Kv.ts` with
+the handler's clock (kept inside the minute, gone after, over a reopen), and on the copy with the cure it still judges
+by the host's clock, because the layer is built at construction. Result: so, 16 of 16 on both kernels. The note above
+that says experiment 5 did not run is out of date.
