@@ -1,5 +1,5 @@
 /** Candidate 3: the mends that are new here, and my own attack on them. Cases A1 to A7 are named in `LOG.md`. */
-import { Context, Effect, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -123,20 +123,19 @@ const gateLayer = Gate.toLayer(
       schema: Schema.Array(Schema.Int),
       defaultValue: () => [],
     });
-    const check = Check.of(
-      // Mend 5 is not in: the middleware's result still needs this cast.
-      (effect) =>
-        (mode.how === "twice"
-          ? Effect.andThen(effect, effect)
-          : mode.how === "twiceCaught"
-            ? Effect.andThen(
-                effect,
-                Effect.catchDefect(effect, () => Effect.succeed(7)),
-              )
-            : effect) as never,
+    // Mend 5: the guard's code is typed, so no cast is here. `told.payload.n` is a number.
+    const check = Gate.guard(Check, (next, told) =>
+      mode.how === "twice"
+        ? Effect.andThen(next, next)
+        : mode.how === "twiceCaught"
+          ? Effect.andThen(
+              next,
+              Effect.catchDefect(next, () => Effect.succeed(7 + 0 * told.payload.n)),
+            )
+          : next,
     );
     return {
-      middleware: Context.make(Check, check),
+      middleware: check,
       outputs: { list: State.get(list) },
       reads: {},
       inputs: {
