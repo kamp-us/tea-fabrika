@@ -1,14 +1,14 @@
 # w-libs: can the right to refuse leave the kernel?
 
 **Yes, but.** All six libraries go through the four doors, or never needed `Step.after` at all. None of them
-needs a watcher that refuses. What does not survive is one USE: a HOST that puts a rule on a page it does not
-own (old `Permission.make` and `RateLimit.steps` given to `Process.make` as `with`), reaching every step:
-inputs, undo, answers of outside work, start steps. Middleware reaches only the inputs the author put it
-on. If Kalfa wants a host to hold that power, the right has to stay somewhere. If the author owns every rule,
-it can go. How sure: high for the six libraries (12 tests), medium for "nothing else needs it" (I read the
-lab, not the product).
+needs a watcher that refuses. A host can still put its own rule on every input of a page it does not own,
+with no kernel right: the contract is data and the construction is an effect, so the host wraps both from
+outside (tested). The "but" is small and exact: a rule that someone other than the author puts on an ANSWER
+of outside work or a START step. The old watcher refused those and the kernel held the answer for a retry.
+The author can do the same with a slice and a declared input (tested). A host cannot. How sure: high for the
+six libraries and the host wrap (13 tests), medium for "nothing else needs it" (I read the lab, not the product).
 
-Run from `lab/`: `npx vitest run findings/v1/w-libs/` (12 pass), `npx tsc --noEmit -p findings/v1` (clean),
+Run from `lab/`: `npx vitest run findings/v1/w-libs/` (13 pass), `npx tsc --noEmit -p findings/v1` (clean),
 `sh findings/v1/w-libs/take-away.sh` (experiment 4, about a minute). Hypotheses and results: [LOG.md](./LOG.md).
 
 ## The six
@@ -16,14 +16,14 @@ Run from `lab/`: `npx vitest run findings/v1/w-libs/` (12 pass), `npx tsc --noEm
 Lines are of the library file. "Page" is what the author's page must now write. All tests are in
 [libs.test.ts](./libs.test.ts); the old library and the port run on the same moves.
 
-| Library      | Doors                                                | Lines before | Lines after                                                         | Casts                                               | What the page writes                                                    | Lost                                                                                                    | Test                                                                |
-| ------------ | ---------------------------------------------------- | ------------ | ------------------------------------------------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `Sequence`   | slice                                                | 12           | 12, unchanged                                                       | 0                                                   | `yield* Sequence.make(name)` as before                                  | nothing                                                                                                 | used in every page here                                             |
-| `Every`      | none of the four: the kernel's `Command`             | 71           | 71, unchanged                                                       | 0                                                   | as before                                                               | nothing                                                                                                 | "Every runs unchanged", with a kill and a reopen                    |
-| `Audit`      | fold                                                 | 15           | about 15 on the page, over `Fold.ts` (116, shared)                  | 1 (`step.after.stamp as number`)                    | the fold, plus one state and one line in each handler for the time      | the time of a line, unless a handler stamps it. Answer steps get no stamp unless `onSuccess` stamps too | "Audit as a fold keeps the same lines"                              |
-| `RateLimit`  | slice (`take`, 24 lines kept) and a declared refusal | 31           | 24, plus 2 lines for the middleware's class and 8 for its code      | 1 (`as never` on the middleware, as in `guards.ts`) | `.middleware(Limit)` on the inputs it counts, and the middleware's code | the host form (`steps`, 6 lines): it counted every input, undo too, with no word from the author        | "OLD `RateLimit.steps`", "NEW: the same limit", "holds over a kill" |
-| `Permission` | declared refusal                                     | 10           | a class (3) and its code (about 8), as in `../candidate2/guards.ts` | 1 (`as never`)                                      | `.middleware(Permission)` where it applies                              | every step that is not an input, and the host's power to add it unasked                                 | experiment 2 below, and `../test/guards.test.ts`                    |
-| `Undo`       | contract and a watcher that never refuses            | 122          | 472 (`../../edits/lib/Scoped.ts`) and 23 (`UndoContract.ts`)        | not counted by me                                   | 4 places (`../test/candidate2.test.ts`)                                 | ported before me, not by me. It compiles with the right taken away                                      | experiment 4                                                        |
+| Library      | Doors                                                | Lines before | Lines after                                                         | Casts                                               | What the page writes                                                    | Lost                                                                                                                           | Test                                                                |
+| ------------ | ---------------------------------------------------- | ------------ | ------------------------------------------------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
+| `Sequence`   | slice                                                | 12           | 12, unchanged                                                       | 0                                                   | `yield* Sequence.make(name)` as before                                  | nothing                                                                                                                        | used in every page here                                             |
+| `Every`      | none of the four: the kernel's `Command`             | 71           | 71, unchanged                                                       | 0                                                   | as before                                                               | nothing                                                                                                                        | "Every runs unchanged", with a kill and a reopen                    |
+| `Audit`      | fold                                                 | 15           | about 15 on the page, over `Fold.ts` (116, shared)                  | 1 (`step.after.stamp as number`)                    | the fold, plus one state and one line in each handler for the time      | the time of a line, unless a handler stamps it. Answer steps get no stamp unless `onSuccess` stamps too                        | "Audit as a fold keeps the same lines"                              |
+| `RateLimit`  | slice (`take`, 24 lines kept) and a declared refusal | 31           | 24, plus 2 lines for the middleware's class and 8 for its code      | 1 (`as never` on the middleware, as in `guards.ts`) | `.middleware(Limit)` on the inputs it counts, and the middleware's code | the host form (`steps`, 6 lines) as a library. A host gets it back by wrapping the contract and build (about 15 lines, tested) | "OLD `RateLimit.steps`", "NEW: the same limit", "holds over a kill" |
+| `Permission` | declared refusal                                     | 10           | a class (3) and its code (about 8), as in `../candidate2/guards.ts` | 1 (`as never`)                                      | `.middleware(Permission)` where it applies                              | answer and start steps. The host keeps inputs by the same wrap                                                                 | experiment 2 below, and `../test/guards.test.ts`                    |
+| `Undo`       | contract and a watcher that never refuses            | 122          | 472 (`../../edits/lib/Scoped.ts`) and 23 (`UndoContract.ts`)        | not counted by me                                   | 4 places (`../test/candidate2.test.ts`)                                 | ported before me, not by me. It compiles with the right taken away                                                             | experiment 4                                                        |
 
 Better: a refusal is now a typed failure in the contract (`TooFast`, `Capped`, `Denied`), not a `StepRefused` with
 a string, and a caller can read which inputs may fail with it. Worse: the author must place it, and can forget
@@ -82,15 +82,19 @@ state when the rule says no (slice), and a declared input `release` takes it lat
 runs once, the parked answer lives through a kill, a release while locked takes nothing each time, and after
 the unlock one release takes it and the next takes nothing.
 
-What it does not give: the kernel's own list of stuck requests and its `retry`, and any place for a host. If
-the host's power must stay, the smallest door I can name is the old one kept for hosts alone: `Process.make`'s
-`with` may refuse, a library inside a page may not. I did not build or test that.
+A host's rule over inputs needs no door either. The test "a host's rule with no right to refuse" takes the
+author's declaration and build, puts the host's `Limit` on every input with `.middleware`, and adds the code
+and its state around the build. `save` and `peek` are both refused, as with the old `RateLimit.steps`, and the
+failure is typed. It needs the author to hand out the build effect, not only a finished layer.
+
+What is left with no door: a host's rule over answer and start steps, and the kernel's own list of stuck
+requests with its `retry`. If that must stay, the smallest door I can name is the old one kept for hosts alone:
+`Process.make`'s `with` may refuse, a library inside a page may not. I did not build or test that.
 
 ## What this cannot tell us
 
 - Whether a host needs a rule over a page it does not own. That is a product call, not a lab result.
-- Whether a host can add middleware to another author's contract from outside. The group is data, so it may
-  work. I did not try it.
+- Whether the host wrap holds when the author gives only a finished layer. I expect not, and did not try it.
 - Anything about the product's own packs. I read only `lab/`.
 - Run-time cost of the change. I changed types only. A kernel with the refusal code path removed was not built.
 - Whether a time on the step is better than a stamped state. Not built.

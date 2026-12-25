@@ -355,3 +355,37 @@ describe("experiment 5: a refused answer with no right to refuse", () => {
     expect([await p.read("status"), await p.read("parked"), ran.times]).toEqual(["done 100", 0, 1]);
   });
 });
+
+// ---- A host's rule from outside: the author's declaration and build, with the host's middleware on every input ----
+const Hosted = Program.make("plain", {
+  inputs: Plain.declaration.inputs.middleware(Limit),
+  outputs: Plain.declaration.outputs,
+});
+const hostedCode = Effect.gen(function* () {
+  const page = yield* code(false);
+  const limit = yield* RateLimit.make("host-limit", { max: 2, per: "1 hour" });
+  return {
+    ...page,
+    middleware: Limit.context(
+      Limit.of(
+        (effect) =>
+          Effect.andThen(
+            Effect.catch(limit.take, ({ limit }) => Effect.fail(new TooFast({ limit }))),
+            effect,
+          ) as never,
+      ),
+    ),
+  };
+});
+
+describe("a host's rule with no right to refuse", () => {
+  it("the host wraps the author's contract and build from outside. Every input is under its limit, `peek` too, as with the old `RateLimit.steps`. The author's page is not changed", async () => {
+    expect([...Hosted.declaration.inputs.requests.keys()]).toEqual(["save", "peek"]);
+    const p = await open(Hosted, Hosted.toLayer(hostedCode as never));
+    await p.tell("save");
+    await p.tell("save");
+    expect(await p.how("save")).toContain(`"TooFast"`);
+    expect(await p.how("peek")).toContain(`"TooFast"`);
+    expect(await p.read("n")).toBe(2);
+  });
+});
