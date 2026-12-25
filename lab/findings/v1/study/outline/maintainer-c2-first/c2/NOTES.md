@@ -11,9 +11,10 @@ This version was changed first, before anything of the rival was read.
 
 ## My first wrong assumption
 
-I guessed that a new `State` on an old saved record would need a step of its own: a version number, or a branch in the
-code for "this record is from before". It does not. The default value is what an old record gives. The guess cost
-nothing, because I tried the plain way first. No assumption of mine was shown wrong by a red check.
+None that a run or a red check showed to be wrong. The nearest thing is a doubt I had before I wrote the code: that a new
+`State` on an old saved record might need a step of its own, such as a version number. The API's `recover: "refuse"` made
+me think of it. It does not need one. The default value is what an old record gives. The doubt cost nothing, because I
+tried the plain way first.
 
 ## Size
 
@@ -40,8 +41,8 @@ nothing, because I tried the plain way first. No assumption of mine was shown wr
 
 ## What the author did that hurt
 
-- Little. The `Failure` union for `open.ts` is a list by hand. Forgetting `NotTop` there compiles and then throws at run
-  time. The note about it is the only guard.
+- Little. The `Failure` union for `open.ts` is a list by hand. I took `NotTop` out of
+  it to see: it still compiles, and 5 checks go red with a thrown `SchemaError`. The note about it is the only guard.
 
 ## What the API did
 

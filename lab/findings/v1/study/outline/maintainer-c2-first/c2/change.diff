@@ -14,7 +14,7 @@ diff -ru -x test -x NOTES.md -x change.test.ts -x change.diff c2/open.ts maintai
  /** A declared failure as the port wants it: its name, and its fields when it has any. */
 diff -ru -x test -x NOTES.md -x change.test.ts -x change.diff c2/outline.ts maintainer-c2-first/c2/outline.ts
 --- c2/outline.ts	2026-12-25 08:18:21.719872321 +0000
-+++ maintainer-c2-first/c2/outline.ts	2026-12-25 08:19:23.208893973 +0000
++++ maintainer-c2-first/c2/outline.ts	2026-12-25 08:21:06.385585432 +0000
 @@ -6,8 +6,8 @@
  import { Effect, Schema } from "effect";
  import { Rpc, RpcGroup } from "effect/rpc";
