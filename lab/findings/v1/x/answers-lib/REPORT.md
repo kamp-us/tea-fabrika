@@ -7,7 +7,7 @@ another meaning with no migration written. The form that the earlier probe point
 later version that migrates them, or that renames the input. If the kernel itself may change, the `version` way of
 [`../reply-ways/`](../reply-ways/REPORT.md) does most of this in 37 lines, and with less to pay.**
 
-83 tests: 81 pass, and 2 are wishes marked `it.fails`.
+87 tests: 83 pass, and 4 are wishes marked `it.fails`.
 
 ```ts
 return yield * Late.keep(Desk, { claim, note }); // in the program, around the handlers
@@ -59,12 +59,12 @@ After `TakenOver` the caller sends the same id to the newer copy and gets its an
 | 700 answers of 3,000 characters and a migration | **cannot be opened**, also after a new name for the input | opens, and answers in the new shape                 |
 | Back to the first version after a migration     | refused                                                   | opens. Answers of the later version are lost, `yes` |
 | The shape shipped first, its migration later    | cannot happen, the open refuses                           | the answers in between are lost, `yes`              |
-| The same, for another meaning                   | not run                                                   | **a false answer** (a wish, `it.fails`)             |
-| A copy and a preview                            | both know old ids, and a new id stays in its own copy     | a copy knows old ids. The preview was not run       |
+| The same, for another meaning                   | **a false answer** (a wish)                               | **a false answer** (a wish, `it.fails`)             |
+| A copy and a preview                            | both know old ids, and a new id stays in its own copy     | the same                                            |
 | A step that was undone                          | the first answer, as the kernel does                      | the same                                            |
-| The library added to a record that has answers  | old ids are lost, `yes`                                   | not run, the same code                              |
+| The library added to a record that has answers  | old ids are lost, `yes`                                   | the same                                            |
 | Only the last few kept                          | works. A cleared id is lost, `yes`                        | works, for failures too                             |
-| Died, replayed well, then cleared               | **`died`, which is false** (a wish, `it.fails`)           | not run, I expect the same                          |
+| Died, replayed well, then cleared               | **`died`, which is false** (a wish, `it.fails`)           | the same, a wish too                                |
 
 - **The smallest break of the first form.** An open writes all migrations and renames as one entry, and an entry holds
   about 2 MB in the lab's setup. 10,000 answers of about 40 characters fit. 700 of 3,000 do not, and the later version
