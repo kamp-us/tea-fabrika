@@ -51,6 +51,9 @@ notes as mine
 
 `find` with no text lists every active note.
 
+**Take a line out.** Page Up looks back. Up and Down choose a line, `w` marks all of it and `c` copies it. Escape goes back. In tmux,
+`set-clipboard` has to be `on`.
+
 **See that they stay.** Press Ctrl-D in the room, then type `stop` in the other two tabs. Type the same three lines as before,
 and in the room `@mine find --text ""`. The note about the README is there, and the archived one is not.
 
@@ -69,11 +72,11 @@ brief as today
 room. A connection starts with the next one, so `brief` knows your notes once you save, find or archive something. Until then it says that
 no notes came yet.
 
+**After such a line, wait ten seconds before you ask `brief`.** A word between two jobs can take that long today, which is a fault in
+kalfa and not in these programs ([4825](https://github.com/kamp-us/tea-fabrika/issues/4825)).
+
 The first path has a note, the second has none, and the third line about a path says that nothing is new. **You type the path and
 a name for the change yourself.** That stands in for `watch`.
-
-**`brief` can hear a new note up to 10 seconds late,** and until then it answers from the notes it knew before. That is a fault in
-kalfa and not in these programs ([4825](https://github.com/kamp-us/tea-fabrika/issues/4825)).
 
 ## Change a program
 
