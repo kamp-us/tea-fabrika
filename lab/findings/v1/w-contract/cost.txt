@@ -1,0 +1,1 @@
+COST real record of 300 (read and decode): 3.3 ms; decode of 10,000 in memory: 18.9 ms; fingerprint: 0.38 ms
