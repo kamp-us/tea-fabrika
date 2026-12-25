@@ -25,3 +25,14 @@ What I expect:
 
 What would prove me wrong: the two sides within 10 lines of each other and the same number of tries, or candidate
 2 needing a change to a saved layout that the rival does not need.
+
+## What happened
+
+- Rival first: `edit` in the notebook, `hear` replaces the list and carries `seen`, the host names `hear` by the
+  count of announcements and orders by it. Green on the first run, 25 checks.
+- Candidate 2: the same idea. First run: 4 red. The host had `exit("save", ...)` written out, so `edit` saved a
+  new note. One line. Second run green.
+- Decided without asking: failure data is left as each first build had it, the checks compare tags only.
+- Decided: lines that only move an import path are not counted.
+- `naive.test.ts` shows what breaks when only the notebook changes: 3 expected fails, 1 pass.
+- The guess was wrong. See `REPORT.md`.
