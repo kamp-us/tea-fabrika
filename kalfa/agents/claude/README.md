@@ -29,6 +29,8 @@ it. So the image and the code change together.
   not on this computer. It tries again by itself." Build it again, or give the digest it has now.
 - **The image has no adapter at that path**, as our own image alone. The turn is refused, and only the private log says that
   the harness failed.
+- **The harness is not signed in.** The agents process says that an agent is not signed in to Claude and did not answer.
+  Under the post of a mention a person reads only that the agent could not start. Nothing installed signs it in yet.
 
 ## Update the adapter
 

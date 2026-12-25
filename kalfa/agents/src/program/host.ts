@@ -38,6 +38,7 @@ import {
   Permissions,
   type RequestId,
   type SessionId,
+  SignedOut,
   type StopReason,
   type Tokens,
   TurnId,
@@ -1297,7 +1298,10 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
         Effect.result,
       );
       if (Result.isFailure(result)) {
-        yield* lost(result.failure);
+        // No prompt was sent. A login that ends in a turn comes by the turn's own end.
+        const { failure } = result;
+        const signedOut = failure._tag === "SignedOut";
+        yield* lost(signedOut ? new SignedOut({ beforeTurn: true }) : failure);
         return yield* refuse(state, b);
       }
       if (result.success === "refused") return yield* refuse(state, b);

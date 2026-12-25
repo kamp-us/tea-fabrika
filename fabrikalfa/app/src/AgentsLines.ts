@@ -1,4 +1,5 @@
 /** The words the agents process says to the person who started it. They change here alone. */
+import { SignedOut } from "@kalfa/agents";
 import { UnknownTurn } from "@kalfa/agents/ledger";
 import * as Mac from "@kalfa/agents/mac";
 import { Refused } from "@kalfa/container";
@@ -21,6 +22,7 @@ export const lines = {
   other: `The project runs another version of kalfa, so no agent gets work. Stop both, and start them again from the same one: ${serveAgents}, and kalfa project serve.`,
   stuck:
     "The project runs, and for a minute it gave no answer that its agents can use, so some of their work waits. It is asked again by itself. If agents stay quiet, stop the project and start it again with: kalfa project serve.",
+  signedOut: "An agent is not signed in to Claude, and it did not answer.",
   failed:
     "Something failed in the agents process. A prompt that waits is tried again by itself. If this line comes back, start the agents process again.",
 } as const;
@@ -71,7 +73,8 @@ export const saying = (line: Line) => {
         .filter((error) => !isUnreachable(error) && !isUnknown(error));
       if (loud.length === 0) return Effect.void;
       const refused = loud.find(isRefused);
-      return refused ? trouble(refused) : once(lines.failed);
+      if (refused) return trouble(refused);
+      return once(loud.every(isSignedOutBeforeTurn) ? lines.signedOut : lines.failed);
     },
   };
 };
@@ -82,5 +85,8 @@ const isUnreachable = Schema.is(
     reason: Schema.Struct({ _tag: Schema.Literal("Unreachable") }),
   }),
 );
+/** A login that ended in the middle of a turn is not this: that one says `failed`. */
+const isSignedOutBeforeTurn = (error: unknown) =>
+  Schema.is(SignedOut)(error) && error.beforeTurn === true;
 /** The end of a turn that was cut is not known yet. It is held and looked at again by itself. */
 const isUnknown = Schema.is(UnknownTurn);
