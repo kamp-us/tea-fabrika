@@ -538,11 +538,15 @@ for (const [what, [act, ended, name = two]] of Object.entries(surprises))
   });
 
 it("S4 an answer, an error or a crash that the case names is expected", async () => {
-  const names = [COMMAND, REFUSAL, CRASH, RESUMED, one];
+  const talks = "two talks at once: the second one asks for the first one's";
+  const names = [COMMAND, REFUSAL, CRASH, RESUMED, talks, "10 minutes left, 2 at once", one];
   const { given, started } = await setup(names, {
     [COMMAND]: { seen: { said: NAMED + REPLY } },
     [REFUSAL]: { seen: REFUSED },
     [CRASH]: { seen: { ended: CRASHED } },
+    [talks]: {
+      seen: { asked: [["one", "two", "three"].map((at) => `KEEPTHESEWORDS ${at}`).join(" ")] },
+    },
   });
   expect(await go(given)).toBe("passed");
   expect(await started()).toStrictEqual(names.map((name) => [name]));
