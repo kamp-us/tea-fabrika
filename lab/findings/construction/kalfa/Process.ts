@@ -18,7 +18,7 @@ import * as Patch from "../../../candidates/ledger/kalfa/Patch.ts"
 import * as Program from "../../../candidates/ledger/kalfa/Program.ts"
 import { CurrentProcess, type State } from "../../../candidates/ledger/kalfa/State.ts"
 import * as Step from "../../../candidates/ledger/kalfa/Step.ts"
-import { Current, Names, strict } from "./Names.ts"
+import { Current, Names, Reply, strict } from "./Names.ts"
 import * as Store from "./Store.ts"
 import { Uses } from "../../../candidates/ledger/kalfa/Tool.ts"
 
@@ -89,6 +89,8 @@ export interface Process<P extends Program.Any> {
   readonly events: Stream.Stream<Program.Event<P>>
   /** Waits until this copy works no more: another copy opened the process, or its restarts are used up. */
   readonly ended: Effect.Effect<Store.TakenOver | Stopped>
+  /** @internal Reads one output, by its name, from the states as the last step left them. */
+  readonly output: (name: string) => Effect.Effect<Json>
   /** @internal */
   readonly store: Effect.Success<ReturnType<typeof Store.make>>
 }
@@ -192,6 +194,7 @@ export const make = <P extends Program.Any>(
             const events: Array<{ tag: string; event: Json }> = []
             const uses = new Map<string, number>()
             let open = true
+            let reply: Json | undefined
             const writing = <B>(write: () => B) =>
               Effect.suspend(() =>
                 open ? Effect.succeed(write()) : Effect.die(new Error(`${id}: a write after its step was over`))
@@ -251,6 +254,7 @@ export const make = <P extends Program.Any>(
               Effect.provideService(CurrentProcess, reader(draft)),
               Effect.provideService(Uses, once),
               Effect.provideService(CurrentWork, work),
+              Effect.provideService(Reply, (json) => writing(() => void (reply = json))),
               Effect.forkChild({ startImmediately: true })
             )
             const exit = yield* Fiber.await(fiber).pipe(Effect.onInterrupt(() => Fiber.interrupt(fiber)))
@@ -259,7 +263,7 @@ export const make = <P extends Program.Any>(
               const patch = Patch.between(current.states.get(state), after)
               return patch === undefined ? [] : [{ state, patch }]
             })
-            return { exit, refused: work.refused, wrote: { changes: written, events } }
+            return { exit, refused: work.refused, wrote: { changes: written, events, ...(reply === undefined ? {} : { reply }) } }
           })
 
         /** A step of the process's own background work. */
@@ -437,6 +441,10 @@ export const make = <P extends Program.Any>(
           return yield* outcome
         }).pipe(Effect.withSpan(`${program.name}.send`)),
       query: (effect) => Effect.provideService(effect, CurrentProcess, reader()),
+      output: (name) =>
+        Effect.suspend(() => names.outputs.get(name) ?? Effect.die(new Error(`${id} has no output named "${name}"`))).pipe(
+          Effect.provideService(CurrentProcess, reader())
+        ),
       events: store.said(0).pipe(Stream.mapEffect(decodeEvent), Stream.orDie)
     }
     return process
