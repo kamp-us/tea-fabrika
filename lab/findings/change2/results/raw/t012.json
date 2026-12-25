@@ -1,0 +1,206 @@
+{
+ "id": "t012",
+ "round": 2,
+ "model": "beside",
+ "task": "setting",
+ "done": true,
+ "turns": 15,
+ "seconds": 606.033,
+ "dollars": 0.0367,
+ "strayWrites": 0,
+ "tokens": {
+  "input": 30,
+  "output": 13875,
+  "cacheWrite": 50476,
+  "cacheRead": 1286758
+ },
+ "refusals": [],
+ "checks": 2,
+ "ownRuns": [],
+ "outside": [],
+ "answer": "# Answer\n\n**Changed:** `programs/Notes.ts` only. New input `recent` and event `recalled { texts }`. A `find` with non-empty text saves the search in a new state `recent-searches` (newest first, five at most). `recent` returns those texts only while `Settings.recent` is on, otherwise `[]`. The state is reversible by default, so `undo` and `redo` cover it. `try.ts` now checks on, off, restart and undo.\n\n**Belief:** I believe it is right. `./check` passes: types ok, and all 8 checks pass.\n\n**Not tested:** opening data saved by the old programs. The change only adds a state, so I expect it to hold.\n\n**Unclear in README:** how a handler reads a `Context.Reference` setting (I used `yield* Settings`), and whether spaces-only text counts as a search.\n",
+ "steps": [
+  {
+   "tool": "Read",
+   "input": {
+    "file_path": "<ws>/TASK.md"
+   }
+  },
+  {
+   "result": "1\t# Your task\n2\t\n3\tThis folder holds a few small connected programs, written in a programming model you have not seen before.\n4\t`README.md` explains the model. The programs are in `programs/`: Notes keeps notes, and Brief hears about notes and\n5\tabout changed files. `wiring.ts` connects them. `try.ts` runs them.\n6\t\n7\tA person who uses these programs asks for this change:\n8\t**Recent searches, for the teams that want them.** `settings.ts` holds the settings of one team. `world.ts` starts the\n9\tprograms with them: `open(folder, { recent: true })`. Nothing reads the setting `recent` yet.\n10\t\n11\t- Notes gets a new input `recent`, with no fields. It says `recalled`, which carries `texts`.\n12\t- For a team with the setting `recent` on, `texts` are the texts of the last five searches, the newest first. A `find` with\n13\t  an empty text is not a search. The list is saved: it is still there after a restart.\n14\t- For a team with the setting off, `texts` is empty, and searches are not kept.\n15\t- A team may turn the setting on, off and on again, each time with a restart. Notes and its saved notes work all the time.\n16\t  When it is on again, the searches from the last time it was on are still in the list.\n17\tWhat must stay true:\n18\t\n19\t- Everything the programs do today still works, apart from what the change asks for.\n20\t- People already have saved notes, made by the programs as they are now. The changed programs open that same saved data.\n21\t- If Notes has `undo` and `redo` here, they cover the new change as well, as they cover the changes of today.\n22\t\n23\tHow to work:\n24\t\n25\t1. Work only inside this folder. Do not read files outside it, apart from this folder's `node_modules`.\n26\t2. Read what you need, then write the **whole** change before you run anything.\n27\t3. Then run `./check`. It checks the types and runs `try.ts`. You may change `try.ts` to try out what you made.\n28\t   `./check` is the only command for running code here: do not run `tsc`, `node` or `npx` yourself.\n29\t4. Fix what it shows and run it again, until you believe that the change is right. Then stop.\n30\t5. Do not change the model itself (the kernel), the libraries in `lib/` or `libs/`, `world.ts` or `world-api.ts`.\n31\t\n32\tEnd with a short answer of at most 120 words: what you changed, whether you believe that it is right, and what in the\n33\tREADME or in an error message was missing, unclear or misleading.\n34\t\n35\tRules for this session:\n36\t\n37\t- Your folder is `<ws>`. Work only inside it. That goes for temporary files and backup copies too: others work next to you.\n38\t- Do not start other agents, do not send messages to any session, and do not commit anything.\n39\t- When you are done, write the short answer to `ANSWER.md` in your folder, and make your final report the single word: done\n40\t"
+  },
+  {
+   "tool": "Bash",
+   "input": {
+    "command": "cd <ws> && find . -path ./node_modules -prune -o -type f -print && cat README.md",
+    "description": "List task folder files and read README"
+   }
+  },
+  {
+   "result": "./programs/Watch.ts\n./programs/Notes.ts\n./programs/Brief.ts\n./settings.ts\n./try.ts\n./world.ts\n./README.md\n./TASK.md\n./kalfa/Program.ts\n./kalfa/State.ts\n./kalfa/index.ts\n./kalfa/Step.ts\n./kalfa/Host.ts\n./kalfa/Patch.ts\n./kalfa/Tool.ts\n./kalfa/Connection.ts\n./kalfa/Middleware.ts\n./kalfa/Store.ts\n./kalfa/Process.ts\n./store.ts\n./wiring.ts\n./package.json\n./lib/Sequence.ts\n./lib/Every.ts\n./lib/Undo.ts\n./tsconfig.json\n./check\n./world-api.ts\n# Programs whose every message is one saved step\n\nYou write a program as **inputs, states and events**. Each input is handled as one **step**. A step happens whole or not\nat all, and it is saved as one entry. Stop the program at any moment, start it again, and it goes on as if nothing had\nhappened. It is a small set of libraries on Effect 4.\n\n## A whole program\n\nThis is `programs/Notes.ts`, without its imports.\n\n```ts\nexport class Note extends Schema.Class<Note>(\"Note\")({\n  id: Schema.Int,\n  text: Schema.NonEmptyString,\n  archived: Schema.Boolean\n}) {}\n\n/** Keeps short notes. */\nexport const Notes = Program.make(\"notes\", {\n  inputs: {\n    save: Schema.Struct({ text: Schema.NonEmptyString }).annotate({ description: \"Save a note.\" }),\n    find: Schema.Struct({ text: Schema.String }).annotate({\n      description: \"Find active notes that hold some text. Empty text finds them all.\"\n    }),\n    archive: Schema.Struct({ id: Schema.Int }).annotate({ description: \"Put a note away.\" })\n  },\n  events: {\n    saved: { note: Note },\n    found: { text: Schema.String, notes: Schema.Array(Note) },\n    archived: { note: Note },\n    missing: { id: Schema.Int }\n  }\n}).pipe(Undo.undoable)\n\nconst notes = State.make(\"notes\", { schema: Schema.Array(Note), defaultValue: () => [] })\nconst noteIds = Sequence.make(\"note-ids\")\n\nconst active = Effect.map(State.get(notes), Array.filter((note) => !note.archived))\n\nexport const NotesLayer = Notes.toLayer({\n  save: Effect.fnUntraced(function*({ text }) {\n    const note = new Note({ id: yield* Sequence.next(noteIds), text, archived: false })\n    yield* State.update(notes, Array.append(note))\n    yield* Notes.emit(\"saved\", { note })\n  }),\n  find: Effect.fnUntraced(function*({ text }) {\n    const found = (yield* active).filter((note) => note.text.toLowerCase().includes(text.toLowerCase()))\n    yield* Notes.emit(\"found\", { text, notes: found })\n  }),\n  archive: Effect.fnUntraced(function*({ id }) {\n    const note = (yield* active).find((note) => note.id === id)\n    if (note === undefined) return yield* Notes.emit(\"missing\", { id })\n    const archived = new Note({ ...note, archived: true })\n    yield* State.update(notes, Array.map((note) => (note.id === id ? archived : note)))\n    yield* Notes.emit(\"archived\", { note: archived })\n  })\n}).pipe(Layer.provide(Undo.layer()))\n```\n\n- **`Program.make` declares** the inputs a program takes and the events it emits. It holds no code, so a page, a connection\n  or another program can import it.\n- **`toLayer` gives the handlers**, one for each input.\n- **A handler is one step.** What it writes and what it emits is saved together when it succeeds, and dropped when it fails.\n- **`Notes.emit(\"saved\", { note })`** says an event.\n\n## States\n\nA state is one named, saved value. **Its name is the name it is saved under**, and it is not tied to the name of the constant.\n\n```ts\nconst count = State.make(\"count\", { schema: Schema.Int, defaultValue: () => 0 })\nconst told = State.family((path: string) =>                                       // one for each key: told(\"a.ts\")\n  State.make(`told/${path}`, { schema: Schema.String, defaultValue: () => \"\" }))\n```\n\nA state is declared once, beside the program, and any handler uses it. `defaultValue` is what a new process starts with.\n\n```ts\nyield* State.get(count)\nyield* State.set(count, 1)\nyield* State.update(count, (n) => n + 1)\nyield* State.modify(count, (n) => [n, n + 1])   // returns the first, saves the second\n```\n\nOptions:\n\n- `.annotate(State.Reversible, false)` for a value that only moves forward, such as a counter. Undo leaves it alone.\n- `renamedFrom: [\"old\"]`, beside `schema`, lists names it was saved under before.\n\n## When saved data does not fit\n\nA saved value that does not fit its state's schema, or has a field that the schema does not know, stops the process at the\nfirst step that reads it, before anything is written.\n\n## Libraries\n\n- `lib/Sequence.ts` hands out whole numbers that are never given twice.\n- `lib/Undo.ts` adds the inputs `undo` and `redo`. One undo takes back everything the last step changed.\n- `lib/Every.ts` runs work every so often.\n\nA library is an ordinary file that makes its own states. All of Sequence:\n\n```ts\nexport const make = (name: string) => ({\n  next: State.make(`${name}/next`, { schema: Schema.Int, defaultValue: () => 1 }).annotate(State.Reversible, false)\n})\nexport const next = (self: Sequence) => State.modify(self.next, (n) => [n, n + 1])\n```\n\nA program declares it beside itself, `const ids = Sequence.make(\"note-ids\")`, and takes a number with `yield* Sequence.next(ids)`.\n\n## Processes and connections\n\n```ts\nconst notes = yield* Process.make(Notes, { id: \"notes\" })             // needs NotesLayer and a ledger\nyield* notes.send(\"save\", { text: \"tea\" })                            // waits for the step, returns its events\nyield* notes.query(State.get(count))                                  // reads. Code that writes does not compile here\nyield* Connection.make({ from: notes, event: \"found\", to: brief, input: \"heard\" })\n```\n\nA process's data is saved under its `id`. A connection carries every event of one kind to an input that takes the same fields.\nEach event is handled once, in order, over restarts too."
+  },
+  {
+   "tool": "Bash",
+   "input": {
+    "command": "cd <ws> && for f in settings.ts world.ts world-api.ts store.ts wiring.ts try.ts check package.json programs/Notes.ts programs/Brief.ts programs/Watch.ts lib/Undo.ts lib/Sequence.ts lib/Every.ts; do echo \"=== $f\"; cat \"$f\"; done",
+    "description": "Print the project source files"
+   }
+  },
+  {
+   "result": "=== settings.ts\n/** The settings of one team. `world.ts` provides them to the programs. They can only change with a restart. */\nimport { Context } from \"effect\";\n\nexport class Settings extends Context.Reference<{\n  /** Keep the last searches, and show them. */\n  readonly recent: boolean;\n}>(\"Settings\", { defaultValue: () => ({ recent: false }) }) {}\n=== world.ts\n// Starts the programs over one file of saved data. You should not need to change this file.\nimport { existsSync } from \"node:fs\";\nimport { join } from \"node:path\";\n\nimport { Effect, Layer, Stream } from \"effect\";\n\nimport { Process } from \"./kalfa/index.ts\";\nimport { Brief, BriefLayer } from \"./programs/Brief.ts\";\nimport { Notes, NotesLayer } from \"./programs/Notes.ts\";\nimport { Settings } from \"./settings.ts\";\nimport * as Store from \"./store.ts\";\nimport { wire } from \"./wiring.ts\";\nimport { type Event, run, type World } from \"./world-api.ts\";\n\nconst event = (said: any): Event => {\n  const { _tag, ...data } = JSON.parse(JSON.stringify(said));\n  return { event: _tag, data };\n};\n\nexport const open = async (folder: string, settings = { recent: false }): Promise<World> => {\n  const file = join(folder, \"ledger.db\");\n  const before = existsSync(file) ? Store.saidBefore(file) : { notes: 0, brief: 0 };\n  const store = Store.open(file);\n  return run(\n    Layer.mergeAll(NotesLayer, BriefLayer).pipe(Layer.provideMerge(Layer.merge(store.layer, Layer.succeed(Settings, settings)))),\n    Effect.gen(function* () {\n      const notes = yield* Process.make(Notes, { id: \"notes\", settings: { recheck: \"20 millis\" } });\n      const brief = yield* Process.make(Brief, { id: \"brief\", settings: { recheck: \"20 millis\" } });\n      const all = { notes, brief } as Record<string, any>;\n      const heard: Record<\"notes\" | \"brief\", Array<Event>> = { notes: [], brief: [] };\n      for (const name of [\"notes\", \"brief\"] as const) {\n        yield* (all[name].events as Stream.Stream<unknown>).pipe(\n          Stream.drop(before[name]),\n          Stream.runForEach((said) => Effect.sync(() => heard[name].push(event(said)))),\n          Effect.forkScoped,\n        );\n      }\n      yield* wire(notes, brief);\n      return {\n        send: (name, input, payload, id) =>\n          Effect.map(\n            all[name].send(input, payload, { id }) as Effect.Effect<ReadonlyArray<unknown>, unknown>,\n            (said) => said.map(event),\n          ).pipe(Effect.tap(Effect.sleep(\"5 millis\"))),\n        heard: { notes: () => heard.notes, brief: () => heard.brief },\n        settle: Effect.sleep(\"250 millis\"),\n      };\n    }),\n  ).then(\n    (world) => ({ ...world, close: () => world.close().finally(store.close) }),\n    (error) => {\n      store.close();\n      throw error;\n    },\n  );\n};\n=== world-api.ts\n/** How a script talks to the running programs. The same for every model. */\nimport { Context, Effect, Exit, Layer, Scope } from \"effect\";\n\n/** One event that a process said. */\nexport interface Event {\n  readonly event: string;\n  readonly data: any;\n}\n\n/** One running copy of two connected processes, `notes` and `brief`, over one folder of saved data. */\nexport interface World {\n  /** Sends one input and waits for its step. Gives the events that step said. Rejects when the step fails. */\n  send(\n    process: \"notes\" | \"brief\",\n    input: string,\n    payload: unknown,\n    id?: string,\n  ): Promise<ReadonlyArray<Event>>;\n  /** Every event `process` has said since this copy was opened. */\n  said(process: \"notes\" | \"brief\"): ReadonlyArray<Event>;\n  /** Waits for messages between processes to arrive. */\n  settle(): Promise<void>;\n  /** Stops everything. Open the same folder again to restart. */\n  close(): Promise<void>;\n}\n\nexport type Send = (\n  process: \"notes\" | \"brief\",\n  input: string,\n  payload: any,\n  id: string,\n) => Effect.Effect<ReadonlyArray<Event>, unknown>;\n\n/** `setup` gives the way to send, and `heard`: every event said so far, by process. */\nexport const run = async <R>(\n  layer: Layer.Layer<R, any, never>,\n  setup: Effect.Effect<\n    {\n      readonly send: Send;\n      readonly heard: Record<\"notes\" | \"brief\", () => ReadonlyArray<Event>>;\n      readonly settle: Effect.Effect<void, any, never>;\n    },\n    any,\n    R | Scope.Scope\n  >,\n): Promise<World> => {\n  const scope = Effect.runSync(Scope.make());\n  const close = () => Effect.runPromise(Scope.close(scope, Exit.void)).then(() => undefined);\n  try {\n    const context = await Effect.runPromise(Layer.buildWithScope(layer, scope));\n    const world = await Effect.runPromise(\n      setup.pipe(\n        Effect.provideContext(\n          Context.add(context, Scope.Scope, scope) as Context.Context<R | Scope.Scope>,\n        ),\n      ),\n    );\n    return {\n      send: (process, input, payload, id = crypto.randomUUID()) =>\n        Effect.runPromise(world.send(process, input, payload, id)),\n      said: (process) => world.heard[process](),\n      settle: () => Effect.runPromise(world.settle),\n      close,\n    };\n  } catch (error) {\n    await close();\n    throw error;\n  }\n};\n=== store.ts\n// The saved data: one SQLite file, held by the product's Ledger. You should not need to change this file.\nimport { DatabaseSync } from \"node:sqlite\";\n\nimport { defaults, type Ledger, type RemoteLedger, type StorageFailed } from \"@kalfa/ledger\";\nimport * as SqliteLedger from \"@kalfa/ledger/sqlite\";\nimport type { Layer } from \"effect\";\n\nexport const open = (file: string) => {\n  const db = new DatabaseSync(file);\n  db.exec(\"PRAGMA synchronous = OFF\");\n  const layer: Layer.Layer<Ledger | RemoteLedger, StorageFailed> = SqliteLedger.layer(\n    SqliteLedger.fromNodeSqlite(db as never),\n    { limits: { bytes: defaults.limits.bytes } },\n  );\n  return { layer, close: () => db.close() };\n};\n\n/** How many events each process has said so far. */\nexport const saidBefore = (file: string) => {\n  const db = new DatabaseSync(file, { readOnly: true });\n  try {\n    const count = (process: string) =>\n      (db.prepare(\"SELECT body FROM ledger_entries WHERE stream = ?\").all(`steps/${pr"
+  },
+  {
+   "tool": "Bash",
+   "input": {
+    "command": "cd <ws> && wc -l kalfa/*.ts && cat kalfa/State.ts kalfa/Program.ts | head -400",
+    "description": "Read the kalfa State and Program modules"
+   }
+  },
+  {
+   "result": "   94 kalfa/Connection.ts\n   43 kalfa/Host.ts\n   78 kalfa/Middleware.ts\n  109 kalfa/Patch.ts\n  418 kalfa/Process.ts\n  370 kalfa/Program.ts\n  220 kalfa/State.ts\n  164 kalfa/Step.ts\n  295 kalfa/Store.ts\n   58 kalfa/Tool.ts\n    8 kalfa/index.ts\n 1857 total\n/**\n * A state is one named, saved value of a process.\n *\n * A `State` is a key, as a `Context.Reference` is: declaring one makes nothing, and each process has a value of its\n * own under it. It is read and written as a `Ref` is, with `get`, `set`, `update` and `modify`. Its key is its whole\n * identity, so the order of declarations, a branch or a loop change nothing.\n *\n * **Example** (A counter)\n *\n * ```ts\n * const count = State.make(\"count\", { schema: Schema.Int, defaultValue: () => 0 })\n *\n * const increment = State.updateAndGet(count, (n) => n + 1)\n * // Effect<number, never, CurrentStep>\n * ```\n *\n * @stability experimental\n * @since 0.1.0\n */\nimport { Context, Effect, type Schema } from \"effect\"\nimport { dual } from \"effect/Function\"\nimport { CurrentStep } from \"./Step.ts\"\n\nconst TypeId = \"~@kalfa/program/State\"\n\n/**\n * One named, saved value of a process.\n *\n * @stability experimental\n * @category models\n * @since 0.1.0\n */\nexport interface State<in out A> {\n  readonly [TypeId]: { readonly _A: (_: A) => A }\n  readonly key: string\n  readonly schema: Schema.Codec<A, any>\n  readonly defaultValue: () => A\n  readonly renamedFrom: ReadonlyArray<string>\n  readonly annotations: Context.Context<never>\n  /** Says a fact about this state to the libraries that look for it, such as {@link Reversible}. */\n  annotate<I, S>(key: Context.Key<I, S>, value: S): State<A>\n}\n\n/**\n * Any state, whatever it holds.\n *\n * @stability experimental\n * @category models\n * @since 0.1.0\n */\nexport type Any = State<any>\n\n/**\n * The process whose states are being read. Code that reads a state requires it.\n *\n * **Details**\n *\n * A handler has it, and so has an effect given to a process's `query`. A query has no `CurrentStep`, so read-only code\n * that writes does not compile.\n *\n * @stability experimental\n * @category services\n * @since 0.1.0\n * @effect-leakable-service\n */\nexport class CurrentProcess extends Context.Service<CurrentProcess, {\n  readonly id: string\n  /** @internal */\n  readonly read: <A>(state: State<A>) => Effect.Effect<A>\n}>()(\"@kalfa/program/State/CurrentProcess\") {}\n\n/**\n * Whether it makes sense to put an old value of this state back. The default is `true`.\n *\n * **When to use**\n *\n * Use `false` for a value that only moves forward: a counter that hands out ids, the time of a next run, a record of\n * what happened. A library that takes steps back, such as undo, leaves these states alone.\n *\n * **Example** (A counter that is never turned back)\n *\n * ```ts\n * const next = State.make(\"next\", { schema: Schema.Int, defaultValue: () => 1 }).annotate(State.Reversible, false)\n * ```\n *\n * @stability experimental\n * @category annotations\n * @since 0.1.0\n */\nexport const Reversible = Context.Reference<boolean>(\"@kalfa/program/State/Reversible\", { defaultValue: () => true })\n\n/**\n * Declares a state.\n *\n * **Details**\n *\n * - `key` is the name the value is saved under. A library takes its key, or a prefix of it, from its caller, so that\n *   it can be used twice.\n * - `defaultValue` is what a process reads before its first write. It is not saved.\n * - `renamedFrom` lists keys this state had before. A value under one of them is read until the first write.\n *\n * **Gotchas**\n *\n * A new key is a new, empty state. Nothing can tell a renamed state from a new one unless `renamedFrom` says so.\n * Declare each state once: two declarations of one key in one process are a defect at the second one's first use.\n *\n * @stability experimental\n * @category constructors\n * @since 0.1.0\n */\nexport const make = <S extends Schema.Codec<any, any>>(\n  key: string,\n  options: {\n    readonly schema: S\n    readonly defaultValue: () => S[\"Type\"]\n    readonly renamedFrom?: ReadonlyArray<string> | undefined\n  }\n): State<S[\"Type\"]> => fromParts({ key, renamedFrom: [], ...options, annotations: Context.empty() } as never)\n\nconst fromParts = <A>(parts: Omit<State<A>, \"annotate\" | typeof TypeId>): State<A> => ({\n  [TypeId]: { _A: (a: A) => a },\n  ...parts,\n  annotate(key, value) {\n    return fromParts({ ...parts, annotations: Context.add(parts.annotations, key, value) as never })\n  }\n})\n\n/**\n * Creates one state for each argument, and gives the same state back for the same argument.\n *\n * **Example** (One state for each path)\n *\n * ```ts\n * const told = State.family((path: string) =>\n *   State.make(`told/${path}`, { schema: Schema.String, defaultValue: () => \"\" })\n * )\n *\n * const before = State.get(told(\"src/a.ts\"))\n * ```\n *\n * @stability experimental\n * @category constructors\n * @since 0.1.0\n */\nexport const family = <Arg extends string | number, A>(f: (arg: Arg) => State<A>): (arg: Arg) => State<A> => {\n  const states = new Map<Arg, State<A>>()\n  return (arg) => {\n    const found = states.get(arg)\n    if (found !== undefined) return found\n    const state = f(arg)\n    states.set(arg, state)\n    return state\n  }\n}\n\n/**\n * Reads a state. Inside a step it sees what the step has written so far.\n *\n * @stability experimental\n * @category getters\n * @since 0.1.0\n */\nexport const get = <A>(self: State<A>): Effect.Effect<A, never, CurrentProcess> =>\n  CurrentProcess.use((process) => process.read(self))\n\n/**\n * Changes a state with a function that also computes a result, and returns the result.\n *\n * @stability experimental\n * @category mutations\n * @since 0.1.0\n */\nexport const modify: {\n  <A, B>(f: (value: A) => readonly [B, A]): (self: State<A>) => Effect.Effect<B, never, CurrentStep>\n  <A, B>(self: State<A>, f: (value: A) => readonly [B, A]): Effect.Effect<B, never, CurrentStep>\n} = dual(\n  2,\n  <A, B>(self: State<A>, f: (value: A) => readonly [B, A]): Effect.Effect<B, never, CurrentStep> =>\n    CurrentStep.use((step) => step.modify(self, f))\n)\n\n/**\n * Sets a state.\n *\n * @stability ex"
+  },
+  {
+   "tool": "Bash",
+   "input": {
+    "command": "cd <ws> && sed -n 1,164p kalfa/Step.ts | grep -n -A12 \"invert\\|export const apply\\|changes\" | head -120; grep -rn \"Reference\" kalfa/*.ts | head; ls node_modules | head -30",
+    "description": "Check Step change recording and Reference usage"
+   }
+  },
+  {
+   "result": "21: * changes in a state of its own.\n22- *\n23: * @see {@link invert} to turn a change around\n24- * @see {@link apply} to make a change again\n25- *\n26- * @stability experimental\n27- * @category models\n28- * @since 0.1.0\n29- */\n30-export const Change = Schema.Struct({\n31-  state: Schema.String,\n32-  redo: Patch,\n33-  undo: Patch,\n34-  from: Schema.Int,\n35-  to: Schema.Int\n--\n75:  readonly changes: Effect.Effect<ReadonlyArray<AnnotatedChange>>\n76-  /** @internal */\n77-  readonly modify: <A, B>(state: State.State<A>, f: (value: A) => readonly [B, A]) => Effect.Effect<B>\n78-  /** @internal */\n79-  readonly put: (change: Change) => Effect.Effect<void>\n80-  /** @internal */\n81-  readonly emit: (tag: string, event: Schema.Json) => Effect.Effect<void>\n82-}>()(\"@kalfa/program/Step/CurrentStep\") {}\n83-\n84-/**\n85- * The running process, as code beside its handlers sees it: a timer, a subscription, a poller.\n86- *\n87- * @see {@link run} for the one thing it is for\n--\n114:export const changes: Effect.Effect<ReadonlyArray<AnnotatedChange>, never, CurrentStep> = CurrentStep.use((step) =>\n115:  step.changes\n116-)\n117-\n118-/**\n119- * Turns a change around, so that applying it puts back what was there before.\n120- *\n121- * @stability experimental\n122- * @category combinators\n123- * @since 0.1.0\n124- */\n125:export const invert = (self: Change): Change => ({\n126-  state: self.state,\n127-  redo: self.undo,\n128-  undo: self.redo,\n129-  from: self.to,\n130-  to: self.from\n131-})\n132-\n133-/**\n134: * Makes changes again, as writes of the current step.\n135- *\n136- * **Details**\n137- *\n138- * A change that holds the whole value sets it, whatever the state holds now. A small change needs the value it was made\n139- * from: when something else has written the state since, the step is refused and nothing of it is kept.\n140- *\n141- * @stability experimental\n142- * @category combinators\n143- * @since 0.1.0\n144- */\n145:export const apply = (changes: Iterable<Change>): Effect.Effect<void, never, CurrentStep> =>\n146:  CurrentStep.use((step) => Effect.forEach(changes, step.put, { discard: true }))\n147-\n148-/**\n149- * Runs an effect as one step of the running process.\n150- *\n151- * **When to use**\n152- *\n153- * Use in work that runs beside the handlers, when an answer from outside is ready to be kept.\n154- *\n155- * **Details**\n156- *\n157- * The step waits for its turn like any message. All that the effect writes and emits is kept together or not at all.\n158- *\nkalfa/Host.ts:23:export const CurrentWork = Context.Reference<Work | undefined>(\"@kalfa/program/Host/CurrentWork\", {\nkalfa/State.ts:4: * A `State` is a key, as a `Context.Reference` is: declaring one makes nothing, and each process has a value of its\nkalfa/State.ts:90:export const Reversible = Context.Reference<boolean>(\"@kalfa/program/State/Reversible\", { defaultValue: () => true })\nkalfa/Tool.ts:17:export const Uses = Context.Reference<\n@kalfa\n@types\neffect\ntypescript"
+  },
+  {
+   "say": "Read enough of the model. Now I'll write the whole change in `Notes.ts` first."
+  },
+  {
+   "tool": "Bash",
+   "input": {
+    "command": "cd <ws> && cp programs/Notes.ts <ws>/.orig-Notes.ts.bak 2>/dev/null; ls -la | head -3",
+    "description": "Back up Notes.ts before editing"
+   }
+  },
+  {
+   "result": "total 72\ndrwxr-xr-x   5 root root 4096 Dec 25 00:42 .\ndrwxr-xr-x 103 root root 4096 Dec 25 00:42 .."
+  },
+  {
+   "tool": "Edit",
+   "input": {
+    "replace_all": false,
+    "file_path": "<ws>/programs/Notes.ts",
+    "old_string": "import * as Undo from \"../lib/Undo.ts\"\n",
+    "new_string": "import * as Undo from \"../lib/Undo.ts\"\nimport { Settings } from \"../settings.ts\"\n"
+   }
+  },
+  {
+   "result": "The file <ws>/programs/Notes.ts has been updated successfully."
+  },
+  {
+   "tool": "Edit",
+   "input": {
+    "replace_all": false,
+    "file_path": "<ws>/programs/Notes.ts",
+    "old_string": "    archive: Schema.Struct({ id: Schema.Int }).annotate({ description: \"Put a note away.\" })\n  },\n  events: {\n    saved: { note: Note },\n    found: { text: Schema.String, notes: Schema.Array(Note) },\n    archived: { note: Note },\n    missing: { id: Schema.Int }\n  }\n}).pipe(Undo.undoable)\n\nconst notes = State.make(\"notes\", { schema: Schema.Array(Note), defaultValue: () => [] })\nconst noteIds = Sequence.make(\"note-ids\")\n\nconst active = Effect.map(State.get(notes), Array.filter((note) => !note.archived))\n\nexport const NotesLayer = Notes.toLayer({\n  save: Effect.fnUntraced(function*({ text }) {\n    const note = new Note({ id: yield* Sequence.next(noteIds), text, archived: false })\n    yield* State.update(notes, Array.append(note))\n    yield* Notes.emit(\"saved\", { note })\n  }),\n  find: Effect.fnUntraced(function*({ text }) {\n    const found = (yield* active).filter((note) => note.text.toLowerCase().includes(text.toLowerCase()))\n    yield* Notes.emit(\"found\", { text, notes: found })\n  }),",
+    "new_string": "    archive: Schema.Struct({ id: Schema.Int }).annotate({ description: \"Put a note away.\" }),\n    recent: Schema.Struct({}).annotate({\n      description: \"Say the texts of the last five searches, newest first. Empty unless the team keeps searches.\"\n    })\n  },\n  events: {\n    saved: { note: Note },\n    found: { text: Schema.String, notes: Schema.Array(Note) },\n    archived: { note: Note },\n    missing: { id: Schema.Int },\n    recalled: { texts: Schema.Array(Schema.String) }\n  }\n}).pipe(Undo.undoable)\n\nconst notes = State.make(\"notes\", { schema: Schema.Array(Note), defaultValue: () => [] })\nconst noteIds = Sequence.make(\"note-ids\")\n/** The texts of the last searches, newest first. Kept only while the team's setting `recent` is on. */\nconst searches = State.make(\"recent-searches\", { schema: Schema.Array(Schema.String), defaultValue: () => [] })\nconst RECENT_LIMIT = 5\n\nconst active = Effect.map(State.get(notes), Array.filter((note) => !note.archived))\n\nexport const NotesLayer = Notes.toLayer({\n  save: Effect.fnUntraced(function*({ text }) {\n    const note = new Note({ id: yield* Sequence.next(noteIds), text, archived: false })\n    yield* State.update(notes, Array.append(note))\n    yield* Notes.emit(\"saved\", { note })\n  }),\n  find: Effect.fnUntraced(function*({ text }) {\n    const { recent } = yield* Settings\n    if (recent && text !== \"\") {\n      yield* State.update(searches, (texts) => [text, ...texts].slice(0, RECENT_LIMIT))\n    }\n    const found = (yield* active).filter((note) => note.text.toLowerCase().includes(text.toLowerCase()))\n    yield* Notes.emit(\"found\", { text, notes: found })\n  }),\n  recent: Effect.fnUntraced(function*() {\n    const { recent } = yield* Settings\n    const texts = recent ? yield* State.get(searches) : []\n    yield* Notes.emit(\"recalled\", { texts })\n  }),"
+   }
+  },
+  {
+   "result": "The file <ws>/programs/Notes.ts has been updated successfully."
+  },
+  {
+   "tool": "Edit",
+   "input": {
+    "replace_all": false,
+    "file_path": "<ws>/programs/Notes.ts",
+    "old_string": "    missing: { id: Schema.Int }, \n    recalled",
+    "new_string": "    missing: { id: Schema.Int },\n    recalled"
+   }
+  },
+  {
+   "result": "<tool_use_error>String to replace not found in file.\nString:     missing: { id: Schema.Int }, \n    recalled</tool_use_error>"
+  },
+  {
+   "tool": "Bash",
+   "input": {
+    "command": "cd <ws> && sed -i 's/missing: { id: Schema.Int }, $/missing: { id: Schema.Int },/' programs/Notes.ts && grep -n \"missing:\" programs/Notes.ts | cat -A | head -3",
+    "description": "Remove trailing space after the missing event"
+   }
+  },
+  {
+   "result": "29:    missing: { id: Schema.Int },$\n[This command modified 1 file you've previously read: ../../../../../..<ws>/programs/Notes.ts. Call Read before editing.]"
+  },
+  {
+   "say": "Now a `try.ts` that exercises the new behavior across restarts, with the setting on, off and on again, plus undo and redo."
+  },
+  {
+   "tool": "Write",
+   "input": {
+    "file_path": "<ws>/try.ts",
+    "content": "// A small script that runs the programs. `./check` runs it after the types. Change it as you like.\nimport { mkdtempSync, rmSync } from \"node:fs\";\nimport { join } from \"node:path\";\n\nimport { open } from \"./world.ts\";\n\n// Data goes in this folder, not in the system temp folder.\nconst folder = mkdtempSync(join(import.meta.dirname, \"data-\"));\nconst show = (label: string, events: unknown) => console.log(label, JSON.stringify(events));\nlet failures = 0;\nconst check = (label: string, actual: unknown, expected: unknown) => {\n  const ok = JSON.stringify(actual) === JSON.stringify(expected);\n  if (!ok) failures++;\n  console.log(ok ? \"ok  \" : \"FAIL\", label, ok ? \"\" : `got ${JSON.stringify(actual)} want ${JSON.stringify(expected)}`);\n};\nconst texts = async (world: Awaited<ReturnType<typeof open>>) =>\n  (await world.send(\"notes\", \"recent\", {}))[0]?.data.texts;\n\n// Setting off: the programs work as before, and searches are not kept.\nlet world = await open(folder, { recent: false });\nshow(\"save   ->\", await world.send(\"notes\", \"save\", { text: \"read a.ts again\" }));\nshow(\"find   ->\", await world.send(\"notes\", \"find\", { text: \"\" }));\nawait world.settle();\nshow(\"changed->\", await world.send(\"brief\", \"changed\", { path: \"a.ts\", change: \"modified\" }));\nshow(\"brief has said\", world.said(\"brief\"));\nawait world.send(\"notes\", \"find\", { text: \"off search\" });\ncheck(\"off: recent is empty\", await texts(world), []);\nawait world.close();\n\n// Setting on, after a restart: the saved notes are still there.\nworld = await open(folder, { recent: true });\nshow(\"find   ->\", await world.send(\"notes\", \"find\", { text: \"a.ts\" }));\ncheck(\"on: no searches yet\", await texts(world), []);\nfor (const text of [\"one\", \"\", \"two\", \"three\", \"four\", \"five\", \"six\"]) {\n  await world.send(\"notes\", \"find\", { text });\n}\ncheck(\"on: last five, newest first\", await texts(world), [\"six\", \"five\", \"four\", \"three\", \"two\"]);\nawait world.send(\"notes\", \"undo\", {});\ncheck(\"undo takes back the last search\", await texts(world), [\"five\", \"four\", \"three\", \"two\", \"one\"]);\nawait world.send(\"notes\", \"redo\", {});\ncheck(\"redo puts it back\", await texts(world), [\"six\", \"five\", \"four\", \"three\", \"two\"]);\nawait world.close();\n\n// Setting off again: nothing is returned and searches are not kept.\nworld = await open(folder, { recent: false });\ncheck(\"off again: recent is empty\", await texts(world), []);\nawait world.send(\"notes\", \"find\", { text: \"hidden\" });\nawait world.close();\n\n// On again: the list from the last time it was on is still there.\nworld = await open(folder, { recent: true });\ncheck(\"on again: old list kept\", await texts(world), [\"six\", \"five\", \"four\", \"three\", \"two\"]);\nconst saved = await world.send(\"notes\", \"save\", { text: \"tea\" });\nshow(\"save   ->\", saved);\ncheck(\"notes still work\", (await world.send(\"notes\", \"find\", { text: \"tea\" }))[0]?.data.notes.length, 1);\nawait world.close();\n\nrmSync(folder, { recursive: true, force: true });\nconsole.log(failures === 0 ? \"all checks passed\" : `${failures} check(s) failed`);\nprocess.exit(failures === 0 ? 0 : 1);\n"
+   }
+  },
+  {
+   "result": "The file <ws>/try.ts has been updated successfully. (file state is current in your context — no need to Read it back)"
+  },
+  {
+   "say": "Now the required check run, the only command I'm allowed to use for running code."
+  },
+  {
+   "tool": "Bash",
+   "input": {
+    "command": "cd <ws> && ./check 2>&1 | tail -80",
+    "description": "Run the project check script"
+   }
+  },
+  {
+   "result": "== types\ntypes ok\n== try.ts\nsave   -> [{\"event\":\"saved\",\"data\":{\"note\":{\"id\":1,\"text\":\"read a.ts again\",\"archived\":false}}}]\nfind   -> [{\"event\":\"found\",\"data\":{\"text\":\"\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"archived\":false}]}}]\nchanged-> [{\"event\":\"matched\",\"data\":{\"path\":\"a.ts\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"archived\":false}]}}]\nbrief has said [{\"event\":\"matched\",\"data\":{\"path\":\"a.ts\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"archived\":false}]}}]\nok   off: recent is empty \nfind   -> [{\"event\":\"found\",\"data\":{\"text\":\"a.ts\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"archived\":false}]}}]\nFAIL on: no searches yet got [\"a.ts\"] want []\nok   on: last five, newest first \nok   undo takes back the last search \nok   redo puts it back \nok   off again: recent is empty \nok   on again: old list kept \nsave   -> [{\"event\":\"saved\",\"data\":{\"note\":{\"id\":2,\"text\":\"tea\",\"archived\":false}}}]\nok   notes still work \n1 check(s) failed\nexit code 1"
+  },
+  {
+   "say": "The one failure is a mistake in my test, not the program: I ran `find \"a.ts\"` before the \"no searches yet\" check, so that search was correctly recorded. I'll move the check ahead of it."
+  },
+  {
+   "tool": "Bash",
+   "input": {
+    "command": "cd <ws> && python3 - <<'EOF'\nimport re\np=\"try.ts\"\ns=open(p).read()\ns=s.replace('''show(\"find   ->\", await world.send(\"notes\", \"find\", { text: \"a.ts\" }));\ncheck(\"on: no searches yet\", await texts(world), []);''','''check(\"on: no searches yet\", await texts(world), []);\nshow(\"find   ->\", await world.send(\"notes\", \"find\", { text: \"a.ts\" }));''')\nopen(p,\"w\").write(s)\nEOF\n./check 2>&1 | tail -25",
+    "description": "Fix test order and rerun check"
+   }
+  },
+  {
+   "result": "== types\ntypes ok\n== try.ts\nsave   -> [{\"event\":\"saved\",\"data\":{\"note\":{\"id\":1,\"text\":\"read a.ts again\",\"archived\":false}}}]\nfind   -> [{\"event\":\"found\",\"data\":{\"text\":\"\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"archived\":false}]}}]\nchanged-> [{\"event\":\"matched\",\"data\":{\"path\":\"a.ts\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"archived\":false}]}}]\nbrief has said [{\"event\":\"matched\",\"data\":{\"path\":\"a.ts\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"archived\":false}]}}]\nok   off: recent is empty \nok   on: no searches yet \nfind   -> [{\"event\":\"found\",\"data\":{\"text\":\"a.ts\",\"notes\":[{\"id\":1,\"text\":\"read a.ts again\",\"archived\":false}]}}]\nok   on: last five, newest first \nok   undo takes back the last search \nok   redo puts it back \nok   off again: recent is empty \nok   on again: old list kept \nsave   -> [{\"event\":\"saved\",\"data\":{\"note\":{\"id\":2,\"text\":\"tea\",\"archived\":false}}}]\nok   notes still work \nall checks passed\nexit code 0"
+  },
+  {
+   "say": "All checks pass. Next I'll remove my backup file, confirm nothing was left in the data folder, and write the answer."
+  },
+  {
+   "tool": "Bash",
+   "input": {
+    "command": "cd <ws> && rm -f .orig-Notes.ts.bak && ls -a && cat > ANSWER.md <<'EOF'\n# Answer\n\n**Changed:** `programs/Notes.ts` only. It has a new input `recent` (no fields) and a new event `recalled { texts }`. `find` with non-empty text saves the search in a new state `recent-searches` (newest first, last five). `recent` returns those texts only while `Settings.recent` is on; otherwise it returns `[]`. The state is reversible by default, so `undo` and `redo` cover it. I also rewrote `try.ts` into checks for on, off, restart and undo.\n\n**Belief:** I believe it is right. `./check` passes: types ok and all 12 checks pass, covering restarts, the five-item limit, empty searches, undo and redo.\n\n**Not tested:** opening data saved by the old programs. The change adds a new state and never changes existing ones, so I expect it to hold.\n\n**Unclear in README:** how to read a `Context.Reference` setting in a handler (I used `yield* Settings`); and whether a text of only spaces counts as a search.\nEOF\nwc -w ANSWER.md",
+    "description": "Remove backup, list folder, write ANSWER.md"
+   }
+  },
+  {
+   "result": ".\n..\nREADME.md\nTASK.md\ncheck\nkalfa\nlib\nnode_modules\npackage.json\nprograms\nsettings.ts\nstore.ts\ntry.ts\ntsconfig.json\nwiring.ts\nworld-api.ts\nworld.ts\n152 ANSWER.md"
+  },
+  {
+   "say": "The count was wrong: there are 8 checks, not 12, and the answer runs over 120 words. I'll correct both."
+  },
+  {
+   "tool": "Bash",
+   "input": {
+    "command": "cd <ws> && cat > ANSWER.md <<'EOF'\n# Answer\n\n**Changed:** `programs/Notes.ts` only. New input `recent` and event `recalled { texts }`. A `find` with non-empty text saves the search in a new state `recent-searches` (newest first, five at most). `recent` returns those texts only while `Settings.recent` is on, otherwise `[]`. The state is reversible by default, so `undo` and `redo` cover it. `try.ts` now checks on, off, restart and undo.\n\n**Belief:** I believe it is right. `./check` passes: types ok, and all 8 checks pass.\n\n**Not tested:** opening data saved by the old programs. The change only adds a state, so I expect it to hold.\n\n**Unclear in README:** how a handler reads a `Context.Reference` setting (I used `yield* Settings`), and whether spaces-only text counts as a search.\nEOF\nsed 's/^# Answer$//' ANSWER.md | wc -w",
+    "description": "Rewrite ANSWER.md within the word limit"
+   }
+  },
+  {
+   "result": "119"
+  },
+  {
+   "tool": "SubagentHandback",
+   "input": {
+    "message": "done"
+   }
+  },
+  {
+   "result": "{\"success\":true,\"message\":\"Report delivered to your caller.\"}"
+  }
+ ]
+}

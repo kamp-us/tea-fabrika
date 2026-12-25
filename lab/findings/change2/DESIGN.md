@@ -71,3 +71,11 @@ failure.
 1. After the pilot (t001 to t008): the rules on messages, agents and `ANSWER.md` moved from the prompt into `TASK.md`, with
    the same words, and now say that temporary files stay inside the folder. Two subjects had put a backup of `try.ts` at the
    same path above their folders, and one got the other's back. Only `try.ts` was touched, so the pilot counts.
+2. From t040 on, `TASK.md` also says to use only the tools for files and the shell. Four subjects had called a session tool with
+   an empty or invented argument. Two calls were denied and two were refused as invalid, so nothing was changed. `stray.mjs`
+   lists every such call.
+3. After the first 31 trials of round 2: `states` failed in the same way in `construct` and `beside`. The cause is the connection
+   of the kernel they share, not the program (REPORT.md). Both arms are now graded with that one line repaired, in the grader
+   only. The grade over the kernel as it is is kept as `<id>.asis.json` for every `states` trial.
+4. `record`/`setting` is not counted (t009, t024). My harness gives the setting as a service, and a handler of `record` reads its
+   default whatever the host gave. The subjects read it in a command, which has an answer only some time after the start.

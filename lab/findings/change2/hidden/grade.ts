@@ -33,6 +33,17 @@ for (const d of ["programs", "wiring.ts", ...(task === "library" ? ["lib/Tally.t
   if (existsSync(join(folder, d)))
   cpSync(join(folder, d), join(ws, d), { recursive: true });
 symlinkSync(realpathSync(join(base, "node_modules")), join(ws, "node_modules"));
+// The Ledger kernel's connection dies in silence when an old event is read in a new shape (REPORT.md, "A defect of the kernel").
+// Its two arms are graded with that repaired: an event that was delivered before stays delivered. AS_IS=1 leaves the defect in.
+const connection = join(ws, "kalfa/Connection.ts");
+if (["construct", "beside", "owner"].includes(model) && process.env.AS_IS === undefined) {
+  const text = readFileSync(connection, "utf8");
+  const sent = "payload as Schema.Json)\n";
+  if (!text.includes(sent)) throw new Error("nothing to repair");
+  writeFileSync(connection, text.replace(sent, `payload as Schema.Json).pipe(
+            Effect.catchDefect((defect) => /was sent before with another content/.test(String(defect)) ? Effect.void : Effect.die(defect))
+          )\n`));
+}
 const tsc = spawnSync(join(ws, "node_modules/.bin/tsc"), ["--noEmit", "-p", "."], {
   cwd: ws,
   encoding: "utf8",

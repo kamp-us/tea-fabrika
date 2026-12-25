@@ -9,6 +9,8 @@ const how = (g) =>
 const letter = (last, first) => (right(last) ? (right(first) ? "A" : "B") : how(last) === "silent" ? "D" : "C");
 const rows = [];
 for (const p of read("plan.json")) {
+  // A handler of `record` cannot read the host's settings in my harness (DESIGN.md, change 4).
+  if (p.model === "record" && p.task === "setting") continue;
   if (!existsSync(at(`graded/${p.id}.last.json`)) || !existsSync(at(`graded/${p.id}.first.json`))) continue;
   const last = read(`graded/${p.id}.last.json`), first = read(`graded/${p.id}.first.json`), raw = read(`raw/${p.id}.json`);
   const after = existsSync(at(`graded/${p.id}.after.json`)) ? read(`graded/${p.id}.after.json`) : undefined;
