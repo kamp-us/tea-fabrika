@@ -20,3 +20,15 @@ I had read the kernel's code and the `said` report, and had run nothing.
 
 **What would prove me wrong**: an option, bigint or `NaN` that `process.events` itself changes, any other way that
 loses one of the eight, or a program in the kernel's suite that declares an event with its own `_tag`.
+
+## After the run
+
+- **Point 1, the cause: right.** Points 2 and 3: right.
+- **Point 4: half.** Every way hands the value on whole but the payload of outside work, which takes fields alone and breaks on
+  text and a list, past a cast.
+- **Point 5: wrong.** I built both mends and would choose the other one. A record made before the refusal can still take another
+  event's name, and only a handful of readers in the lab change, not 20.
+- **Point 6: right**, for both copies.
+- **Two slips of mine.** The first table compared the value and forgot the name, so it called the own `_tag` "same". And tests run
+  side by side shared one clean-up, which deleted folders in use: 7 false timeouts. The tests now run one after another.
+- **Not guessed**: the connection's types, `-0`, and the text `"5"` that comes back as `5n`.
