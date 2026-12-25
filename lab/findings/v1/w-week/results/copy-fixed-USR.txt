@@ -1,0 +1,66 @@
+way copy-fixed, order U S R
+ 1 ok    A: client 1 saves milk
+         expected: "id":1
+         came:     {"_id":"Exit","_tag":"Success","value":{"id":1,"text":"milk a.ts","archived":false}}
+   note  client 1 keeps the Undo button {"_tag":"Ready","of":"save","edit":"86270166.1.3726698910"}
+ 2 ok    B: saves bread, also local id 1
+         expected: "id":1
+         came:     {"_id":"Exit","_tag":"Success","value":{"id":1,"text":"bread a.ts","archived":false}}
+ 3 ok    A: client 1 saves eggs
+         expected: "id":2
+         came:     {"_id":"Exit","_tag":"Success","value":{"id":2,"text":"eggs b.ts","archived":false}}
+   note  Brief is connected late, from now on, and Watch is started
+ 4 ok    A: client 1 saves tea
+         expected: "id":3
+         came:     {"_id":"Exit","_tag":"Success","value":{"id":3,"text":"tea","archived":false}}
+ 5 ok    Brief heard only what came after it was connected
+         expected: [{"id":3}]
+         came:     [{"id":3}]
+   note  Watch was asked to scan two files. The outside answer is held back
+ 6 ok    A: client 2 archives milk (the reply is lost on its way)
+         expected: "text":"milk a.ts","archived":true
+         came:     {"_id":"Exit","_tag":"Success","value":{"id":1,"text":"milk a.ts","archived":true}}
+ 7 ok    A shows
+         expected: 2:eggs b.ts, 3:tea
+         came:     2:eggs b.ts, 3:tea
+   note  a new record was filled with the old one's 4 inputs, under their own message ids
+   note  layout: copy-fixed. Everything was stopped and opened again
+ 8 ok    A shows after the reopen
+         expected: 2:eggs b.ts, 3:tea
+         came:     2:eggs b.ts, 3:tea
+ 9 ok    A: the old Undo click (it named the save of milk, which the archive wrote over)
+         expected: "value":"changed"
+         came:     {"_id":"Exit","_tag":"Success","value":"changed"}
+10 ok    A shows after the old Undo click
+         expected: 2:eggs b.ts, 3:tea
+         came:     2:eggs b.ts, 3:tea
+11 ok    B shows after the old Undo click
+         expected: 1:bread a.ts
+         came:     1:bread a.ts
+12 ok    Brief: the late scan answer, matched against a new read of A
+         expected: [{"path":"a.ts","notes":[]},{"path":"b.ts","notes":[2]}]
+         came:     [{"path":"a.ts","notes":[]},{"path":"b.ts","notes":[2]}]
+13 ok    A shows after the late scan answer
+         expected: 2:eggs b.ts, 3:tea
+         came:     2:eggs b.ts, 3:tea
+14 ok    B shows after the late scan answer
+         expected: 1:bread a.ts
+         came:     1:bread a.ts
+15 ok    A: the retry of the lost archive, same message id
+         expected: "text":"milk a.ts","archived":true
+         came:     {"_id":"Exit","_tag":"Success","value":{"id":1,"text":"milk a.ts","archived":true}}
+16 ok    A shows after the retry of the lost archive
+         expected: 2:eggs b.ts, 3:tea
+         came:     2:eggs b.ts, 3:tea
+17 ok    B shows after the retry of the lost archive
+         expected: 1:bread a.ts
+         came:     1:bread a.ts
+18 ok    A announced each save once
+         expected: [1,2,3]
+         came:     [1,2,3]
+19 ok    Brief heard no save twice
+         expected: [{"id":3}]
+         came:     [{"id":3}]
+THE WEEK WENT RIGHT
+   gap   pin: candidate 2's Notes has no `pin` input, so the week saves and does not pin
+   gap   a replayed answer is the same bytes as the first answer: the caller cannot tell a replay from a new answer
