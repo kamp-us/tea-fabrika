@@ -8,14 +8,15 @@ there are five ways one of them hurts the page or itself.
 
 These are research candidates, not product decisions. Each hypothesis was written in [`LOG.md`](./LOG.md) before its
 run. Everything here runs: `node findings/v1/setup.mjs`, then `npx vitest run findings/v1/` and
-`npx tsc --noEmit -p findings/v1` from `lab/`. 47 tests pass, 132 with the two folders this one builds on.
+`npx tsc --noEmit -p findings/v1` from `lab/`. 55 tests pass, 140 with the two folders this one builds on.
 
 | Question                          | File                                               | Tests                                             |
 | --------------------------------- | -------------------------------------------------- | ------------------------------------------------- |
 | 1. One complete Notes program     | [`Notes.ts`](./Notes.ts), [`types.ts`](./types.ts) | [`notes.test.ts`](./test/notes.test.ts), 3        |
 | 2. An answer that cannot be saved | [`Flawed.ts`](./Flawed.ts)                         | [`recover.test.ts`](./test/recover.test.ts), 6    |
 | 3. The name of a captured edit    | [`../edits/lib/Scoped.ts`](../edits/lib/Scoped.ts) | [`identity.test.ts`](./test/identity.test.ts), 18 |
-| 4. Three libraries                | [`Shelf.ts`](./Shelf.ts), [`lib/`](./lib/)         | [`shelf.test.ts`](./test/shelf.test.ts), 23       |
+| 4. Three libraries                | [`Shelf.ts`](./Shelf.ts), [`lib/`](./lib/)         | [`shelf.test.ts`](./test/shelf.test.ts), 20       |
+| 5. The state a library needs      | [`state/`](./state/)                               | [`state.test.ts`](./test/state.test.ts), 8        |
 
 ## 1. One complete Notes program
 
@@ -188,3 +189,83 @@ step that another library made is a product call, and today the answer is yes fo
 **What this cannot tell us.** I wrote all three libraries tonight, knowing the kernel. A library written by somebody
 who has not read `Step.ts` would likely write its state in a handler, as Tally does, and meet Undo's rule. Three
 libraries is also few: the watchers are sorted by name, so order holds for any number, but I measured three.
+
+## 5. The smallest durable state a third-party library needs
+
+**In short.** Six libraries use five operations of the kernel between them, and four of the six use three: make a
+named state, read it, change it inside a step. Effect already has the read and write shape (`KeyValueStore`) and has
+no way to keep several writes together with a step. tea has a third answer that needs no interface at all: the library
+is pure and the author keeps its value. All three give the same result on the same moves. The same Effect library on a
+store outside the kernel counts five saves where two were kept.
+
+**What I read.** Effect at `Effect-TS/effect-smol` `3a1128c76` (1,510 commits of history) and the released 4.2.2 in
+the lab. tea at `kamp-us/tea` `ea67da9d7` (620 commits). Both are read-only clones outside this repository.
+
+| Source                                                                                                    | The interface a library gets                                                                                                        | Kept together with what                                                                                                                                                                  |
+| --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Effect `KeyValueStore` (`unstable/persistence/KeyValueStore.ts`)                                          | `get`, `set`, `remove`, `clear`, `size`, `keys` by string key; `prefix` for a namespace; `toSchemaStore` for typed values           | Nothing. The file has no word of a transaction, a batch or an atomic write. `layerSql` was added in April 2026 (#1962)                                                                   |
+| Effect `Persistence` (same folder)                                                                        | `get` and `set` of an `Exit` by a request key, with a time to live                                                                  | Nothing. Built on `KeyValueStore`, SQL or Redis                                                                                                                                          |
+| Effect `EventJournal.write({ event, primaryKey, payload, effect })` (`unstable/eventlog/EventJournal.ts`) | One entry and the effect that handles it                                                                                            | **Each other**: `SqlEventJournal` wraps the two in `sql.withTransaction`. This is the one all-or-nothing durable write in Effect, and it is one event with one handler, not named states |
+| Effect `Activity` (`unstable/workflow`)                                                                   | A named effect whose result is remembered                                                                                           | The workflow run. It is a result, not a state                                                                                                                                            |
+| tea `Store<S>` (`src/runtime-types.ts`)                                                                   | `load`, `save(state, msg?)`, `migrate(raw)` for the **whole** model                                                                 | The message: `save` is awaited before that transition's commands start. A host seam, not a library seam                                                                                  |
+| tea `Journal` (`src/internal/journal/index.ts`)                                                           | `read(stream, after)`, `append(stream, records)`, and `appendFenced` with an expected head                                          | One nonempty batch, all or none. Opaque text                                                                                                                                             |
+| tea `liftSlice(key, state, result)` (`src/compose/index.ts`, September 2026, #235)                        | **None.** A library ("battery") is pure state and verbs over it. The author puts the slice in the model and lifts the verb's result | The author's own transition                                                                                                                                                              |
+| The kernel here                                                                                           | `State.make`, `get`, `modify` in a step, `Step.after` for a whole step, `Step.apply` for changes                                    | Every write of one step, with its events and its answer                                                                                                                                  |
+
+**What tea's history adds.** The slice helper was added because three places had written the same one-key rebuild by
+hand, and a defect had escaped in the order of a read over three slices. The agent later got "its own domain state in
+the Model through a pure fold hook" (#1021, November 2026), which is a watcher written as a pure function. tea never
+gave a library a store of its own. Its `Store` grew by optional widening beside the three methods (`fenced` in #143,
+refusal in #316, a boundary tag in #1011), never by changing them.
+
+**What each library here really uses** (counted in the source).
+
+| Library                     | Operations                                                                                     |
+| --------------------------- | ---------------------------------------------------------------------------------------------- |
+| Sequence, Tally             | `make`, `modify` (and `get`)                                                                   |
+| The `KeyValueStore` adapter | `make`, `get`, `modify`                                                                        |
+| Audit, Search               | `make`, `get`, `modify`, `Step.after`                                                          |
+| Undo                        | those four, and `Step.apply` with the pure helpers on a change (`invert`, `apart`) and `Patch` |
+
+So the smallest interface is three operations for a library the author calls, one more for a library that watches,
+and one more for a library that reverses. `set` and `update` are `modify`. `State.family`, `rename`, `retire` and
+`migration` were used by none of the six. They are the author's tools, not a library's.
+
+**The experiment.** One library, a count of saves, in three shapes plus a control ([`state/Till.ts`](./state/Till.ts)).
+The moves: a save, a save rejected after the library wrote, the first message again, a write from a read, a reopen, a
+save whose handler dies after the library wrote and runs again at the next open, and an undo.
+
+|                                                         | cell (kernel state) | slice (tea's way) | kv (Effect's `KeyValueStore` in the kernel) | file (`KeyValueStore` outside the kernel) |
+| ------------------------------------------------------- | ------------------- | ----------------- | ------------------------------------------- | ----------------------------------------- |
+| Count after two kept saves and one undo, right answer 1 | 1                   | 1                 | 1                                           | **5**                                     |
+| A rejected save is counted                              | no                  | no                | no                                          | yes                                       |
+| The save that died and ran again                        | once                | once              | once                                        | twice                                     |
+| Undo takes the count back                               | yes, once named     | yes, once named   | yes, once named                             | no, and Undo says `Ready`                 |
+| A write from a read                                     | does not compile    | does not compile  | **compiles, fails when run**                | compiles, and is kept                     |
+| The library knows Kalfa                                 | yes                 | no                | no                                          | no                                        |
+| Lines on the author's page                              | 1                   | 2                 | 1, and the adapter's 25 once                | 1                                         |
+| Bytes of the first step                                 | 489                 | 471               | 576                                         | 365                                       |
+
+**The smallest counterexample** is the control: one rejected save. With a durable store that is not the kernel's, the
+library's write stays though the step was refused. This is the one thing we own that Effect does not have.
+
+**The cast.** [`state/Kv.ts`](./state/Kv.ts) is 25 lines and has one cast, and the cast is the finding:
+`KeyValueStore`'s operations say they need nothing, the kernel's writes need the running step. So an Effect library
+runs unchanged inside a step, and the type cannot say "only inside a step". A write from a read is refused when it
+runs, with a missing `CurrentStep`, where a kernel state refuses it at compile time.
+
+**What I would take to Chief 1.**
+
+1. **Do not design a state interface for libraries. Publish two shapes that already exist.** A pure slice for a
+   library with no cross-cutting part (tea's shape, no interface, the author owns the state, so Undo's rule and
+   `retire` need nothing from the library). And Effect's `KeyValueStore` over one state for a library that already
+   exists in the Effect world. Why: both passed every test the kernel state passed. Cost: 25 lines for the adapter,
+   and the loss of the compile-time check for the second. How sure: sure for a called library, not for a watching one.
+2. **A library that watches needs `Step.after`, and that is the only part with no counterpart in Effect.** tea's fold
+   hook is the nearest thing, and it is pure, which would also close the veto and the stop of question 4: a pure fold
+   cannot refuse and cannot write outside its own value. I did not build that yet.
+
+**What this cannot tell us.** I did not run a large real Effect library (`PersistedCache`, `RateLimiter`) on the
+adapter: both read the clock for a time to live, and a clock inside a step is its own question. The adapter keeps all
+keys in one state, so two keys cannot be given to Undo apart. The byte counts are for a count, the smallest value there
+is. I read history by commit subject and three commit bodies, not every change.
