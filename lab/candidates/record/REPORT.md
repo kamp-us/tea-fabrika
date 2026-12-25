@@ -280,6 +280,12 @@ Codes are those of the red teams' own reports under `lab/redteam/`. "By shape" m
 | 14 | the attacker | A snapshot whose own values were changed by hand is believed | A checksum would find it |
 | 15 | second opinion | An id whose first try was refused is not spent. A late second copy from the network may be accepted after the sender was told no | See the split. A refusal that must stand is an event |
 | 16 | second opinion | An idle poll writes two records | `C6` above |
+| 17 | second opinion on construction, F1 | New code that builds a family's keys another way (`"./src/a"` for `"src/a"`) reads every member as fresh | The old keys are still valid keys. Only the author knows (`third`, "OPEN") |
+| 18 | second opinion on construction, U5 | A schema that makes something of anything passes the check, and the next write replaces what was there | The schema says that this is right (`third`, "OPEN") |
+
+**The second opinion on construction** (`claude/lab-s-construction`, still being written when I read it) is about another kernel. I put its cases that could happen here to this one
+([`test/third.test.ts`](./test/third.test.ts)). Undo goes past a retired state (U3). New code opened and not used leaves the way back open (U6). A rename can be taken back by a rename (U8). Undo taken out and put
+back takes back the latest first (U9). Construction in my reading cannot read a state, take a step or wait (B1 to B6). F1 and U5 are open, in the table above.
 
 ### Does not apply
 
