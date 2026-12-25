@@ -1,0 +1,198 @@
+diff -ru -x test -x '*.test.ts' -x NOTES.md -x change.diff c2/contract.ts maintainer-c2-first/c2/contract.ts
+--- c2/contract.ts
++++ maintainer-c2-first/c2/contract.ts
+@@ -1,6 +1,6 @@
+ /**
+  * The build inbox: what it takes in, what it answers, what it announces. No code here.
+- * The rules are in `../SPEC.md`. The code is in `program.ts`.
++ * The rules are in `../../SPEC.md`. The code is in `program.ts`.
+  *
+  * To add an input: add an `Rpc.make` line to `inputs` here, then a handler of the same name in `program.ts`.
+  * To add a question: the same, in `reads`. To add an announcement: add it to `events`.
+@@ -8,7 +8,7 @@
+ import { Schema } from "effect";
+ import { Rpc, RpcGroup } from "effect/rpc";
+ 
+-import { Program } from "../../../candidate2/kalfa.ts";
++import { Program } from "../../../../candidate2/kalfa.ts";
+ 
+ export const Outcome = Schema.Literals(["passed", "failed"]);
+ export const BuildState = Schema.Literals(["waiting", "ready", "taken", "closed"]);
+@@ -28,6 +28,9 @@
+ });
+ export type Build = typeof Build.Type;
+ 
++/** One run of a build, counted from 1. `outcome` is `null` until its result is in. */
++const Attempt = Schema.Struct({ attempt: Schema.Number, outcome: Schema.NullOr(Outcome) });
++
+ /** One line of the `inbox` and `mine` lists. */
+ const Line = Schema.Struct({ build: Schema.String, outcome: Outcome });
+ 
+@@ -37,6 +40,9 @@
+ export class Closed extends Schema.TaggedError<Closed>()("Closed", {}) {}
+ export class Settled extends Schema.TaggedError<Settled>()("Settled", { outcome: Outcome }) {}
+ export class Waiting extends Schema.TaggedError<Waiting>()("Waiting", {}) {}
++/** `attempt` is the number of the newest attempt. */
++export class Stale extends Schema.TaggedError<Stale>()("Stale", { attempt: Schema.Number }) {}
++export class Passed extends Schema.TaggedError<Passed>()("Passed", {}) {}
+ export class Taken extends Schema.TaggedError<Taken>()("Taken", { by: Schema.String }) {}
+ export class NotYours extends Schema.TaggedError<NotYours>()("NotYours", { by: Schema.String }) {}
+ export class BadTime extends Schema.TaggedError<BadTime>()("BadTime", { until: Schema.Number }) {}
+@@ -52,9 +58,15 @@
+       error: Known,
+     }),
+     Rpc.make("result", {
+-      payload: { build, outcome: Outcome },
++      // No `attempt` means attempt 1: the old runner does not send it.
++      payload: { build, outcome: Outcome, attempt: Schema.optionalKey(Schema.Number) },
+       success: Schema.Struct({ build, outcome: Outcome }),
+-      error: Schema.Union([Unknown, Closed, Settled]),
++      error: Schema.Union([Unknown, Closed, Stale, Settled]),
++    }),
++    Rpc.make("again", {
++      payload: { build, who },
++      success: Schema.Struct({ build, attempt: Schema.Number }),
++      error: Schema.Union([Unknown, Closed, Waiting, Passed]),
+     }),
+     Rpc.make("take", {
+       payload: { build, who },
+@@ -77,11 +89,15 @@
+     Rpc.make("build", { payload: { build }, success: Schema.NullOr(Build) }),
+     Rpc.make("inbox", { payload: { now: Schema.Number }, success: Schema.Array(Line) }),
+     Rpc.make("mine", { payload: { who, now: Schema.Number }, success: Schema.Array(Line) }),
++    Rpc.make("attempts", { payload: { build }, success: Schema.NullOr(Schema.Array(Attempt)) }),
+     Rpc.make("waiting", { success: Schema.Array(Schema.String) }),
+   ),
+   events: {
+     asked: Schema.Struct({ build, who }),
++    /** The result of attempt 1. A later attempt gives `finished-again`. */
+     finished: Schema.Struct({ build, outcome: Outcome }),
++    "asked-again": Schema.Struct({ build, who, attempt: Schema.Number }),
++    "finished-again": Schema.Struct({ build, outcome: Outcome, attempt: Schema.Number }),
+     taken: Schema.Struct({ build, who }),
+     snoozed: Schema.Struct({ build, until: Schema.Number }),
+     /** `by` is the person who closed it. */
+diff -ru -x test -x '*.test.ts' -x NOTES.md -x change.diff c2/open.ts maintainer-c2-first/c2/open.ts
+--- c2/open.ts
++++ maintainer-c2-first/c2/open.ts
+@@ -1,11 +1,11 @@
+ /**
+- * The inbox behind the public port (`../../port.ts`). This file knows the port and the test kit, and no rule of the
++ * The inbox behind the public port (`../../../port.ts`). This file knows the port and the test kit, and no rule of the
+  * inbox. A new input, question or announcement needs no change here.
+  */
+ import { Effect } from "effect";
+ 
+-import { open as openProgram, rows } from "../../../test/kit.ts";
+-import type { App, Open, Reply } from "../../port.ts";
++import { open as openProgram, rows } from "../../../../test/kit.ts";
++import type { App, Open, Reply } from "../../../port.ts";
+ import { Inbox } from "./contract.ts";
+ import { InboxLive } from "./program.ts";
+ 
+diff -ru -x test -x '*.test.ts' -x NOTES.md -x change.diff c2/program.ts maintainer-c2-first/c2/program.ts
+--- c2/program.ts
++++ maintainer-c2-first/c2/program.ts
+@@ -1,13 +1,14 @@
+ /**
+- * The build inbox: the code. One saved value, `builds`, holds every build by name.
++ * The build inbox: the code. One saved value, `builds`, holds every build by name, with the outcome of its newest
++ * attempt. A second one, `earlier`, holds the outcomes of the attempts before that, for the builds asked again.
+  *
+  * Each input handler has the same shape: look the build up, go down the failures in the order of the table in
+- * `../SPEC.md` (the first that applies wins), then the "same again, change nothing" case, then the change and its
++ * `../../SPEC.md` (the first that applies wins), then the "same again, change nothing" case, then the change and its
+  * announcement. A failure is returned before anything is written, so a failed input changes nothing.
+  */
+ import { Effect, Schema } from "effect";
+ 
+-import { State } from "../../../candidate2/kalfa.ts";
++import { State } from "../../../../candidate2/kalfa.ts";
+ import {
+   BadTime,
+   Build,
+@@ -15,7 +16,10 @@
+   Inbox,
+   Known,
+   NotYours,
++  Outcome,
++  Passed,
+   Settled,
++  Stale,
+   Taken,
+   Unknown,
+   Waiting,
+@@ -38,6 +42,13 @@
+       schema: Schema.Record(Schema.String, Build),
+       defaultValue: () => ({}),
+     });
++    /** The outcomes of attempts 1, 2 and so on, without the newest. A build never asked again has no entry. */
++    const earlier = yield* State.make("earlier", {
++      schema: Schema.Record(Schema.String, Schema.Array(Outcome)),
++      defaultValue: () => ({}),
++    });
++    const earlierOf = (name: string) =>
++      Effect.map(State.get(earlier), (all) => (Object.hasOwn(all, name) ? all[name]! : []));
+     /** One build, or `undefined` when it was never asked. */
+     const find = (name: string) =>
+       Effect.map(State.get(builds), (all) => (Object.hasOwn(all, name) ? all[name] : undefined));
+@@ -61,6 +72,14 @@
+               ),
+             ),
+           ),
++        attempts: Effect.fnUntraced(function* ({ build }) {
++          const found = yield* find(build);
++          if (found === undefined) return null;
++          return [...(yield* earlierOf(build)), found.outcome].map((outcome, i) => ({
++            attempt: i + 1,
++            outcome,
++          }));
++        }),
+         waiting: () =>
+           Effect.map(all, (all) =>
+             all
+@@ -77,18 +96,41 @@
+           yield* Inbox.emit("asked", { build, who });
+           return { build };
+         }),
+-        result: Effect.fnUntraced(function* ({ build, outcome }) {
++        result: Effect.fnUntraced(function* ({ attempt = 1, build, outcome }) {
+           const found = yield* find(build);
+           if (found === undefined) return yield* new Unknown({ build });
+           if (found.state === "closed") return yield* new Closed();
++          const before = yield* earlierOf(build);
++          const newest = before.length + 1;
++          if (attempt !== newest) {
++            // The runner may answer an old attempt twice too.
++            if (before[attempt - 1] === outcome) return { build, outcome };
++            return yield* new Stale({ attempt: newest });
++          }
+           if (found.outcome !== null && found.outcome !== outcome)
+             return yield* new Settled({ outcome: found.outcome });
+           // The runner may answer twice.
+           if (found.outcome === outcome) return { build, outcome };
+-          yield* put({ ...found, state: "ready", outcome });
+-          yield* Inbox.emit("finished", { build, outcome });
++          // Someone may hold it already, from before it was asked again.
++          yield* put({ ...found, state: found.by === null ? "ready" : "taken", outcome });
++          if (newest === 1) yield* Inbox.emit("finished", { build, outcome });
++          else yield* Inbox.emit("finished-again", { build, outcome, attempt: newest });
+           return { build, outcome };
+         }),
++        again: Effect.fnUntraced(function* ({ build, who }) {
++          const found = yield* find(build);
++          if (found === undefined) return yield* new Unknown({ build });
++          if (found.state === "closed") return yield* new Closed();
++          if (found.outcome === null) return yield* new Waiting();
++          if (found.outcome === "passed") return yield* new Passed();
++          const outcomes = [...(yield* earlierOf(build)), found.outcome];
++          const attempt = outcomes.length + 1;
++          yield* State.update(earlier, (all) => ({ ...all, [build]: outcomes }));
++          // It keeps `by`, so the person who took it has it again when the result comes.
++          yield* put({ ...found, state: "waiting", outcome: null, until: null });
++          yield* Inbox.emit("asked-again", { build, who, attempt });
++          return { build, attempt };
++        }),
+         take: Effect.fnUntraced(function* ({ build, who }) {
+           const found = yield* find(build);
+           if (found === undefined) return yield* new Unknown({ build });
