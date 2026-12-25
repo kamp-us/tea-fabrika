@@ -408,9 +408,24 @@ the names can come from construction. **They can** (`lab/findings/construction/R
 - **For decision 1825:** its main rule stands, named states, each declared once, no list. Two consequences change:
   where a state is made, and that it is no longer on the program's type. The study calls that a note on the decision
   where a list would be a reversal. Whether it is a change is the owner's and the engineering chief's to say.
-- **It is not hooks.** The owner's one fixed line is no identity by position and no rule of order. Here a state is
-  found by its name, and a handle is an ordinary value that can be made in a helper, a loop or a library. The session
-  has been asked to pin that down with tests of its own (other orders, conditions, loops, one name twice).
+- **It is not hooks, and an independent session confirmed it.** The owner's one fixed line is no identity by position
+  and no rule of order. The author shows 19 cases: the lines in another order, a new state put first, a loop turned
+  round, helper functions, all read the same values. Two lines with one name are refused at the start. The checker
+  then drew 40 versions of one program, each with another order and other routes (a helper, a loop, a condition,
+  three calls deep, a computed name), and each read the others' data: "Identity is the name alone: confirmed."
+- **The price of a condition.** A state that was made before, and now sits behind a condition that is false, is
+  refused at the start, with nothing written and its value still there when it is made again. So a program behind a
+  flag makes the state always and puts the condition where it is used. A list with an entry behind the flag would be
+  refused the same way. One quiet case: a state made in a forked fiber after construction ended is a defect in that
+  fiber alone, and a fresh process starts without it.
+- **The product's build already makes a list that nobody writes** (`kalfa/os/src/build-states.ts`): it reads a
+  program's source for its states, and only a proved build may replace a service that has written state. Run on the
+  18 pack entries that hold `State.make`, it proves one. It finds nothing once a library is imported or a state is
+  made in a function, so it cannot serve Undo today, and construction would take away the one proof it has. The names
+  that construction gives at run time are the same facts, and someone would have to feed them to that check.
+- **The first faults that sit on construction itself,** from its checker, still running: a state read during
+  construction gives its fresh value although a rename was declared, a step taken in the body of construction hangs
+  the start, and a new copy does not get in while a busy old copy writes faster than the new one constructs.
 
 I recommend states made in construction over a list. Why: the same three refusals, and nothing to keep in step with
 the code. What it costs: the move above, and nobody but its author has written a program in this form. Fairly sure it
