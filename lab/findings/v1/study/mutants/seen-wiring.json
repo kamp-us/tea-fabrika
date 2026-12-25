@@ -60,5 +60,11 @@
       "one door: reservations, the rival: the starting behavior claiming a slot you hold is ok again and announces nothing new",
       "one door: reservations, the rival: the starting behavior a claim on a held slot is Taken with the holder, and changes nothing"
     ]
+  },
+  "the rival's layer with the 6-line mend of study/wrong": {
+    "tests": 258,
+    "passed": 258,
+    "failed": 0,
+    "first failures": []
   }
 }

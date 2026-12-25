@@ -71,8 +71,9 @@ one program and six bugs.
 - One application and six bugs that I chose. A bug in a library's fold, in a migration or in outside work was not
   planted here.
 - The door words the failures. A different door could word them otherwise.
-- The mended copy of the rival's layer was run on these two bugs alone, not under the study's 129 tests for the
-  rival.
+- The mended layer keeps the study's one-door judge whole: 258 of 258 tests pass on a temporary copy of the lab
+  with the mend in `rival/Machine.ts` (a run by hand, the copy is not kept). The rival's own other suites were not
+  run on it.
 - Nothing about the product's kernel, which was not run.
 
 From `lab/`: `npx vitest run findings/v1/study/wrong/`. On the patched kernel:

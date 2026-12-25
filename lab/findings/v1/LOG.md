@@ -943,3 +943,6 @@ fail, no error.
 **The whole run again, 10:29.** No error. One test of 4,065 failed: my own `x/replayed/replayed.test.ts`, the old id
 sent again with 3,000 messages after it, read `HUNG`. It passed in the run before and passes alone 3 of 3. It
 measures a slow path with a fixed wait, and three workers shared the machine. Not mended.
+
+**The mended rival layer under the study's judge, 10:31.** I guessed it keeps all 258 tests of the one-door judge.
+Right: 258 of 258 on a temporary copy of the lab with the mend in `rival/Machine.ts`.
