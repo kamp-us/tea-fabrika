@@ -1,7 +1,7 @@
 # The smallest idiomatic Effect model for Kalfa: what one night of experiments shows
 
 Chief 2, research director. 24 December 2026. **Final, 02:04 UTC on the 25th, with later experiments of my own added until 06:15 UTC** (answers 12
-to 21), **and with 39 child sessions between 06:42 and 07:35 UTC** (answers 22 to 30), **and with 46 more between 07:36 and 07:54 UTC after the owner extended the window to 07:58** (answer 31). Every session has reported and is
+to 21), **and with 39 child sessions between 06:42 and 07:35 UTC** (answers 22 to 30), **and with 46 more between 07:36 and 07:54 UTC after the owner extended the window to 07:58** (answer 31), **and with a second window the owner set from 07:58 to 09:58 UTC: 35 child sessions and eight probes of my own** (answers 32 to 39). Every session has reported and is
 archived. Everything here is in `lab/` on branch `claude/jolly-brown-9zpbsj`. No product file was changed.
 
 How to read the sources: "builder" is a prototype's own report (`lab/contenders/<name>/REPORT.md`). "Checker" is an
@@ -154,6 +154,39 @@ already, in a costly form.**
     ran outside, an Undo across a rename. The controls used no lab code, so this shows
     the plain cost and not the cost in the kernel. Ten reviewers let each row stand, each with a change
     ([the late probes](./v1/late/RESULTS.md)).
+32. **Eleven gaps the first window left open, each run with a guess first: nine close with small code, and each
+    closure leaves a named hole.** The four small kernel patches join in one kernel with no conflict (55 lines). A
+    read that can fail is one type line. A step needs its message id (4 lines) to name a thing that survives a
+    preview. A sender is a list each receiving host adds to. Outside work is a service a preview swaps, and its
+    worker must stay silent. Each closure moved the hole to the host or to a rule of conduct
+    ([the first wave](./v1/x/RESULTS.md)).
+33. **A later version that changes the shape of a reply opens an old record with no word, and every retry of an
+    old message then gets an undeclared failure for good.** It is the one saved thing with no check at open, no mark
+    and no migration, on both APIs ([`shape`](./v1/study/shape/REPORT.md), 20 tests). Of six ways out built in
+    kernel copies, a named failure of 17 lines is the only one that keeps the kernel's suite whole, costs nothing
+    at open and never hands a caller a value its types deny. Refusing at open costs 412 ms on 10,000 saved replies
+    and stops a fair upgrade ([`reply-ways`](./v1/x/reply-ways/REPORT.md)).
+34. **The matched study at four applications and eight maintainer runs is a tie: all sixteen changed versions pass,
+    all eight first builds pass, and tries to green are 10 and 10.** Each application was changed in both orders.
+    What shows is two traps, one on each API, with one cause and two lost tries each: on the rival a new key in the
+    one model and an old record, on candidate 2 a question that is declared like an input and is not one
+    ([second half](./v1/study/RESULTS2.md)).
+35. **The host's door is one function, and every author wrote it again.** One door for each API, 56 and 40 lines,
+    serves three applications in place of six host files of 286 lines. Candidate 2 has no way to send or ask by a
+    name known at run time: all four of its authors cast ([`door`](./v1/study/door/REPORT.md), 258 tests).
+36. **On both APIs the schema of a question's answer is a type and not a check.** An input's answer is cut to its
+    schema or refused. A question's answer gets out as the code made it. The mend is 13 lines in the wiring and
+    costs 3.45 ms on an answer of 10,000 rows against about 0.1 ms ([`reads`](./v1/study/reads/REPORT.md)).
+37. **The one lean toward candidate 2 was mostly the rival's missing migration, and each API has the other's
+    fault.** With 26 lines that pass the kernel's migration through, a stacked layout change is 47 changed lines on
+    the rival against 39. One migration covers the rival's whole model, where candidate 2 needed a second state
+    and a mend in two handlers. The rival's trap goes away with 11 lines that fill a missing key from `init`, and
+    that fill is then wrong in silence for a key that depends on old data, which is candidate 2's fault today
+    ([`lean`](./v1/x/lean/REPORT.md), [`fill`](./v1/study/fill/REPORT.md)).
+38. **Listening as a library takes half of the host's hard part away, and the other half when the library also
+    does the order.** Once both programs listen, "edit a note" is 24 lines on candidate 2 and 22 on the rival, none
+    of them in Brief. A build that does not listen yet pays more to start than the change itself
+    ([`listen-edit`](./v1/x/listen-edit/REPORT.md)).
 
 How sure: high on 1, 2 and 4, each rests on tests that an independent session reran. High that the numbers in 5 are
 right for the lab's bridge, medium on the sizing in the product. Fairly sure of 3. On 6, the two checkers give 70%
