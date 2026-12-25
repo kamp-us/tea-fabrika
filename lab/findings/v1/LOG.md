@@ -97,3 +97,24 @@ As expected: Effect has the read and write shape and no "kept with the step". No
 interface at all (a pure slice that the author keeps), and it passes everything the kernel state passes at 18 bytes
 less. Also not expected: Effect's `KeyValueStore` type says it needs nothing, so over the kernel it cannot say "only
 in a step", and a write from a read is caught only when it runs.
+
+## 06:01. Q6, three programs that are not Notes
+
+- **Question.** Where does the surviving API (the author page, answers refused when bad, edits named by origin, Undo by
+  button) fit only because Notes is one list, with no outside work and no keyed reads?
+- **The three.** `Board`: cards that are moved, so the list is reordered. `Bank`: accounts in a family, a transfer over
+  two of them, a rule that the total never changes. `Jobs`: outside work by a command, an answer that comes later, a
+  restart in the middle.
+- **I expect** four places to show. (1) An output takes no argument, so "the balance of account 7" must be an input,
+  which is a step on record for a read. (2) Undo is given states, and a family is not a state, so a transfer cannot be
+  put under Undo's local rule. (3) Changes are kept by place in a list, so taking back an edit after a reorder either
+  refuses or changes the wrong card. (4) An input answers when its handler ends, so an input that starts outside work
+  cannot answer with its result, and the answer step is an edit nobody clicked.
+- **Control.** Each program's plain moves pass first.
+
+## 06:05. Q6, found
+
+Three of four expectations held (no argument on an output, a family is not a state, an input cannot answer with
+outside work). The fourth did not: a reorder never took back the wrong card. It costs bytes instead, 25 times a rename.
+Not expected: Undo takes back a step's state and not its ask, so outside work goes on for a job that is gone; an
+outside answer that does not fit leaves a job running with no sign; a watcher has no value from before the step.

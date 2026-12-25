@@ -8,15 +8,16 @@ there are five ways one of them hurts the page or itself.
 
 These are research candidates, not product decisions. Each hypothesis was written in [`LOG.md`](./LOG.md) before its
 run. Everything here runs: `node findings/v1/setup.mjs`, then `npx vitest run findings/v1/` and
-`npx tsc --noEmit -p findings/v1` from `lab/`. 55 tests pass, 140 with the two folders this one builds on.
+`npx tsc --noEmit -p findings/v1` from `lab/`. 68 tests pass, 153 with the two folders this one builds on.
 
-| Question                          | File                                               | Tests                                             |
-| --------------------------------- | -------------------------------------------------- | ------------------------------------------------- |
-| 1. One complete Notes program     | [`Notes.ts`](./Notes.ts), [`types.ts`](./types.ts) | [`notes.test.ts`](./test/notes.test.ts), 3        |
-| 2. An answer that cannot be saved | [`Flawed.ts`](./Flawed.ts)                         | [`recover.test.ts`](./test/recover.test.ts), 6    |
-| 3. The name of a captured edit    | [`../edits/lib/Scoped.ts`](../edits/lib/Scoped.ts) | [`identity.test.ts`](./test/identity.test.ts), 18 |
-| 4. Three libraries                | [`Shelf.ts`](./Shelf.ts), [`lib/`](./lib/)         | [`shelf.test.ts`](./test/shelf.test.ts), 20       |
-| 5. The state a library needs      | [`state/`](./state/)                               | [`state.test.ts`](./test/state.test.ts), 8        |
+| Question                             | File                                               | Tests                                             |
+| ------------------------------------ | -------------------------------------------------- | ------------------------------------------------- |
+| 1. One complete Notes program        | [`Notes.ts`](./Notes.ts), [`types.ts`](./types.ts) | [`notes.test.ts`](./test/notes.test.ts), 3        |
+| 2. An answer that cannot be saved    | [`Flawed.ts`](./Flawed.ts)                         | [`recover.test.ts`](./test/recover.test.ts), 6    |
+| 3. The name of a captured edit       | [`../edits/lib/Scoped.ts`](../edits/lib/Scoped.ts) | [`identity.test.ts`](./test/identity.test.ts), 18 |
+| 4. Three libraries                   | [`Shelf.ts`](./Shelf.ts), [`lib/`](./lib/)         | [`shelf.test.ts`](./test/shelf.test.ts), 20       |
+| 5. The state a library needs         | [`state/`](./state/)                               | [`state.test.ts`](./test/state.test.ts), 8        |
+| 6. Three programs that are not Notes | [`programs/`](./programs/)                         | [`programs.test.ts`](./test/programs.test.ts), 13 |
 
 ## 1. One complete Notes program
 
@@ -269,3 +270,47 @@ runs, with a missing `CurrentStep`, where a kernel state refuses it at compile t
 adapter: both read the clock for a time to live, and a clock inside a step is its own question. The adapter keeps all
 keys in one state, so two keys cannot be given to Undo apart. The byte counts are for a count, the smallest value there
 is. I read history by commit subject and three commit bodies, not every change.
+
+## 6. Three programs that are not Notes
+
+[`programs/Board.ts`](./programs/Board.ts) is a board of cards that are moved. [`programs/Bank.ts`](./programs/Bank.ts)
+keeps accounts in a family, moves money between two of them, and has a rule over every step.
+[`programs/Jobs.ts`](./programs/Jobs.ts) asks for work outside the process and gets its result later. All three are on
+the API that survived questions 1 to 3: the author page, bad answers refused, edits named by origin, Undo by button.
+
+**Control.** All three compile with no cast and no payload typed by hand, and their plain moves pass: answers, typed
+failures, events, outputs. The author page itself holds. What does not hold is around it.
+
+**Where the design fits Notes and not these.** Each line is one test.
+
+| #   | What Notes never asked                                     | What happens                                                                                                                                                                                           | Measured                                                                |
+| --- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| 1   | A read with an argument (Bank: the balance of one account) | An output takes no argument. The read becomes an input, and so a step on record                                                                                                                        | 10 reads, 10 rows, about 37 bytes each                                  |
+| 2   | State kept by key (Bank: a family)                         | Undo is given states, and a family is not one. Under the local rule the first `open` is `Blocked, shared` and stays the top of the history for good. Under the older rule a transfer is no edit at all | No edit of the bank can be taken back                                   |
+| 3   | A list that is reordered (Board)                           | A change is kept by place in the list. A reorder is kept as most of the list, and twice, for Undo                                                                                                      | In 100 cards: a rename 542 bytes, one place 5,403, last to front 13,650 |
+| 4   | An answer that comes later (Jobs)                          | The input answers with the job's id. The result is a second step that nobody clicked. After it, the `start` is `Blocked, moved` for good                                                               | 2 steps a job                                                           |
+| 5   | Undo of a step that asked for outside work (Jobs)          | `undone`: the state goes back and **the ask does not**. The fetch runs, runs again after a restart with the same request id, and answers to a job that is gone                                         | 2 runs, 3 steps, for a job nobody has                                   |
+| 6   | An outside answer that does not fit (Jobs)                 | The job stays `running`: no step, no event, no failure. The process goes on, and a reopen asks again                                                                                                   | Silent until the outside is mended                                      |
+| 7   | A rule over every step (Bank: a transfer keeps the total)  | It works as a watcher: the step is refused whole. The caller gets `StepRefused`, which the input never declared                                                                                        | The contract of every input is wider than its page says                 |
+| 8   | The value before a step (Bank's rule needs the old total)  | A watcher is given changes and not the values before. Remembered in a variable, the first good transfer after a reopen is refused                                                                      | Cure: a state that the watcher writes, 3 lines                          |
+
+**What did not go wrong, against my expectation.** Taking back an edit after a reorder never changed the wrong card.
+Only the newest edit can be taken back, so the places in its change are always the places now.
+
+**What the author page lacks for these.** `Command` and `Step` come from the kernel, since the page API of the
+fifteenth findings has inputs, events and outputs only. Two of three programs needed one of them.
+
+**What I would take to Chief 1.**
+
+- **Lines 2, 4 and 5 are one finding: Undo as built is a tool for a program whose every edit is a click on plain
+  states.** Smallest cures, none built: let `over` take a family; let an edit with a request be `Blocked, asked`
+  and never `undone`; say on the page which inputs are edits. How sure: sure of the three failures, not of the cures.
+- **Line 1 wants a decision, not code:** either an output may take an argument, or a read that is an input is told
+  apart from an edit and is not kept. Today `find` in Notes has the same cost, and nobody saw it because Notes reads
+  rarely.
+- **Line 7:** `StepRefused` (and `Unanswerable` of question 2, and `Stopped`) belong in what a caller is told an input
+  can end with. Today the declaration is silent on all three.
+
+**What this cannot tell us.** Three programs by the person who built the API. Each is under 90 lines, so nothing here
+is about size. Jobs talks to a fake outside, and at-least-once is all that was shown. I did not try a program with a
+clock, or one that takes its arguments at the start, as Brief does.
