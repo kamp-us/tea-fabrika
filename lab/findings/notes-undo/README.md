@@ -1,5 +1,7 @@
 # Notes, one Save and two Undo buttons
 
+**Start with [the Notes author API](./NOTES.md)** · [Protocol checks](./PROGRAM.md) · [Two shell files and checks](./CHECKS.md) · [Installed evidence](./INSTALLED.md)
+
 [Findings and counterexample](./REPORT.md) · [Program caller](./CALLER.md) · [Open the offline demo](./notebooks.html) · [Question for the independent check](https://github.com/kamp-us/tea-fabrika/issues/4078#issuecomment-8052305199)
 
 Download `notebooks.html` and open it locally. Try Undo in Notes in both columns. The two screens look the same.

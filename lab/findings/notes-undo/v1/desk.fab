@@ -1,0 +1,19 @@
+// Program v1 contract example only. Requires the proposed program declarations.
+// book is the role required by brief. Its provider supplies active.
+from /packs/first use watch, brief
+
+args   --branch watch.branch
+inputs scan files.scan
+
+watch --branch $branch as files
+brief as report
+
+@files: scanned      -> @report.review
+@files: began        -> began
+@files: unchanged    -> unchanged
+@files: tooMany      -> tooMany
+@files: refused      -> refused
+@report: matched     -> matched
+@report: unmatched   -> unmatched
+@report: repeated    -> repeated
+@report: unavailable -> unavailable

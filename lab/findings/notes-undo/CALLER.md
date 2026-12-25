@@ -1,5 +1,7 @@
 # What is the smallest Program an author should have to write?
 
+See [Program v1 from the shell](./PROGRAM.md) for the later recommendation and [the tests that changed it](./CHECKS.md).
+
 **Design record, 25 December 2026.** The earlier proposal below is a sketch. The [executable comparison](./REPORT.md)
 changed the Undo part of it. The two [runnable](./observed/Notes.mts) [callers](./writers/Notes.mts) use only Effect.
 They neither import Kalfa nor implement the whole program shown here.
