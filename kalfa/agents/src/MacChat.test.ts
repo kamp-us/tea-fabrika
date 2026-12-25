@@ -877,10 +877,12 @@ it.effect.prop(
       expect(f.box.running(name)).toBe(down);
       expect(f.box.cli.up).toBe(!down);
       expect(f.answers(post)).toEqual([]);
+      /** What the person of the second mention was sent. */
+      const theirs = () => f.door.told.filter(({ reference }) => reference === f.turnOf(post));
       // Seen stopped is the proof that the cut turn is over, and the mention behind it is asked for. Without it the turn
       // stays open, and nothing is asked for behind it.
-      expect(f.outcomes(f.turnOf(first))).toEqual(down ? [] : CUT);
-      expect(f.refusals).toEqual(down ? [] : [Mac.words[why]]);
+      expect(f.answers(first)).toEqual(down ? [] : CUT);
+      expect(theirs().map(({ why }) => why)).toEqual(down ? [] : [Mac.words[why]]);
       if (down) {
         f.errors.length = 0;
         yield* minute;
@@ -893,8 +895,8 @@ it.effect.prop(
         yield* minute;
         yield* minute;
         expect(f.box.running(name)).toBe(false);
-        expect(f.outcomes(f.turnOf(first))).toEqual(CUT);
-        expect(f.refusals).toEqual([Mac.words[why]]);
+        expect(f.answers(first)).toEqual(CUT);
+        expect(theirs().map(({ why }) => why)).toEqual([Mac.words[why]]);
       }
       expect(f.box.cli.commands.some(([first]) => first === "stop")).toBe(true);
     }).pipe(Effect.provide(services)),
@@ -947,7 +949,7 @@ it.effect.prop(
       if (way === "the reviewed image again") f.box.drop(name);
       else f.box.cli.fault = () => ({ code: 0, out: "[]" });
       f.errors.length = 0;
-      yield* f.life();
+      let now = yield* f.life();
       yield* look;
       yield* look;
       expect(noes(f.errors)[0]).toMatchObject({ _tag: "NotStopped", unlisted: true });
@@ -955,8 +957,10 @@ it.effect.prop(
       if (way === "the reviewed image again") {
         f.settings.image = REVIEW;
         f.box.rebuild(REVIEW);
-        yield* f.life();
+        now = yield* f.life();
       } else f.box.cli.fault = undefined;
+      yield* minute;
+      yield* now.moved;
       yield* minute;
       yield* minute;
       expect(f.outcomes(f.reference)).toEqual(CUT);
