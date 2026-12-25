@@ -1,6 +1,6 @@
 # Undo for two histories and one shared save
 
-Run by the research director, alone, on the joined kernel. The first pass is at commit `6ad759c` of `claude/jolly-brown-9zpbsj`, 46 tests. [The controls asked for after it](#the-controls-after-the-first-report) are at `300b2ac`, 22 more tests. All 68 pass, two runs in a row.
+Run by the research director, alone, on the joined kernel. The first pass is at commit `6ad759c` of `claude/jolly-brown-9zpbsj`, 46 tests. [The controls asked for after it](#the-controls-after-the-first-report) are at `300b2ac`, 22 more tests. [The held button](#a-held-button) came last, 7 more. All 75 pass, two runs in a row.
 
 ## The answer
 
@@ -304,6 +304,49 @@ marks that edit and refuses its undo, reason `whole`. A refusal, not a loss.
 So the first report's "data that must never go back is a state of its own" is too strong. It can be a field, at the cost
 of this limit.
 
+## A held button
+
+Asked for in [this note](https://github.com/kamp-us/tea-fabrika/issues/4078#issuecomment-8056304663), on
+[the checked caller](https://github.com/kamp-us/tea-fabrika/blob/4ef811ff10eb8c59e3537662e80accae7afbb9aa/lab/findings/notes-undo/CALLER.md).
+Tests in [`test/button.test.ts`](./test/button.test.ts). A person is shown **Undo Save** for one edit. Something else
+happens, everything reopens, and the old button is used.
+
+**The first failing trace**, with the receiver as it was, `undoNotes({})`:
+
+```text
+type milk, save          (the button is shown: Undo Save)
+archive 1                (somebody else)
+        (fresh open)
+undoNotes                -> undone, of archive. The note is active and pinned again
+```
+
+The person meant the save, and the archive went back. Nothing was refused. The message did not say which edit was meant.
+
+**The passing control**, [`after/checked.ts`](./after/checked.ts). Each edit keeps the place of its step in the
+process's record. A view, `nextInNotes`, shows the next edit with that number. The button sends the number, and
+`undoThe(edit)` takes back that edit and no other. The view and the handler share one decision, and the check and the
+writes are one step.
+
+| After the save, before the click | Predicted | Reply     | Notes and pins                  | Draft   | Next id |
+| -------------------------------- | --------- | --------- | ------------------------------- | ------- | ------- |
+| Somebody archived the note       | `changed` | `changed` | none active, the archive stands | empty   | 2       |
+| Somebody typed `bread`           | `blocked` | `blocked` | 1, pinned                       | `bread` | 2       |
+| Somebody only searched           | `undone`  | `undone`  | none                            | `milk`  | 2       |
+
+All three as predicted, each after a fresh open, and the same again after one more. After `changed` the view shows the
+archive as the next choice. After `blocked` it shows the save, blocked, with the reason.
+
+**The reply is lost.** Two saves, the button for the second, a click, a reopen, and the same request again under its
+message id: the same answer, `undone`, and the first note stays. Sent as a new message with the same edit: `changed`,
+and the first note still stays. With the old receiver, one click that goes out as two messages takes back two copies.
+
+**The view only reads.** A hundred reads of the choice leave no row. The old lookup could clear the history and say an
+event, so a view could not use it. The shared decision reports that case as blocked, and only the handler writes.
+
+What it costs: one number in each saved edit, one field in the undo input, and a view. What it does not catch: a
+program that shows the wrong choice, and a number from one history sent to the other. The second is a type error in the
+checked caller's brands, which I did not rebuild here.
+
 ## What this changes in the recommendation
 
 - **Stronger:** a step's changes as a value, with the right to refuse, is what a safe undo needs from Kalfa. It moves from one promise among many to the one a userland library cannot replace.
@@ -329,7 +372,7 @@ of this limit.
 ```sh
 pnpm install --frozen-lockfile      # at the root
 cd lab && npm install && node candidates/joined/setup.mjs && node findings/edits/setup.mjs
-npx vitest run findings/edits       # 68 tests, about 5 seconds
+npx vitest run findings/edits       # 75 tests, about 6 seconds
 node findings/edits/controls/wrapper.mjs   # the deletion control on the engineering chief's callers; needs commit d666e82e fetched
 npx tsc --noEmit -p findings/edits  # the type errors that must be there
 ```

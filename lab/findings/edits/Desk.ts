@@ -73,6 +73,22 @@ export const DeskDraft = Program.make("desk", {
   error: EmptyDraft,
 });
 
+/** What a button is shown: nothing to undo, an edit that cannot go back, or an edit and its name. */
+export const Choice = Schema.Union([
+  Schema.TaggedStruct("Empty", {}),
+  Schema.TaggedStruct("Blocked", { of: Schema.String, reason: Schema.String }),
+  Schema.TaggedStruct("Ready", { of: Schema.String, edit: Schema.Number }),
+]);
+export const Result = Schema.Literals(["undone", "changed", "blocked"]);
+/** The program whose undo for the notes names the edit it means, and answers what became of it. */
+export const DeskChecked = Program.make("desk", {
+  inputs: { ...inputs, undoNotes: { edit: Schema.Number } },
+  replies: { ...replies, undoNotes: Result },
+  events: { ...events, ...undoEvents },
+  views: { ...views, nextInNotes: Choice },
+  error: EmptyDraft,
+});
+
 /** A test puts `true` here to make `save` die between saving the note and clearing the draft. No handler's body differs for it. */
 export const fault = { betweenSaveAndClear: false };
 

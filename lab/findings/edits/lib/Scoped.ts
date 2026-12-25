@@ -23,6 +23,8 @@ const Act = Schema.Struct({
   of: Schema.String,
   late: Schema.optionalKey(Schema.Literal(true)),
   whole: Schema.optionalKey(Schema.String),
+  /** The place of the step in the process's record. It names this edit, and no other edit of the process has it. */
+  at: Schema.optionalKey(Schema.Number),
   changes: Schema.Array(Step.Change),
 });
 type Act = typeof Act.Type;
@@ -147,6 +149,7 @@ export const make = (
             changes,
             ...(step.kind === "input" ? {} : { late: true as const }),
             ...(whole === undefined ? {} : { whole }),
+            at: step.at,
           };
           // What was undone can still come back if this step touched other places.
           yield* State.set(log, {
@@ -199,6 +202,55 @@ export const make = (
             });
             return undefined;
           });
+
+        /**
+         * What this command would take back next, decided with reads alone. A view shows it, and `undoThe` decides the
+         * same way inside its step, so the two cannot differ on the same record.
+         */
+        const decide = Effect.gen(function* () {
+          const all = yield* State.get(log);
+          const at = all.done.findLastIndex(touches);
+          if (at < 0) return { _tag: "Empty" as const };
+          const act = all.done[at]!;
+          const blocked = (reason: string) => ({ _tag: "Blocked" as const, of: act.of, reason });
+          if (away(all.marks, yield* values) !== undefined) return blocked("away");
+          if (act.whole !== undefined) return blocked("whole");
+          if (foreign(act) !== undefined) return blocked("shared");
+          const written = all.done
+            .slice(at + 1)
+            .flatMap((later) => later.changes)
+            .find((later) => act.changes.some((change) => !Step.apart(change, later)));
+          if (written !== undefined) return blocked("moved");
+          return { _tag: "Ready" as const, of: act.of, edit: act.at ?? -1, act, index: at, all };
+        });
+        /** For a view: the choice a button shows. */
+        const choice = Effect.map(decide, (next) =>
+          next._tag === "Ready" ? { _tag: next._tag, of: next.of, edit: next.edit } : next,
+        );
+        /**
+         * Takes back the edit a button was shown, and only that one. `changed`: another edit is next now. `blocked`: it is
+         * still next and cannot go back. Neither changes anything. The check and the writes are one step.
+         */
+        const undoThe = Effect.fnUntraced(function* (edit: number) {
+          const next = yield* decide;
+          if (next._tag === "Blocked") {
+            const still = (yield* State.get(log)).done.findLast(touches);
+            return still?.at === edit ? ("blocked" as const) : ("changed" as const);
+          }
+          if (next._tag === "Empty" || next.edit !== edit) return "changed" as const;
+          const { act, all, index } = next;
+          return yield* Step.apply(act.changes.toReversed().map(Step.invert)).pipe(
+            Effect.andThen(
+              State.set(log, {
+                ...all,
+                done: all.done.toSpliced(index, 1),
+                undone: [...all.undone, act],
+              }),
+            ),
+            Effect.as("undone" as const),
+            Effect.catch(() => Effect.succeed("blocked" as const)),
+          );
+        });
 
         const undo = Effect.fnUntraced(function* () {
           const all = yield* looked("cannotUndo");
@@ -256,7 +308,7 @@ export const make = (
             ),
           );
         });
-        return { undo, redo };
+        return { undo, redo, choice, undoThe };
       };
       return { over, log };
     }),
