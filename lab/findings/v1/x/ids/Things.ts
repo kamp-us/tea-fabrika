@@ -50,7 +50,7 @@ export const ThingsLive = Things.toLayer(
       readonly part?: number;
       readonly fail?: boolean;
     };
-    const keep = (id: Effect.Effect<string>, { fail, text }: Add) =>
+    const keep = <R>(id: Effect.Effect<string, never, R>, { fail, text }: Add) =>
       Effect.gen(function* () {
         const thing = { id: yield* id, text };
         yield* State.update(things, (all) => [...all, thing]);

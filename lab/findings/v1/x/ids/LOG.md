@@ -22,3 +22,14 @@ What would prove me wrong: a counter that does not clash across a preview, a mes
 reopen or differs between first send and resend, or a random id that survives replay with nothing extra saved.
 
 I also guess the kernel already gives the step its message id, so the second way costs no kernel lines.
+
+## What happened
+
+- 08:02 Setup done. Wrote `Things.ts` (one program, four ways) and `ids.test.ts`. 12 tests green on the first run.
+- 08:03 Added the failed step, the resend after Undo and four small inputs against the message id. 20 green.
+- 08:04 A handler gets no message id from the kernel. Decided to patch a copy the way `w-time` did (`cure.mjs`),
+  not to copy the whole kernel: 4 lines, 21 tests green on the copy.
+- 08:06 The kernel's own tests on the copy: 155 passed, 2 skipped.
+- Decided, with no one to ask: adoption means the two-futures way, the preview's messages sent again to the
+  original under their own ids. "Replay" in the table means that and a reopen.
+- Wrong guesses are in `REPORT.md`.
