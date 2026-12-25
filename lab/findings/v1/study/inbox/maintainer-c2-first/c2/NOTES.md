@@ -34,7 +34,8 @@ message with today's schema and then compares. I found this by reading `accept` 
 - An `attempt` above the newest, or one that is not a whole number of 1 or more, is `Stale`. The change says "not the
   newest is `Stale`", and that covers them.
 - A `waiting` build that someone holds can be closed only by that person. The starting table says so (`NotYours`), and
-  the change keeps the person. No check looks at this.
+  the change keeps the person. No tester's check looks at this, so I added one test for it in `change.test.ts`, after the
+  first attempt. It passed with no change to the program. My runs now show 163 tests.
 
 ## What I read outside the author's folder, and why
 
@@ -63,7 +64,7 @@ message with today's schema and then compares. I found this by reading `accept` 
 - An awkward API: nothing in candidate 2's own files says what happens to saved data and to old message ids when a
   program changes. I had to go two layers down to learn that both are safe.
 - An author's mistake: none found.
-- A wrong check: none found.
+- A wrong check: none found. One gap: no check closes a build that is waiting again and still held.
 
 ## What this cannot tell
 

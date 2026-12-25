@@ -1,0 +1,215 @@
+diff -ru -x test -x '*.test.ts' -x NOTES.md -x change.diff rival/inbox.ts maintainer-c2-first/rival/inbox.ts
+--- rival/inbox.ts
++++ maintainer-c2-first/rival/inbox.ts
+@@ -1,16 +1,17 @@
+ /**
+- * The build inbox, as one rival machine. The rules are in `../SPEC.md`.
++ * The build inbox, as one rival machine. The rules are in `../../SPEC.md`.
+  *
+  * How to change it:
+- * - The whole state is `builds`: one record for each build name. Add a field to `Build` and to `fresh`.
++ * - `builds` has one record for each build name, with the outcome of its newest attempt. Add a field to `Build` and to
++ *   `fresh`. `earlier` has the outcomes of the attempts before that, for the builds asked again.
+  * - Each input is one entry of `inputs`. Its `run` is a pure function: it checks the failures in the order of the
+  *   spec, then gives the keys of the model that change, the answer and the announcements.
+  * - A step that is `ok` and changes nothing gives only an answer: no model, no events.
+  * - Each question is one entry of `outputs`.
+  */
+-import { Schema } from "effect";
++import { Effect, Schema } from "effect";
+ 
+-import * as Machine from "../../../rival/Machine.ts";
++import * as Machine from "../../../../rival/Machine.ts";
+ 
+ // ---- What is kept ----
+ const Outcome = Schema.Literals(["passed", "failed"]);
+@@ -28,8 +29,23 @@
+   until: Schema.NullOr(Schema.Int),
+ });
+ type Build = typeof Build.Type;
+-const M = Machine.model({ builds: Schema.Record(Schema.String, Build) });
+-type Model = { readonly builds: Readonly<Record<string, Build>> };
++type Outcome = typeof Outcome.Type;
++const M = Machine.model({
++  builds: Schema.Record(Schema.String, Build),
++  /**
++   * The outcomes of attempts 1, 2 and so on, without the newest. A build never asked again has no entry. The default is
++   * for a record saved before there was an `again`.
++   */
++  earlier: Schema.Record(Schema.String, Schema.Array(Outcome)).pipe(
++    Schema.withDecodingDefaultKey(Effect.succeed({})),
++  ),
++});
++type Model = {
++  readonly builds: Readonly<Record<string, Build>>;
++  readonly earlier: Readonly<Record<string, ReadonlyArray<Outcome>>>;
++};
++/** One run of a build, counted from 1. `outcome` is `null` until its result is in. */
++const Attempt = Schema.Struct({ attempt: Schema.Number, outcome: Schema.NullOr(Outcome) });
+ 
+ // ---- The declared failures ----
+ export class Known extends Schema.TaggedError<Known>()("Known", { state: State }) {}
+@@ -37,6 +53,9 @@
+ export class Closed extends Schema.TaggedError<Closed>()("Closed", {}) {}
+ export class Settled extends Schema.TaggedError<Settled>()("Settled", { outcome: Outcome }) {}
+ export class Waiting extends Schema.TaggedError<Waiting>()("Waiting", {}) {}
++/** `attempt` is the number of the newest attempt. */
++export class Stale extends Schema.TaggedError<Stale>()("Stale", { attempt: Schema.Number }) {}
++export class Passed extends Schema.TaggedError<Passed>()("Passed", {}) {}
+ export class Taken extends Schema.TaggedError<Taken>()("Taken", { by: Schema.String }) {}
+ export class NotYours extends Schema.TaggedError<NotYours>()("NotYours", { by: Schema.String }) {}
+ export class BadTime extends Schema.TaggedError<BadTime>()("BadTime", { until: Schema.Number }) {}
+@@ -45,11 +64,13 @@
+ /** Own keys only, so that a build named `toString` is not found by mistake. */
+ const find = (model: Model, build: string): Build | undefined =>
+   Object.hasOwn(model.builds, build) ? model.builds[build] : undefined;
++const earlierOf = (model: Model, build: string): ReadonlyArray<Outcome> =>
++  Object.hasOwn(model.earlier, build) ? model.earlier[build]! : [];
+ /** The model with one build replaced. */
+ const put = (model: Model, next: Build) => ({ builds: { ...model.builds, [next.build]: next } });
+-/** True when someone other than `who` holds the build. */
++/** True when someone other than `who` holds the build. It may be `waiting` again. Check for `closed` first. */
+ const heldByOther = (found: Build, who: string): found is Build & { by: string } =>
+-  found.state === "taken" && found.by !== null && found.by !== who;
++  found.by !== null && found.by !== who;
+ const snoozedAt = (found: Build, now: number) => found.until !== null && found.until > now;
+ /** The builds that pass `keep`, as the lists of the spec, by build name. */
+ const list = (model: Model, keep: (found: Build) => boolean) =>
+@@ -64,7 +85,7 @@
+ 
+ export const inbox = Machine.make("inbox", {
+   model: M.fields,
+-  init: () => ({ builds: {} }),
++  init: () => ({ builds: {}, earlier: {} }),
+   inputs: {
+     ask: M.input({
+       payload: { build: Schema.String, who: Schema.String },
+@@ -78,21 +99,61 @@
+       },
+     }),
+     result: M.input({
+-      payload: { build: Schema.String, outcome: Outcome },
++      // No `attempt` means attempt 1: the old runner does not send it.
++      payload: {
++        build: Schema.String,
++        outcome: Outcome,
++        attempt: Schema.optionalKey(Schema.Number),
++      },
+       success: Schema.Struct({ build: Schema.String, outcome: Outcome }),
+-      error: Schema.Union([Unknown, Closed, Settled]),
+-      run: (model, { build, outcome }) => {
++      error: Schema.Union([Unknown, Closed, Stale, Settled]),
++      run: (model, { attempt = 1, build, outcome }) => {
+         const found = find(model, build);
+         if (found === undefined) return Machine.fail(new Unknown({ build }));
+         if (found.state === "closed") return Machine.fail(new Closed());
++        const before = earlierOf(model, build);
++        const newest = before.length + 1;
++        if (attempt !== newest) {
++          // The runner may answer an old attempt twice too.
++          if (before[attempt - 1] === outcome) return { answer: { build, outcome } };
++          return Machine.fail(new Stale({ attempt: newest }));
++        }
+         // The runner may answer twice: the same outcome again is `ok` and changes nothing.
+         if (found.outcome === outcome) return { answer: { build, outcome } };
+         // `Settled` carries the outcome the build has already.
+         if (found.outcome !== null) return Machine.fail(new Settled({ outcome: found.outcome }));
+         return {
+-          model: put(model, { ...found, state: "ready", outcome }),
++          // Someone may hold it already, from before it was asked again.
++          model: put(model, { ...found, state: found.by === null ? "ready" : "taken", outcome }),
+           answer: { build, outcome },
+-          events: [["finished", { build, outcome }]],
++          events: [
++            newest === 1
++              ? ["finished", { build, outcome }]
++              : ["finished-again", { build, outcome, attempt: newest }],
++          ],
++        };
++      },
++    }),
++    again: M.input({
++      payload: { build: Schema.String, who: Schema.String },
++      success: Schema.Struct({ build: Schema.String, attempt: Schema.Number }),
++      error: Schema.Union([Unknown, Closed, Waiting, Passed]),
++      run: (model, { build, who }) => {
++        const found = find(model, build);
++        if (found === undefined) return Machine.fail(new Unknown({ build }));
++        if (found.state === "closed") return Machine.fail(new Closed());
++        if (found.outcome === null) return Machine.fail(new Waiting());
++        if (found.outcome === "passed") return Machine.fail(new Passed());
++        const outcomes = [...earlierOf(model, build), found.outcome];
++        const attempt = outcomes.length + 1;
++        return {
++          model: {
++            // It keeps `by`, so the person who took it has it again when the result comes.
++            ...put(model, { ...found, state: "waiting", outcome: null, until: null }),
++            earlier: { ...model.earlier, [build]: outcomes },
++          },
++          answer: { build, attempt },
++          events: [["asked-again", { build, who, attempt }]],
+         };
+       },
+     }),
+@@ -164,6 +225,17 @@
+     mine: M.output(Listed, (model, { who, now }: { readonly who: string; readonly now: number }) =>
+       list(model, (found) => found.state === "taken" && found.by === who && !snoozedAt(found, now)),
+     ),
++    attempts: M.output(
++      Schema.NullOr(Schema.Array(Attempt)),
++      (model, { build }: { readonly build: string }) => {
++        const found = find(model, build);
++        if (found === undefined) return null;
++        return [...earlierOf(model, build), found.outcome].map((outcome, i) => ({
++          attempt: i + 1,
++          outcome,
++        }));
++      },
++    ),
+     waiting: M.output(Schema.Array(Schema.String), (model) =>
+       Object.values(model.builds)
+         .filter((found) => found.state === "waiting")
+@@ -173,7 +245,18 @@
+   },
+   events: {
+     asked: Schema.Struct({ build: Schema.String, who: Schema.String }),
++    /** The result of attempt 1. A later attempt gives `finished-again`. */
+     finished: Schema.Struct({ build: Schema.String, outcome: Outcome }),
++    "asked-again": Schema.Struct({
++      build: Schema.String,
++      who: Schema.String,
++      attempt: Schema.Number,
++    }),
++    "finished-again": Schema.Struct({
++      build: Schema.String,
++      outcome: Outcome,
++      attempt: Schema.Number,
++    }),
+     taken: Schema.Struct({ build: Schema.String, who: Schema.String }),
+     snoozed: Schema.Struct({ build: Schema.String, until: Schema.Int }),
+     closed: Schema.Struct({ build: Schema.String, by: Schema.String }),
+@@ -185,5 +268,6 @@
+   build: Schema.Struct({ build: Schema.String }),
+   inbox: Schema.Struct({ now: Schema.Number }),
+   mine: Schema.Struct({ who: Schema.String, now: Schema.Number }),
++  attempts: Schema.Struct({ build: Schema.String }),
+   waiting: Schema.Unknown,
+ };
+diff -ru -x test -x '*.test.ts' -x NOTES.md -x change.diff rival/open.ts maintainer-c2-first/rival/open.ts
+--- rival/open.ts
++++ maintainer-c2-first/rival/open.ts
+@@ -1,11 +1,11 @@
+ /**
+- * Opens the build inbox for the public port (`../../port.ts`). This file is the only bridge between the port and the
++ * Opens the build inbox for the public port (`../../../port.ts`). This file is the only bridge between the port and the
+  * machine in `inbox.ts`: it turns answers and failures into the port's `Reply`, and it knows how to reopen.
+  */
+ import { Cause, Exit, Schema } from "effect";
+ 
+-import { open as start, said } from "../../../test/kit.ts";
+-import type { App, Open, Reply } from "../../port.ts";
++import { open as start, said } from "../../../../test/kit.ts";
++import type { App, Open, Reply } from "../../../port.ts";
+ import { inbox, questions } from "./inbox.ts";
+ 
+ /** The one process of this application in its folder. */
