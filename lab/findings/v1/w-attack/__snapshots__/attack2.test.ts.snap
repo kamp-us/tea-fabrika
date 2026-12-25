@@ -1,0 +1,35 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`a fold over a state whose type is not JSON > F9: a ReadonlySet state under a fold 1`] = `
+{
+  "add1": "{"_id":"Exit","_tag":"Failure","cause":{"_id":"Cause","reasons":[{"_tag":"Fail","error":{"_tag":"Stopped","process":"p","cause":{}}}]}}",
+  "add2": "{"_id":"Exit","_tag":"Failure","cause":{"_id":"Cause","reasons":[{"_tag":"Fail","error":{"_tag":"Stopped","process":"p","cause":{}}}]}}",
+  "behind": "FAILED {"_tag":"Stopped","process":"p","cause":{}}",
+  "fresh": "FAILED {"_tag":"Stopped","process":"p","cause":{}}",
+  "noop": "{"_id":"Exit","_tag":"Success","value":0}",
+  "size": "FAILED {"_tag":"Stopped","process":"p","cause":{}}",
+  "steps": "FAILED {"_tag":"Stopped","process":"p","cause":{}}",
+}
+`;
+
+exports[`a fold over a state whose type is not JSON > F9b: a BigIntFromString state under a fold 1`] = `
+{
+  "add1": "{"_id":"Exit","_tag":"Failure","cause":{"_id":"Cause","reasons":[{"_tag":"Fail","error":{"_tag":"Stopped","process":"p","cause":{}}}]}}",
+  "add2": "{"_id":"Exit","_tag":"Failure","cause":{"_id":"Cause","reasons":[{"_tag":"Fail","error":{"_tag":"Stopped","process":"p","cause":{}}}]}}",
+  "behind": "FAILED {"_tag":"Stopped","process":"p","cause":{}}",
+  "fresh": "FAILED {"_tag":"Stopped","process":"p","cause":{}}",
+  "noop": "{"_id":"Exit","_tag":"Failure","cause":{"_id":"Cause","reasons":[{"_tag":"Fail","error":{"_tag":"Stopped","process":"p","cause":{}}}]}}",
+  "size": "FAILED {"_tag":"Stopped","process":"p","cause":{}}",
+  "steps": "FAILED {"_tag":"Stopped","process":"p","cause":{}}",
+}
+`;
+
+exports[`reads > R1: a read that writes behind a cast 1`] = `
+{
+  "answer": "FAILED {"key":"@kalfa/lab/joined/CurrentStep"}",
+  "next": "{"_id":"Exit","_tag":"Success","value":2}",
+  "rows": 0,
+  "size": 1,
+  "sizeAfter": 2,
+}
+`;
