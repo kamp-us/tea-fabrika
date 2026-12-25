@@ -1,0 +1,25 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`a late fold > A5: two steps that leave the state at its first value. What the fold is told 1`] = `
+{
+  "count": {
+    "late": false,
+    "steps": 1,
+  },
+  "fresh": true,
+  "freshAtOpen": true,
+}
+`;
+
+exports[`a name taken twice > A9: an output \`read:find\` next to a read \`find\`. What is served 1`] = `"{"_tag":"Ok","value":1}"`;
+
+exports[`a record made by candidate 2 > A8: candidate 2's Notes saves two notes, and candidate 3's Notes opens the record. What a caller sees 1`] = `
+{
+  "active": "[{"id":1,"text":"old milk","archived":false},{"id":2,"text":"old bread","archived":false}]",
+  "find": "[1]",
+  "find after": "[1,3]",
+  "save": "{"id":3,"text":"new milk","archived":false}",
+  "trail": "{"full":false,"lines":[{"name":"save","states":["note-ids/next","notes"]},{"name":"save","states":["note-ids/next","notes"]}]}",
+  "trail after": "{"full":false,"lines":[{"name":"save","states":["note-ids/next","notes"]},{"name":"save","states":["note-ids/next","notes"]},{"name":"save","states":["note-ids/next","notes"],"away":true}]}",
+}
+`;

@@ -75,3 +75,21 @@ It fit: `guard` is 20 lines in `kalfa.ts`. The risk was real: the payload over A
 check is on two inputs of four, and `payload.who` did not compile). The cure is upstream's own `Rpc.Middleware<R>`:
 the guard is told only the inputs its middleware was put on. Room and Inventory now have 0 casts and 0 payloads typed
 by hand in the page. 65 tests pass in 7 files.
+
+## A second round of my own attack: hypotheses
+
+- A5. A state changed and put back to its first value, then a fold added. Guess: `fresh` says true and the first step
+  is not told `late`. A fold that counts steps is then wrong with no sign.
+- A8. A record made by candidate 2's Notes (the first fold) opened by candidate 3's Notes (the third fold). The fold's
+  kept state has another shape. Guess: the open or the first read fails.
+- A9. A3 again, served: with an output `read:find` and a read `find`, the read wins and the author's output is lost in
+  silence.
+
+## The second round, seen
+
+- A5 BROKE as guessed: `fresh` is true at the open, the first step is not told `late`, and the count says 1 after 3
+  steps. A mark of the value cannot tell "never changed" from "changed and put back".
+- A8: my guess was WRONG. The record opens, every read answers right, and the trail keeps its two old lines. One false
+  alarm: the first new line says `away`, though no step ran without the library. The first fold's marks were made
+  another way, so the third fold reads them as a change.
+- A9 as guessed: the read wins. The author's output `read:find` is never served, and nothing says so.

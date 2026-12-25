@@ -1,8 +1,8 @@
 # Candidate 3: the mends in one place
 
-**Answer.** All six mends are in, and they fit together: 65 tests pass in 7 files and the type check is clean. Two
-mends fought, and both fights were settled. Five things are still broken after all of them. I would put candidate 3
-in front of authors, with the five written on the first page, and not call it v1 yet.
+**Answer.** All six mends are in, and they fit together: 69 tests pass in 8 files and the type check is clean. Two
+mends fought, and both fights were settled. Six things are still broken after all of them. I would put candidate 3
+in front of authors, with the six written on the first page, and not call it v1 yet.
 
 - **In:** the fold typed by key and told when it is late (1), a duplicate input name refused (2), a typed client (3,
   our own, not upstream's `RpcClient`), a read that may fail (4), a middleware given its payload typed (5), a handler
@@ -13,9 +13,12 @@ in front of authors, with the five written on the first page, and not call it v1
   1. A middleware can swallow. It can turn the handler's declared failure into a success (G3, G3b), and it can catch
      the once guard's own defect and answer anything (A1: the caller sees `7`, one write is kept).
   2. A page that calls `RpcGroup.merge` itself is not checked. Only a LIST of groups is (A2).
-  3. An output named `read:find` next to a read `find` is not refused (A3).
+  3. An output named `read:find` next to a read `find` is not refused, the read is served, and the author's output is
+     lost with no word (A3, A9).
   4. A step that changed nothing still puts each folded state's first value on record (F5).
   5. An answer type that changes replays as a defect (M2). Nothing here touched it.
+  6. `late` is told from a mark of the value, so a state that was changed and put back to its first value hides a
+     late fold: `fresh` says true, and a fold that counts steps says 1 after 3 (A5).
 - **Where two mends fought:**
   - A read that may fail against every caller with no client. The kernel's view has no failure channel, so the answer
     is carried as `Ok` or `Failed`. A caller that reads the view raw now sees the wrapper: 6 of candidate 2's 18 tests
@@ -252,15 +255,20 @@ no type. The client should give a failed read as a typed value. That is a flaw o
 
 Hypotheses are in `LOG.md`, written first. The mends were made knowing the old attacks, so those are only a control.
 
-| Case                                                             | Guess  | Seen                                                          |
-| ---------------------------------------------------------------- | ------ | ------------------------------------------------------------- |
-| A1 a middleware catches the once guard's defect                  | breaks | BROKE: the caller sees success `7`, one write kept            |
-| A2 a page merges the groups itself                               | stands | STANDS: no error                                              |
-| A3 an output named `read:find` next to a read `find`             | stands | STANDS: not refused at make. What is served was not looked at |
-| A4 a search fold and an audit fold added to a record with notes  | holds  | HELD: `find` is right at once, the first audit line is `late` |
-| A5 a state put back to its first value hides a late fold         | breaks | NOT RUN: no page here can do it, and there was no time        |
-| A6 the client refuses a wrong payload and three undeclared names | holds  | HELD: four compile errors                                     |
-| A7 a failed read leaves no row                                   | holds  | HELD                                                          |
+| Case                                                             | Guess     | Seen                                                                                  |
+| ---------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------------- |
+| A1 a middleware catches the once guard's defect                  | breaks    | BROKE: the caller sees success `7`, one write kept                                    |
+| A2 a page merges the groups itself                               | stands    | STANDS: no error                                                                      |
+| A3 an output named `read:find` next to a read `find`             | stands    | STANDS: not refused at make. What is served was not looked at                         |
+| A4 a search fold and an audit fold added to a record with notes  | holds     | HELD: `find` is right at once, the first audit line is `late`                         |
+| A5 a state put back to its first value hides a late fold         | breaks    | BROKE: `fresh` is true, `late` is false, the count is 1 after 3 steps                 |
+| A6 the client refuses a wrong payload and three undeclared names | holds     | HELD: four compile errors                                                             |
+| A7 a failed read leaves no row                                   | holds     | HELD                                                                                  |
+| A8 a record made by candidate 2's Notes, opened by candidate 3's | fails     | WRONG GUESS: it opens and every read is right. One false `away` on the first new line |
+| A9 the A3 clash, served                                          | read wins | the read is served, the author's output is lost                                       |
+
+A1 to A7 are in `test/candidate3.test.ts`. A5, A8 and A9 are in `test/attack3.test.ts`, with what was seen kept as
+snapshots.
 
 ## What this cannot tell us
 
@@ -270,8 +278,8 @@ Hypotheses are in `LOG.md`, written first. The mends were made knowing the old a
 - Anything about a fold over a family, or about the compile errors at the `toLayer(` line. Neither was touched.
 - Whether `late` is right for a state that went back to its first value (A5), or for a family.
 - Whether the once guard holds if a handler is called from another handler, or under a streaming Rpc. Not tried.
-- The `Ok` and `Failed` wrapper is a new saved shape for every read. What it does to a record made by candidate 2 was
-  not run.
+- A8 moved one small record from candidate 2 to candidate 3. A record with a fold that was behind, or an Undo button
+  held across the move, was not tried.
 - Cost and speed. Nothing was measured.
 - The line counts for each mend inside `kalfa.ts` and `Fold3.ts` were read off the diff by eye, not counted by a tool.
-- The whole build took one short sitting. My own attack was nearer 5 minutes than 15.
+- The whole build took one short sitting. My own attack was two short rounds, about 10 minutes in all.
