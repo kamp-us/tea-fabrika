@@ -51,11 +51,17 @@ export const notebook = make("notebook", {
         };
       },
     }),
-    /** Says `wrote` for every note, for a record from before a listener. The host sends it once, under one fixed id. */
+    /**
+     * Says `wrote` for the first note past `after`, and answers its id, or `null` when there is none. For a record
+     * from before a listener. One note for each message: all of them in one step can be too big to keep.
+     */
     retell: m.input({
-      payload: {},
-      success: Schema.Struct({}),
-      run: (model) => ({ answer: {}, events: model.notes.map((note) => ["wrote", note] as const) }),
+      payload: { after: Schema.Number },
+      success: Schema.NullOr(Schema.Number),
+      run: (model, { after }) => {
+        const note = model.notes.find(({ id }) => id > after);
+        return { answer: note?.id ?? null, events: note === undefined ? [] : [["wrote", note]] };
+      },
     }),
   },
   outputs: {

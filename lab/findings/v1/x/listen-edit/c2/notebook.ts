@@ -17,8 +17,9 @@ export const Notebook = Program.make("notebook", {
       success: Note,
       error: Schema.Union([Empty, NoNote]),
     }),
-    // Says `wrote` for every note, for a record from before a listener. The host sends it once, under one fixed id.
-    Rpc.make("retell", { payload: {} }),
+    // Says `wrote` for the first note past `after`, and answers its id, or `null` when there is none. For a record
+    // from before a listener. One note for each message: all of them in one step can be too big to keep.
+    Rpc.make("retell", { payload: { after: Schema.Int }, success: Schema.NullOr(Schema.Int) }),
   ),
   reads: RpcGroup.make(
     Rpc.make("search", { payload: { word: Schema.String }, success: Schema.Array(Schema.Int) }),
@@ -66,8 +67,11 @@ export const NotebookLive = Notebook.toLayer(
           yield* Notebook.emit("wrote", note);
           return note;
         }),
-        retell: Effect.fnUntraced(function* () {
-          for (const note of yield* State.get(notes)) yield* Notebook.emit("wrote", note);
+        retell: Effect.fnUntraced(function* ({ after }) {
+          const note = (yield* State.get(notes)).find(({ id }) => id > after);
+          if (note === undefined) return null;
+          yield* Notebook.emit("wrote", note);
+          return note.id;
         }),
       },
     };

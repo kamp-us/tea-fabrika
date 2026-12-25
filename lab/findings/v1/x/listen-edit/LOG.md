@@ -19,3 +19,15 @@ I have read the reports of `split-notes` and `listen`, not yet their code.
 What would prove me wrong: the host does not get shorter than in `split-notes`; Brief must change for the edit
 to be heard; an order of announcements that differs from `split-notes/checks.ts` in some race; or a forged place
 that still gets through the closed input.
+
+## What came (08:30 UTC)
+
+- Try 1 on candidate 2: 9 of 25 checks failed. I had used a step's `cursor` as its place.
+- Try 2: 1 of 25. An old `connect` sent again was "another content", because an empty payload keeps old keys.
+- Try 3: green. The rival after it: green on try 1.
+- With `listen/` as it is, both hosts grew. The order went into a copy of the library, with a seal on the input.
+- The first seal was signed by place alone. It was still good after a reopen in the same run, so I replaced it
+  with a list of seals that are good only while their message is on its way.
+- Broken on purpose: five ways. One mutant passed twice before the test was sharp enough.
+- The guess was half right. The report says which parts were wrong.
+- Late find: `retell` in one step could not open a record of 600 long notes. It now says one note for each message.
