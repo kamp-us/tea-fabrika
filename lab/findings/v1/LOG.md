@@ -555,3 +555,21 @@ the unchecked one. What would prove me wrong: more than 15 lines, or a cost unde
 undeclared failure are defects, the declared failure comes through as its class. The cost: 3.45 ms for an answer of
 10,000 rows against about 0.1 ms unchecked, and 0.35 ms against about 0.2 ms at 100 rows.
 [`study/reads/REPORT.md`](./study/reads/REPORT.md).
+
+## 08:36. A director's probe: is the rival's trap a property of one model, or a few lines?
+
+The study's trap on the rival: a new key in the one model with a value in `init` does not open a record saved
+before it. Four maintainers assumed it would. The rival knows `init`. Nothing stops it from using `init` as the
+default of a key that an old record lacks.
+
+**Guess, before I write it.** Under 8 lines in a copy of the rival fill a missing key from `init` at open. With
+them the second maintainer's failed first attempt, taken unchanged from its commit, passes 33 of 33, and so does
+the first build. The control is the same attempt on the rival as it is: 16 of 33. What would prove me wrong: a
+check that still fails, or a fill that hides a real fault (a key that was renamed is filled with an empty value
+and the old data is dropped with no word).
+
+**Found, 08:38.** Right that it is a few lines, wrong on which fault it hides. 11 lines fill a missing key from
+`init`, and the failed first attempt passes every check unchanged. A renamed key is still refused at open. The
+fault it hides is a key whose right value depends on the old data: the next number opens as 1 on a record with two
+holds. Candidate 2 has that same quiet default today, and the rival has the loud stop.
+[`study/fill/`](./study/fill/REPORT.md).
