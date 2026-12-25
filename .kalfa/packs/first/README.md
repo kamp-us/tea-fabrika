@@ -72,6 +72,9 @@ no notes came yet.
 The first path has a note, the second has none, and the third line about a path says that nothing is new. **You type the path and
 a name for the change yourself.** That stands in for `watch`.
 
+**`brief` can hear a new note up to 10 seconds late,** and until then it answers from the notes it knew before. That is a fault in
+kalfa and not in these programs ([4825](https://github.com/kamp-us/tea-fabrika/issues/4825)).
+
 ## Change a program
 
 Leave the project running while you write. Give the changed program a new name and keep the old one: a job whose program version
