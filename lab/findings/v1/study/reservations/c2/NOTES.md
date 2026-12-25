@@ -52,5 +52,7 @@
 - `toLayer` wants `outputs: {}` and `reads` even when one is empty.
 - The two-claimers test sends both claims at once on one process. It passed, so steps run one at a time, but I did
   not test two processes on one folder.
-- Not tested: a bad payload, a kill in the middle of a step, the same id with a different payload.
+- A third test was added after the push of the second commit: a repeated id for a failed reply after reopen, an
+  unknown input and a bad read payload (both give `failed`). It passed on the first run.
+- Not tested: a kill in the middle of a step, the same id with a different payload.
 - Time: the whole task had about ten minutes on the clock, so the tests are thin.

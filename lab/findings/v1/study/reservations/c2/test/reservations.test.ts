@@ -62,3 +62,23 @@ it("gives one ok and one Taken for the last free hour, in either order", async (
     await app.close();
   }
 });
+
+it("gives the first reply for a repeated id, also a failed one, and a second claim changes nothing", async () => {
+  const app = await open(folder());
+  const slot = { room: "elm", hour: 8 };
+  await app.send("a", "claim", { ...slot, who: "ann" });
+  const taken = await app.send("b", "claim", { ...slot, who: "bob" });
+  expect(await app.send("a2", "claim", { ...slot, who: "ann" })).toEqual({
+    ok: { ...slot, who: "ann" },
+  });
+  await app.send("c", "cancel", { ...slot, who: "ann" });
+  await app.reopen();
+  // Sent first when ann held the slot: the reply stays Taken though the slot is free now.
+  expect(await app.send("b", "claim", { ...slot, who: "bob" })).toEqual(taken);
+  expect(await app.send("c", "cancel", { ...slot, who: "ann" })).toEqual({ ok: slot });
+  expect(await app.read("holder", slot)).toEqual({ ok: null });
+  expect(await app.events()).toHaveLength(2);
+  expect(await app.send("d", "nope", {})).toMatchObject({ failed: {} });
+  expect(await app.read("holder", { room: 3 })).toMatchObject({ failed: {} });
+  await app.close();
+});
