@@ -200,29 +200,113 @@ The old button sends `undoNotes({})`. [The handler](https://github.com/kamp-us/t
 selects the latest matching edit. It would undo the archive. Both changes are valid on their own.
 The message lost which one the person meant.
 
-**Caller sketch, untested.** Use the joined lab's existing [views, inputs and replies](https://github.com/kamp-us/tea-fabrika/blob/ce505716d7b3f81aa591cf95ebd38f39a6a8fcdd/lab/candidates/joined/kalfa/Program.ts#L152-L158).
-Replace the empty Undo inputs in [Desk](https://github.com/kamp-us/tea-fabrika/blob/ce505716d7b3f81aa591cf95ebd38f39a6a8fcdd/lab/findings/edits/Desk.ts#L51-L64).
-These are the Undo fields only. Redo would use the same rule.
+### Can a Notes button send scratchpad Undo by mistake?
+
+**Typecheck, 25 December 2026.** Yes, when both use plain integers. Brand the edit number by the command that
+may take it. The same mistaken wire then fails to compile. Either pane can still show the same Notes button.
+
+The [two reopened notebooks](https://github.com/kamp-us/tea-fabrika/blob/ce505716d7b3f81aa591cf95ebd38f39a6a8fcdd/lab/findings/edits/test/edits.test.ts#L156-L185)
+show why a choice needs more than a label. Both drafts are empty. Only one can safely undo Save.
+A view can show the reason in the other. Only the ready case carries an edit number.
+
+This caller extends [DeskBefore](https://github.com/kamp-us/tea-fabrika/blob/ce505716d7b3f81aa591cf95ebd38f39a6a8fcdd/lab/findings/edits/Desk.ts#L51-L64) with the two Undo inputs.
+It uses the existing [view and send methods](https://github.com/kamp-us/tea-fabrika/blob/ce505716d7b3f81aa591cf95ebd38f39a6a8fcdd/lab/candidates/joined/kalfa/Process.ts#L60-L82).
+Reading the view produces data. Matching it builds a local Effect. The [send implementation](https://github.com/kamp-us/tea-fabrika/blob/ce505716d7b3f81aa591cf95ebd38f39a6a8fcdd/lab/candidates/joined/kalfa/Process.ts#L600-L620)
+accepts the message when that Effect runs. Reading the view again on click could silently choose a different edit.
 
 ```ts
-const Choice = Schema.NullOr(Schema.Struct({ edit: Schema.Int, of: Schema.String }));
-const Target = Schema.Struct({ edit: Schema.Int });
+import { Effect, Schema } from "effect";
+
+import { type Process, Program } from "../../candidates/joined/kalfa/index.ts";
+import { DeskBefore } from "./Desk.ts";
+
+const NotesEdit = Schema.Int.pipe(Schema.brand("NotesEdit"));
+const DraftEdit = Schema.Int.pipe(Schema.brand("DraftEdit"));
+
+const choice = <S extends Schema.Top>(edit: S) =>
+  Schema.TaggedUnion({
+    Empty: {},
+    Blocked: { of: Schema.String, reason: Schema.String },
+    Ready: { of: Schema.String, edit },
+  });
+
+const NotesChoice = choice(NotesEdit);
+const DraftChoice = choice(DraftEdit);
 const Result = Schema.Literals(["undone", "changed", "blocked"]);
 
-const undo = {
-  views: { nextInNotes: Choice, nextInDraft: Choice },
-  inputs: { undoNotes: Target, undoDraft: Target },
-  replies: { undoNotes: Result, undoDraft: Result },
-};
+export const Desk = Program.make("desk", {
+  views: { ...DeskBefore.views, nextInNotes: NotesChoice, nextInDraft: DraftChoice },
+  inputs: { ...DeskBefore.inputs, undoNotes: { edit: NotesEdit }, undoDraft: { edit: DraftEdit } },
+  replies: { ...DeskBefore.replies, undoNotes: Result, undoDraft: Result },
+  events: DeskBefore.events,
+  error: DeskBefore.error,
+});
 
-type ReadChoice = Effect.Effect<typeof Choice.Type, never, State.CurrentProcess>;
-type Reverse = (
-  target: typeof Target.Type,
-) => Effect.Effect<typeof Result.Type, never, Program.InStep<"desk">>;
+export const undoButton = (desk: Process.Process<typeof Desk>) =>
+  Effect.map(
+    desk.view("nextInNotes"),
+    NotesChoice.match({
+      Empty: () => null,
+      Blocked: ({ of, reason }) => ({ label: `Undo ${of}`, reason }),
+      Ready: ({ of, edit }) => ({
+        label: `Undo ${of}`,
+        run: desk.send("undoNotes", { edit }),
+      }),
+    }),
+  );
+
+export const draftButton = (desk: Process.Process<typeof Desk>) =>
+  Effect.map(
+    desk.view("nextInDraft"),
+    DraftChoice.match({
+      Empty: () => null,
+      Blocked: ({ of, reason }) => ({ label: `Undo ${of}`, reason }),
+      Ready: ({ of, edit }) => ({
+        label: `Undo ${of}`,
+        run: desk.send("undoDraft", { edit }),
+      }),
+    }),
+  );
 ```
 
-The Notes view can offer `{ edit: 41, of: "save" }`. Either pane's **Undo Save** button sends
-`undoNotes({ edit: 41 })` to the same process. A plain scratchpad Undo never sends this command.
+**Reproduce the typecheck.** In a disposable checkout of [the tested revision](https://github.com/kamp-us/tea-fabrika/commit/ce505716d7b3f81aa591cf95ebd38f39a6a8fcdd),
+save the block as `lab/findings/edits/Choice.ts`. From the repository root run
+
+```sh
+pnpm install --frozen-lockfile
+cd lab
+npm ci --ignore-scripts --no-audit --no-fund
+node candidates/joined/setup.mjs
+node findings/edits/setup.mjs
+./node_modules/.bin/tsc --noEmit -p findings/edits
+```
+
+TypeScript 7.1.2 checked the original project and both buttons. The lab installs Effect 4.2.2, but
+[the setup script](https://github.com/kamp-us/tea-fabrika/blob/ce505716d7b3f81aa591cf95ebd38f39a6a8fcdd/lab/findings/edits/setup.mjs) links this folder to the Ledger's Effect 4.2.1.
+The checks below used that linked version. Start each row from the code above.
+
+| Change to the Notes button                                          | Compiler result                   |
+| ------------------------------------------------------------------- | --------------------------------- |
+| Replace the match with just a null check, then read `of` and `edit` | TS2339 on both fields             |
+| Leave out the blocked case                                          | TS2741                            |
+| Read `edit` in the blocked case                                     | TS2339                            |
+| Send an empty payload                                               | TS2741                            |
+| Send the number 41 directly                                         | TS2322                            |
+| Use plain `Schema.Int` for both brands and send `undoDraft`         | **Passed with the wrong command** |
+| Keep the brands and send `undoDraft`                                | TS2322                            |
+| Read `nextInDraft` with `NotesChoice.match`                         | TS2379                            |
+
+**Limits.** The brand distinguishes the buttons in TypeScript. Both numbers still have the same wire format.
+A program can issue the wrong choice, and a client can send a stale number. The compiler cannot check either.
+The [lab's current lookup](https://github.com/kamp-us/tea-fabrika/blob/ce505716d7b3f81aa591cf95ebd38f39a6a8fcdd/lab/findings/edits/lib/Scoped.ts#L128-L141)
+can clear history and emit an event. A read-only view cannot use it as written. Share a pure decision between
+the view and the handler. Leave the final check and all writes in the step.
+
+### What the handler still has to prove
+
+This part is a proposal. The checks above compiled the caller only. The Notes view could return
+`{ _tag: "Ready", edit: 41, of: "save" }` on the wire. Either pane's **Undo Save** button sends the target
+it read to that process. Ordinary scratchpad Undo stays local.
 In one step, compare the edit with the current choice and check the changes before applying any of them.
 
 | What happened after Save  | Reply     | Effect                                                                   |
