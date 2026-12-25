@@ -13,3 +13,15 @@
   message, and on a later plain edit to a state the result also wrote.
 - Wrong if: the flag on the input costs more than 30 lines, or the state mark blocks nothing extra, or the page
   rule cannot be skipped.
+
+## What ran (08:02 to 08:04 UTC by `date -u`)
+
+- Setup as the brief says. All from `lab/`.
+- `npx vitest run findings/v1/x/undo-result --maxWorkers=2`: 22 tests, 18 passed, 4 failed as expected (`it.fails`).
+- `npx vitest run --config findings/v1/x/undo-result/edits.vitest.config.ts --maxWorkers=2`: the Undo tests of
+  `findings/edits/` with my `Scoped.ts` swapped in. 75 passed of 75. The plain run of `findings/edits` is also 75,
+  not the 96 the brief names. I did not find the other 21.
+- The same run with `said: "block"` as the default, tried once and put back: 70 passed, 5 failed.
+- `npx tsc --noEmit -p findings/v1`: clean.
+- Decided without asking: the fourth way (`said`) is mine, the brief names three. The clock in this box read
+  08:01 to 08:04 for the whole job, so I did not need the hard stop.
