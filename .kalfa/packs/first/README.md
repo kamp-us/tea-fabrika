@@ -66,7 +66,8 @@ brief as today
 ```
 
 `notes` tells whoever listens which notes are active, after each line that it takes. That is `kept`, and it leaves no line in the
-room. A connection starts with the next one, so `brief` knows your notes once you save, find or archive something.
+room. A connection starts with the next one, so `brief` knows your notes once you save, find or archive something. Until then it says that
+no notes came yet.
 
 The first path has a note, the second has none, and the third line about a path says that nothing is new. **You type the path and
 a name for the change yourself.** That stands in for `watch`.

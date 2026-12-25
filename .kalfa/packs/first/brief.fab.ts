@@ -12,8 +12,11 @@ const Told = Schema.Struct({
   change: Schema.NonEmptyString,
   notes: Schema.Array(Schema.Int),
 });
-/** Every active note, as of the last list that came. */
-const notes = State.make("notes", { schema: Schema.Array(Note), defaultValue: () => [] });
+/** Every active note, as of the last list that came. None came yet is not the same as a list with no note. */
+const notes = State.make("notes", {
+  schema: Schema.NullOr(Schema.Array(Note)),
+  defaultValue: () => null,
+});
 /** The last change told of each path, and its notes then. */
 const told = State.make("told", { schema: Schema.Array(Told), defaultValue: () => [] });
 
@@ -26,6 +29,9 @@ const events = {
   ),
   unmatched: Program.say(Schema.Struct({ path: Path }), ({ path }) =>
     say(`${path} changed, and no note is about it`),
+  ),
+  unheard: Program.say(Schema.Struct({ path: Path }), ({ path }) =>
+    say(`${path} changed, but no notes came here yet. Find or save one, then say this again`),
   ),
   repeated: Program.say(Schema.Struct({ path: Path }), ({ path }) =>
     say(`${path}: nothing new since last time`),
@@ -54,7 +60,9 @@ export const implementation = Program.implement(declaration, {
     heard: (kept) => notes.set(kept.notes),
     changed: ({ path, change }) =>
       Program.gen(function* () {
-        const about = (yield* notes).filter((note) => note.text.includes(path));
+        const heard = yield* notes;
+        if (heard === null) return yield* Program.emit(declaration, "unheard", { path });
+        const about = heard.filter((note) => note.text.includes(path));
         const ids = about.map((note) => note.id);
         const before = yield* told;
         const last = before.find((each) => each.path === path);
