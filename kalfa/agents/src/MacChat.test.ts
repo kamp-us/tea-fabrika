@@ -6,6 +6,7 @@ import { inspect } from "node:util";
 
 import { expect, it } from "@effect/vitest";
 import { type Guest, Refused, type Spec } from "@kalfa/container";
+import { EntryId, StorageFailed } from "@kalfa/ledger";
 import { type Cause, Effect, Fiber, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -994,6 +995,288 @@ it.effect.prop(
       expect(told(f.errors)).toEqual(down ? ["NotStopped"] : []);
     }).pipe(Effect.provide(services)),
   { arbitrary: { runs: 16 } },
+);
+
+/** The saved row that says a home held a chat. */
+const MARK = "agents/homes/chat";
+/** The private book, whose mark is not kept, or is kept and its answer is lost. */
+const unkept = (book: World["local"], lost: boolean): World["local"] => ({
+  ...book,
+  append: (name, ...row) => {
+    const no = Effect.fail(new StorageFailed({ cause: Redacted.make("the disk") }));
+    if (name !== MARK) return book.append(name, ...row);
+    return lost ? Effect.andThen(book.append(name, ...row), no) : no;
+  },
+});
+/** The private book as a version before the mark wrote it. That row goes where nobody looks. */
+const unmarked = (book: World["local"]): World["local"] => ({
+  ...book,
+  append: (name, ...row) => book.append(name === MARK ? "nowhere" : name, ...row),
+});
+/** All that reached the container of a home since, but for a stop. */
+const touched = (f: World, before: number) =>
+  f.box.calls.slice(before).filter(({ what }) => what !== "stop");
+
+// Plants: save the mark after the home is made; open though the save failed.
+it.effect.prop(
+  "P6 a chat makes and opens nothing before its home is marked, and a save that is not confirmed opens nothing",
+  { ...inputs, lost: Schema.Boolean },
+  ({ lost, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* chat(draw);
+      const bad = yield* f.life(undefined, {}, unkept(f.local, lost));
+      yield* bad.moved;
+      const reference = yield* f.send();
+      yield* reach("a failure in the private log", () => f.errors.length > 0);
+      yield* look;
+      expect(f.box.calls).toEqual([]);
+      expect([f.fills, f.started, f.outcomes(reference)]).toEqual([[], [], []]);
+      // With a book that keeps it, the same request goes on.
+      const good = yield* f.life();
+      yield* good.moved;
+      yield* answered(f, reference);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+// Plants: save the mark after the home is made; take the mark from the row of today.
+it.effect.prop(
+  "P6 a process that dies between the mark and the first open leaves a chat's home: no script starts there",
+  { ...inputs, another: Schema.Boolean },
+  ({ another, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* chat(draw);
+      const first = yield* f.life("after chat");
+      yield* first.moved;
+      yield* f.send();
+      yield* reach("the end of the process", first.gone);
+      expect(f.box.calls).toEqual([]);
+      f.settings.script = true;
+      if (another) select(f, newer);
+      f.errors.length = 0;
+      const now = yield* f.life();
+      yield* now.moved;
+      yield* reach("a refusal", () => f.refusals.length > 0);
+      yield* minute;
+      expect(f.refusals).toEqual([Mac.words.taken]);
+      expect([f.box.calls, f.entered, f.fills]).toEqual([[], [], []]);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+// Plants: read the row of today in place of the mark; refuse the script only where the image is another one; let the mark end with
+// a restart; take a name that is no row for a script though the home is marked.
+it.effect.prop(
+  "P6 a home that a chat opened stays one: no other program starts there, and no other image opens it",
+  {
+    ...inputs,
+    row: Schema.Literals(["a script", "a script of another name", "claude of another name"]),
+    another: Schema.Boolean,
+    cut: Schema.Boolean,
+  },
+  ({ row, another, cut: open, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* cut(draw, open ? "open" : "answered");
+      f.settings.script = row !== "claude of another name";
+      if (row !== "a script") f.settings.row = "second";
+      if (another) select(f, newer);
+      // Two restarts: the mark is not a thing of one process.
+      (yield* f.life()).end();
+      const before = f.box.calls.length;
+      const now = yield* f.life();
+      yield* look;
+      yield* look;
+      yield* now.moved;
+      yield* minute;
+      if (open) expect(f.outcomes(f.reference)).toEqual(CUT);
+      if (another) expect(touched(f, before)).toEqual([]);
+      const home = yield* now.host.home(f.origin);
+      expect((yield* Effect.exit(said(home, "names")))._tag).toBe(another ? "Failure" : "Success");
+      f.refusals.length = 0;
+      expect((yield* Effect.exit(now.host.reopen(f.origin, f.reference)))._tag).toBe("Failure");
+      // A name that is no row now is refused as before, for who may.
+      expect(f.refusals).toEqual([row === "a script" ? Mac.words.taken : "access"]);
+      expect(f.entered).toEqual([]);
+      expect(yield* now.host.finish(f.origin)).toEqual(
+        another ? { _tag: "kept", why: "unread" } : { _tag: "removed" },
+      );
+      if (another) expect(touched(f, before)).toEqual([]);
+    }).pipe(Effect.provide(services)),
+  { arbitrary: { runs: 24 } },
+);
+
+// Plants: keep the rule for a name that is no row; mark a script's home.
+it.effect.prop(
+  "P4 a renamed scripted row stays a script's: the cut turn ends, the job ends, and nothing is said of Claude",
+  { ...inputs, trouble: Schema.Literals(["none", "the container was deleted", "no service"]) },
+  ({ trouble, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* chat(draw, { script: true });
+      f.answers.prompt = () => {};
+      const reference = yield* f.send();
+      yield* reach("the prompt on the wire", () => f.job.wires.length > 0);
+      f.settings.row = "second";
+      select(f, newer);
+      const { name } = f.job.home;
+      if (trouble === "the container was deleted") f.box.drop(name);
+      f.box.cli.up = trouble !== "no service";
+      f.errors.length = 0;
+      const now = yield* f.life();
+      yield* look;
+      yield* look;
+      yield* now.moved;
+      yield* minute;
+      expect(f.outcomes(reference)).toEqual(CUT);
+      const home = yield* now.host.home(f.origin);
+      expect(yield* said(home, "names")).toContain("first");
+      expect(yield* now.host.finish(f.origin)).toEqual({ _tag: "removed" });
+      expect([f.box.cli.commands, told(f.errors)]).toEqual([[], []]);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+// Plants: mark a home that no chat was let into; take a chat row without the mark for a script; do not mark at a chat's start.
+it.effect.prop(
+  "P6 a script's home whose row becomes Claude's: closed in another image, and a chat's from its first chat start on",
+  { ...inputs, another: Schema.Boolean },
+  ({ another, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* chat(draw, { script: true });
+      const reference = yield* f.send();
+      yield* answered(f, reference);
+      f.settings.script = false;
+      if (another) select(f, newer);
+      const turned = yield* f.life();
+      yield* turned.moved;
+      const before = f.box.calls.length;
+      const again = yield* Effect.exit(turned.host.reopen(f.origin, reference));
+      expect(again._tag).toBe(another ? "Failure" : "Success");
+      if (another) expect(touched(f, before)).toEqual([]);
+      f.settings.script = true;
+      f.refusals.length = 0;
+      const entered = f.entered.length;
+      const back = yield* f.life();
+      yield* back.moved;
+      expect((yield* Effect.exit(back.host.reopen(f.origin, reference)))._tag).toBe(
+        another ? "Success" : "Failure",
+      );
+      expect(f.refusals).toEqual(another ? [] : [Mac.words.taken]);
+      expect(f.entered).toHaveLength(entered + (another ? 1 : 0));
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+// Plants: take a chat row without the mark for a script's; do not mark it when the chat is let in.
+it.effect.prop(
+  "P6 a chat's home from before the mark is closed in another image, and is marked when its chat opens it",
+  {
+    ...inputs,
+    by: Schema.Literals(["a reopening", "a look", "a read", "an end of the job"]),
+    renamed: Schema.Boolean,
+  },
+  ({ by, renamed, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* chat(draw);
+      const old = yield* f.life(undefined, {}, unmarked(f.local));
+      yield* old.moved;
+      if (by === "a look") f.answers.prompt = () => {};
+      const reference = yield* f.send();
+      if (by === "a look") yield* reach("the prompt on the wire", () => f.job.wires.length > 0);
+      else yield* answered(f, reference);
+      const open = Effect.fnUntraced(function* (life: Effect.Success<ReturnType<World["life"]>>) {
+        if (by === "a look") return yield* Effect.andThen(look, look);
+        if (by === "a reopening")
+          return void (yield* Effect.exit(life.host.reopen(f.origin, reference)));
+        if (by === "a read")
+          return void (yield* Effect.exit(said(yield* life.host.home(f.origin), "names")));
+        f.parts.unpublished = () => Effect.succeed("changes");
+        yield* life.host.finish(f.origin);
+      });
+      select(f, newer);
+      const shut = yield* f.life();
+      yield* shut.moved;
+      let before = f.box.calls.length;
+      yield* open(shut);
+      expect(touched(f, before), "closed, though no mark says so").toEqual([]);
+      // The reviewed image opens it, and from then on it is marked.
+      select(f, REVIEW);
+      const reviewed = yield* f.life();
+      yield* reviewed.moved;
+      yield* minute;
+      yield* open(reviewed);
+      yield* reviewed.moved;
+      // The row becomes a script's, under the same name or another one, over another image.
+      f.settings.script = true;
+      if (renamed) f.settings.row = "second";
+      select(f, newer);
+      const later = yield* f.life();
+      yield* later.moved;
+      before = f.box.calls.length;
+      expect((yield* Effect.exit(said(yield* later.host.home(f.origin), "names")))._tag).toBe(
+        "Failure",
+      );
+      expect(touched(f, before)).toEqual([]);
+    }).pipe(Effect.provide(services)),
+  { arbitrary: { runs: 16 } },
+);
+
+// Plants: take a mark that cannot be read for none.
+it.effect.prop(
+  "P6 a mark that cannot be read opens nothing, whatever the row says",
+  { ...inputs, script: Schema.Boolean },
+  ({ script, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* chat(draw);
+      const old = yield* f.life(undefined, {}, unmarked(f.local));
+      yield* old.moved;
+      const reference = yield* f.send();
+      yield* answered(f, reference);
+      const digest = f.job.home.folder.split("/").at(-1)!;
+      yield* f.local.append(MARK, EntryId.make(digest), { type: "something else", body: {} });
+      f.settings.script = script;
+      f.errors.length = 0;
+      const before = f.box.calls.length;
+      const now = yield* f.life();
+      yield* now.moved;
+      expect((yield* Effect.exit(now.host.reopen(f.origin, reference)))._tag).toBe("Failure");
+      const home = yield* now.host.home(f.origin);
+      expect((yield* Effect.exit(said(home, "names")))._tag).toBe("Failure");
+      expect((yield* Effect.exit(now.host.finish(f.origin)))._tag).toBe("Failure");
+      expect([touched(f, before), f.entered]).toEqual([[], []]);
+      expect(inspect(f.errors, { depth: null })).toContain("BadRow");
+      expect(f.box.files(f.job.home.name)?.size).toBeGreaterThan(0);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+// Plant: let one stop result stand for every home.
+it.effect.prop(
+  "P6 two marked homes whose row became a script's: each is stopped by itself before the no",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* chat(draw);
+      const other = f.jobs[1]!;
+      const one = yield* f.send();
+      yield* answered(f, one);
+      const two = yield* f.send(other.work);
+      yield* answered(f, two);
+      f.settings.script = true;
+      f.box.cli.fault = ([first, name]) =>
+        first === "stop" && name === other.home.name ? { code: 1 } : undefined;
+      const now = yield* f.life();
+      yield* now.moved;
+      f.errors.length = 0;
+      expect((yield* Effect.exit(now.host.reopen(f.origin, one)))._tag).toBe("Failure");
+      expect(told(f.errors)).toEqual(["NotForChat"]);
+      f.errors.length = 0;
+      const theirs = { ...f.origin, work: other.work };
+      expect((yield* Effect.exit(now.host.reopen(theirs, two)))._tag).toBe("Failure");
+      expect(told(f.errors)).toEqual(["NotStopped"]);
+      expect([f.job.home.name, other.home.name].map(f.box.running)).toEqual([false, true]);
+      expect(f.entered).toEqual([]);
+    }).pipe(Effect.provide(services)),
+  runs,
 );
 
 // Plant: keep every home closed where the image is not the reviewed one.

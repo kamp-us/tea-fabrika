@@ -19,14 +19,17 @@ export const chat = Effect.fnUntraced(function* (
     make = Mac.make,
     selected = REVIEW,
     servers = [],
+    script = false,
   }: {
+    /** The one row is a harness of the project's own from the first process on. */
+    readonly script?: boolean;
     readonly make?: Install;
     readonly selected?: string;
     readonly servers?: ReturnType<typeof options>["servers"];
   } = {},
 ) {
-  /** `row` is the name of the one chat row in the settings of the next process. */
-  const settings = { image: selected, row: "first" };
+  /** `row` is the name of the one row in the settings of the next process, and `script` what it runs: Claude where false. */
+  const settings = { image: selected, row: "first", script };
   const install: Install = (book, host, sessions) =>
     make(
       book,
@@ -34,7 +37,9 @@ export const chat = Effect.fnUntraced(function* (
       {
         ...sessions,
         spec: { image: settings.image },
-        harnesses: { [settings.row]: { chat: true } },
+        harnesses: {
+          [settings.row]: settings.script ? sessions.harnesses["first"]! : { chat: true },
+        },
       },
     );
   const f = yield* fixture(draw, undefined, 2, "window", undefined, install);

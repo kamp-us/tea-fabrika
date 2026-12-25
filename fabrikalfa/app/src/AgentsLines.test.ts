@@ -185,6 +185,29 @@ it.effect(
     }),
 );
 
+// Plants: say of a chat's home whose row changed that the image is another one; say nothing of the stop.
+it.effect(
+  "a session that held a chat and whose row is not Claude's now says so, and what to put back",
+  () =>
+    Effect.gen(function* () {
+      const no = { _tag: "NotForChat", part: "home" };
+      for (const [error, stop] of [
+        [no, false],
+        [{ _tag: "NotStopped", seen: SECRET, first: no }, true],
+      ] as const) {
+        const { said, says } = heard();
+        yield* says.failure(Cause.fail(error));
+        yield* says.failure(Cause.die(error));
+        expect(said).toHaveLength(1);
+        expect(said[0]).toContain("held a chat with Claude");
+        expect(said[0]).toContain("Put Claude's command back");
+        expect(said[0]).not.toContain("image");
+        expect(said[0]).not.toContain(SECRET);
+        expect(said[0]!.includes("may still run")).toBe(stop);
+      }
+    }),
+);
+
 const Step = Schema.Struct({
   reason: Schema.Literals(reasons.filter((reason) => reason !== "service")),
   /** Seconds since the one before. */
