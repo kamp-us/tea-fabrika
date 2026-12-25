@@ -5,11 +5,11 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { Effect, Exit, Scope, Stream } from "effect";
+import { Effect, Exit, Scope } from "effect";
 
 import type { App, Open, Reply } from "../../../study/port.ts";
-import { flat, open as openProgram, type Opened } from "../../../test/kit.ts";
-import * as Listen from "../../listen/Listen.ts";
+import { flat, open as openProgram, said } from "../../../test/kit.ts";
+import * as Listen from "../Listen.ts";
 import { Brief, BriefLive, ears } from "./brief.ts";
 import { Notebook, NotebookLive } from "./notebook.ts";
 
@@ -17,15 +17,6 @@ const reply = (exit: Exit.Exit<unknown, unknown>): Reply => {
   if (Exit.isSuccess(exit)) return { ok: exit.value };
   const tag = /"_tag":"(Empty|NoNote|NotConnected)"/.exec(flat(exit))?.[1];
   return { failed: { tag: tag ?? "Broken", data: tag === undefined ? flat(exit) : {} } };
-};
-
-/** Every event a program has said, each with its place in the record. */
-const placed = async ({ p, run }: Opened) => {
-  const newest = await run(p.store.place);
-  const steps = p.store.said(0).pipe(Stream.takeUntil(({ at }) => at >= newest));
-  return (await run(Stream.runCollect(steps))).flatMap(({ at, events }) =>
-    events.map(({ tag, event }, index) => ({ at, index, tag, said: { tag, data: event } })),
-  );
 };
 
 export const open: Open = async (dir) => {
@@ -65,22 +56,13 @@ export const open: Open = async (dir) => {
       }
       return { failed: { tag: "UnknownQuestion", data: { name } } };
     },
-    // A `matched` comes after every announcement of the notebook that Brief had heard by then, and before the rest.
-    events: async () => {
-      const told = (await placed(now.notebook)).filter(({ tag }) => tag !== ears.event);
-      const out: Array<{ tag: string; data: unknown }> = [];
-      let next = 0;
-      // Before `Listen` every announcement was a `saved`, so the count of notes was the count heard.
-      for (const { said } of await placed(now.brief)) {
-        const { heard, ...data } = said.data as any;
-        while (
-          next < told.length &&
-          (typeof heard === "number" ? next < heard : !Listen.past(told[next]!, heard))
-        )
-          out.push(told[next++]!.said);
-        out.push({ tag: said.tag, data });
-      }
-      return [...out, ...told.slice(next).map(({ said }) => said)];
+    events: () => {
+      const matches = said(briefDir).map(({ matched: { heard, ...data } }) => ({
+        after: heard,
+        tag: "matched",
+        data,
+      }));
+      return now.brief.run(Listen.inOrder(ears, now.notebook.p, matches));
     },
     reopen: async () => {
       await now.notebook.kill();

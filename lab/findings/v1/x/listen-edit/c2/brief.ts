@@ -6,7 +6,7 @@ import { Effect, Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 
 import { Program, State } from "../../../candidate2/kalfa.ts";
-import * as Listen from "../../listen/Listen.ts";
+import * as Listen from "../Listen.ts";
 import { Note, type Notebook } from "./notebook.ts";
 
 const Heard = Schema.Array(Note);

@@ -5,7 +5,7 @@
 import { Schema } from "effect";
 
 import { fail, make, model } from "../../../rival/Machine.ts";
-import * as Listen from "../../listen/Listen.ts";
+import * as Listen from "../Listen.ts";
 import { Note } from "./notebook.ts";
 
 const Match = Schema.Struct({ path: Schema.String, notes: Schema.Array(Schema.Number) });
@@ -42,8 +42,9 @@ export const brief = make("brief", {
     hear: m.input({
       payload: Listen.heard(Note),
       success: Schema.Struct({}),
-      run: ({ heard = start, notes }, { event, ...from }) =>
-        Listen.past(from, heard)
+      run: ({ heard = start, notes }, { event, seal, ...from }) => {
+        if (!Listen.byFeed({ ...from, seal })) throw new Error("only the feed may send this input");
+        return Listen.past(from, heard)
           ? {
               model: {
                 heard: from,
@@ -53,7 +54,8 @@ export const brief = make("brief", {
               },
               answer: {},
             }
-          : { answer: {} },
+          : { answer: {} };
+      },
     }),
     connect: m.input({
       payload: {},
