@@ -23,3 +23,8 @@ failure, the second (right shape) was trusted. 11 broke: the undo says `away` an
 
 Decided alone, for lack of time: the patch and kernel attacks of the brief (rename, retire, migrate, reorder, `TooBig`,
 a kill mid undo) did not run. REPORT.md lists them.
+
+## A second round, after the first push
+
+12. **A patch that applies cleanly to the wrong place.** The kernel's change to a list is by place (`/0/done`). A command over the title with `restores: [items]` may take back an older edit to the list when nothing later is on the same path. Guess: tick item 1 at place 0 (`/0/done`), turn the list over so that item 2, which is also ticked, is at place 0 (the change is `/0/id`, `/0/text`, `/1/id`, `/1/text`, all apart from `/0/done`), then undo by the title's command: item 2 is unticked and item 1 stays ticked. Silent.
+13. **A state is renamed under a held edit.** The act and the marks hold the old name. Guess: the button still shows `Ready`, and the undo is refused by the kernel, so the button is stuck: shown ready, answered `blocked`.

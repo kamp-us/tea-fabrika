@@ -210,3 +210,52 @@ describe("11. an edit and an undo in one step", () => {
     await p.kill();
   });
 });
+
+describe("12. a patch that applies cleanly to the wrong place", () => {
+  const done = async (p: Awaited<ReturnType<typeof pad>>) =>
+    ((await p.read("all")).items as ReadonlyArray<{ id: number; done: boolean }>)
+      .map(({ done, id }) => `${id}:${done}`)
+      .join(" ");
+  it("control: tick item 1, undo by the title's command: item 1 is unticked", async () => {
+    const dir = folder();
+    const p = await pad(dir);
+    await p.ask("tick");
+    await p.ask("undoTitle");
+    expect(`${last(dir)} | ${await done(p)}`).toBe('undone {"of":"tick"} | 1:false 2:true');
+    await p.kill();
+  });
+  it("as seen: tick item 1, the list is turned over, undo by the title's command", async () => {
+    const dir = folder();
+    const p = await pad(dir);
+    await p.ask("tick");
+    await p.ask("swap");
+    await p.ask("undoTitle");
+    expect(`${last(dir)} | ${await done(p)}`).toMatchSnapshot();
+    await p.kill();
+  });
+});
+
+describe("13. a state is renamed under a held edit", () => {
+  it("as seen", async () => {
+    const dir = folder();
+    let p = await pad(dir);
+    await p.ask("write", { text: "a" });
+    await p.ask("write", { text: "b" });
+    const held = await p.read("nextUndo");
+    await p.kill();
+    p = await pad(dir, {}, { renamed: true });
+    const next = await p.tryRead("nextUndo");
+    const answer = await p.how("undoThe", { edit: held.edit });
+    const plain = await p.how("undo");
+    expect({
+      sameButton: next.edit === held.edit,
+      tag: next._tag,
+      answer: answer.slice(0, 80),
+      plain: plain.slice(0, 40),
+      last: last(dir),
+      text: (await p.tryRead("all")).text,
+      size: await p.tryRead("size"),
+    }).toMatchSnapshot();
+    await p.kill();
+  });
+});
