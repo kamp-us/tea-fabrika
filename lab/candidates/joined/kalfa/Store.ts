@@ -9,7 +9,7 @@
  */
 import { EntryId, type Entry, type Failure, RemoteLedger, Revision } from "@kalfa/ledger"
 import { type Duration, Effect, Exit, Option, Result, Schema, Stream } from "effect"
-import { type Known, strict } from "./Construction.ts"
+import { type Known, Libraries, strict } from "./Construction.ts"
 import * as Patch from "./Patch.ts"
 
 type Json = Schema.Json
@@ -35,7 +35,7 @@ const always = { cursor: Schema.Int, base: Schema.optionalKey(Base) }
 const Changes = Schema.Array(Schema.Struct({ state: Schema.String, patch: Patch.Patch }))
 export type Changes = typeof Changes.Type
 const Said = Schema.Struct({ tag: Schema.String, event: Schema.Json })
-const known = { renamed: Schema.Record(Schema.String, Schema.String), versions: Schema.Record(Schema.String, Schema.Int) }
+const known = { renamed: Schema.Record(Schema.String, Schema.String), versions: Schema.Record(Schema.String, Schema.Int), libraries: Libraries }
 const Record = Schema.Union([
   /** A copy took the process over. `changes` are renames and migrations: with them they are done once. */
   Schema.TaggedStruct("opened", { ...always, ...known, owner: Schema.String, program: Schema.String, args: Schema.Json, changes: Changes }),
@@ -148,7 +148,7 @@ export const make = Effect.fnUntraced(function*(id: string, settings: Settings) 
       const me: string = crypto.randomUUID()
       const states = new Map<string, Json>()
       let [head, cursor, owner, born, weight, snapshotSize] = [0, 0, "", me, 0, 0]
-      let about: Known = { renamed: {}, versions: {} }
+      let about: Known = { renamed: {}, versions: {}, libraries: {} }
       let base: Base | undefined
 
       const take = (record: Record) => {
@@ -157,7 +157,7 @@ export const make = Effect.fnUntraced(function*(id: string, settings: Settings) 
         if (record._tag === "opened") {
           if (owner === "") born = record.owner
           owner = record.owner
-          about = { renamed: record.renamed, versions: record.versions }
+          about = { renamed: record.renamed, versions: record.versions, libraries: record.libraries }
         }
         if (record._tag !== "failed") {
           for (const { patch, state } of record.changes ?? []) {
@@ -186,7 +186,7 @@ export const make = Effect.fnUntraced(function*(id: string, settings: Settings) 
             const text = chunks.join("")
             const held = yield* Effect.mapError(Schema.decodeUnknownEffect(Snapshot)(text), (error) => new Unreadable({ reason: `the snapshot of ${id}: ${error.message}` }))
             for (const [state, value] of Object.entries(held.states)) states.set(state, value)
-            about = { renamed: held.renamed, versions: held.versions }
+            about = { renamed: held.renamed, versions: held.versions, libraries: held.libraries }
             ;({ born, owner } = held)
             head = base.at
             snapshotSize = text.length

@@ -16,7 +16,7 @@ import { dual } from "effect/Function"
 import { claim, Construction } from "./Construction.ts"
 import { CurrentStep } from "./Step.ts"
 
-export { retire, within } from "./Construction.ts"
+export { library, rename, retire, within } from "./Construction.ts"
 
 const TypeId = "~@kalfa/lab/joined/State"
 
@@ -92,6 +92,9 @@ export const describe = <S extends Schema.Codec<any, any>>(name: string, options
 export const adopt = (state: Any): Effect.Effect<void, never, Construction> =>
   Construction.use(({ names }) => Effect.sync(() => void names.add("states", names.states, state.name, state)))
 
+/** @internal */
+export const memberOf = (family: string, key: ReadonlyArray<string>) => `${family}//${key.map((part) => part.replaceAll("%", "%25").replaceAll("/", "%2F")).join("/")}`
+
 /** Makes one state for each key. The keys are not known at the start, so the family owns every name below its own. */
 export const family = <S extends Schema.Codec<any, any>>(
   name: string,
@@ -102,7 +105,7 @@ export const family = <S extends Schema.Codec<any, any>>(
     names.add("families", names.families, full, definition)
     const states = new Map<string, State<S["Type"]>>()
     return (...key) => {
-      const saved = `${full}//${key.map((part) => part.replaceAll("%", "%25").replaceAll("/", "%2F")).join("/")}`
+      const saved = memberOf(full, key)
       const known = states.get(saved)
       if (known !== undefined) return known
       const state = fromDefinition<S["Type"]>(saved, definition)

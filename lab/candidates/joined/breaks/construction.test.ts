@@ -194,7 +194,7 @@ describe("saved data meets new code", () => {
     const b = await one(dir, P, undoable())
     await b.tell("save", { text: "milk" })
     await b.kill()
-    expect(await opening(dir, plain())).toEqual([expect.stringMatching(/no state is named "undo\/history".*State.retire/)])
+    expect(await opening(dir, plain())).toEqual([expect.stringMatching(/^Undo.make\(\) is not here.*State.retire\("undo"\)/)])
   })
   it("U7 CLOSED: a flag turned off while a process runs does not end it, since it is constructed once. The next open is refused", async () => {
     let flag = true
@@ -266,7 +266,7 @@ describe("saved data meets new code", () => {
     await a.kill()
     const Next = Program.make("p", { inputs: { save: { text: Schema.String, list: Schema.String } } })
     const next = Next.toLayer(Effect.as(State.make("texts", Texts), Next.of({ save: () => Effect.void })))
-    expect(await opening(dir, next, Next)).toEqual([`a message "save" waits, and this code cannot read it`])
+    expect(await opening(dir, next, Next)).toEqual([expect.stringMatching(/^a message "save" waits, and this code cannot read it/)])
     const old = await one(dir, P, plain())
     await until(async () => (await all(old)).length === 1)
   })
@@ -321,7 +321,7 @@ describe("families and libraries", () => {
   })
   it("L1 CLOSED: two libraries that use a third in private are parted by the program, with a prefix", async () => {
     const [Invoices, Tickets] = [{ make: () => Sequence.make("ids") }, { make: () => Sequence.make("ids") }]
-    expect(await opening(folder(), plain(Effect.andThen(Invoices.make(), Tickets.make())))).toEqual([`two states are named "ids/next"`])
+    expect(await opening(folder(), plain(Effect.andThen(Invoices.make(), Tickets.make())))).toEqual([expect.stringMatching(/two libraries keep "ids\/next", and one is Sequence.make\("ids"\).*State.within/)])
     expect(await opening(folder(), plain(Effect.andThen(State.within("invoices", Invoices.make()), State.within("tickets", Tickets.make()))))).toBe("opened")
   })
   it("L2 HOLDS: a library that renames its own state carries the old name inside, and the program says nothing", async () => {
@@ -398,7 +398,7 @@ describe("the open in two parts", () => {
       problems: [], unsaved: [], changes: [{ state: "texts", patch: { unset: true } }, { state: "cards", patch: { set: ["milk"] } }]
     })
     expect(await looking(dir, undoable(State.make("tags", Texts)))).toMatchObject({ problems: [], unsaved: ["tags"] })
-    expect(await looking(dir, plain())).toMatchObject({ problems: [expect.stringMatching(/undo\/history/)] })
+    expect(await looking(dir, plain())).toMatchObject({ problems: [expect.stringMatching(/Undo.make\(\) is not here/)] })
     expect([rows(dir, ""), calls]).toEqual([before, 0])
     await old.tell("save", { text: "bread" })
     expect(await all(old)).toEqual(["milk", "bread"])
@@ -438,7 +438,7 @@ describe("the open in two parts", () => {
     const Next = Program.make("p", { inputs: { save: { text: Schema.String, list: Schema.String } } })
     const next = Next.toLayer(Effect.as(State.make("texts", Texts), Next.of({ save: () => Effect.void })))
     const before = rows(dir, "")
-    expect((await looking(dir, next, Next)).problems).toEqual([`a message "save" waits, and this code cannot read it`])
+    expect((await looking(dir, next, Next)).problems).toEqual([expect.stringMatching(/^a message "save" waits, and this code cannot read it/)])
     expect(rows(dir, "")).toEqual(before)
     for (let i = 0; i < 2; i++) {
       const old = await one(dir, P, plain())

@@ -16,6 +16,15 @@ REAL=1 npx vitest run candidates/joined/real          # real processes and SIGKI
 
 ## A first program
 
+`State`, `Command` and `Program` come from the kernel and never from `effect`:
+
+```ts
+import { Effect, Schema } from "effect";
+
+import { Command, Connection, Process, Program, State, Step } from "../kalfa/index.ts";
+import * as Undo from "../lib/Undo.ts";
+```
+
 [`examples/Todo.ts`](./examples/Todo.ts):
 
 ```ts
@@ -189,17 +198,28 @@ If one library is used twice in private, part them: `State.within("billing", Lib
 **To ask another program something**, make it a command whose `run` is `other.send(input, payload, { id })`: [`examples/Desk.ts`](./examples/Desk.ts).
 **For a listener that comes late**, say what changed in each event, and give the whole to whoever asks: [`examples/Shelf.ts`](./examples/Shelf.ts).
 
-**In a test,** give the process a file of its own. With Effect's `TestClock`, set `settings: { recheck: "1 day" }`: else a jump of the clock replays each second's look at the store.
+**In a test,** give the process a file of its own. `process.saved("tasks")` reads any state by name, in saved form, and `process.saved("told", "src/a.ts")` a member of a family. With Effect's `TestClock`, set `settings: { recheck: "1 day" }`: else a jump of the clock replays each second's look at the store.
 
-## Changing a program that has saved data
+## To change what is saved
 
-At each open the saved data is held against the code. If they do not fit, `NotOpened` lists why and nothing is written. `Process.look(P, { id })` tells the same without opening.
+At each open the saved data is held against the code. If they do not fit, `NotOpened` lists every reason with the line to write. Nothing is written, a running copy goes on, and the
+code before still opens. `Process.look(P, { id })` tells the same without opening. **Do not take the new code back to get past a refusal: write the line.**
 
-| Change                                  | What to write                                                                                                                |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| New field                               | `Schema.withDecodingDefaultKey`                                                                                              |
-| New name                                | `renamedFrom: ["old"]` on a state, family, command or program. `renamed: { old: "new" }` on a program, for inputs and events |
-| Same name, new meaning (euros to cents) | `migrations: { 1: State.migration(OldSchema, (old) => ...) }`. Runs once for each process. Keep it in the code               |
-| A state is gone                         | `State.retire("name")`, in construction. For a command or a timer too                                                        |
+| Change                                                                             | What to write                                                               | Where                                               |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | --------------------------------------------------- |
+| A new field                                                                        | `Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed("main")))` | in the schema of the state, input, event or payload |
+| A state, family or command has a new name                                          | `renamedFrom: ["old"]`                                                      | in its options                                      |
+| A library has a new name: `Sequence.make("ids")` is `Sequence.make("numbers")` now | `yield* State.rename("ids", "numbers")`                                     | in construction                                     |
+| An input or event has a new name                                                   | `renamed: { old: "new" }`                                                   | in `Program.make`                                   |
+| The program has a new name                                                         | `renamedFrom: ["old"]`                                                      | in `Program.make`                                   |
+| Another shape, or another meaning (euros to cents)                                 | `migrations: { 1: State.migration(OldSchema, (old) => ...) }`               | in the state's options                              |
+| A state, command or library is gone                                                | `yield* State.retire("name")`                                               | in construction                                     |
 
+Leave these lines in the code: a process that was closed for a year may still need them. A migration runs once for each process. A new state starts with its `defaultValue`.
 Undo goes over new names and new fields. A change from before a migration is refused with `cannotUndo`, and the next undo goes past it.
+
+**If you write a library,** wrap what it makes, so that a refusal can speak of the line its user wrote and `State.rename` reaches all it keeps:
+
+```ts
+export const make = (name: string) => State.library(name, `Counter.make("${name}")`, State.make(`${name}/count`, { ... }))
+```

@@ -1,11 +1,11 @@
 # One kernel from the parts we recommend
 
-Branch `claude/lab-k-joined`, folder `lab/candidates/joined/`, 25 December. **Done.** Read [`README.md`](./README.md) first, then
+Branch `claude/lab-k-joined`, folder `lab/candidates/joined/`, 25 December. **This report is final.** Read [`README.md`](./README.md) first, then
 [`Notes`](./programs/Notes.ts), [`Watch`](./programs/Watch.ts) and [`Brief`](./programs/Brief.ts).
 
 ## Latest
 
-Four things asked for while this was built, each answered with a test:
+Eight things asked for while this was built, each answered with a test. The last four come from the experiment with agents (`lab/findings/change2/REPORT.md` on the study's main branch):
 
 1. **A refused start leaves the running copy and its saved data as they were.** Seven kinds of refusal, and not one byte differs: `breaks/construction.test.ts`, "A REFUSED START".
 2. **Examining a change and accepting it are two acts.** `Process.look` says what an open would do, claims nothing and writes nothing ("A LOOK"). It names an accepted message that the new code
@@ -14,6 +14,13 @@ Four things asked for while this was built, each answered with a test:
    in `State`). They open each other's data, write the same records, and are refused in the same words (`forms/owned.test.ts`). I do not pick between them here. **"Check the names first, construct after"
    gains nothing on this kernel:** construction can read nothing, wait for nothing and touch no service, so nothing can happen too early.
 4. **A library that watches every step has private state in the construction form.** There is no middleware whose layer is built elsewhere. The library is a function called in construction ("M1").
+5. **The silent end of a connection is not in this kernel.** After an event got a field, old events are sent again under their old ids in the new shape. Here the id alone decides, so each is there once and the wire
+   goes on (`breaks/change2.test.ts`, "W1"). I put the fault in on purpose: the test then fails, and the wire says in the log that it ended.
+6. **Every library can be renamed by its program, with no option of the library:** `State.rename("ids", "numbers")`. It moves all that the library keeps, a limit's count and a waiting timer too ("N1"). It replaced the
+   option that `Sequence` had.
+7. **A refusal names the line to write, and who has to write it.** The kernel now saves which library made each private name. For a library it says `Sequence.make("ids") is not here ... Write yield* State.rename("ids", "numbers")`
+   and never the private name. For a library that changed inside, it says that this is for its author ("N3"). No agent has tried the new words yet. The names cost 51 more lines in `Construction`, the largest single addition of the evening.
+8. **A test reads any state by name:** `process.saved("texts")`, with nothing on record ("N4").
 
 **Which kernel I started from, and why.** From the Ledger candidate's store and page, with `record`'s way of undo and its rule of the step. The brief asks for the product's own store with one active writer and an
 accepted input that is safe without its sender, and `record` keeps its own SQL store and has no inbox. I had begun before `record` had construction and migrations. **I did not compare the finished two part by
@@ -64,8 +71,17 @@ who sent a message (a step cannot ask), listing the members of a family, and the
 
 ## Every counterexample, run here
 
-85 tests in `breaks/`, in 3 seconds. The letter is the checker's own, and starts the name of its test. By letter: **64 closed, 7 half, 5 open (three holes: U5, L3, and F1 with V6 and V7), 2 do not apply.** Nine more letters
+93 tests in `breaks/`, in 3 seconds. The letter is the checker's own, and starts the name of its test. By letter: **69 closed, 7 half, 5 open (three holes: U5, L3, and F1 with V6 and V7), 2 do not apply.** Nine more letters
 are things a checker only showed, and all hold.
+
+### From the experiment with agents (`breaks/change2.test.ts`)
+
+|        | What it was                                             | Now                             |
+| ------ | ------------------------------------------------------- | ------------------------------- |
+| W1     | A wire dies in silence after an event changed its shape | closed                          |
+| N1, N2 | A library that cannot be renamed or retired by its user | closed                          |
+| N3     | A refusal that does not name the way out                | closed, not yet tried by agents |
+| N4     | A test cannot read a state                              | closed                          |
 
 ### Against construction (`breaks/construction.test.ts`)
 
@@ -171,20 +187,20 @@ Lines of code, with no blanks or comments.
 
 |                                                                                                                                        | Lines |
 | -------------------------------------------------------------------------------------------------------------------------------------- | ----: |
-| The kernel, `kalfa/`                                                                                                                   | 1,458 |
-| of it: `Process` 524, `Store` 227, `Construction` 182, `Program` 137, `State` 93, `Patch` 89, `Connection` 74, `Command` 70, `Step` 55 |       |
-| Libraries, `lib/`: Undo 97, Every 53, RateLimit 24, Sequence 14, Audit 12, Permission 7                                                |   207 |
+| The kernel, `kalfa/`                                                                                                                   | 1,523 |
+| of it: `Process` 537, `Store` 227, `Construction` 233, `Program` 137, `State` 94, `Patch` 89, `Connection` 74, `Command` 70, `Step` 55 |       |
+| Libraries, `lib/`: Undo 97, Every 53, RateLimit 24, Sequence 9, Audit 12, Permission 7                                                 |   202 |
 | Notes 57, Watch 49, Brief 30                                                                                                           |   136 |
 
-`record` counts 1,438 at its latest, and the Ledger candidate 1,108 with its page. So the join is about as large as `record`, which has a store of its own where this one stands on the Ledger.
+`record` counts 1,438 at its latest, and the Ledger candidate 1,108 with its page. So the join is the largest of the three, and it stands on the Ledger where `record` has a store of its own.
 
-**Names an author must learn: 13 for the three programs,** and 19 in all.
+**Names an author must learn: 13 for the three programs,** and 21 in all.
 
 - `Program`: **make, toLayer, of, emit, view, args.**
-- `State`: **make, family, get, set, update,** and updateAndGet, modify, remove, migration, retire, within.
+- `State`: **make, family, get, set, update,** and updateAndGet, modify, remove, migration, rename, retire, within, library.
 - `Command`: **make, request.**
 - A library author adds `Step.after`, `StepRefused`, `apply`, `invert`, `apart`, `place`, `CannotApply`. Only Undo needs the last five.
-- A host adds `Process.make`, `Process.look`, `Connection.make`, and nine members of a running process.
+- A host adds `Process.make`, `Process.look`, `Connection.make`, and ten members of a running process.
 
 **Effect owns** effects, layers, services and typed requirements; schemas, their saved form and strict reading; the patch format and applying it; the runner that refuses to wait and the
 supervisor that sees fibers; queues of one, retries, streams, the clock and the test clock. **The Ledger owns** the append that is refused at a taken place, ids that are kept once, waiting for news, and size limits.
@@ -202,9 +218,9 @@ supervisor that sees fibers; queues of one, retries, streams, the clock and the 
 | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | Types, `npx tsc --noEmit -p candidates/joined`                                                                        | clean, with 18 mistakes that must not compile                                                                      |
 | `run-conformance.sh`: C1 to C7 with 25 seeds, kills at each commit (12), each statement (15) and around snapshots (6) | 7 and 33 passed, 52 s                                                                                              |
-| `breaks/`                                                                                                             | 85 passed, and 4 in `forms/`                                                                                       |
+| `breaks/`                                                                                                             | 93 passed, and 4 in `forms/`                                                                                       |
 | `test/`: smoke, promises, together, types                                                                             | 9 passed, and 9 in `stranger/`                                                                                     |
-| `REAL=1 ... real/`                                                                                                    | 30 `SIGKILL`s: 129 saves confirmed, 129 kept, none twice. Two live copies: 479 saves, none lost, no id given twice |
+| `REAL=1 ... real/`                                                                                                    | 30 `SIGKILL`s: 137 saves confirmed, 137 kept, none twice. Two live copies: 410 saves, none lost, no id given twice |
 
 All of it ran on the kernel as it is pushed.
 
@@ -225,5 +241,5 @@ types clean, 9 tests passed, and its program was right on the first try.
 - **A power cut, a full disk, several machines, Cloudflare.** The Ledger runs there, and I ran SQLite on one machine only.
 - **A year.** I worked out the bytes of a timer and did not run one.
 - **Whether each guard has a test that fails without it.** I did not take guards out one by one, as `record` did.
-- **What it takes to move the product here.** The Ledger candidate's report sizes that. Nothing here changes its numbers, but for the kernel being about a third larger.
+- **What it takes to move the product here.** The Ledger candidate's report sizes that. Nothing here changes its numbers, but for the kernel being over a third larger.
 - **A payment taken twice.** With two copies or a kill, `run` may act twice under one id. No kernel can do better alone: the other side must know the id.

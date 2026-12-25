@@ -4,7 +4,7 @@ import { State, Step } from "../kalfa/index.ts"
 
 export const Line = Schema.Struct({ at: Schema.Finite, step: Schema.String, states: Schema.Array(Schema.String) })
 
-export const make = Effect.fnUntraced(function*(name: string, { keep = 1000 }: { readonly keep?: number } = {}) {
+export const make = (name: string, { keep = 1000 }: { readonly keep?: number } = {}) => State.library(name, `Audit.make("${name}")`, Effect.gen(function*() {
   const trail = yield* State.make(`${name}/trail`, { schema: Schema.Array(Line), defaultValue: () => [], reversible: false })
   yield* Step.after(name, Effect.fnUntraced(function*(step) {
     if (step.changes.length === 0) return
@@ -12,4 +12,4 @@ export const make = Effect.fnUntraced(function*(name: string, { keep = 1000 }: {
     yield* State.update(trail, (all) => Array.takeRight([...all, line], keep))
   }))
   return trail
-})
+}))
