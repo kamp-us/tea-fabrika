@@ -31,3 +31,11 @@ fails across the switch while the rival's hand-kept layout passes. Then the spli
 - Then the attacks in `attack.test.ts`: the plain way (a required `seq`, nothing else) and a switch back to the old
   code. All four refuse to open, with a message that names the key.
 - Decided without asking: `seq` never repeats, and an old hold's `seq` is its place in the old list.
+
+## A second guess, 08:05 UTC, before the second change
+
+A second layout change on top of the first: holds are saved by room, `{ [room]: [{ hour, who, seq }] }`, with no
+new behavior. A folder from the first build and a folder from the first change must both open. I expect the split
+here: candidate 2 adds one migration (about 10 lines, 1 try), and the rival's `current` must read three layouts
+and cannot drop the old key `holds` from its one model (about 20 lines, a failed try). Wrong if the rival is again
+within a few lines and no try behind. The rival first.
