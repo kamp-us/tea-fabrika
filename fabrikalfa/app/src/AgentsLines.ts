@@ -14,6 +14,11 @@ const again = `Then run: ${serveAgents}`;
 /** The container tool is not asked to start its service for a stop, so a person has to see to that. */
 const still =
   "Nobody saw the older program of that agent stop, so it may still run. A question that waits tries the stop again by itself about once a minute, and the stop works only while the container service runs.";
+/** A cut answer waits for a stop that is seen, or for an open that passes. */
+const unlisted =
+  "No container of that agent is listed in the container service, so nothing shows that its older program ended, and the answer that was cut stays open. The service may run over another data folder: check that first, as the README says. The wait ends once that container is listed again and stops. It also ends once the reviewed image is in the service and the agent's files are there. After a change of agents.image, start the agents process again.";
+const unreviewed =
+  "Claude does not start, since the image in agents.image is not the one that this kalfa was reviewed with.";
 
 export const lines = {
   gitTooOld: (found: string, needs: string) =>
@@ -29,7 +34,7 @@ export const lines = {
     "agents.harnesses names Claude Code in a way that this kalfa does not start. Write its command exactly as the README does.",
   chat: "The image in agents.image is not the one that this kalfa was reviewed with, so Claude does not start in it. Another build of the same files is another image. Agents with other harnesses are not affected.",
   still,
-  unstopped: `Claude does not start, since the image in agents.image is not the one that this kalfa was reviewed with. ${still}`,
+  unlisted,
   failed:
     "Something failed in the agents process. A prompt that waits is tried again by itself. If this line comes back, start the agents process again.",
 } as const;
@@ -82,11 +87,13 @@ export const saying = (line: Line) => {
       const refused = loud.find(isRefused);
       if (refused) return trouble(refused);
       const unseen = loud.find(isNotStopped);
-      // Where the container package said no first, its own line says why, and nothing of the reviewed image is claimed.
-      if (unseen)
+      if (unseen) {
+        const left = unseen.unlisted ? lines.unlisted : lines.still;
+        // Where the container package said no first, its own line says why, and nothing of the reviewed image is claimed.
         return isRefused(unseen.first)
-          ? Effect.andThen(trouble(unseen.first), once(lines.still))
-          : once(lines.unstopped);
+          ? Effect.andThen(trouble(unseen.first), once(left))
+          : once(`${unreviewed} ${left}`);
+      }
       return once(loud.some(isNotForChat) ? lines.chat : lines.failed);
     },
   };
@@ -95,7 +102,11 @@ export const saying = (line: Line) => {
 const isNotForChat = Schema.is(Schema.Struct({ _tag: Schema.Literal("NotForChat") }));
 /** A chat's no by the image, and nobody saw what an earlier process left running there stop. `first` is that no. */
 const isNotStopped = Schema.is(
-  Schema.Struct({ _tag: Schema.Literal("NotStopped"), first: Schema.optionalKey(Schema.Unknown) }),
+  Schema.Struct({
+    _tag: Schema.Literal("NotStopped"),
+    first: Schema.optionalKey(Schema.Unknown),
+    unlisted: Schema.optionalKey(Schema.Boolean),
+  }),
 );
 /** The project did not answer, or an agent of it is not up yet. `away`, `other` and `stuck` say it when that is news: only the socket knows. */
 const isUnreachable = Schema.is(

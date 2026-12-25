@@ -136,10 +136,16 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
     Effect.as(undefined),
     Effect.catchTag("NotForChat", Effect.succeed),
   );
-  /** A name that is no row now may have been a chat's. */
-  const homes = yield* makeHomes(book, local, (name) => {
-    const row = name === undefined ? undefined : harnesses.get(name);
-    return row && !row.chat ? undefined : no;
+  const rowOf = (name: string | undefined) =>
+    name === undefined ? undefined : harnesses.get(name);
+  const homes = yield* makeHomes(book, local, {
+    /** A name that is no row now may have been a chat's. */
+    barred: (name) => {
+      const row = rowOf(name);
+      return row && !row.chat ? undefined : no;
+    },
+    chats: (name) => rowOf(name)?.chat === true,
+    failure: host.failure,
   });
   const ready = new Map<string, ReturnType<Turns<D, S>["open"]>>();
   const launches = new Map<
