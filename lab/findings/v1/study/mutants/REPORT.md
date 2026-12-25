@@ -2,8 +2,9 @@
 
 **Sharper than I guessed, for faults in what a program does. Of 12 single faults planted in candidate 2's
 reservations program, the 13 hidden start checks catch all 12, and the client's script catches 10. None gets past
-both. The judge's known blind spot is elsewhere: values in a form that no study program uses.** 14 tests. From
-`lab/`: `npx vitest run findings/v1/study/mutants/`.
+both. Of 8 faults planted in a changed version, the hidden change checks catch all 8 and the unchanged client
+catches none. The judge's known blind spot is elsewhere: values in a form that no study program uses.** 24 tests.
+From `lab/`: `npx vitest run findings/v1/study/mutants/` (about a minute).
 
 The study's answer rests on "every changed version passes". The `said` worker showed that a door which hands out
 announcements in a wrong form passed all 129 checks ([its report](../../x/said/REPORT.md)). The tester wrote wrong
@@ -32,13 +33,38 @@ through the one door ([`../door/c2.ts`](../door/c2.ts)).
 expected a repeated claim's announcement and a boundary hour to get through. Both are caught. The two that pass the
 client's script are a cancel that frees the whole room and a list that is not sorted by hour.
 
+## The change: the waiting list
+
+The study's primary measure is the changed version. [`changed.test.ts`](./changed.test.ts) plants 8 single faults in
+the first maintainer's changed program on candidate 2 and runs the 10 hidden change checks against the first build,
+and the unchanged client across a switch at every move.
+
+| The planted fault                             | Change checks that fail | The unchanged client |
+| --------------------------------------------- | ----------------------- | -------------------- |
+| None (control)                                | 0 of 10                 | passes               |
+| Waiting on a free slot is allowed             | 1 of 10                 | passes               |
+| The holder may wait on its own slot           | 1 of 10                 | passes               |
+| Waiting again takes a second place            | 2 of 10                 | passes               |
+| The place is counted from 0                   | 1 of 10                 | passes               |
+| A cancel does not promote the next one        | 4 of 10                 | passes               |
+| The promoted one stays in the line            | 3 of 10                 | passes               |
+| A promotion is not announced                  | 3 of 10                 | passes               |
+| The newest waiter is promoted, not the oldest | 4 of 10                 | passes               |
+
+**The change checks catch 8 of 8. The unchanged client catches 0 of 8.** That is what an unchanged client is for:
+it shows that the change broke nothing old. It cannot see a fault in the new behavior, since its script knows
+nothing of a waiting list. [`seen-changed.json`](./seen-changed.json) is written by the run.
+
+**Against my guess.** The checks catch 7 or 8: right, 8. The client catches at most 1: right, 0.
+
 **What it means for the study.** "All sixteen changed versions pass" is worth more than I had assumed, for faults of
-this kind in the starting behavior. It says nothing new about the change checks, which I did not mutate.
+this kind. But the two halves of the judge do different work. The unchanged client is the primary measure, and for
+the new behavior it is blind. That the new behavior is right rests on the hidden change checks alone, and those
+are sharp here. A tie on the primary measure says that neither API made a maintainer break old behavior.
 
 **What this cannot tell us.**
 
-- One application of four, one API, the starting behavior alone. The change checks, the other three testers and
-  the rival's builds were not mutated.
+- One application of four and one API. The other three testers and the rival's builds were not mutated.
 - The 12 faults are mine, written while I could read the checks' names. A fault I did not think of is not counted.
 - Every fault is in the program's own code. A fault in the kernel, in the wiring or in the door is another kind,
   and the one known miss is of that kind.

@@ -796,3 +796,17 @@ hour. What would prove me wrong: all 12 caught, or fewer than 7.
 **Found, 09:25.** Wrong, to the judge's credit. The hidden checks catch all 12 planted faults and the client's
 script 10. None gets past both. The two that the client's script lets through are a cancel that frees the whole
 room and a list that is not sorted by hour. [`study/mutants/`](./study/mutants/REPORT.md).
+
+## 09:27. The same probe on the change checks
+
+The study's primary measure is the changed version: 10 hidden change checks and the unchanged client across a
+switch. The change for reservations is a waiting list.
+
+**Guess, before I write it.** Of 8 single faults planted in the first maintainer's changed program on candidate 2,
+the 10 change checks catch 7 or 8. The unchanged client across a switch catches at most 1, since its script knows
+nothing of the waiting list. What would prove me wrong: fewer than 6 caught by the checks, or the client catching 3
+or more.
+
+**Found, 09:29.** Right. The 10 change checks catch all 8 planted faults. The unchanged client catches none of
+them. So the study's primary measure shows that a change broke nothing old, and is blind to a fault in the new
+behavior. That part rests on the hidden change checks. [`study/mutants/`](./study/mutants/REPORT.md).

@@ -1,0 +1,55 @@
+{
+  "summary": {
+    "mutants": 8,
+    "caught by the hidden change checks": 8,
+    "caught by the unchanged client": 0,
+    "caught by neither": []
+  },
+  "seen": {
+    "control": {
+      "checks": 0,
+      "firstCheck": null,
+      "client": "passes"
+    },
+    "waiting on a free slot is allowed": {
+      "checks": 1,
+      "firstCheck": "wait on a free slot is Free, on your own slot Yours, and both change nothing",
+      "client": "passes"
+    },
+    "the holder may wait on its own slot": {
+      "checks": 1,
+      "firstCheck": "wait on a free slot is Free, on your own slot Yours, and both change nothing",
+      "client": "passes"
+    },
+    "waiting again takes a second place": {
+      "checks": 2,
+      "firstCheck": "wait gives the place in line, waiting again changes nothing, and waiting lists the line",
+      "client": "passes"
+    },
+    "the place is counted from 0": {
+      "checks": 1,
+      "firstCheck": "wait gives the place in line, waiting again changes nothing, and waiting lists the line",
+      "client": "passes"
+    },
+    "a cancel does not promote the next one": {
+      "checks": 4,
+      "firstCheck": "a cancel with people waiting gives the slot to the first: freed then promoted, no claimed, the rest move up",
+      "client": "passes"
+    },
+    "the promoted one stays in the line": {
+      "checks": 3,
+      "firstCheck": "a cancel with people waiting gives the slot to the first: freed then promoted, no claimed, the rest move up",
+      "client": "passes"
+    },
+    "a promotion is not announced": {
+      "checks": 3,
+      "firstCheck": "a cancel with people waiting gives the slot to the first: freed then promoted, no claimed, the rest move up",
+      "client": "passes"
+    },
+    "the newest waiter is promoted, not the oldest": {
+      "checks": 4,
+      "firstCheck": "a cancel with people waiting gives the slot to the first: freed then promoted, no claimed, the rest move up",
+      "client": "passes"
+    }
+  }
+}
