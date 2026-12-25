@@ -769,6 +769,13 @@ it.effect.prop(
       const seen = !down && listed;
       expect(f.box.running(name)).toBe(down && listed);
       expect([...new Set(told(f.errors))]).toEqual(seen ? [] : ["NotStopped"]);
+      if (!seen) {
+        // At each look, and not at the first failure alone: what goes on is still there to be read.
+        f.errors.length = 0;
+        yield* minute;
+        yield* minute;
+        expect(told(f.errors), "said again while it goes on").toContain("NotStopped");
+      }
       yield* now.moved;
       yield* minute;
       // Seen stopped is the proof that the turn is over. Without it the turn stays open.
