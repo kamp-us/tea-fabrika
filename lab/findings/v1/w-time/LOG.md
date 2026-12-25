@@ -24,3 +24,28 @@ runtime holds.
 The test clock is a small clock of my own that lives outside the process, so that it lasts over a kill and a reopen
 (upstream's `TestClock` lives in one runtime and starts again at zero). Sleeps under one minute use the real timer, so
 that the kernel's own short waits (the store's recheck) still work.
+
+## 06:58 Results of 1, 2 and 4
+
+All as expected, 13 of 13. One wrong guess of mine in a test, not in a hypothesis: I counted 3 rows of steps after a
+dropped timer answered and there were 5 (opening a process is a row too). The test now counts the rows before and
+after.
+
+## 06:59 The cure, before the run
+
+Hypothesis: 7 small edits to `Process.ts` are enough. The time is read when a message is taken in and saved in its
+body. The step is given that time as `Clock`. I expect all 13 tests to pass on the copy too, and one new test to tell
+the two kernels apart: a handler that runs 4 seconds after its message came reads the later time today, and the time
+of the message on the copy. Result: so, 14 of 14 on both.
+
+## 07:00 What did not run
+
+Experiment 2 (c) and experiment 5 were read in upstream's source and not run. Experiment 3 has no test of its own. A
+real kill in the middle of a step did not run: the test moves the clock inside the handler in its place.
+
+## 07:01 Experiment 5 after all, before the run
+
+Read first: `Persistence.layerKvs` takes `Clock` once when its layer is built. Hypothesis: it works over `Kv.ts` with
+the handler's clock (kept inside the minute, gone after, over a reopen), and on the copy with the cure it still judges
+by the host's clock, because the layer is built at construction. Result: so, 16 of 16 on both kernels. The note above
+that says experiment 5 did not run is out of date.

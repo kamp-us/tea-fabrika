@@ -1,10 +1,12 @@
 /** A program with a timer built two ways, and a clock for tests that lasts over a kill and a reopen. */
-import { Clock, Duration, Effect, Layer, Schema } from "effect";
+import { Clock, Context, Duration, Effect, Exit, Layer, Schema, Scope } from "effect";
+import { KeyValueStore, Persistable, Persistence } from "effect/persistence";
 import { Rpc, RpcGroup } from "effect/rpc";
 
 import { Command } from "../../../candidates/joined/kalfa/index.ts";
 import * as RateLimit from "../../../candidates/joined/lib/RateLimit.ts";
 import { Program, State } from "../candidate2/kalfa.ts";
+import * as Kv from "../state/Kv.ts";
 
 export const minute = 60_000;
 
@@ -46,6 +48,11 @@ export const manual = () => {
   return { ...clock, clock, layer: Layer.succeed(Clock.Clock, service) };
 };
 
+/** A key of upstream's `Persistence`. */
+class Seen extends Persistable.Class<{ payload: { id: string } }>()("Seen", {
+  primaryKey: ({ id }) => id,
+  success: Schema.String,
+}) {}
 const Fired = Schema.Struct({ id: Schema.Int, at: Schema.Finite });
 const id = { id: Schema.Int };
 export const Timers = Program.make("timers", {
@@ -56,6 +63,8 @@ export const Timers = Program.make("timers", {
     Rpc.make("setB", { payload: { id: Schema.Int, minutes: Schema.Int }, success: Schema.Void }),
     Rpc.make("setQ", { payload: { id: Schema.Int, minutes: Schema.Int }, success: Schema.Void }),
     Rpc.make("use", { success: Schema.String }),
+    Rpc.make("remember", { payload: { id: Schema.String }, success: Schema.Void }),
+    Rpc.make("recall", { payload: { id: Schema.String }, success: Schema.String }),
     Rpc.make("ship", { payload: id, success: Schema.Void }),
   ),
   outputs: { fired: Schema.Array(Fired), ran: Schema.Int },
@@ -77,6 +86,17 @@ export const timersLayer = () =>
         defaultValue: () => [],
       });
       const limit = yield* RateLimit.make("limit", { max: 3, per: "1 minute" });
+      // Upstream's `Persistence` with a time to live of a minute, over the kernel's state. Its layer is built once, here.
+      const kv = yield* Kv.make("kv");
+      const scope = Effect.runSync(Scope.make());
+      const built = yield* Layer.build(
+        Persistence.layerKvs.pipe(
+          Layer.provide(Layer.succeed(KeyValueStore.KeyValueStore, kv.store)),
+        ),
+      ).pipe(Effect.provideService(Scope.Scope, scope));
+      const seen = yield* Context.get(built, Persistence.Persistence)
+        .make({ storeId: "seen", timeToLive: () => "1 minute" })
+        .pipe(Effect.provideService(Scope.Scope, scope));
       const n = yield* State.make("n", { schema: Schema.Int, defaultValue: () => 0 });
       // A timer whose answer comes after its reservation shipped is ignored: there is no way to take it back.
       const fire = (id: number) =>
@@ -136,6 +156,13 @@ export const timersLayer = () =>
             ),
           use: () =>
             Effect.match(limit.take, { onFailure: () => "limited", onSuccess: () => "ok" }),
+          remember: ({ id }) => Effect.orDie(seen.set(new Seen({ id }), Exit.succeed("yes"))),
+          recall: ({ id }) =>
+            Effect.gen(function* () {
+              hooks.inStep?.();
+              const found = yield* Effect.orDie(seen.get(new Seen({ id })));
+              return found !== undefined && Exit.isSuccess(found) ? found.value : "gone";
+            }),
           setA: ({ id }) => Command.request(a, { id }),
           setB: set(b),
           setQ: set(q),

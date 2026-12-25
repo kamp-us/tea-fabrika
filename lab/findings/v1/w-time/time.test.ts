@@ -194,7 +194,7 @@ describe("2. a timer, 30 minutes", () => {
     await p.kill();
   });
 
-  it("dropping: there is no way to take a timer back. It sleeps on after `ship`, over a reopen too, and its answer is ignored", async () => {
+  it("dropping: a handler has no way to take a timer back. It sleeps on after `ship`, over a reopen too, and its answer is ignored", async () => {
     const dir = folder();
     const clock = manual();
     let p = await start(dir, clock);
@@ -213,6 +213,32 @@ describe("2. a timer, 30 minutes", () => {
     expect(await p.fired()).toEqual([]);
     // Its answer is still a step on record.
     expect(rows(dir, "steps/p").length).toBe(steps + 1);
+    await p.kill();
+  });
+});
+
+describe("2. dropping, from the host's side", () => {
+  it("the host can drop a timer with `abandon`: the sleep is cut, it never fires, and a reopen does not start it again", async () => {
+    const dir = folder();
+    const clock = manual();
+    let p = await start(dir, clock);
+    await p.tell("setB", { id: 1, minutes: 30 });
+    await until(() => clock.sleeping() === 1);
+    const [request] = (await p.run((p.p as any).requests)) as Array<{
+      id: string;
+      command: string;
+    }>;
+    expect(request?.command).toBe("b");
+    await p.run((p.p as any).abandon(request!.id));
+    await until(() => clock.sleeping() === 0);
+    expect(clock.sleeping()).toBe(0);
+    await p.kill();
+    const before = count.runs;
+    p = await start(dir, clock);
+    clock.advance(30 * minute);
+    await pause();
+    expect(count.runs).toBe(before);
+    expect(await p.fired()).toEqual([]);
     await p.kill();
   });
 });
@@ -266,6 +292,40 @@ describe("4. a window: 3 in a minute, with the clock a handler reads", () => {
     clock.now -= 2 * minute;
     clock.clock.now = clock.now;
     expect(await p.tell("use")).toBe("ok");
+    await p.kill();
+  });
+});
+
+describe("5. upstream's `Persistence` with a time to live of a minute, over the kernel's state", () => {
+  it("works with the clock a handler reads: kept inside the minute, over a reopen too, and gone after it", async () => {
+    const dir = folder();
+    const clock = manual();
+    clock.advance(1000 * minute);
+    let p = await start(dir, clock);
+    await p.tell("remember", { id: "a" });
+    clock.advance(30_000);
+    expect(await p.tell("recall", { id: "a" })).toBe("yes");
+    await p.kill();
+    p = await start(dir, clock);
+    expect(await p.tell("recall", { id: "a" })).toBe("yes");
+    clock.advance(31_000);
+    expect(await p.tell("recall", { id: "a" })).toBe("gone");
+    await p.kill();
+  });
+
+  it("counterexample, on both kernels: its layer took the host's clock when it was built, so it does not see the step's time", async () => {
+    const clock = manual();
+    clock.advance(1000 * minute);
+    const p = await start(folder(), clock);
+    await p.tell("remember", { id: "a" });
+    // The message comes inside the minute. The handler runs two minutes later.
+    hooks.inStep = () => clock.clock.advance(2 * minute);
+    try {
+      // By the step's time (on the copy with the cure) it should still be "yes".
+      expect(await p.tell("recall", { id: "a" })).toBe("gone");
+    } finally {
+      hooks.inStep = undefined;
+    }
     await p.kill();
   });
 });
