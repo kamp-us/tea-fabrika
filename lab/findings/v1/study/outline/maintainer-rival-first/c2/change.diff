@@ -1,0 +1,167 @@
+diff -ru -x test -x change.test.ts -x NOTES.md -x change.diff c2/open.ts maintainer-rival-first/c2/open.ts
+--- c2/open.ts	2026-12-25 08:18:24.517768725 +0000
++++ maintainer-rival-first/c2/open.ts	2026-12-25 08:20:42.307222636 +0000
+@@ -1,8 +1,8 @@
+ /** Opens the outline for the public port. This is the only file that knows both the port and the program. */
+ import { Effect, Schema } from "effect";
+ 
+-import { open as start, said } from "../../../test/kit.ts";
+-import type { App, Open, Reply } from "../../port.ts";
++import { open as start, said } from "../../../../test/kit.ts";
++import type { App, Open, Reply } from "../../../port.ts";
+ import { Failure, Outline, OutlineLive } from "./outline.ts";
+ 
+ /** A declared failure as the port wants it: its name, and its fields when it has any. */
+diff -ru -x test -x change.test.ts -x NOTES.md -x change.diff c2/outline.ts maintainer-rival-first/c2/outline.ts
+--- c2/outline.ts	2026-12-25 08:18:24.517768725 +0000
++++ maintainer-rival-first/c2/outline.ts	2026-12-25 08:20:42.329707557 +0000
+@@ -6,8 +6,8 @@
+ import { Effect, Schema } from "effect";
+ import { Rpc, RpcGroup } from "effect/rpc";
+ 
+-import * as Sequence from "../../../../../candidates/joined/lib/Sequence.ts";
+-import { Program, State } from "../../../candidate2/kalfa.ts";
++import * as Sequence from "../../../../../../candidates/joined/lib/Sequence.ts";
++import { Program, State } from "../../../../candidate2/kalfa.ts";
+ import * as Tree from "./tree.ts";
+ 
+ // ---- The contract ----
+@@ -15,6 +15,8 @@
+ const Under = Schema.NullOr(Schema.Number);
+ const Stored = Schema.Struct({ id: Schema.Number, text: Schema.String, under: Under });
+ const Placed = Schema.Struct({ id: Schema.Number, under: Under, at: Schema.Number });
++/** A removed branch that can be restored (see `Branch` in `tree.ts`). */
++const Gone = Schema.Struct({ top: Stored, at: Schema.Number, below: Schema.Array(Stored) });
+ const Whole = Schema.Struct({ ...Placed.fields, text: Schema.String });
+ 
+ export class Empty extends Schema.TaggedError<Empty>()("Empty", {}) {}
+@@ -30,8 +32,13 @@
+ export class NoSiblingAbove extends Schema.TaggedError<NoSiblingAbove>()("NoSiblingAbove", {
+   id: Schema.Number,
+ }) {}
++/** The id was removed as part of a larger branch. `top` is the id the `remove` named: restore that one. */
++export class NotTop extends Schema.TaggedError<NotTop>()("NotTop", {
++  id: Schema.Number,
++  top: Schema.Number,
++}) {}
+ /** Every declared failure. `open.ts` uses it to turn a failure into plain data. */
+-export const Failure = Schema.Union([Empty, NoItem, Cycle, NoPlace, NoSiblingAbove]);
++export const Failure = Schema.Union([Empty, NoItem, Cycle, NoPlace, NoSiblingAbove, NotTop]);
+ 
+ export const Outline = Program.make("outline", {
+   inputs: RpcGroup.make(
+@@ -55,6 +62,11 @@
+       success: Schema.Struct({ removed: Schema.Array(Schema.Number) }),
+       error: NoItem,
+     }),
++    Rpc.make("restore", {
++      payload: { id: Schema.Number },
++      success: Placed,
++      error: Schema.Union([NoItem, NotTop]),
++    }),
+   ),
+   reads: RpcGroup.make(
+     Rpc.make("item", { payload: { id: Schema.Number }, success: Schema.NullOr(Whole) }),
+@@ -71,11 +83,15 @@
+         Schema.Struct({ id: Schema.Number, text: Schema.String, depth: Schema.Number }),
+       ),
+     }),
++    Rpc.make("removed", {
++      success: Schema.Array(Schema.Struct({ id: Schema.Number, text: Schema.String })),
++    }),
+   ),
+   events: {
+     added: Placed,
+     moved: Placed,
+     removed: Schema.Struct({ ids: Schema.Array(Schema.Number) }),
++    restored: Schema.Struct({ ids: Schema.Array(Schema.Number) }),
+   },
+ });
+ 
+@@ -86,6 +102,11 @@
+       schema: Schema.Array(Stored),
+       defaultValue: () => [],
+     });
++    /** The removed branches that can be restored, oldest remove first. */
++    const gone = yield* State.make("gone", {
++      schema: Schema.Array(Gone),
++      defaultValue: () => [],
++    });
+     const ids = yield* Sequence.make("item-ids");
+     const tree = State.get(items);
+ 
+@@ -129,6 +150,10 @@
+           Effect.map(tree, (all) =>
+             Tree.reading(all).map(({ depth, id, text }) => ({ id, text, depth })),
+           ),
++        removed: () =>
++          Effect.map(State.get(gone), (branches) =>
++            branches.map(({ top }) => ({ id: top.id, text: top.text })),
++          ),
+       },
+       inputs: {
+         // Every check comes before the first change, so a failed input changes nothing.
+@@ -164,12 +189,27 @@
+         }),
+         remove: Effect.fnUntraced(function* ({ id }) {
+           const all = yield* tree;
+-          yield* need(all, id);
+-          const removed = [id, ...Tree.below(all, id)].toSorted((a, b) => a - b);
++          const branch = Tree.branchOf(all, yield* need(all, id));
++          const removed = Tree.idsOf(branch);
+           yield* State.set(items, Tree.without(all, removed));
++          yield* State.set(gone, [...(yield* State.get(gone)), branch]);
+           yield* Outline.emit("removed", { ids: removed });
+           return { removed };
+         }),
++        restore: Effect.fnUntraced(function* ({ id }) {
++          const branches = yield* State.get(gone);
++          const branch = branches.find((each) => Tree.idsOf(each).includes(id));
++          if (branch === undefined) return yield* new NoItem({ id });
++          if (branch.top.id !== id) return yield* new NotTop({ id, top: branch.top.id });
++          const now = Tree.putBack(yield* tree, branch);
++          yield* State.set(items, now.tree);
++          yield* State.set(
++            gone,
++            branches.filter((each) => each !== branch),
++          );
++          yield* Outline.emit("restored", { ids: Tree.idsOf(branch) });
++          return { id, under: now.under, at: now.at };
++        }),
+       },
+     };
+   }),
+diff -ru -x test -x change.test.ts -x NOTES.md -x change.diff c2/tree.ts maintainer-rival-first/c2/tree.ts
+--- c2/tree.ts	2026-12-25 08:18:24.517768725 +0000
++++ maintainer-rival-first/c2/tree.ts	2026-12-25 08:20:42.329707557 +0000
+@@ -66,3 +66,30 @@
+ /** The tree without these ids. */
+ export const without = (tree: Tree, ids: ReadonlyArray<number>): Tree =>
+   tree.filter((item) => !ids.includes(item.id));
++
++/** A removed branch, as it was. `top` is the item the `remove` named, with its old parent. `at` is its old position. */
++export interface Branch {
++  readonly top: Item;
++  readonly at: number;
++  /** Everything below the top, in the order of the list. */
++  readonly below: Tree;
++}
++export const branchOf = (tree: Tree, top: Item): Branch => {
++  const ids = below(tree, top.id);
++  return {
++    top,
++    at: positionOf(tree, top),
++    below: tree.filter((item) => ids.includes(item.id)),
++  };
++};
++/** The ids of a whole branch, rising. */
++export const idsOf = (branch: Branch) =>
++  [branch.top, ...branch.below].map(({ id }) => id).toSorted((a, b) => a - b);
++/** Puts a removed branch back: under its old parent, or last at the top level when that parent is gone. */
++export const putBack = (tree: Tree, { at: old, below, top }: Branch) => {
++  const home = top.under === null || find(tree, top.under) !== undefined;
++  const under = home ? top.under : null;
++  const most = childrenOf(tree, under).length;
++  const at = home ? Math.min(old, most) : most;
++  return { under, at, tree: [...place(tree, top, under, at), ...below] };
++};
