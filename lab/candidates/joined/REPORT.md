@@ -28,20 +28,20 @@ and one newcomer tried it (see "A stranger"). Low on anything about a year of us
 
 ## Where two parts fought
 
-| The parts | What I chose | What it cost |
-| --- | --- | --- |
-| Construction, and "a step never waits" | One rule for both: they run at once, through the same function (`Process.ts`, `atOnce`). Upstream's `runSyncExit` refuses what waits. Upstream's `Supervisor` shows every fiber left behind, a detached one too | Construction can only name things. A program cannot fetch its settings while it is made: the host gives them as `args` |
-| Handlers close over what construction holds, so a host service could slip into a step | Construction cannot hold one. Only a command's `run` can name a host service, and it becomes a requirement of the layer (`test/types.test.ts`, `record` "S1") | An author who wants a pure service in a handler, say a price table, must pass it in `args` or import it |
-| Is a command made in construction? | Yes, like a state. So a saved request always finds its code by name, and code that lost a command is refused at the start | One more name for the author to keep |
-| Is the inbox still needed, when a step is one record? | **Yes, as the one queue.** Inputs, events of others, answers, the first start, a retry and a give-up all go through it. That gives "safe without its sender", a repeat that runs nothing, and answers that wait in line | Two appends for each message, not one. The inbox is 5 to 10% of the bytes of Notes (`bench/repeat.ts`) |
-| The wrapper and Undo | **One mechanism:** `Step.after`. A "before" is not needed, since a refused step has done nothing. Every watcher sees the same step, and what one adds the others do not see. So the order they are made in is no rule (`component` "U3", nine pairs of orders) | A watcher cannot change what the program did, only refuse it or add to its own forward-only states and events |
-| Undo and late answers | An answer joins its act when it touches other places than what came since. If not, it stands alone and is taken back first. The process's own work is never taken back | Undo is the largest library, 97 lines. If the process itself moved items of the same list, an undo is refused though a cleverer one could do it |
-| Reply and event | **One record holds both.** `replies` are declared beside `events`. A repeat of an id gets the first reply, a typed failure too, and runs nothing | A failure is final for its id. To try again on purpose, send a new id |
-| Reply between programs (decision 0020) | No new part: a command whose `run` is `other.send(..., { id })`. The request's id is the match, so a stop between question and answer asks again and is answered from the record (`test/together.test.ts`, `examples/Desk.ts`) | The asking program gets its answer as a step and cannot `yield*` it. A caller of `scan` gets `scanned` as an event: there is no deferred reply |
-| Events that say what changed, and a listener that comes late | The event says what changed, and the listener asks once for the whole, as above. What it hears while the answer is on its way is put on top (`examples/Shelf.ts`) | About 12 lines in the listener. This belongs in a library, and I did not write it |
-| Small events, and Undo | They fight. A handler does not run when its work is undone, so "saved" is never unsaid. The feed must come from the step's changes, with a watcher | Notes as the suite wants it does not do this: Brief learns of an undo only when somebody sends `find` with an empty text |
-| Two copies, and a rename on the way | An open reads first, checks, and claims with its first write. `Process.look` does the same and writes nothing | An open beside a busy copy tries again, and reads only what is new |
-| A first value that is saved, and going back to old code | It is saved by the first step that reads it, not at the open. So a new release that was opened and did nothing does not lock the old one out | A view may show a computed first value (a clock, a random id) that differs from the one saved later |
+| The parts                                                                             | What I chose                                                                                                                                                                                                                                                   | What it cost                                                                                                                                    |
+| ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Construction, and "a step never waits"                                                | One rule for both: they run at once, through the same function (`Process.ts`, `atOnce`). Upstream's `runSyncExit` refuses what waits. Upstream's `Supervisor` shows every fiber left behind, a detached one too                                                | Construction can only name things. A program cannot fetch its settings while it is made: the host gives them as `args`                          |
+| Handlers close over what construction holds, so a host service could slip into a step | Construction cannot hold one. Only a command's `run` can name a host service, and it becomes a requirement of the layer (`test/types.test.ts`, `record` "S1")                                                                                                  | An author who wants a pure service in a handler, say a price table, must pass it in `args` or import it                                         |
+| Is a command made in construction?                                                    | Yes, like a state. So a saved request always finds its code by name, and code that lost a command is refused at the start                                                                                                                                      | One more name for the author to keep                                                                                                            |
+| Is the inbox still needed, when a step is one record?                                 | **Yes, as the one queue.** Inputs, events of others, answers, the first start, a retry and a give-up all go through it. That gives "safe without its sender", a repeat that runs nothing, and answers that wait in line                                        | Two appends for each message, not one. The inbox is 5 to 10% of the bytes of Notes (`bench/repeat.ts`)                                          |
+| The wrapper and Undo                                                                  | **One mechanism:** `Step.after`. A "before" is not needed, since a refused step has done nothing. Every watcher sees the same step, and what one adds the others do not see. So the order they are made in is no rule (`component` "U3", nine pairs of orders) | A watcher cannot change what the program did, only refuse it or add to its own forward-only states and events                                   |
+| Undo and late answers                                                                 | An answer joins its act when it touches other places than what came since. If not, it stands alone and is taken back first. The process's own work is never taken back                                                                                         | Undo is the largest library, 97 lines. If the process itself moved items of the same list, an undo is refused though a cleverer one could do it |
+| Reply and event                                                                       | **One record holds both.** `replies` are declared beside `events`. A repeat of an id gets the first reply, a typed failure too, and runs nothing                                                                                                               | A failure is final for its id. To try again on purpose, send a new id                                                                           |
+| Reply between programs (decision 0020)                                                | No new part: a command whose `run` is `other.send(..., { id })`. The request's id is the match, so a stop between question and answer asks again and is answered from the record (`test/together.test.ts`, `examples/Desk.ts`)                                 | The asking program gets its answer as a step and cannot `yield*` it. A caller of `scan` gets `scanned` as an event: there is no deferred reply  |
+| Events that say what changed, and a listener that comes late                          | The event says what changed, and the listener asks once for the whole, as above. What it hears while the answer is on its way is put on top (`examples/Shelf.ts`)                                                                                              | About 12 lines in the listener. This belongs in a library, and I did not write it                                                               |
+| Small events, and Undo                                                                | They fight. A handler does not run when its work is undone, so "saved" is never unsaid. The feed must come from the step's changes, with a watcher                                                                                                             | Notes as the suite wants it does not do this: Brief learns of an undo only when somebody sends `find` with an empty text                        |
+| Two copies, and a rename on the way                                                   | An open reads first, checks, and claims with its first write. `Process.look` does the same and writes nothing                                                                                                                                                  | An open beside a busy copy tries again, and reads only what is new                                                                              |
+| A first value that is saved, and going back to old code                               | It is saved by the first step that reads it, not at the open. So a new release that was opened and did nothing does not lock the old one out                                                                                                                   | A view may show a computed first value (a clock, a random id) that differs from the one saved later                                             |
 
 **Left out, because it did not fit or nobody needed it:** two programs merged in one process, a wait inside a step, outside work "at most once",
 who sent a message (a step cannot ask), listing the members of a family, and the life of a process (parents, monitors, supervisors).
@@ -53,75 +53,75 @@ are things a checker only showed, and all hold.
 
 ### Against construction (`breaks/construction.test.ts`)
 
-| | What it was | Now |
-| --- | --- | --- |
-| B1, B2 | A value read too early, or two first values | closed: nothing can be read in construction |
-| B3 | A renamed timer does its work again | closed: its time is in its request |
-| B4 | Work in the body hangs the start | closed: refused at once |
-| B5 | A slow copy never gets in | closed |
-| B6 | A state made in forked work | closed: construction that leaves a fiber is refused |
-| U1 | Undo brings back bytes the code cannot read | closed: `cannotUndo`, and the process lives |
-| U2 | A library writes any state by its name | **half:** still so through `Step.apply`, but only what the state's schema can read |
-| U3 | After a state is retired, undo stops for good | closed: it says so, and goes past it |
-| U4b | A union with the old shape first drops a field | closed: a write is strict first |
-| U5 | A schema that recovers hides bad data, and the next write replaces it | **open.** I see no cure in the kernel: the schema says that all is well. A lint rule could |
-| U6 | Opening new code locks old code out | **half:** not by an open. After the new state is saved, yes |
-| U7 | A flag turned off ends a running process | closed for a running one. Its next open is refused until the state is retired |
-| U8 | A rename has no way back | closed |
-| U9 | Undo comes back with an old history | closed |
-| U10 | An input that new code cannot read is dropped | closed: the start is refused |
-| F1 | Keys built another way read as fresh | **open.** The kernel cannot tell a new key from a wrong one |
-| F2, F3 | Keys that meet; a family retired key by key | closed |
-| L1, O1 | Two libraries share a private name; two outputs of one name | closed: `State.within`, and a refusal |
-| L3 | A state made only sometimes is refused | **open, on purpose.** Make it always, or retire it on the other side of the flag (a "HOLDS" test) |
-| M1 | A middleware cannot make a private state | closed: there is no middleware |
-| M2 | Merged programs make their own handles | does not apply: no merge |
+|        | What it was                                                           | Now                                                                                               |
+| ------ | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| B1, B2 | A value read too early, or two first values                           | closed: nothing can be read in construction                                                       |
+| B3     | A renamed timer does its work again                                   | closed: its time is in its request                                                                |
+| B4     | Work in the body hangs the start                                      | closed: refused at once                                                                           |
+| B5     | A slow copy never gets in                                             | closed                                                                                            |
+| B6     | A state made in forked work                                           | closed: construction that leaves a fiber is refused                                               |
+| U1     | Undo brings back bytes the code cannot read                           | closed: `cannotUndo`, and the process lives                                                       |
+| U2     | A library writes any state by its name                                | **half:** still so through `Step.apply`, but only what the state's schema can read                |
+| U3     | After a state is retired, undo stops for good                         | closed: it says so, and goes past it                                                              |
+| U4b    | A union with the old shape first drops a field                        | closed: a write is strict first                                                                   |
+| U5     | A schema that recovers hides bad data, and the next write replaces it | **open.** I see no cure in the kernel: the schema says that all is well. A lint rule could        |
+| U6     | Opening new code locks old code out                                   | **half:** not by an open. After the new state is saved, yes                                       |
+| U7     | A flag turned off ends a running process                              | closed for a running one. Its next open is refused until the state is retired                     |
+| U8     | A rename has no way back                                              | closed                                                                                            |
+| U9     | Undo comes back with an old history                                   | closed                                                                                            |
+| U10    | An input that new code cannot read is dropped                         | closed: the start is refused                                                                      |
+| F1     | Keys built another way read as fresh                                  | **open.** The kernel cannot tell a new key from a wrong one                                       |
+| F2, F3 | Keys that meet; a family retired key by key                           | closed                                                                                            |
+| L1, O1 | Two libraries share a private name; two outputs of one name           | closed: `State.within`, and a refusal                                                             |
+| L3     | A state made only sometimes is refused                                | **open, on purpose.** Make it always, or retire it on the other side of the flag (a "HOLDS" test) |
+| M1     | A middleware cannot make a private state                              | closed: there is no middleware                                                                    |
+| M2     | Merged programs make their own handles                                | does not apply: no merge                                                                          |
 
 ### Against `record` (`breaks/record.test.ts`)
 
-| | What it was | Now |
-| --- | --- | --- |
-| S1 | A client that acts at once, called in a handler | **half:** a service does not compile. A global one gets through |
-| S2 | Detached work outlives a refused step | closed |
-| S3 | A repeat runs the handler again | closed |
-| S4 | A stale copy refuses from old state | closed |
-| S5 | The first requests escape the host's look | closed |
-| S6 | A refused use counts when the program catches it | closed |
-| C1 | One request that dies blocks the queue | closed: stuck, and others go on |
-| C2 | A saved answer new code cannot read | closed: the start is refused |
-| C3, U1 | A late answer blocks undo | closed |
-| C4 | Half an act at the edge of undo's memory | closed. **This run found my own Undo at fault,** see below |
-| C5 | A timer eats undo's memory | closed |
-| C6 | An idle poll writes for ever | **half:** `Every.look` writes nothing. `Every.make` writes two entries a tick, 201 bytes of body |
-| V1, V2, V3 | Renames, snapshots and undo | closed |
-| V4, V4b | A migration that runs twice, or on the wrong version | closed: once, in the claim |
-| V5, V5b | A union read or written through the wrong member | closed (as U4b above) |
-| V6, V7 | A key's parts reordered, or one more | **open,** the same hole as F1 |
-| V8 | A retry over an upgrade | closed |
-| V9, V9b | A renamed event or input on a wire | closed: the wire has a name of its own |
-| V10 | A record of a later kernel is half read | closed: refused |
-| G1, G2 | Removed members stay; a silent wire reads all | closed |
-| K1 to K4, B1 to B3, R1, R2 | What the checker only showed | all hold. B2 stands as told above: Brief is refreshed by its caller. A program that feeds from its steps needs none (`test/together.test.ts`) |
+|                            | What it was                                          | Now                                                                                                                                           |
+| -------------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| S1                         | A client that acts at once, called in a handler      | **half:** a service does not compile. A global one gets through                                                                               |
+| S2                         | Detached work outlives a refused step                | closed                                                                                                                                        |
+| S3                         | A repeat runs the handler again                      | closed                                                                                                                                        |
+| S4                         | A stale copy refuses from old state                  | closed                                                                                                                                        |
+| S5                         | The first requests escape the host's look            | closed                                                                                                                                        |
+| S6                         | A refused use counts when the program catches it     | closed                                                                                                                                        |
+| C1                         | One request that dies blocks the queue               | closed: stuck, and others go on                                                                                                               |
+| C2                         | A saved answer new code cannot read                  | closed: the start is refused                                                                                                                  |
+| C3, U1                     | A late answer blocks undo                            | closed                                                                                                                                        |
+| C4                         | Half an act at the edge of undo's memory             | closed. **This run found my own Undo at fault,** see below                                                                                    |
+| C5                         | A timer eats undo's memory                           | closed                                                                                                                                        |
+| C6                         | An idle poll writes for ever                         | **half:** `Every.look` writes nothing. `Every.make` writes two entries a tick, 201 bytes of body                                              |
+| V1, V2, V3                 | Renames, snapshots and undo                          | closed                                                                                                                                        |
+| V4, V4b                    | A migration that runs twice, or on the wrong version | closed: once, in the claim                                                                                                                    |
+| V5, V5b                    | A union read or written through the wrong member     | closed (as U4b above)                                                                                                                         |
+| V6, V7                     | A key's parts reordered, or one more                 | **open,** the same hole as F1                                                                                                                 |
+| V8                         | A retry over an upgrade                              | closed                                                                                                                                        |
+| V9, V9b                    | A renamed event or input on a wire                   | closed: the wire has a name of its own                                                                                                        |
+| V10                        | A record of a later kernel is half read              | closed: refused                                                                                                                               |
+| G1, G2                     | Removed members stay; a silent wire reads all        | closed                                                                                                                                        |
+| K1 to K4, B1 to B3, R1, R2 | What the checker only showed                         | all hold. B2 stands as told above: Brief is refreshed by its caller. A program that feeds from its steps needs none (`test/together.test.ts`) |
 
 ### Against `component` (`breaks/component.test.ts`)
 
-| | What it was | Now |
-| --- | --- | --- |
-| U1 | A rename of a Model's field and any wrapper | does not apply: no one Model, no wrapper |
-| U2, U2c | One undo leaves "asking"; undo of what a timer did | closed |
-| U2b | Undo while the answer is on its way | **half:** the work is not called off. Its answer lands, and can be undone by itself |
-| U3 | 144 of 576 wrapping orders break undo | closed: no order |
-| U4 | An upgrade turns the list, and undo finds another note | closed: changes are kept and taken back in saved form. As a migration, refused |
-| L2, L3 | A budget refuses, and the payment goes out | closed |
-| L4 | Sequence forgotten, one id twice | closed: the library says it, not the author |
-| C2, C9, size | A waiting command holds a closure and the whole Model | closed: 100 of them beside a 2.5 MB file add 0.02 MB |
-| C3 | A command dies and nobody is told | **half:** the host sees it, the program does not |
-| C4 | Two copies both pay | **half:** the old copy's work is ended as soon as it knows. Work already on its way is done twice, **under one id** |
-| C5, C5b | The wrong copy wins; a view of old state | closed |
-| C6, C7 | A refused answer is lost; a sender takes a kernel's id | closed |
-| M1, M2 | A change in place | closed: it throws |
-| E1 to E5 | Retries, renames and removed fields | closed. E5: a field that is gone from the schema is refused at the open |
-| T1 | A clock a year ahead | closed |
+|              | What it was                                            | Now                                                                                                                 |
+| ------------ | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| U1           | A rename of a Model's field and any wrapper            | does not apply: no one Model, no wrapper                                                                            |
+| U2, U2c      | One undo leaves "asking"; undo of what a timer did     | closed                                                                                                              |
+| U2b          | Undo while the answer is on its way                    | **half:** the work is not called off. Its answer lands, and can be undone by itself                                 |
+| U3           | 144 of 576 wrapping orders break undo                  | closed: no order                                                                                                    |
+| U4           | An upgrade turns the list, and undo finds another note | closed: changes are kept and taken back in saved form. As a migration, refused                                      |
+| L2, L3       | A budget refuses, and the payment goes out             | closed                                                                                                              |
+| L4           | Sequence forgotten, one id twice                       | closed: the library says it, not the author                                                                         |
+| C2, C9, size | A waiting command holds a closure and the whole Model  | closed: 100 of them beside a 2.5 MB file add 0.02 MB                                                                |
+| C3           | A command dies and nobody is told                      | **half:** the host sees it, the program does not                                                                    |
+| C4           | Two copies both pay                                    | **half:** the old copy's work is ended as soon as it knows. Work already on its way is done twice, **under one id** |
+| C5, C5b      | The wrong copy wins; a view of old state               | closed                                                                                                              |
+| C6, C7       | A refused answer is lost; a sender takes a kernel's id | closed                                                                                                              |
+| M1, M2       | A change in place                                      | closed: it throws                                                                                                   |
+| E1 to E5     | Retries, renames and removed fields                    | closed. E5: a field that is gone from the schema is refused at the open                                             |
+| T1           | A clock a year ahead                                   | closed                                                                                                              |
 
 **What the port found in my own kernel,** all mended, each with its test:
 
@@ -134,14 +134,14 @@ are things a checker only showed, and all hold.
 
 One machine, 4 cores, SQLite with `synchronous = OFF`, one run each. `bench/measure.ts`. The Ledger rows are its own report's, and in brackets what its bench gave on this machine.
 
-| 1,000 saves | File | One save | Open again |
-| --- | ---: | ---: | ---: |
-| Today's product | 192 MB | | 8.6 s |
-| Ledger candidate, plain | 0.76 MB (0.76) | (4.7 ms) | about 20 ms (19) |
-| **Here, plain** | **0.79 MB** | 3.9 ms | 30 ms |
-| Ledger candidate, with Sequence and Undo | 1.59 MB | | 13 to 17 ms |
-| **Here, with Sequence and Undo** | **1.68 MB** | 4.9 ms | 15 ms |
-| Here, the same, `synchronous = FULL` | 1.68 MB | 7.2 ms | 13 ms |
+| 1,000 saves                              |           File | One save |       Open again |
+| ---------------------------------------- | -------------: | -------: | ---------------: |
+| Today's product                          |         192 MB |          |            8.6 s |
+| Ledger candidate, plain                  | 0.76 MB (0.76) | (4.7 ms) | about 20 ms (19) |
+| **Here, plain**                          |    **0.79 MB** |   3.9 ms |            30 ms |
+| Ledger candidate, with Sequence and Undo |        1.59 MB |          |      13 to 17 ms |
+| **Here, with Sequence and Undo**         |    **1.68 MB** |   4.9 ms |            15 ms |
+| Here, the same, `synchronous = FULL`     |        1.68 MB |   7.2 ms |            13 ms |
 
 - **More saves in one list.** 3,000: 2.9 MB, 15.8 ms a save, where the Ledger candidate takes 7.5 ms. 5,000: 4.8 MB, 18 ms, open again in 88 ms. So the file grows in a line, and
   the time of a step with the list. Mine is the slower one at that size. A profile puts the time in reading, writing and comparing the whole value, with no single cause.
@@ -153,12 +153,12 @@ One machine, 4 cores, SQLite with `synchronous = OFF`, one run each. `bench/meas
 
 Lines of code, with no blanks or comments.
 
-| | Lines |
-| --- | ---: |
-| The kernel, `kalfa/` | 1,453 |
-| of it: `Process` 523, `Store` 227, `Construction` 181, `Program` 137, `State` 90, `Patch` 89, `Connection` 74, `Command` 70, `Step` 55 | |
-| Libraries, `lib/`: Undo 97, Every 53, RateLimit 24, Sequence 14, Audit 12, Permission 7 | 207 |
-| Notes 57, Watch 49, Brief 30 | 136 |
+|                                                                                                                                        | Lines |
+| -------------------------------------------------------------------------------------------------------------------------------------- | ----: |
+| The kernel, `kalfa/`                                                                                                                   | 1,454 |
+| of it: `Process` 524, `Store` 227, `Construction` 181, `Program` 137, `State` 90, `Patch` 89, `Connection` 74, `Command` 70, `Step` 55 |       |
+| Libraries, `lib/`: Undo 97, Every 53, RateLimit 24, Sequence 14, Audit 12, Permission 7                                                |   207 |
+| Notes 57, Watch 49, Brief 30                                                                                                           |   136 |
 
 `record` counts 1,245 for its kernel, and the Ledger candidate 1,108 with its page. So the join is the largest of the three. It also does more: migrations, stuck requests, a look, views, repeats that run nothing.
 
@@ -182,17 +182,26 @@ supervisor that sees fibers; queues of one, retries, streams, the clock and the 
 
 ## What was run
 
-| | Result |
-| --- | --- |
-| Types, `npx tsc --noEmit -p candidates/joined` | clean, with 18 mistakes that must not compile |
-| `run-conformance.sh`: C1 to C7 with 25 seeds, kills at each commit (12), each statement (15) and around snapshots (6) | 7 and 33 passed, 52 s |
-| `breaks/` | 83 passed |
-| `test/`: smoke, promises, together, types | 7 passed |
-| `REAL=1 ... real/` | 30 `SIGKILL`s: 128 saves confirmed, 128 kept, none twice. Two live copies: 387 saves, none lost, no id given twice |
+|                                                                                                                       | Result                                                                                                             |
+| --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Types, `npx tsc --noEmit -p candidates/joined`                                                                        | clean, with 18 mistakes that must not compile                                                                      |
+| `run-conformance.sh`: C1 to C7 with 25 seeds, kills at each commit (12), each statement (15) and around snapshots (6) | 7 and 33 passed, 52 s                                                                                              |
+| `breaks/`                                                                                                             | 83 passed                                                                                                          |
+| `test/`: smoke, promises, together, types                                                                             | 8 passed, and 9 in `stranger/`                                                                                     |
+| `REAL=1 ... real/`                                                                                                    | 30 `SIGKILL`s: 125 saves confirmed, 125 kept, none twice. Two live copies: 438 saves, none lost, no id given twice |
+
+After the last run of the suite, the kills and `real/`, one thing changed in the kernel: the text of the error `Stopped`. The other tests ran after it.
 
 ## A stranger
 
-STRANGER
+A fresh agent got the README, the three programs and the Todo example, and was kept out of the kernel, the libraries and the tests. It wrote a library desk with a mail service,
+a daily look for late books, a typed failure, and a library of its own that refuses steps ([`stranger/`](./stranger/)). It took about 150 seconds. **It worked, with no look at the kernel:**
+types clean, 9 tests passed, and its program was right on the first try.
+
+- **What the README lacked,** now in it: the shape of a step in `Step.after`, a typed failure in code, time in handlers and tests, what `retire` covers. Its guesses on these were right, but for the shape of a change.
+- **A fault of mine it found:** when a process stopped, Vitest showed "Cannot convert object to primitive value" and hid the author's own error. It cost it the most time. Mended (`test/promises.test.ts`).
+- **A trap it fell into, and saw:** its quota counts from the event `lent`. A redo changes the state and does not say `lent`, so a redo can go past the quota. The kernel shows the change to the watcher,
+  and the author looked at the event. This is the same fight as "small events, and Undo" above. I would expect others to do it. The README warns now, and no type stops it.
 
 ## What this cannot tell us
 

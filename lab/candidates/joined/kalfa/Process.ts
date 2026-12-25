@@ -26,7 +26,9 @@ export class Stopped extends Schema.TaggedError<Stopped>("@kalfa/lab/joined/Stop
   cause: Schema.Defect()
 }) {
   override get message() {
-    return `${this.process} stopped: ${String(this.cause)}`
+    // A test runner may read this from a copy whose cause has lost its prototype, and `String` throws on that.
+    const cause = this.cause as { readonly message?: unknown } | undefined
+    return `${this.process} stopped: ${typeof cause === "object" && cause !== null && typeof cause.message === "string" ? cause.message : JSON.stringify(cause)}`
   }
 }
 
