@@ -130,15 +130,16 @@ export function screen(
               : pin(destination, id, columns),
             fit(graphemes(joined ? "Joined for updates   l Leave" : "j Join for updates"), columns),
           ];
-    // A narrow window cuts the end, so the way out comes first.
+    // A narrow window cuts the end, so the way out and the copy come first.
     const actions = [
       "Esc Return",
+      "w whole",
+      "c copy",
       "m My requests",
       ...(files ? ["e Export history"] : []),
       "/ job",
       ...(joined !== undefined ? ["h Read history"] : []),
       "⇧←→ select",
-      "c copy",
       "r reuse",
     ];
     if (files || joined !== undefined) lines.push(fit(graphemes(actions.join("  ")), columns));

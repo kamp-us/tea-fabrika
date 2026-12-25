@@ -175,7 +175,8 @@ export const store = (book: Ledger["Service"], now: number) => {
     born = !passed;
   });
 
-  /** One ready attempt per turn, and only from the newest life. */
+  /** One ready attempt per turn, and only from the newest life. It names the session its turn will run in: the end and the cost
+   * are read from there. So when a turn that waits gets another session, its old attempt is taken back for a new one. */
   const save = Effect.fnUntraced(function* (b: Binding, session: SessionId) {
     const cancel = yield* cancelId(b, b.turn);
     const id = SecureRandom.uuidV4Unsafe();
@@ -190,7 +191,9 @@ export const store = (book: Ledger["Service"], now: number) => {
         return "closed";
       if (has(tx, dispatches, reference)) return "moved";
       const ready = open(tx).find((a) => a.reference === b.reference);
-      if (ready) return ready.life === life ? { id: ready.id } : "older";
+      if (ready && ready.life !== life) return "older";
+      if (ready?.session === session) return { id: ready.id };
+      if (ready) retire(tx, ready.id);
       const { turn, start } = b;
       const body = Ready.make({ reference: b.reference, turn, session, start, life });
       put(tx, attempts, EntryId.make(id), "ready", body);
@@ -216,8 +219,8 @@ export const store = (book: Ledger["Service"], now: number) => {
         has(tx, stops, EntryId.make(b.start))
       )
         return "closed";
-      // Taken back. Only the newest life gets another one from save.
-      if (!open(tx).some((a) => a.id === attempt)) return "moved";
+      // Taken back, or made for another session. Only the newest life gets another one from save.
+      if (!open(tx).some((a) => a.id === attempt && a.session === session)) return "moved";
       if (tx.head(stream(session)).revision !== revision) return "moved";
       const { id, entry } = rows.claim(body);
       put(tx, stream(session), id, entry.type, entry.body);
