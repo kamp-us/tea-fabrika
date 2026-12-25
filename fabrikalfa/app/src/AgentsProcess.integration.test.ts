@@ -6,7 +6,6 @@ import { once } from "node:events";
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 
 import { expect, it } from "@effect/vitest";
 import { Ledger } from "@kalfa/ledger";
@@ -29,6 +28,7 @@ import {
 } from "./AgentsProcess.process.test-support.ts";
 import { askAgents } from "./AgentsSocket.ts";
 import { database, put } from "./CI.test-support.ts";
+import { reading } from "./SavedRows.test-support.ts";
 
 type Saved = Effect.Success<ReturnType<typeof savedOn>>;
 const usual = {
@@ -112,9 +112,12 @@ const world = Effect.gen(function* () {
   const open = (...given: Parameters<typeof start>) => Effect.tap(start(...given), ({ up }) => up);
   /** How often the agent got a prompt, in all its lives. */
   const prompts = () => text("prompts").split("\n").filter(Boolean).length;
-  /** Whether a side saved a row like this one. Its file can be open meanwhile only if it is the agents process's. */
+  /**
+   * Whether a side saved a row like this one. Its file can be open meanwhile only if it is the agents process's. The
+   * side may have been killed in the middle of a write (ticket 4839).
+   */
   const rows = (file: "project.db" | "agents.db", stream: string, body: string) => {
-    const db = new DatabaseSync(at(file), { readOnly: true, timeout: 5000 });
+    const db = reading(at(file));
     try {
       const query = "SELECT body FROM ledger_entries WHERE stream LIKE ? AND body LIKE ?";
       return db.prepare(query).all(stream, "%" + body + "%");

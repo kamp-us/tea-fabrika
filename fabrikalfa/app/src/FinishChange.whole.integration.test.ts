@@ -27,6 +27,7 @@ import { gitSettings } from "./Changes.test-support.ts";
 import { FILE, jobs, law, repository, scene, until } from "./LocalHosts.test-support.ts";
 import { Place } from "./LocalHosts.ts";
 import { Life, turnId } from "./Reviews.process.test-support.ts";
+import { reading } from "./SavedRows.test-support.ts";
 
 const BRANCH = "fabrikalfa/tea";
 const person = (id: number, name: string) =>
@@ -72,7 +73,7 @@ const whole = Effect.fnUntraced(function* (file = FILE) {
     );
   });
   const select = <A>(path: string, sql: string, column: string) => {
-    const db = new DatabaseSync(path, { readOnly: true, timeout: 5_000 });
+    const db = reading(path);
     const rows = db.prepare(sql).all();
     db.close();
     return rows.map((row) => JSON.parse(String(row[column])) as A);
