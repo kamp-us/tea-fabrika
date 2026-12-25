@@ -293,7 +293,29 @@ const waitings = Object.keys(reasons) as [Reason, ...Reason[]];
 const inOrder = (why: readonly Why[]) => why.map((each) => JSON.stringify(each)).toSorted();
 const whyOf = (found: Look) => (found._tag === "waiting" ? inOrder(found.why) : [found]);
 
+/** Leaves a branch with one commit of our own push and no change request, and a person's commit on top when it `may hold` one. */
+const leaves = Effect.fnUntraced(function* (w: World, { jobs }: Held, tag: "leftover" | "branch") {
+  const branch = "wait/left";
+  const { id, ...made } = yield* w.write({ parents: [w.root], message: "work" });
+  const request = w.ask(yield* w.writer(branch), jobs[0]!.deep.id, jobs[0]!.owner.id, [made]);
+  yield* request.accepted;
+  yield* request.asked;
+  yield* request.refused;
+  yield* w.point(branch, id);
+  if (tag === "branch") yield* w.commit(branch);
+  return { _tag: tag, branch } as const;
+});
+const besides = ["none", "open", "queued", "merged", "closed"] as const;
+/** A proven branch is passed over beside a change in one of these states. */
+const passing: readonly string[] = ["open", "queued", "merged"];
+/** Everything that R2 must meet at least once beside a branch that was left. */
+const met = new Set<string>();
+
+// The case split of a branch that was left is S3 of https://github.com/kamp-us/tea-fabrika/issues/4595.
 // Plants: drop each line of `waits` in turn; ask `acceptedOn` in place of `sentTo`; look at the shared change or the answers before the waits.
+// Of S3: wait for a proven branch beside any change; pass over one that is not proven; pass over one beside a closed change, or beside none; go by
+// the oldest change, or by any open one, and not by the one that answers; leave out that the ticket has a change;
+// prove a branch on a loose host.
 it.effect.prop(
   "R2 property: each reason to wait is told, alone or beside any others and on any work, and nothing is answered until all are gone",
   {
@@ -301,13 +323,28 @@ it.effect.prop(
     others: Arbitrary.array(oneOf(...waitings, "ending"), { maxLength: 2 }),
     changes: Arbitrary.array(change, { maxLength: 2 }),
     stranger: flag,
+    /** A branch that an earlier job left, proven to be ours or not. */
+    left: oneOf("nothing", "nothing", "nothing", "leftover", "leftover", "branch"),
+    /** The newest change beside it, or whatever `changes` gives. */
+    beside: oneOf("as drawn", ...besides),
+    /** No other reason to wait. Only where a branch was left. */
+    alone: flag,
+    /** A loose host cannot promise that no old write lands, so it proves no branch to be ours. */
+    lease: oneOf("exact", "exact", "exact", "loose"),
   },
-  ({ first, others, changes, stranger }) =>
+  ({ first, others, changes, stranger, left, beside, alone, lease }) =>
     Effect.gen(function* () {
       const w = yield* world;
-      const all = [...new Set([first, ...others])];
+      const all = left !== "nothing" && alone ? [] : [...new Set([first, ...others])];
       const at = yield* held(w, ["released", all.includes("ending") ? "ended" : "closing"]);
-      yield* story(w, at, changes);
+      const last = { by: 0, from: 0, again: false };
+      const made =
+        left === "nothing" || beside === "as drawn"
+          ? changes
+          : beside === "none"
+            ? []
+            : [...changes, { ...last, state: beside }];
+      const answer = yield* story(w, at, made);
       const expected: Why[] = [];
       for (const each of all)
         expected.push(
@@ -315,7 +352,34 @@ it.effect.prop(
             ? { _tag: "ending", job: at.jobs[1]!.owner.id }
             : yield* reasons[each](w, at),
         );
-      expect(whyOf(yield* w.looks(at.ticket, at.asker))).toEqual(inOrder(expected));
+      // The change of a publish that is not over was opened last, so it is the one that would answer.
+      const newest = all.includes("a publish that opened its change and is not over")
+        ? "open"
+        : answer._tag === "absent"
+          ? "none"
+          : answer._tag;
+      if (left !== "nothing") {
+        const { branch } = yield* leaves(w, at, left);
+        const _tag = lease === "loose" ? "branch" : left;
+        if (_tag === "branch" || !passing.includes(newest)) expected.push({ _tag, branch });
+      }
+      const told = expected.map((why) =>
+        newest !== "none" && (why._tag === "branch" || why._tag === "leftover")
+          ? { ...why, beside: true as const }
+          : why,
+      );
+      const found = yield* w.looks(at.ticket, at.asker, undefined, undefined, lease);
+      if (told.length) expect(whyOf(found)).toEqual(inOrder(told));
+      else expect(found).toEqual(answer);
+      // What kind of host it is changes nothing for a branch that is not ours anyway.
+      if (left === "leftover" && lease === "loose") met.add([left, newest, "loose"].join(", "));
+      else if (left !== "nothing") {
+        met.add([left, newest, all.length ? "with another reason" : "alone"].join(", "));
+        for (const each of all) met.add([left, each].join(", "));
+        const [older, last] = made.slice(-2).map((each) => reported[each.state]);
+        if (last === newest && (older === "closed") !== (last === "closed"))
+          met.add(`${left}, older ${older === "closed" ? "closed" : "not closed"}, newest not`);
+      }
       if (!stranger) return;
       // A job that does not hold the ticket is told so, whatever else waits, and the host is never asked.
       const asker = (yield* w.job()).deep.id;
@@ -324,8 +388,20 @@ it.effect.prop(
       expect(yield* w.looks(at.ticket, asker, meet)).toEqual({ _tag: "refused", reason: "denied" });
       expect(reads).toEqual(["records"]);
     }).pipe(local),
-  depth(30, 300),
+  depth(360, 640),
 );
+
+it("R2 the law above met every class of branch, change and reason", () => {
+  const all = (["leftover", "branch"] as const).flatMap((left) => [
+    ...besides.flatMap((state) =>
+      ["with another reason", "alone"].map((with_) => [left, state, with_].join(", ")),
+    ),
+    ...[...waitings, "ending"].map((each) => [left, each].join(", ")),
+  ]);
+  all.push(...besides.map((state) => `leftover, ${state}, loose`));
+  all.push("leftover, older not closed, newest not", "leftover, older closed, newest not");
+  expect(all.filter((each) => !met.has(each))).toEqual([]);
+});
 
 /** How far a push of the ticket got, and what a look must then say. The writer lives on. */
 const pushes = {
@@ -799,9 +875,13 @@ const did = ["nothing", "refused first", "asked", "opened", "pushed", "under way
 type Did = (typeof did)[number];
 /** Whether a request that got this far may have written to the branch. */
 const wrote = (what: Did) => what !== "nothing" && what !== "refused first";
+/** Whose change stood beside a branch that an earlier job of ours left, by what the rows say. */
+const whose = ["ours", "another ticket's", "both", "opened by hand", "none"] as const;
+const stood = new Set<string>();
 
 // Plants: take every change on the branch for ours; leave a foreign change out also when we wrote there; trust the job in the text; answer
-// while another ticket's request on our branch is under way.
+// while another ticket's request on our branch is under way. Of S3 in https://github.com/kamp-us/tea-fabrika/issues/4595: pass over the left branch
+// beside another ticket's change; wait for it beside one that a person opened by hand.
 it.effect.prop(
   "R5 property: a change is told only when no other ticket wrote it, and one that two tickets wrote ends the step",
   {
@@ -812,8 +892,10 @@ it.effect.prop(
     exists: flag,
     waits: flag,
     oursFirst: flag,
+    /** An earlier job of ours also left a branch with only our own commits. */
+    left: oneOf("no", "no", "yes"),
   },
-  ({ ours, theirs, proven, exists, waits, oursFirst }) =>
+  ({ ours, theirs, proven, exists, waits, oursFirst, left }) =>
     Effect.gen(function* () {
       const w = yield* world;
       const at = yield* held(w);
@@ -848,6 +930,13 @@ it.effect.prop(
       if (theirs === "under way" && (wrote(ours) || open))
         expected.push({ _tag: "publishing", writer: writers.theirs.name });
       if (!exists && !(proven && wrote(theirs))) expected.push({ _tag: "branch", branch });
+      if (left === "yes") {
+        const why = yield* leaves(w, at, "leftover");
+        // It is passed over beside a change that would answer, so not beside one that another ticket wrote, alone or with us.
+        if (!exists || foreign) expected.push(why);
+        const by = foreign ? (made(ours) ? "both" : "another ticket's") : undefined;
+        stood.add(!exists ? "none" : (by ?? (made(ours) ? "ours" : "opened by hand")));
+      }
       const found = yield* w.looks(at.ticket, at.asker);
       if (expected.length) return expect(whyOf(found)).toEqual(inOrder(expected));
       const shared = foreign || !exists;
@@ -859,8 +948,11 @@ it.effect.prop(
             : { _tag: "absent" },
       );
     }).pipe(local),
-  depth(60, 400),
+  depth(120, 600),
 );
+it("R5 the law above met every kind of change beside a branch that was left", () => {
+  expect(whose.filter((each) => !stood.has(each))).toEqual([]);
+});
 
 /** How far a request got under the repository's former name, and what that leaves for the ticket. */
 const elsewhere = {

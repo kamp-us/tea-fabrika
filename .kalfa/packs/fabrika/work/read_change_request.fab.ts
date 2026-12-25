@@ -120,6 +120,8 @@ const events = {
   })),
 };
 
+/** `beside`: the ticket has a change request on another branch. */
+const left = { branch: Words, beside: Schema.optionalKey(Schema.Literal(true)) };
 /** Why nobody can say yet. Data, never a sentence. */
 const Why = Schema.TaggedUnion({
   /** A request of this ticket, or of another one on our branch, is not surely over. */
@@ -128,8 +130,10 @@ const Why = Schema.TaggedUnion({
   ending: { job: Words },
   /** The project's own records could not be read. */
   records: {},
-  /** A branch has commits and no change request. */
-  branch: { branch: Words },
+  /** A branch has no change request, and it may hold commits that no job made. */
+  branch: left,
+  /** A branch has no change request, and every commit on it is one that an earlier job's push made. */
+  leftover: left,
   /** The code host does not have a change request that a saved row names. */
   missing: { change: Positive },
   /** The code host did not answer, refused, or gave a part. */
@@ -157,24 +161,49 @@ const Look = Schema.TaggedUnion({
 export type Look = typeof Look.Type;
 export const isSameLook = Schema.toEquivalence(Look);
 
+const isBranch = Why.isAnyOf(["branch", "leftover"]);
 /**
  * Each reason as a person reads it after "Waiting for". A number is the only detail shown: a writer, a job and a branch can be of a room or a
- * repository that the reader may not see.
+ * repository that the reader may not see. What is said of a branch depends on the other reasons. While a push may still write it nobody is told to
+ * delete it, and this job builds again only when nothing else is waited for and the ticket has no change.
  */
-const waitWords = (look: Look | null): readonly string[] =>
-  look?._tag === "waiting"
-    ? look.why.map(
-        Why.match({
-          publishing: () => "a push to finish",
-          ending: () => "an earlier job on this ticket to close",
-          records: () => "the project's own records, which cannot be read right now",
-          branch: () =>
-            "someone to open a change request from this ticket's branch, or to delete that branch if nobody needs it",
-          missing: ({ change }) => "change request " + change + ", which the code host cannot find",
-          host: () => "the code host to answer in full",
-        }),
-      )
-    : [];
+const waitWords = (look: Look | null): readonly string[] => {
+  if (look?._tag !== "waiting") return [];
+  const { why } = look;
+  const mayGoOn = why.some(Why.isAnyOf(["publishing", "ending"]));
+  const isAlone = why.every(isBranch);
+  const branch = (
+    { beside }: Pick<Extract<Why, { readonly _tag: "branch" }>, "beside">,
+    sentence: (which: string) => string,
+  ) =>
+    mayGoOn
+      ? "a change request for a branch of this ticket"
+      : beside
+        ? sentence("another branch of this ticket")
+        : sentence("this ticket's branch") +
+          (isAlone ? ". After that this job builds again, which costs another agent run" : "");
+  return why.map(
+    Why.match({
+      publishing: () => "a push to finish",
+      ending: () => "an earlier job on this ticket to close",
+      records: () => "the project's own records, which cannot be read right now",
+      branch: (it) =>
+        branch(
+          it,
+          (which) =>
+            `a person to look at ${which}. It has no change request, and it may hold commits that no job made. Save what you need from it before you delete it`,
+        ),
+      leftover: (it) =>
+        branch(
+          it,
+          (which) =>
+            `a person to delete ${which}. An earlier job left it without a change request, and no job can go on with it`,
+        ),
+      missing: ({ change }) => "change request " + change + ", which the code host cannot find",
+      host: () => "the code host to answer in full",
+    }),
+  );
+};
 
 /** One question about one request. `seen` is the last answer to it, or null before the first. */
 const Question = Schema.Struct({
@@ -250,7 +279,7 @@ export const follow = {
   role: "work",
   path: [],
   operation: "read_change_request",
-  version: "1",
+  version: "2",
   input: Schema.Struct({ ...Question.fields, token: followed.token }),
   answer: Schema.Void,
   events: {},

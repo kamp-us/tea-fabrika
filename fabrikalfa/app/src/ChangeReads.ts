@@ -10,6 +10,7 @@ import * as changerequest from "@kalfa/fabrika/changerequest";
 import * as reader from "@kalfa/fabrika/work/read_change_request";
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
+import type { TreeId } from "@kalfa/git/Tree";
 import type { ProjectId } from "@kalfa/identity";
 import { EntryId, type Ledger, type Transaction } from "@kalfa/ledger";
 import {
@@ -56,6 +57,15 @@ interface Change {
   readonly patchSet: number;
   readonly commit: CommitId;
 }
+/** What a push was to make, saved before its first write. Any of its last commits may never have reached the branch. */
+interface Push {
+  /** `new`: it makes the branch. */
+  readonly branchIs: "new" | "held";
+  /** The commit that its first one goes on. */
+  readonly parent: CommitId;
+  /** The files and the message of each, in their order. */
+  readonly commits: readonly { readonly tree: TreeId; readonly message: string }[];
+}
 /** What the project saved of a branch that a job of this ticket named. */
 interface Saved {
   readonly branch: Ref.BranchName;
@@ -69,10 +79,13 @@ interface Saved {
   readonly ours: readonly Number[];
   /** The changes that another ticket's requests opened or pushed to, also when ours did too. */
   readonly others: readonly Number[];
+  /** Every push to it that began, whoever asked for it. */
+  readonly pushes: readonly Push[];
 }
 /** The same branch with what the code host has. */
 export interface Branch extends Saved {
-  readonly exists: boolean;
+  /** No such branch, one with only commits that a push of ours made, or one that may hold others. One with a change is never looked into. */
+  readonly work: "none" | "ours" | "unproven";
   /** Every change request of the branch, whatever its state. */
   readonly changes: readonly Change[];
 }
@@ -96,8 +109,32 @@ const isForeign = (branch: Branch) => (change: Change) => has(branch.others, cha
 const isUnproven = (branch: Branch) => (change: Change) =>
   !has(branch.others, change) && !has(branch.ours, change);
 
+/** The ticket's own changes, the newest first. */
+const changesOf = ({ branches }: Pick<Looked, "branches">) =>
+  branches
+    .flatMap((branch) => branch.changes.filter((change) => !isForeign(branch)(change)))
+    .toSorted((a, b) => b.change - a.change);
+/**
+ * The ticket's branches with no change request, and those of them that nobody waits for: a branch that holds only our own commits, beside a change
+ * that is open, queued or merged. A person's work is never passed over.
+ */
+const strandedIn = (looked: Pick<Looked, "branches">) => {
+  const [newest] = changesOf(looked);
+  const stranded = looked.branches.filter(
+    ({ work, changes, shared }) => work !== "none" && !changes.length && !shared,
+  );
+  const isPassed = ({ work }: Branch) =>
+    work === "ours" && newest !== undefined && newest.state !== "closed";
+  return {
+    waited: stranded.filter((branch) => !isPassed(branch)),
+    passed: stranded.filter(isPassed),
+    newest,
+  };
+};
+
 /** Every reason why nobody can say yet. All are collected, so none hides another. */
 const waits = ({ ending, coming, branches }: Looked): readonly Why[] => {
+  const { waited, newest } = strandedIn({ branches });
   const writers = [
     ...coming,
     // It can still make a shared change here, or be the maker of one that no row names yet.
@@ -113,16 +150,18 @@ const waits = ({ ending, coming, branches }: Looked): readonly Why[] => {
         .filter((number) => !changes.some(({ change }) => change === number))
         .map((change): Why => ({ _tag: "missing", change })),
     ),
-    ...branches
-      .filter(({ exists, changes, shared }) => exists && !changes.length && !shared)
-      .map(({ branch }): Why => ({ _tag: "branch", branch })),
+    ...waited.map(({ branch, work }): Why => ({
+      _tag: work === "ours" ? "leftover" : "branch",
+      branch,
+      ...(newest ? { beside: true } : {}),
+    })),
   ];
 };
 /** A branch where this ticket and another one both wrote. No waiting ends that, since saved requests never go away. */
 const isShared = (branch: Branch) =>
   branch.wrote &&
   (branch.changes.some(isForeign(branch)) ||
-    (branch.shared && branch.exists && !branch.changes.length));
+    (branch.shared && branch.work !== "none" && !branch.changes.length));
 
 /** The one place that says what a ticket has. The change with the highest number counts, whatever its state. */
 const settle = (looked: Looked): Look => {
@@ -132,10 +171,7 @@ const settle = (looked: Looked): Look => {
   // Work under another name stays out of reach, whatever is waited for.
   if (looked.elsewhere || looked.branches.some(isShared))
     return { _tag: "refused", reason: "invalid" };
-  const found = looked.branches
-    .flatMap((branch) => branch.changes.filter((change) => !isForeign(branch)(change)))
-    .toSorted((a, b) => b.change - a.change);
-  const [newest, ...rest] = found;
+  const [newest, ...rest] = changesOf(looked);
   if (!newest) return { _tag: "absent" };
   const { state, ...at } = newest;
   return { _tag: state, ...at, others: rest.map(({ change }) => change).toReversed() };
@@ -224,6 +260,7 @@ const recordsIn = (tx: Transaction, { project, repository, writer, ticket, asker
         place,
         isOurs: own.has(issuer),
         changes: [...(row?.changes ?? [])],
+        made: row?.asked,
         asked: row?.job !== undefined,
         isForeign: tickets.some((each) => each !== ticket),
         // Its writer can still refuse it by itself, which only its journal says.
@@ -282,6 +319,7 @@ const records = Effect.fnUntraced(function* (ledger: Ledger["Service"], ask: Ask
       busy: here.filter(({ isOurs, over }) => !isOurs && !over).map(({ to }) => to.name),
       ours: Arr.dedupe(ours.flatMap(({ changes }) => changes)),
       others: Arr.dedupe(foreign.flatMap(({ changes }) => changes)),
+      pushes: here.flatMap(({ made }) => (made ? [made] : [])),
     };
   });
   const coming = requests.filter(({ isOurs, over }) => isOurs && !over).map(({ to }) => to.name);
@@ -295,6 +333,51 @@ const records = Effect.fnUntraced(function* (ledger: Ledger["Service"], ask: Ask
 });
 
 const partial = (what: string) => new Errors.HostUnreadable({ cause: Redacted.make(what) });
+
+/**
+ * Whether a branch holds what our pushes made and nothing else. Back from its head it must be the first commits of one push, one on the other and none
+ * left out, down to that push's own parent. That parent is where a push made the branch, or it ends the same kind of row of an earlier push. The rows
+ * that say which commits landed cannot tell: a project that died right after a write never saved it. On a host that cannot promise where a branch moves
+ * from, an old write may still land, so there nothing is proven.
+ */
+const isOurs = Effect.fnUntraced(function* (
+  { lease, commit }: ChangeHosts["Service"],
+  repository: RepositoryPath.RepositoryPath,
+  { pushes }: Saved,
+  head: CommitId,
+) {
+  if (lease !== "exact") return false;
+  /** Each commit of each push, since any of them may be the last that landed. */
+  const anywhere = pushes.flatMap((push) => push.commits.map((_, index) => ({ push, index })));
+  let at = head;
+  /** What the commit at `at` may be. More than one, since two commits can have the same files and message. */
+  let places = anywhere;
+  // It ends: each step goes to an earlier commit of the branch, and to an earlier place in its push or to another push below it.
+  while (places.length) {
+    const found = yield* commit(repository, at).pipe(
+      Effect.map(Option.some),
+      // It can never be read, so nobody can say what it is.
+      Effect.catchTag("NoText", () => Effect.succeedNone),
+    );
+    if (Option.isNone(found)) return false;
+    const { parents, tree, message } = found.value;
+    const [parent, ...more] = parents;
+    if (!parent || more.length) return false;
+    const fits = places.filter(({ push, index }) => {
+      const made = push.commits[index]!;
+      return made.tree === tree && made.message === message;
+    });
+    const isBegun = fits.some(({ push, index }) => index === 0 && push.parent === parent);
+    if (isBegun && pushes.some((push) => push.branchIs === "new" && push.parent === parent))
+      return true;
+    places = [
+      ...fits.flatMap(({ push, index }) => (index ? [{ push, index: index - 1 }] : [])),
+      ...(isBegun ? anywhere : []),
+    ];
+    at = parent;
+  }
+  return false;
+});
 
 /** What the code host has of one branch. An answer with a part left out is no answer. */
 const seen = Effect.fnUntraced(function* (
@@ -337,10 +420,14 @@ const seen = Effect.fnUntraced(function* (
       return { change: id.number, state, commit, patchSet: number.value };
     }),
   );
-  const exists =
-    changes.length > 0 ||
-    Option.isSome(yield* Context.get(hosts, BranchHosts).head(repository, saved.branch));
-  return { ...saved, exists, changes } satisfies Branch;
+  if (changes.length) return { ...saved, work: "unproven", changes } satisfies Branch;
+  const head = yield* Context.get(hosts, BranchHosts).head(repository, saved.branch);
+  const work = Option.isNone(head)
+    ? "none"
+    : (yield* isOurs(Context.get(hosts, ChangeHosts), repository, saved, head.value))
+      ? "ours"
+      : "unproven";
+  return { ...saved, work, changes } satisfies Branch;
 });
 const at = (state: Change["state"], commit: CommitId) => ({ state, commit });
 
@@ -354,7 +441,19 @@ const whatBroke = (reason: Cause.Reason<unknown>) => {
       : reason._tag;
   return isTagged(broke) ? broke._tag : Predicate.isError(broke) ? broke.message : String(broke);
 };
-const pending = (...why: Arr.NonEmptyArray<Why>): Look => ({ _tag: "waiting", why });
+/** What one look says, and the branches it passed over. */
+interface Answer {
+  readonly found: Look;
+  readonly passed: readonly Ref.BranchName[];
+}
+const pending = (...why: Arr.NonEmptyArray<Why>): Answer => ({
+  found: { _tag: "waiting", why },
+  passed: [],
+});
+const answerOf = (looked: Looked): Answer => ({
+  found: settle(looked),
+  passed: strandedIn(looked).passed.map(({ branch }) => branch),
+});
 /** Looks once. The records come first and the code host last, the same way the work moves, so what is on its way is seen at least once. */
 export const look = Effect.fnUntraced(function* (
   ledger: Ledger["Service"],
@@ -371,14 +470,22 @@ export const look = Effect.fnUntraced(function* (
     return pending({ _tag: "records" });
   }
   if (!saved.success)
-    return settle({ holds: false, ending: [], coming: [], elsewhere: false, branches: [] });
+    return answerOf({ holds: false, ending: [], coming: [], elsewhere: false, branches: [] });
   const looked = saved.success;
   const branches = yield* Effect.result(
     Effect.sandbox(Effect.forEach(looked.branches, (each) => seen(hosts, ask.repository, each))),
   );
-  if (Result.isSuccess(branches)) return settle({ ...looked, branches: branches.success });
+  if (Result.isSuccess(branches)) return answerOf({ ...looked, branches: branches.success });
   return pending({ _tag: "host" }, ...waits({ ...looked, branches: [] }));
 });
+
+/** The branches that a look waits for. */
+const namesIn = (found: Look) =>
+  found._tag === "waiting"
+    ? found.why.flatMap((why) =>
+        why._tag === "branch" || why._tag === "leftover" ? [why.branch] : [],
+      )
+    : [];
 
 type Input = typeof reader.follow.input.Type;
 const isRead = Schema.is(
@@ -435,18 +542,23 @@ export const installChangeReads = Effect.fn("fabrikalfa.change_reads.install")(f
       }
       const { ticket } = message.data.brief;
       const ask = { project, repository, writer, ticket, asker: recipient };
-      const found = yield* look(host.ledger, hosts, ask);
+      const { found, passed } = yield* look(host.ledger, hosts, ask);
       if (seen && reader.isSameLook(seen, found)) return false;
-      // Said once for each change of reason, for the host's log. A person reads the same reason in the job list, in the reader's own words.
-      if (found._tag === "waiting" || found._tag === "refused")
-        yield* Effect.logInfo("change read has no answer", { ticket, look: found });
       // It may be down or without access by now. Then this fails, and the next look says which.
       const original = yield* host.bind(name, version, id, message);
       const reply = { _tag: "@followed", data: Tool.succeed(token, { id, look: found }) };
-      return yield* original.answer(
+      const isTold = yield* original.answer(
         token.id,
         yield* Schema.decodeUnknownEffect(Schema.Json)(reply),
       );
+      // Said once for each answer, for the host's log alone. A person reads the same reason in the job list, in the reader's own words. The names are
+      // flat in the line, since a printer leaves out what is deeper in `look`.
+      const line = { ticket, branches: [...namesIn(found), ...passed], look: found };
+      if (isTold && (found._tag === "waiting" || found._tag === "refused"))
+        yield* Effect.logInfo("change read has no answer", line);
+      else if (isTold && passed.length)
+        yield* Effect.logInfo("change read passed over a branch with no change request", line);
+      return isTold;
     });
     const call = Effect.fnUntraced(function* (input: Input) {
       const key = input.token.id;

@@ -3,7 +3,7 @@
 // a real worktree, so no turn costs money. Under `land` nobody reviews: that is where its laws end. Time is the test clock's, which stands still
 // while a program of this process runs.
 import { execFileSync } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
 import type { NodeServices } from "@effect/platform-node";
@@ -136,6 +136,52 @@ exec "${real}" "$@"
     env: { ...process.env, PATH: `${bin}:${process.env["PATH"]}` },
   });
   return { env, isCut: () => existsSync(met) };
+});
+
+/**
+ * A `git` that holds back the `th` write to a branch of a change, and lets it go on by itself: an orphan makes that write once the law says so, also
+ * after the project that asked for it is gone. Every other call is the real one.
+ */
+const holding = Effect.fnUntraced(function* (th: number) {
+  const bin = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+  const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const [held, going, code] = [bin + "/held", bin + "/going", bin + "/code"];
+  // Its folder goes with the law, and the orphan with it.
+  const script = `#!/bin/sh
+if [ "$1" = orphan ]; then
+  shift
+  echo "$*" > "${held}.new" && mv "${held}.new" "${held}"
+  while [ ! -e "${going}" ]; do [ -d "${bin}" ] || exit 1; sleep 0.05; done
+  "${real}" "$@"
+  echo $? > "${code}.new" && mv "${code}.new" "${code}"
+  exit
+fi
+case "$*" in *" update-ref "*" refs/heads/fabrikalfa/"*)
+  nth=1
+  until mkdir "${bin}/$nth" 2>/dev/null; do nth=$((nth + 1)); done
+  if [ "$nth" = ${th} ]; then
+    setsid "$0" orphan "$@" < /dev/null > /dev/null 2>&1 &
+    while [ -d "${bin}" ] && [ ! -e "${code}" ]; do sleep 0.05; done
+    exit "$(cat "${code}")"
+  fi ;;
+esac
+exec "${real}" "$@"
+`;
+  writeFileSync(bin + "/git", script, { mode: 0o755 });
+  const env = ConfigProvider.fromEnv({
+    env: { ...process.env, PATH: `${bin}:${process.env["PATH"]}` },
+  });
+  /** Lets the held write go on, and gives the exit code of that `git`. */
+  const lands = TestClock.withLive(
+    Effect.gen(function* () {
+      writeFileSync(going, "");
+      yield* Effect.repeat(Effect.sleep("20 millis"), { until: () => existsSync(code) });
+      return Number(readFileSync(code, "utf8"));
+    }),
+  );
+  /** The branch that the held write names. */
+  const branch = () => /refs\/heads\/(\S+)/u.exec(readFileSync(held, "utf8"))![1]!;
+  return { env, isHeld: () => existsSync(held), branch, lands };
 });
 
 const sceneOf = Effect.fnUntraced(function* (
@@ -542,16 +588,20 @@ const sceneOf = Effect.fnUntraced(function* (
     /** Every row of a paid turn that the project saved. */
     turns: (life: Life) =>
       Effect.map(rowsOf(life.ledger, "os/turns"), (all) => all.map(({ type }) => type)),
-    /** Puts one more commit on a branch, as a person with plain Git does, and gives its id. */
-    pushesByHand: (name: string) =>
+    /** Puts one more commit on a branch, or on what `from` names, as a person with plain Git does, and gives its id. The branch is then there. */
+    pushesByHand: (name: string, from = name) =>
       Effect.map(
         on.ours(
-          `c=$(git -c user.name=person -c user.email=person@example.com commit-tree ${name}^{tree} -p ${name} -m "by hand")
+          `c=$(git -c user.name=person -c user.email=person@example.com commit-tree ${from}^{tree} -p ${from} -m "by hand")
 git update-ref refs/heads/${name} $c
 echo $c`,
         ),
         (text) => text.trim(),
       ),
+    /** Takes a branch away, as a person with plain Git does. */
+    deletes: (name: string) => on.ours(`git update-ref -d refs/heads/${name}`),
+    /** The commit that the jobs began from. */
+    base: on.base,
     rest,
   };
 });
@@ -570,6 +620,17 @@ export const law = <A, E>(
     ),
   );
 
+/** Types a `land` with a builder that does its turns well, lets it run until this is so, and closes the project there. */
+const closedOnce = Effect.fnUntraced(function* (f: Scene, isThere: () => boolean) {
+  const life = yield* f.open;
+  yield* f.files(life);
+  const job = yield* f.start(life);
+  // The clock stands still from then on, since a program runs that does not end.
+  yield* Effect.forkScoped(passes(1000));
+  yield* TestClock.withLive(Effect.repeat(Effect.sleep("20 millis"), { until: isThere }));
+  return job;
+}, Effect.scoped);
+
 /**
  * Runs one law on a `land` whose project is killed as it pushes: the edit's `last` commit is on the branch, and nothing that the project saved says so. The law
  * goes on from the closed project.
@@ -587,22 +648,42 @@ export const cutLaw = <A, E>(
       const { env, isCut } = yield* cutting(last);
       const whole = Effect.gen(function* () {
         const f = yield* sceneOf(pack, "fits", [passing], "land");
-        const killed = Effect.gen(function* () {
-          const life = yield* f.open;
-          yield* f.files(life);
-          const job = yield* f.start(life);
-          // The clock stands still from the cut on, since a program runs that never ends.
-          yield* Effect.forkScoped(passes(1000));
-          yield* TestClock.withLive(
-            Effect.repeat(Effect.sleep("20 millis"), { until: () => isCut() }),
-          );
-          return job;
-        }).pipe(Effect.scoped);
-        return yield* Effect.flatMap(killed, (job) => use(f, job)).pipe(
+        return yield* Effect.flatMap(closedOnce(f, isCut), (job) => use(f, job)).pipe(
           Effect.provideService(Rest, f.rest),
         );
       });
       // This process keeps the `PATH` it began with, so it is no use to change that one.
+      return yield* orUnfit(whole).pipe(Effect.provideService(ConfigProvider.ConfigProvider, env));
+    }),
+  );
+
+/** What a law about a late write gets: the job that was killed, the branch that its writer named, and the held write. */
+export interface Late {
+  readonly job: Job;
+  readonly branch: string;
+  readonly lands: Effect.Effect<number>;
+}
+/**
+ * Runs one law on a `land` whose project is killed while its push writes the `th` commit of the edit, and that write is still on its way. A second paid
+ * turn has work to do as well. The law goes on from the closed project.
+ */
+export const lateLaw = <A, E>(
+  use: (
+    scene: Scene,
+    late: Late,
+  ) => Effect.Effect<A, E, Layer.Success<typeof NodeServices.layer> | Digest.Digest | Scope.Scope>,
+  pack: Pack,
+  th: number,
+) =>
+  run(
+    Effect.gen(function* () {
+      const { env, isHeld, branch, lands } = yield* holding(th);
+      const whole = Effect.gen(function* () {
+        const f = yield* sceneOf(pack, "fits", [passing, passing], "land");
+        return yield* Effect.flatMap(closedOnce(f, isHeld), (job) =>
+          use(f, { job, branch: branch(), lands }),
+        ).pipe(Effect.provideService(Rest, f.rest));
+      });
       return yield* orUnfit(whole).pipe(Effect.provideService(ConfigProvider.ConfigProvider, env));
     }),
   );

@@ -9,7 +9,7 @@ import type { CommitId } from "@kalfa/git/CommitId";
 import * as Git from "@kalfa/git/memory";
 import * as Ref from "@kalfa/git/Ref";
 import { Repository } from "@kalfa/git/Repository";
-import { Path } from "@kalfa/git/Tree";
+import { Path, type TreeId } from "@kalfa/git/Tree";
 import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
 import { BranchHosts, ChangeHosts, QueueHosts, Script } from "@kalfa/os";
@@ -46,8 +46,8 @@ const program = Result.getOrThrow(
     { name: written },
   ),
 );
-/** Each read that a look makes, in its order. `head` comes only for a branch with no change. */
-export type Read = "records" | "changes" | "place" | "patch set" | "head";
+/** Each read that a look makes, in its order. `head` comes only for a branch with no change, and `commit` for each step back from there. */
+export type Read = "records" | "changes" | "place" | "patch set" | "head" | "commit";
 /** The same program with a step that hands its publish over and then fails, as one does whose own save is refused. */
 const failing = Result.getOrThrow(
   Program.bind(
@@ -77,7 +77,7 @@ const failing = Result.getOrThrow(
     { name: written },
   ),
 );
-/** What happens just before a read. `gone`: the host then knows nothing of the change or its commit. */
+/** What happens just before a read. `gone`: the host then knows nothing of the change or its commit, or can never read that commit's text. */
 export type Meet = (read: Read) => Effect.Effect<void | "gone", Errors.ReadError>;
 const nothing: Meet = () => Effect.void;
 
@@ -140,7 +140,8 @@ export const world = Effect.gen(function* () {
     patchSets: Context.get(local, Local.PatchSets),
     opener: Effect.succeed(Context.get(local, CodeHost.OpenWriter)),
   });
-  const hosts = (meet: Meet) =>
+  /** `loose`: a host that cannot promise that a branch moves only from the commit a write names. */
+  const hosts = (meet: Meet, lease: "exact" | "loose" = "exact") =>
     Context.make(BranchHosts, {
       ...branches,
       head: (...at) =>
@@ -148,6 +149,7 @@ export const world = Effect.gen(function* () {
     }).pipe(
       Context.add(ChangeHosts, {
         ...changes,
+        lease,
         host: {
           ...changes.host,
           get: (read) => Effect.andThen(meet("changes"), changes.host.get(read)),
@@ -155,6 +157,11 @@ export const world = Effect.gen(function* () {
         patchSet: (...at) =>
           Effect.flatMap(meet("patch set"), (met) =>
             met ? Effect.succeedNone : changes.patchSet(...at),
+          ),
+        commit: (path, id) =>
+          Effect.flatMap(Effect.catchTag(meet("commit"), "TooMany", Effect.die), (met) =>
+            // The tag of `NoText`, which `kalfa/os` keeps to itself.
+            met ? Effect.fail({ _tag: "NoText", commit: id } as never) : changes.commit(path, id),
           ),
       }),
       Context.add(QueueHosts, {
@@ -264,8 +271,12 @@ export const world = Effect.gen(function* () {
   type Writer = Effect.Success<ReturnType<typeof writer>>;
 
   /** One request to a writer. Each call below saves one more row of its life. */
-  const ask = (
-    to: Writer,
+  const ask = <
+    To extends Pick<Writer, "name" | "id" | "branch" | "version" | "args"> & {
+      readonly room?: string;
+    },
+  >(
+    to: To,
     issuer: Id,
     job: string,
     commits: readonly { readonly tree: string; readonly message: string }[] = [],
@@ -281,7 +292,7 @@ export const world = Effect.gen(function* () {
       home: s.origin.computer,
       requester: reader,
       senders: [reader],
-      to: { name: to.name, id: to.id, computer: s.origin.computer, room: s.origin.room },
+      to: { name: to.name, id: to.id, computer: s.origin.computer, room: to.room ?? s.origin.room },
     };
     const claim = { ...claimed, fingerprint: printOf({ ...claimed, message }) };
     const saved = Effect.fnUntraced(function* (tag: string, body: Schema.JsonObject) {
@@ -306,6 +317,22 @@ export const world = Effect.gen(function* () {
         position: 1,
       },
     });
+    /** Whether its first commit makes the branch or goes on a held one, and the commit it goes on. */
+    const askedOn = (branchIs: "new" | "held", parent: CommitId) =>
+      saved("asked", {
+        content: "content",
+        program: written,
+        version: to.version,
+        job,
+        turn: "turn",
+        senders: [reader],
+        target: "main",
+        title: null,
+        branchIs,
+        parent,
+        edit: commits.length ? "edit" : null,
+        commits: commits.map((each) => ({ ...each, accepted: "e".repeat(40) })),
+      });
     const answered = (answer: Schema.JsonObject) =>
       saved("answered", { content: "content", answer, cause: null });
     type Commits = Extract<changerequest.Message, { _tag: "push" }>["data"]["commits"];
@@ -356,11 +383,10 @@ export const world = Effect.gen(function* () {
       /** The message itself goes in the writer's inbox with it. */
       accepted: Effect.gen(function* () {
         const stream = InboxLedger.streamOf(to.name);
-        const { revision, position } = yield* append(stream, id, "addressed", {
-          send: claim.send,
-          to: claim.to,
-          senders: claim.senders,
-          message,
+        const { revision, position } = yield* ledger.append(stream, EntryId.make(id), {
+          type: "addressed",
+          body: { send: claim.send, to: claim.to, senders: claim.senders, message },
+          metadata: { identity: { _tag: "stamped", senders: s.origin.senders } },
         });
         yield* append("os/sends", id, "decision", {
           ...claim,
@@ -376,21 +402,9 @@ export const world = Effect.gen(function* () {
       }),
       /** Its writer turned it away before a step of it ran. */
       turnedAway: append("os/refusals", id, "refused", {}),
-      asked: saved("asked", {
-        content: "content",
-        program: written,
-        version: to.version,
-        job,
-        turn: "turn",
-        senders: [reader],
-        target: "main",
-        title: null,
-        branchIs: "new",
-        parent: root.id,
-        edit: commits.length ? "edit" : null,
-        commits: commits.map((each) => ({ ...each, accepted: "e".repeat(40) })),
-      }),
-      settled: (commit: CommitId) => saved("settled", { step: 1, commit, recovered: false }),
+      asked: askedOn("new", root.id),
+      askedOn,
+      settled: (commit: CommitId, step = 1) => saved("settled", { step, commit, recovered: false }),
       opened: (change: number) => saved("opened", { change, recovered: false }),
       pushed: (change: number, commit: CommitId) =>
         answered({ _tag: "pushed", change, patchSet: 1, commit, account: "bot" }),
@@ -441,6 +455,23 @@ export const world = Effect.gen(function* () {
     }).pipe(Effect.provideContext(local));
     return id;
   });
+  /** Writes a commit that is on no branch yet. Without `tree` it has one more file than its first parent. */
+  const write = Effect.fnUntraced(function* (made: {
+    readonly parents: readonly [CommitId, ...CommitId[]];
+    readonly message: string;
+    readonly tree?: TreeId;
+  }) {
+    const file = new Map([[Path.make("src/" + ++serial), text("" + serial)]]);
+    const tree = made.tree ?? (yield* git.editTree(made.parents[0], file));
+    const { id } = yield* git.writeCommit({ ...made, tree, author: seeder });
+    return { id, tree, message: made.message };
+  });
+  /** Moves a branch to a commit from wherever it is, and makes it when there is none. */
+  const point = Effect.fnUntraced(function* (branch: string, to: CommitId) {
+    const name = Ref.BranchName.make(branch);
+    const from = Option.fromUndefinedOr(yield* host.headOf(name));
+    yield* git.moveRef({ ref: Ref.toRef(name), from, to });
+  });
   const open = (branch: string, draft = false) =>
     Effect.map(
       Context.get(local, CodeHost.OpenWriter).write(
@@ -463,6 +494,7 @@ export const world = Effect.gen(function* () {
     asker: Id,
     meet: Meet = nothing,
     from: Ledger["Service"] = ledger,
+    lease: "exact" | "loose" = "exact",
   ) =>
     look(
       Ledger.of({
@@ -470,9 +502,9 @@ export const world = Effect.gen(function* () {
         transaction: (step) =>
           Effect.andThen(Effect.orDie(meet("records")), from.transaction(step)),
       }),
-      hosts(meet),
+      hosts(meet, lease),
       { project, repository, writer: { name: written, version, program }, ticket, asker },
-    );
+    ).pipe(Effect.map(({ found }) => found));
   return {
     ...s,
     ledger,
@@ -487,6 +519,8 @@ export const world = Effect.gen(function* () {
     ask,
     wake,
     commit,
+    write,
+    point,
     open,
     close: (change: Change) => become(db, change, { _tag: "Closed" }),
     /** Merged by hand, so the queue never had it. */

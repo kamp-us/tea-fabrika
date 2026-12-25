@@ -309,6 +309,12 @@ export const stage = Effect.fnUntraced(function* <E, R>(
       type,
       asks,
       notices,
+      /** The job list as it is opened on one job: what it and its steps wait for is in it. */
+      waits: (name: string) =>
+        // It says no when a job writes something in the middle of the read, so it is asked again.
+        live(Effect.flatMap(prompt.display, (screen) => screen.inspect!(name))).pipe(
+          Effect.retry({ times: 50 }),
+        ),
       start,
       send,
       stepOf,

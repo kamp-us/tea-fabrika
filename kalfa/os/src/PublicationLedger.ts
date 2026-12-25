@@ -212,6 +212,8 @@ export const requestsOf = (view: View, { project }: Pick<Place, "project">) =>
         job: string | undefined;
         /** The branch its change goes to, or none before it was `asked`. */
         target: typeof Ref.BranchName.Type | undefined;
+        /** Each commit it makes and where the first one goes, or none before it was `asked`. */
+        asked: Pick<Asked, "branchIs" | "parent" | "commits"> | undefined;
         /** How it ended, or none while it goes on. */
         answer: Answer | undefined;
         /** Every change it opened or pushed to. */
@@ -231,6 +233,7 @@ export const requestsOf = (view: View, { project }: Pick<Place, "project">) =>
         request,
         job: undefined,
         target: undefined,
+        asked: undefined,
         answer: undefined,
         changes: new Set(),
       };
@@ -238,6 +241,7 @@ export const requestsOf = (view: View, { project }: Pick<Place, "project">) =>
       if (Row.guards.asked(row)) {
         one.job = row.job;
         one.target = row.target;
+        one.asked = row;
       }
       if (Row.guards.opened(row)) one.changes.add(row.change);
       if (Row.guards.answered(row)) {

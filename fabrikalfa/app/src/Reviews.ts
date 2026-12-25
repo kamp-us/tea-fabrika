@@ -289,7 +289,7 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
       step: Id,
       commit: CommitId,
     ) {
-      const found = yield* look(ledger, context, {
+      const { found } = yield* look(ledger, context, {
         project,
         repository,
         writer,

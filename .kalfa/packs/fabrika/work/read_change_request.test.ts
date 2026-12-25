@@ -40,7 +40,9 @@ it.effect(
       ]);
       for (const [name, event] of Object.entries(reader.declaration.events))
         expect(Schema.resolveAnnotations(event)?.["final"], name).toBe(true);
-      expect(told.needs.map(({ operation }) => operation)).toEqual(["read_change_request"]);
+      expect(told.needs.map(({ operation, version }) => [operation, version])).toEqual([
+        ["read_change_request", "2"],
+      ]);
     }),
 );
 
@@ -51,7 +53,11 @@ const waits: readonly Look[] = [
   { _tag: "waiting", why: [{ _tag: "publishing", writer: "a" }] },
   { _tag: "waiting", why: [{ _tag: "publishing", writer: "b" }, { _tag: "host" }] },
   { _tag: "waiting", why: [{ _tag: "ending", job: "old" }] },
+  // As a project of version 1 saved it.
   { _tag: "waiting", why: [{ _tag: "branch", branch: "work/1" }] },
+  { _tag: "waiting", why: [{ _tag: "branch", branch: "work/1", beside: true }] },
+  { _tag: "waiting", why: [{ _tag: "leftover", branch: "work/1" }] },
+  { _tag: "waiting", why: [{ _tag: "leftover", branch: "work/1", beside: true }] },
   { _tag: "waiting", why: [{ _tag: "missing", change: 7 }] },
 ];
 const ends = ["absent", "open", "queued", "merged", "closed", "denied", "invalid"] as const;
