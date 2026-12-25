@@ -4,13 +4,14 @@
  *
  * - `inbox/<id>`: one entry for each message, under the message's id. Once it is there, the sender may go.
  * - `steps/<id>`: one entry for each step. Every append names the revision it expects, so a second live copy cannot write.
- * - `snapshots/<id>`: all states at one step, in chunks. The newest step entry says where the newest snapshot is, and
- *   its print. A snapshot that is gone or does not fit its print is left aside, and the steps are read from the first.
+ * - `snapshots/<id>`: all states at one step, in chunks. The newest step entry says where the newest snapshot is,
+ *   and each chunk has its print. A snapshot that is gone or does not fit its prints is left aside, and the steps are read
+ *   from the first.
  *
  * It differs from the ledger candidate in how it opens: `look` only reads, and `claim` makes the first write.
  */
 import { EntryId, type Entry, type Failure, RemoteLedger, Revision } from "@kalfa/ledger"
-import { type Duration, Effect, Option, Schema, Semaphore, Stream } from "effect"
+import { type Duration, Effect, Option, Result, Schema, Semaphore, Stream } from "effect"
 import * as Patch from "../../../candidates/ledger/kalfa/Patch.ts"
 import { Answer } from "../../../candidates/ledger/kalfa/Tool.ts"
 
@@ -27,7 +28,7 @@ export class TakenOver extends Schema.TaggedError<TakenOver>("@kalfa/program/Sto
 }) {}
 
 /** Where the newest snapshot is: it holds all up to step entry `at`, in `chunks` entries from revision `from`. */
-const Base = Schema.Struct({ at: Schema.Int, from: Schema.Int, chunks: Schema.Int, print: Schema.Int })
+const Base = Schema.Struct({ at: Schema.Int, from: Schema.Int, chunks: Schema.Int })
 type Base = typeof Base.Type
 
 /** `cursor` is the last inbox entry that was handled, once this entry is kept. */
@@ -63,6 +64,7 @@ export type NewRecord = Without<Record>
 
 const Snapshot = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))
 const isRecord = Schema.is(Record)
+const isChunk = Schema.is(Schema.Struct({ text: Schema.String, print: Schema.Int }))
 
 const revision = (n: number) => Revision.make(n)
 const zero = revision(0)
@@ -171,13 +173,13 @@ export const make = (id: string, settings: Settings) =>
         if (base !== undefined) {
           const chunks = yield* ledger.read(snapshots, revision(base.from - 1)).pipe(
             Stream.take(base.chunks),
-            Stream.map((entry) => entry.body as string),
+            Stream.filterMap(({ body }) => isChunk(body) && Patch.print(body.text) === body.print ? Result.succeed(body.text) : Result.failVoid),
             Stream.runCollect,
             Effect.mapError(failed)
           )
           const text = chunks.join("")
           // A snapshot is a copy, and the steps decide. One that is not what was written is left aside.
-          if (chunks.length === base.chunks && Patch.print(text) === base.print) {
+          if (chunks.length === base.chunks) {
             snapshotSize = text.length
             const held = yield* Effect.orDie(Schema.decodeUnknownEffect(Snapshot)(text))
             for (const [state, value] of Object.entries(held)) states.set(state, value)
@@ -259,14 +261,15 @@ export const make = (id: string, settings: Settings) =>
           const from = yield* headOf(snapshots)
           const chunks = Math.ceil(text.length / CHUNK)
           for (let i = 0; i < chunks; i++) {
+            const part = text.slice(i * CHUNK, (i + 1) * CHUNK)
             yield* ledger.append(
               snapshots,
               EntryId.make(`${owner}:${at}.${i}`),
-              { type: "chunk", body: text.slice(i * CHUNK, (i + 1) * CHUNK) },
+              { type: "chunk", body: { text: part, print: Patch.print(part) } },
               { expectedRevision: revision(from + i) }
             )
           }
-          base = { at, from: from + 1, chunks, print: Patch.print(text) }
+          base = { at, from: from + 1, chunks }
           snapshotSize = text.length
         }).pipe(Effect.catch((error) => Effect.logWarning(`${id}: no snapshot was taken`, error)))
 

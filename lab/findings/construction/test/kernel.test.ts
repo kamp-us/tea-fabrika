@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { Array, Cause, Effect, Exit, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 
-import { Host, Program, State } from "../kalfa/index.ts"
+import { Host, Program, State, Step } from "../kalfa/index.ts"
 import * as Undo from "../lib/Undo.ts"
 import { Notes, NotesLayer } from "../programs/Notes.ts"
 import { folder, gate, one, rows, said, sleep, until } from "./support.ts"
@@ -127,7 +127,7 @@ describe("the steps decide, and a snapshot is a copy", () => {
 
   it.each([
     ["untouched", undefined],
-    ["emptied", `UPDATE ledger_entries SET body = '"{}"' WHERE stream = 'snapshots/p'`],
+    ["emptied", `UPDATE ledger_entries SET body = '{"text":"{}","print":1}' WHERE stream = 'snapshots/p'`],
     ["changed by one word", `UPDATE ledger_entries SET body = replace(body, 'note 3', 'nose 3') WHERE stream = 'snapshots/p'`],
     ["gone", `DELETE FROM ledger_entries WHERE stream = 'snapshots/p'`]
   ])("the snapshots are %s, and notes, undo, redo and the next id are the same", async (_, sql) => {
@@ -143,5 +143,18 @@ describe("the steps decide, and a snapshot is a copy", () => {
     await run(dir)
     const steps = rows(dir, "steps/p").filter(({ type }) => type === "step").slice(0, 20)
     expect(steps.every(({ body }) => Array.contains(body.changes.map((c: any) => c.state), "@kalfa/undo/stacks"))).toBe(true)
+  })
+})
+
+describe("a limit of construction", () => {
+  it("work that construction starts can reach outside before the start is refused. An empty step first makes it wait", async () => {
+    const dir = folder()
+    await (await one(dir, P, layer())).kill()
+    const calls: Array<string> = []
+    const poller = (wait: Effect.Effect<void, never, any>, name: string) =>
+      P.toLayer(Effect.as(Effect.forkScoped(Effect.andThen(wait, Effect.sync(() => calls.push(name)))).pipe(Effect.andThen(Effect.sleep("5 millis"))), {} as never)) as any
+    await expect(one(dir, P, poller(Effect.void, "at once"))).rejects.toMatchObject({ _tag: "NotOpened" })
+    await expect(one(dir, P, poller(Step.run(Effect.void), "after an empty step"))).rejects.toMatchObject({ _tag: "NotOpened" })
+    expect(calls).toEqual(["at once"])
   })
 })
