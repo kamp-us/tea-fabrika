@@ -18,6 +18,8 @@ export interface Setting {
   /** `false`: the shape changes and no migration is written. */
   readonly migrations?: boolean | Answers.Options["migrations"];
   readonly last?: number;
+  /** The input `claim` has this name now. */
+  readonly renamed?: string;
 }
 export const bug = { on: false };
 const copies: Array<() => Promise<void>> = [];
@@ -33,9 +35,11 @@ export const copyOf = (dir: string) => {
 };
 
 export const open = async (dir: string, version: Version, setting: Setting = {}) => {
+  const claim = setting.renamed ?? "claim";
   const Desk = Program.make("desk", {
-    inputs: { claim: Hold.fields, note: { text: Schema.String }, undo: {} },
-    ...(version.reply === undefined ? {} : { replies: { claim: version.reply as never } }),
+    renamed: claim === "claim" ? {} : { claim },
+    inputs: { [claim]: Hold.fields, note: { text: Schema.String }, undo: {} },
+    ...(version.reply === undefined ? {} : { replies: { [claim]: version.reply as never } }),
     error: version.error as never,
     views: { holds: Schema.Array(Hold) },
   } as never) as any;
@@ -45,7 +49,7 @@ export const open = async (dir: string, version: Version, setting: Setting = {})
       ? setting.migrations
       : setting.migrations === false || claims === undefined
         ? {}
-        : { claim: claims };
+        : { [claim]: claims };
   const layer = Desk.toLayer(
     Effect.gen(function* () {
       const holds = yield* State.make("holds", {
@@ -73,7 +77,7 @@ export const open = async (dir: string, version: Version, setting: Setting = {})
         note: () => Effect.void,
         undo: () =>
           Effect.flatMap(State.get(done), (all) => Effect.orDie(Step.apply(all.map(Step.invert)))),
-        claim: Effect.fnUntraced(function* (hold: Hold) {
+        [claim]: Effect.fnUntraced(function* (hold: Hold) {
           const all = yield* State.get(holds);
           const by = all.find(({ hour, room }) => hour === hold.hour && room === hold.room);
           if (by !== undefined) return yield* Effect.fail(version.taken(by.who));

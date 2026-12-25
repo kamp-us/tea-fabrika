@@ -73,11 +73,13 @@
     },
     "door, no migration": {
       "fails": "AnswerLost",
-      "id": "m2"
+      "id": "m2",
+      "ran": "maybe"
     },
     "door, a migration": {
       "fails": "AnswerLost",
-      "id": "m2"
+      "id": "m2",
+      "ran": "maybe"
     }
   },
   "a default for the new field": {

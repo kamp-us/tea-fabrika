@@ -66,8 +66,8 @@ const table: Partial<Record<Change, readonly ["m1" | "m2", unknown, unknown, unk
   "a changed declared failure": [
     "m2",
     outdated,
-    { fails: "AnswerLost", id: "m2" },
-    { fails: "AnswerLost", id: "m2" },
+    { fails: "AnswerLost", id: "m2", ran: "maybe" },
+    { fails: "AnswerLost", id: "m2", ran: "maybe" },
   ],
   "a default for the new field": [
     "m1",

@@ -1,0 +1,30 @@
+{
+  "no library": {
+    "a step, 100 kept (ms)": 1.95,
+    "a step, 1000 kept (ms)": 1.49,
+    "a step, 10000 kept (ms)": 1.15,
+    "the newest id again, 10,000 kept (ms)": 169.61,
+    "the ledger file (MB)": 3.79,
+    "a reopen, median of 5 (ms)": 4.68,
+    "a reopen that migrates every answer": "5.2 ms"
+  },
+  "the library": {
+    "a step, 100 kept (ms)": 1.73,
+    "a step, 1000 kept (ms)": 1.58,
+    "a step, 10000 kept (ms)": 1.55,
+    "the newest id again, 10,000 kept (ms)": 167.39,
+    "the oldest id again (ms)": 2.38,
+    "the ledger file (MB)": 7.34,
+    "a reopen, median of 5 (ms)": 106.98,
+    "a reopen that migrates every answer": "162.76 ms"
+  },
+  "the library, the last 1,000": {
+    "a step, 100 kept (ms)": 1.71,
+    "a step, 1000 kept (ms)": 1.44,
+    "a step, 10000 kept (ms)": 1.49,
+    "the newest id again, 10,000 kept (ms)": 171.82,
+    "the ledger file (MB)": 11.41,
+    "a reopen, median of 5 (ms)": 27.99,
+    "a reopen that migrates every answer": "34.28 ms"
+  }
+}

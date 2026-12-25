@@ -9,10 +9,13 @@ import { Cause, Effect, Exit, Schema } from "effect";
 import { codec, strict } from "../join2/kernel/Construction.ts";
 import { type Process, type Program, State, Step } from "../join2/kernel/index.ts";
 
-/** The message was taken in, and how it ended cannot be said any more. The caller must look before it sends again. */
+/**
+ * The message was taken in, and its answer cannot be given any more. `ran`: whether its step is known to be kept. A
+ * caller that hears `maybe` must look before it sends again under a new id.
+ */
 export class AnswerLost extends Schema.TaggedError<AnswerLost>("@kalfa/lab/x/AnswerLost")(
   "AnswerLost",
-  { id: Schema.String },
+  { id: Schema.String, ran: Schema.Literals(["yes", "maybe"]) },
 ) {}
 
 /** An input with no reply is kept as `null`: that it ran is an answer too. In a migration `Schema.Void` says "no reply". */
@@ -97,7 +100,7 @@ export const keep = <P extends Program.Any, H extends object>(
 
 type Send<P extends Program.Any> = Process.Process<P>["send"];
 
-/** Sends as the process does, and gives what the state holds for the id. With nothing there, the kernel's word stands. */
+/** Sends as the process does, and gives what the state holds for the id. With nothing there, the kernel's word stands for a failure and a refusal. */
 export const door = <P extends Program.Any>(process: Process.Process<P>) => ({
   send: ((input: string, payload: any, options?: { readonly id?: string }) =>
     Effect.gen(function* () {
@@ -111,13 +114,15 @@ export const door = <P extends Program.Any>(process: Process.Process<P>) => ({
       );
       if (answer !== null)
         return process.program.replies[input] === undefined ? undefined : answer.reply;
-      const error = Exit.isFailure(said) ? Cause.findErrorOption(said.cause) : undefined;
+      // Kept, and not here: from before the library, or cleared. The kernel's copy may mean something else by now.
+      if (Exit.isSuccess(said)) return yield* new AnswerLost({ id, ran: "yes" });
+      const error = Cause.findErrorOption(said.cause);
       if (
-        error?._tag === "Some" &&
+        error._tag === "Some" &&
         error.value instanceof Step.StepRefused &&
         error.value.reason === "outdated"
       )
-        return yield* new AnswerLost({ id });
+        return yield* new AnswerLost({ id, ran: "maybe" });
       return yield* said;
     })) as unknown as (
     ...args: Parameters<Send<P>>
