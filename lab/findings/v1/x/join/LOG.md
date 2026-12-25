@@ -19,3 +19,5 @@ red only with two patches together, or a patch's own test that fails on the join
 - 08:07. `join.test.ts`: a replayed step reads the old message's time. Formatter rewrote the kernel copy, so I
   rebuilt it with `build.sh` and keep it unformatted, as `w-doors/kernel` is.
 - Decided: the replay patch counts as part of `w-doors`. The sender stays wiring.
+- 08:11. T1: printed the look's saved time on both kernels. The guess was right.
+- 08:16. All of `findings/v1` on both kernels: 15 more tests change, 13 under `w-doors` alone, 2 under `w-contract` alone.

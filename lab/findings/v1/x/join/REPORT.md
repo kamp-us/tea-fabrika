@@ -51,6 +51,19 @@ Each line was run again on a kernel with that one patch alone, and failed there 
 So: 3 kernel tests of 155 change (2 known, 1 new), and 1 test of another worker changes (new). The other 10 are
 tests that pin the old answer on purpose.
 
+**The rest of `findings/v1`, 1,096 tests.** I ran all of it on both kernels. 15 more tests change, in folders of
+workers who never saw these patches. Each was run again on the three one-patch kernels:
+
+| Patch        | Tests | Which                                                                                                                                                                                   | Why                                                                                                                                |
+| ------------ | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `w-doors`    | 13    | `test/recover.test.ts` 2, `test/shelf.test.ts` 2, `test/state.test.ts` 4, `w-attack/attack2.test.ts` 2, `w-attack/mend.test.ts` 1, `w-races/races2.test.ts` 1, `w-rpc/client.test.ts` 1 | By their names, most pin "a death stops the process" and "the mended code then runs the waiting message". I did not read each one. |
+| `w-contract` | 2     | `w-attack/attack.test.ts` M2, `w-candidate3/test/attack.test.ts` M2                                                                                                                     | The same contract change as in `w-replace`: a defect becomes the refusal `outdated`.                                               |
+| `w-time`     | 0     |                                                                                                                                                                                         |                                                                                                                                    |
+
+None needs two patches. This is the real cost of `w-doors`: about 17 tests in 9 files state the old stop as a
+fact, and four reports lean on them (questions 2 and 4 of the main report among them). The rule turns each
+"stopped until mended, then it runs" into "refused, and a person replays it".
+
 **T1, with the saved times printed.** The test sets the clock a year ahead once, kills, reopens with a right clock,
 and expects one beat and one look at once. Both come from a guard in `lib/Every.ts`: a saved time more than one
 period ahead means the clock was set back, so act now. I printed the look's saved time on both kernels:
@@ -100,6 +113,7 @@ record and runs nothing.
 - I expected 155 of 155, because each worker kept the suite green alone. Two of them had not: `w-doors` said so,
   and `w-time` had not run it.
 - I expected the view's argument to be a patch to apply. It is in the lab's kernel already.
+- I expected the changed tests to be in the kernel's suite and the patch folders. 16 are elsewhere.
 - I was right that no test goes red only for two patches together.
 
 ## How sure
@@ -117,6 +131,10 @@ sure of the reason for the kill test, from reading it. Sure of the reason for T1
 - `w-time` stamps inputs and answers only. A start, a retry and a replay's own message carry no time. A replayed
   step gets the old message's time; a start step reads the host's clock.
 - I did not run `outdated` together with `died:` on one record: a replayed step whose saved reply no longer reads.
+- Of the 13 tests that `w-doors` moves outside its folder I read only the names. Some may fail for a reason that is
+  not the stop, such as the four in `test/state.test.ts`, which count saves.
+- My run of all of `findings/v1` on the lab's own kernel had 8 failures in `late/`, the same 8 on the joined kernel.
+  They are not from these patches. I did not find out whether they come from the load of two runs at once.
 - The tests that changed were not mended, so I cannot say the joined kernel passes them once they state the new
   rule.
 - All runs were on one machine, once or twice each. T1 failed 4 of 4.
