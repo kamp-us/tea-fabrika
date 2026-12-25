@@ -1,0 +1,17 @@
+You are an author in a small matched study in the research lab of kamp-us/tea-fabrika (a PUBLIC repo). You did not design the API you will use. Work alone: do not start subagents. Push by 08:36 UTC by `date -u +%H:%M` (the clock is the limit; check it).
+
+YOUR TASK: build the application described in `lab/findings/v1/study/inbox/SPEC.md` on the API called CANDIDATE 2, and give it an `open` function for the public port `lab/findings/v1/study/port.ts`. The application will be judged only through that port, by checks you do not see, and later another person will be asked to change your program. Write it so that a stranger can change it.
+
+What you may read: the spec and the port; the API's own folder `lab/findings/v1/candidate2/` (`kalfa.ts` is the API, `pages.ts` and `guards.ts` are examples, `Fold2.ts` and `UndoContract.ts` are libraries), the Undo library `lab/findings/edits/lib/Scoped.ts` if you want it, the test kit `lab/findings/v1/test/kit.ts` (`open(dir, Program, Layer)` opens a program on a folder; opening the same folder again is a reopen) with the `query` helper at the top of `lab/findings/v1/test/candidate2.test.ts` for a read with a payload, and, only when those do not answer you, the kernel under it (`lab/candidates/joined/kalfa/`). What you may NOT read: any folder whose name starts with `w-`, the folder `lab/findings/v1/rival/`, any other folder under `lab/findings/v1/study/` (above all not a folder named `withheld`), and the project's tickets. If you read one by mistake, say so in your notes.
+
+Set up: `pnpm install --frozen-lockfile` at the repo root, `cd lab && npm install`, then `node candidates/joined/setup.mjs && node findings/edits/setup.mjs && node findings/author/setup.mjs && node findings/v1/setup.mjs`. Node 22 runs `.ts` directly (erasable syntax only). Tests run from `lab/` with vitest.
+
+Write ONLY inside `lab/findings/v1/study/inbox/c2/`:
+- the program, in as many files as you like;
+- `open.ts`, which exports `open` of type `Open` from the port: it opens your application on the folder it is given, and its `reopen` kills the running program and opens the same saved record again;
+- your own tests under `test/` (run: `npx vitest run findings/v1/study/inbox/c2/` from `lab/`), which must reach the application only through your `open`;
+- `NOTES.md`: plain facts for the study. Your first attempt as it was: did it compile the first time, the first compile error (its text), the first wrong result in a test, how many tries. Lines of the program, casts (` as `), payload types written by hand, each time you opened the kernel and why, what you wanted and did not find, what you would warn the next person about. Do not tidy the record: if your first attempt failed, commit it as it was (`first attempt`) before you fix it.
+
+Rules: change nothing outside your folder. No paid API calls, no network services. Public repo: no secrets, no personal names. Plain everyday words, short sentences, no em dashes, American English. Format with `pnpm exec oxfmt <your paths>` from the repo root. `npx tsc --noEmit -p findings/v1` from `lab/` must be clean with your files in it.
+
+Finish: commit (end the message with the attribution lines your session gives you), push to your branch `claude/study-inbox-c2`, open NO pull request. Send no message. Make sure your notes or report end with: the branch, the commit, whether your own tests pass, and the two hardest things. If the clock runs out, push what you have at 08:35 UTC and say what is not done. Do not ask questions: decide, and write the decision in `NOTES.md`.

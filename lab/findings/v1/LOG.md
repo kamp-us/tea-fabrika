@@ -359,7 +359,7 @@ from what the first left undone and from the weakest things still standing.
 
 ## 07:58. Wave A, my guesses before any worker reports
 
-Sixteen workers, one brief (`x/BRIEF.md`), push by 08:27. What I expect:
+Fifteen workers, one brief (`x/BRIEF.md`), push by 08:27. What I expect:
 
 - `join`: the patches compose, with one real conflict, between the clock and the refused record, since both touch
   how a step is saved. Under 60 lines in all.
