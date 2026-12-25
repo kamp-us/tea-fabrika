@@ -27,6 +27,23 @@ export class Settings extends Context.Reference<{
             ("Layer.provideMerge(store.layer)", "Layer.provideMerge(Layer.merge(store.layer, Layer.succeed(Settings, settings)))"),
             ('import * as Store from', 'import { Settings } from "./settings.ts";\nimport * as Store from')])
 
+if task == "write":
+    layer = "LoansImpl" if arm == "record" else "LoansLayer"
+    (ws / "world-api.ts").write_text((ws / "world-api.ts").read_text().replace('"notes" | "brief"', '"notes" | "brief" | "loans"').replace("two connected processes, `notes` and `brief`,", "three processes, `notes`, `brief` and `loans`,"))
+    if arm == "record":
+        edit(ws / "world.ts", [('import { NotesImpl }', 'import { LoansImpl } from "./programs/Loans.ts";\nimport { NotesImpl }'),
+            ("      const all = { notes, brief }", '      const loans = yield* Process.make(LoansImpl, { id: "loans" });\n      const all = { notes, brief, loans }'),
+            ("{ notes: [], brief: [] }", "{ notes: [], brief: [], loans: [] }"), ('for (const name of ["notes", "brief"])', 'for (const name of ["notes", "brief", "loans"])'),
+            ('brief: () => heard["brief"]! }', 'brief: () => heard["brief"]!, loans: () => heard["loans"]! }')])
+    else:
+        edit(ws / "world.ts", [('import { Notes, NotesLayer }', 'import { Loans, LoansLayer } from "./programs/Loans.ts";\nimport { Notes, NotesLayer }'),
+            ("      const all = { notes, brief }", '      const loans = yield* Process.make(Loans, { id: "loans", settings: { recheck: "20 millis" } });\n      const all = { notes, brief, loans }'),
+            ("{ notes: 0, brief: 0 }", "{ notes: 0, brief: 0, loans: 0 }"), ('Record<"notes" | "brief", Array<Event>>', 'Record<"notes" | "brief" | "loans", Array<Event>>'),
+            ("{ notes: [], brief: [] }", "{ notes: [], brief: [], loans: [] }"), ('for (const name of ["notes", "brief"] as const)', 'for (const name of ["notes", "brief", "loans"] as const)'),
+            ("brief: () => heard.brief }", "brief: () => heard.brief, loans: () => heard.loans }"), ("Layer.mergeAll(NotesLayer, BriefLayer)", "Layer.mergeAll(NotesLayer, BriefLayer, LoansLayer)")])
+        edit(ws / "store.ts", [('brief: count("brief") }', 'brief: count("brief"), loans: count("loans") }')])
+    exports = f"`{layer}`" if arm == "record" else f"`Loans` and `{layer}`"
+    (ws / ".task").write_text((Path(__file__).parent / "tasks/write.md").read_text().replace("{{exports}}", exports))
 BROKEN = {
     "construct": {
         "name": [(r'const notes = yield\* State\.make\("notes"', 'const cards = yield* State.make("cards"', 1), (r"State\.(get|update)\(notes", r"State.\1(cards", 3)],
@@ -52,6 +69,16 @@ QUIET = {  # `beside` has no refusal at the start, so its people see something e
     "field": ("Notes does not work.", "it starts, and then every `find` and every `save` fails with this error:\n\n```\n@kalfa/program/Process/Stopped\n```\n"),
     "ids": ("Two notes have one id.", "new notes get ids that old notes already have, so archiving one can put away another. There is no error."),
 }
+for forms in BROKEN.values():
+    forms["two"] = forms["name"] + forms["field"]
+    forms["lib"] = forms["ids"]
+if task == "broken-lib":  # A library whose author did not think of a rename.
+    lib = ws / "lib/Sequence.ts"
+    text = lib.read_text()
+    text = re.sub(r"/\*\* `renamedFrom` is a name.*?\*/\n", "", text)
+    text = text.replace("(name: string, { renamedFrom = [] }: { readonly renamedFrom?: ReadonlyArray<string> } = {})", "(name: string)").replace("{ reversible: false, renamedFrom: renamedFrom.map((old) => `${old}/next`) }", "{ reversible: false }")
+    assert "renamedFrom" not in text
+    lib.write_text(text)
 if task.startswith("broken-"):
     kind = task.removeprefix("broken-")
     notes = ws / "programs/Notes.ts"

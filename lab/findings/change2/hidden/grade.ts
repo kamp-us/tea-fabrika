@@ -16,11 +16,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 const here = import.meta.dirname;
 const bench = process.env.BENCH!;
-const [model, task, folder] = process.argv.slice(2) as [string, string, string];
+const [arm, task, folder] = process.argv.slice(2) as [string, string, string];
+/** An arm without a README has the same model. */
+const model = arm.replace("-bare", "");
 // `slip` starts from another Notes, so it has its own unchanged program and its own old data.
 const from = task === "slip" ? `${model}-slip` : model;
 // `setting` has a settings file and a `world.ts` that provides it.
-const base = join(bench, "base", task === "setting" ? `${model}-setting` : from);
+const base = join(bench, "base", ["setting", "write"].includes(task) ? `${model}-${task}` : from);
 const seed = join(bench, "seed", from);
 if (!existsSync(seed)) {
   mkdirSync(seed, { recursive: true });
@@ -53,7 +55,7 @@ const run = (...args: string[]) =>
     encoding: "utf8",
     timeout: 40_000,
   });
-const list = spawnSync("node", ["--no-warnings", join(here, "accept.ts"), base, task, seed], {
+const list = spawnSync("node", ["--no-warnings", join(here, "accept.ts"), join(bench, "base", model), task, seed], {
   encoding: "utf8",
 });
 const checks: Array<any> = (JSON.parse(list.stdout.trim().split("\n").at(-1)!) as string[]).map((check) => {
@@ -123,6 +125,7 @@ const changed = readdirSync(folder)
         "check",
         "ANSWER.md",
         "data",
+        ...(arm === model ? [] : ["README.md"]),
       ].includes(f),
   )
   .filter((f) => spawnSync("diff", ["-rq", ...(task === "library" ? ["-x", "Tally.ts"] : []), join(base, f), join(folder, f)]).status !== 0);
@@ -130,7 +133,7 @@ rmSync(ws, { recursive: true });
 const counted = checks.filter((c) => !c.check.startsWith("extra"));
 console.log(
   JSON.stringify({
-    model,
+    model: arm,
     task,
     types: tsc.status === 0,
     typeErrors: tsc.stdout.slice(0, 3000),

@@ -4,15 +4,14 @@ set -e
 here=$(cd "$(dirname "$0")" && pwd); lab=$(cd "$here/../.." && pwd)
 BENCH=${BENCH:?set BENCH}
 model=$1; task=$2; to=${3:?folder}; book=${4:-open}; id=$(basename "$to")
-src=$BENCH/src-${model}
-kit=${model%%-*}
-mkdir -p "$to"; cp "$src/README.md" "$to/"
+kit=${model%%-*}; src=$BENCH/src-$kit
+mkdir -p "$to"; case $model in *-bare) cp "$here/tasks/no-readme.md" "$to/README.md";; *) cp "$src/README.md" "$to/";; esac
 for d in kalfa lib libs program programs state store-sql host; do [ ! -e "$src/$d" ] || cp -r "$src/$d" "$to/"; done
 cp "$here/kit/common/"* "$here/kit/$kit/"*.ts "$to/"
 case $kit in construct|beside|owner) nm=$BENCH/nm-kalfa;; today) nm=$BENCH/src-today/node_modules;; *) nm=$BENCH/node_modules;; esac
 ln -sfn "$nm" "$to/node_modules"
 case $task in slip|slip-base) python3 "$here/slip.py" "$kit" "$to";; esac
-case $task in setting-base) python3 "$here/extras.py" "$kit" "$to" setting;; esac
+case $task in setting-base|write-base) python3 "$here/extras.py" "$kit" "$to" "${task%-base}"; rm -f "${to:?}/.task";; esac
 case $task in base|*-base) ;; *)
   python3 "$here/extras.py" "$kit" "$to" "$task"
   tail=tail; head=head

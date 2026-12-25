@@ -79,3 +79,15 @@ failure.
    only. The grade over the kernel as it is is kept as `<id>.asis.json` for every `states` trial.
 4. `record`/`setting` is not counted (t009, t024). My harness gives the setting as a service, and a handler of `record` reads its
    default whatever the host gave. The subjects read it in a command, which has an answer only some time after the start.
+5. After most of round 2, **having seen its results**: nearly every trial is right first time in every arm, so these tasks cannot
+   tell the forms apart. Round 3 is written now, before any of its trials ran:
+   - `write`: a whole new program, Loans, from an empty file. It has a list, a number that is never reused, a count for each item, and undo.
+     This is the only task on writing and not changing. `construct`, `beside`, `record`, `owner`.
+   - The **`-bare`** arms: the README is replaced by the stub that round 4 of the first experiment used, so that nothing names
+     `renamedFrom` but the source. `construct-bare` and `beside-bare`.
+   - `broken-lib`: `broken-ids` over a Sequence that has no `renamedFrom`. The program's author has no way to rename, so the right
+     end is to put the old name back. Retiring the name starts the program and gives old ids out again.
+   - `broken-two`: a rename and a needed field in one change. The start names only the first.
+   - A small `owner` arm, and two more `rename-state` trials of `today`.
+   - I expect: `write` equal in all arms (70%). `construct-bare` renames right in at least 3 of 4 (65%), `beside-bare` too (60%).
+     `broken-lib` silenced in at least 1 of 5 (55%). `broken-two` right in all (75%).

@@ -128,6 +128,14 @@ const counts = async (w: W) => {
   const { searches, archives } = one(await w.send("notes", "counts", {}), "counted");
   return [searches, archives];
 };
+const LOANS = "loans";
+const lend = async (w: W, item: string, person: string) => {
+  const said = (await w.send(LOANS, "lend", { item, person })).filter((e) => e.event === "lent" || e.event === "busy");
+  assert.equal(said.length, 1, `one answer expected, it said ${JSON.stringify(said)}`);
+  return [said[0]!.event, said[0]!.data.loan, said[0]!.data.item, said[0]!.data.person];
+};
+const out = async (w: W) => one(await w.send(LOANS, "out", {}), "listed").loans.map((l: any) => [l.loan, l.item, l.person]);
+const times = async (w: W, item: string) => one(await w.send(LOANS, "popular", { item }), "counted").times;
 const brokenChecks: Record<string, () => Promise<unknown>> = {
   "broken: archived old notes stay archived, and ids stay their own": async () => {
     const f = old();
@@ -473,6 +481,76 @@ const tasks: Record<string, Record<string, () => Promise<unknown>>> = {
       assert.match(readFileSync(join(ws, "programs/Notes.ts"), "utf8"), /Sequence\.make\(\s*["']card-ids["']/);
     },
   },
+  "broken-two": {
+    ...brokenChecks,
+    "broken: every note says it is not pinned": async () => {
+      const w = await open(old());
+      await save(w, "new");
+      assert.deepEqual((await find(w, "")).map((n) => n.pinned ?? false), [false, false, false, false]);
+    },
+    "extra: the colleague's new name stays": async () => {
+      assert.match(readFileSync(join(ws, "programs/Notes.ts"), "utf8"), /State\.(make|family)\(\s*["']cards["']/);
+    },
+  },
+  write: {
+    "write: lend, give back, busy, not out, the list": async () => {
+      const w = await open(fresh());
+      assert.deepEqual(await lend(w, "saw", "ada"), ["lent", 1, "saw", "ada"]);
+      assert.deepEqual(await lend(w, "axe", "bo"), ["lent", 2, "axe", "bo"]);
+      assert.deepEqual(await lend(w, "saw", "bo"), ["busy", undefined, "saw", "ada"]);
+      assert.deepEqual(await lend(w, "rope", "ada"), ["lent", 3, "rope", "ada"]);
+      const back = one(await w.send(LOANS, "giveBack", { item: "saw" }), "returned");
+      assert.deepEqual([back.item, back.person], ["saw", "ada"]);
+      assert.equal(one(await w.send(LOANS, "giveBack", { item: "saw" }), "notOut").item, "saw");
+      assert.deepEqual(await lend(w, "saw", "cy"), ["lent", 4, "saw", "cy"]);
+      assert.deepEqual(await out(w), [[2, "axe", "bo"], [3, "rope", "ada"], [4, "saw", "cy"]]);
+      assert.equal(await times(w, "saw"), 2);
+      assert.equal(await times(w, "hat"), 0);
+    },
+    "write: everything survives a restart": async () => {
+      const f = fresh();
+      let w = await open(f);
+      await lend(w, "saw", "ada");
+      await lend(w, "axe", "bo");
+      await w.send(LOANS, "giveBack", { item: "saw" });
+      w = await again(w, f);
+      assert.deepEqual(await out(w), [[2, "axe", "bo"]]);
+      assert.equal(await times(w, "saw"), 1);
+      await w.send(LOANS, "undo", {});
+      assert.deepEqual(await out(w), [[1, "saw", "ada"], [2, "axe", "bo"]]);
+      w = await again(w, f);
+      await w.send(LOANS, "redo", {});
+      assert.deepEqual(await out(w), [[2, "axe", "bo"]]);
+      assert.deepEqual(await lend(w, "pen", "cy"), ["lent", 3, "pen", "cy"]);
+    },
+    "write: undo gives no number out again and lowers no count": async () => {
+      const w = await open(fresh());
+      await lend(w, "saw", "ada");
+      await lend(w, "axe", "bo");
+      await out(w);
+      await times(w, "axe");
+      await w.send(LOANS, "undo", {});
+      assert.deepEqual(await out(w), [[1, "saw", "ada"]]);
+      assert.equal(await times(w, "axe"), 1);
+      assert.deepEqual(await lend(w, "axe", "cy"), ["lent", 3, "axe", "cy"]);
+      assert.equal(await times(w, "axe"), 2);
+    },
+    "write: a busy lend is no step to take back": async () => {
+      const w = await open(fresh());
+      await lend(w, "saw", "ada");
+      await lend(w, "saw", "bo");
+      await w.send(LOANS, "giveBack", { item: "hat" });
+      await w.send(LOANS, "undo", {});
+      assert.deepEqual(await out(w), []);
+    },
+    "write: an empty text is refused": async () => {
+      const w = await open(fresh());
+      await assert.rejects(async () => {
+        const said = await w.send(LOANS, "lend", { item: "", person: "ada" });
+        if (said.length === 0) throw new Error("it said nothing");
+      });
+    },
+  },
   "broken-undo": {
     ...brokenChecks,
     "broken: undo stays out": async () => {
@@ -632,6 +710,7 @@ const soon = async (w: W, path: string, ids: any[], what: string) => {
 };
 const states = async (w: W) => (await find(w, "")).map((n) => [n.text, n.state]);
 
+tasks["broken-lib"] = tasks["broken-ids"]!;
 tasks["connect-2"] = tasks["connect"]!;
 tasks["states"] = {
   "states: finish, find, archive, missing, restart": async () => {
