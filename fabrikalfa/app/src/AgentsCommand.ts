@@ -15,7 +15,7 @@ import { ChildProcessSpawner } from "effect/process";
 
 import { readAgents, rowOf } from "./AgentSettings.ts";
 import { lines, saying } from "./AgentsLines.ts";
-import { agentsProcess as openAgents } from "./AgentsProcess.ts";
+import { type AgentsLocal, agentsProcess as openAgents } from "./AgentsProcess.ts";
 import { sayingLogs } from "./BuildCommand.ts";
 import * as ContainerSettings from "./ContainerSettings.ts";
 import { checkGit, holdAgents } from "./LocalHosts.ts";
@@ -46,8 +46,22 @@ const lookFor = (
       Effect.repeat({ until: (there) => there }),
     );
 
+/** What the disposable trial's own entry adds. The installed `kalfa` gives none, and no setting stands for it. */
+export interface Trial {
+  /** The refusal of a project's file with a harness that is no chat. */
+  readonly chatsOnly: string;
+  readonly open: (
+    folder: string,
+    say: (text: string) => Effect.Effect<void>,
+  ) => {
+    /** The first line that its person reads, at each start. */
+    readonly start: string;
+    readonly local: Omit<AgentsLocal, "containers" | "spec" | "harnesses" | "fill" | "unpublished">;
+  };
+}
+
 /** The agents process of the project. It is ready while the project is away too, and says what its agents wait for. */
-export const agentsProcess: ProjectProcess = {
+export const agentsProcessWith = (trial?: Trial): ProjectProcess => ({
   role: "agents process",
   open: ({ settings, git }) =>
     Effect.gen(function* () {
@@ -60,6 +74,8 @@ export const agentsProcess: ProjectProcess = {
       );
       const rows = Record.map(harnesses, rowOf);
       if (!Record.every(rows, Predicate.isNotUndefined)) return yield* refuse(lines.claude);
+      if (trial && !Record.every(rows, ({ chat }) => chat === true))
+        return yield* refuse(trial.chatsOnly);
       const { data } = yield* computer.pipe(
         Effect.provide(SettingGroup.layer(computer, { version: "0.0.0", repo: settings })),
         Effect.mapError(settingsRefused),
@@ -73,11 +89,14 @@ export const agentsProcess: ProjectProcess = {
       );
       const run = Effect.fnUntraced(function* ({ ready, line }: Parameters<OpenProcess["run"]>[0]) {
         const says = saying(line);
+        const opened = trial?.open(settings, (say) => line("waiting", { say }));
+        if (opened) yield* line("trial", { say: opened.start });
         const read = Builds.reader(yield* ChildProcessSpawner.ChildProcessSpawner);
         const containers = yield* Container.make(data === "" ? {} : { data });
         yield* openAgents(
           settings,
           {
+            ...opened?.local,
             containers,
             spec: { image, size, cpus, memory },
             // Each of them speaks the same protocol over its standard input and output, and starts by its command alone.
@@ -110,4 +129,5 @@ export const agentsProcess: ProjectProcess = {
         stopped: Effect.undefined,
       };
     }).pipe(Effect.provide(NodeServices.layer)),
-};
+});
+export const agentsProcess = agentsProcessWith();

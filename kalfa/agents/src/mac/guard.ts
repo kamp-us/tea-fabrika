@@ -11,6 +11,7 @@ import { fixed, type Row, type Streams } from "../internal/client.ts";
 import { type AgentsUnavailable, unavailable } from "../ledger/history.ts";
 import { Work } from "../program/agent.ts";
 import type { makeTurns } from "../program/host.ts";
+import { makeOneOpen, type OneOpen } from "../program/oneOpen.ts";
 import { key, type Origin, type PreparedIssue, type Requested } from "../program/work.ts";
 import { type Harness, HarnessFailed, NoSession } from "../values.ts";
 import { bind, digestOf } from "./binding.ts";
@@ -61,8 +62,14 @@ export interface Local extends Homes {
       | { readonly chat: true; readonly harness?: never; readonly signIn?: never }
     >
   >;
+  /**
+   * For one disposable trial with inert files alone: every agent in one container, and one conversation open at a time. The next one
+   * waits, and starts by itself about a minute after the last answer of the one before. Only chats start then, `finish` removes nothing,
+   * and the project must be a new one. Left out, each job has a container of its own.
+   */
+  readonly oneOpen?: OneOpen;
 }
-export interface Sessions extends Local {
+export interface Sessions extends Omit<Local, "oneOpen"> {
   /** Read the signed receiver's request and contributors independently of the proposal. */
   readonly current: (
     origin: Origin,
@@ -144,7 +151,9 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
     unreviewed: no,
     chats: (name) => harnesses.get(name)?.chat === true,
     failure: host.failure,
+    one: local.oneOpen?.name,
   });
+  const place = local.oneOpen && (yield* makeOneOpen(local.oneOpen));
   const ready = new Map<string, ReturnType<Turns<D, S>["open"]>>();
   const launches = new Map<
     string,
@@ -427,5 +436,6 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
     protect,
     home: homes.home,
     homes,
+    place,
   };
 });

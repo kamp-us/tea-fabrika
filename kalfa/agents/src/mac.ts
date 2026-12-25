@@ -54,9 +54,13 @@ const joined = Effect.fnUntraced(function* <D extends Program.Declaration, S, R>
   over?: Parameters<typeof turnsOver<D, S, R>>[3],
 ) {
   const agents = yield* Effect.provide(Agents, yield* Layer.build(Agents.layer(checked.rows)));
-  const { release, ...turns } = yield* turnsOver(book, checked.callbacks, summons, over).pipe(
-    Effect.provideService(Agents, checked.protect(agents)),
-  );
+  const { release, ...turns } = yield* turnsOver(
+    book,
+    checked.callbacks,
+    summons,
+    over,
+    checked.place,
+  ).pipe(Effect.provideService(Agents, checked.protect(agents)));
   const issued = Effect.fnUntraced(function* (
     origin: Origin,
     request: PrivateRequest,

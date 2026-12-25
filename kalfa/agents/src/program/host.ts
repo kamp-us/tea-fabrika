@@ -54,6 +54,7 @@ import {
 } from "./agent.ts";
 import * as Attempts from "./attempts.ts";
 import type { Answer } from "./mention.ts";
+import type { Place } from "./oneOpen.ts";
 import { original } from "./receipts.ts";
 import * as Reports from "./reports.ts";
 import { operation, Prompt, Turns, type TurnOperation } from "./turn.ts";
@@ -265,6 +266,8 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
     agent: AgentId,
     start: Origin["start"],
   ) => Effect.Effect<boolean, AgentsUnavailable> = () => Effect.succeed(false),
+  /** For the disposable trial alone: one session is open at a time, and whoever asks for another one waits here. */
+  place?: Place,
 ) {
   const owner = yield* Scope.Scope;
   const agents = yield* Agents;
@@ -320,6 +323,16 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
     if (run?.endedAt === undefined) return;
     const passed = (yield* Clock.currentTimeMillis) - run.endedAt;
     yield* Effect.sleep(Duration.subtract(waits.cost, Duration.millis(passed)));
+  });
+  /**
+   * Closes the session of a job that has nothing to do, once a cost can no longer come late. One of a stopped agent closes by itself,
+   * and the next open waits for its container.
+   */
+  const shut = Effect.fnUntraced(function* (name: string) {
+    for (const { workers } of starts.values()) {
+      const live = workers.get(name);
+      if (live) yield* Fiber.await(yield* leave(name, live, settle(live)));
+    }
   });
   /** A stopped job is over, but its harness may still answer the cancel or report a cost. */
   const linger = Effect.fnUntraced(function* (live: Live) {
@@ -908,6 +921,8 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
   // A live turn can hold the gate indefinitely. Refuse a live connection
   // before waiting, then check it again inside the gate against a competitor.
   const reopen = Effect.fnUntraced(function* (origin: Origin, reference: string) {
+    // With one place each question opens its session by itself, once it is its turn.
+    if (place) return yield* new NoSession();
     const b = yield* log.admitted(origin, reference);
     const state = yield* group(b.start);
     const active = state.workers.get(key(b));
@@ -1116,7 +1131,7 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
     if (saved.caller !== expected.caller || saved.previous !== expected.job)
       return yield* new NoSession();
     if (saved.pending) return yield* new UnknownTurn();
-    const ready = yield* own.save(b, id);
+    const ready = yield* own.save(b, id, place !== undefined);
     if (ready === "older") return "older";
     if (ready === "closed") return "refused";
     if (ready === "moved") return "again";
@@ -1244,7 +1259,7 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
     const worker = Effect.fnUntraced(function* (as: Unstarted) {
       const old = workers.get(name);
       // A mention goes on in its session by itself. For a job a person chooses, but for what already waited here.
-      if (known && (mentions(b) || state.left.has(b.reference)))
+      if (known && (place || mentions(b) || state.left.has(b.reference)))
         if (!old?.session || (yield* agents.closed(old.session)))
           return yield* resume(state, b, as);
       // A session that ended before anything was asked of it holds nothing, so another one takes its place.
@@ -1255,6 +1270,9 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
       workers.set(name, live);
       return live;
     });
+    /** Everything that needs the session. It answers nothing while another job has the one place. */
+    const placed = <A, E, R>(who: string, use: Effect.Effect<A, E, R>) =>
+      place ? place({ job: name, who, close: shut }, use) : use;
     if (b.request._tag === "config") {
       const claimed = yield* log.dispatched(b.reference);
       const access = yield* Effect.result(checked(b, "setting"));
@@ -1270,9 +1288,13 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
       }
       const result = yield* worker("setting").pipe(
         Effect.flatMap((live) => broken(live, configure(state, b, live, selection))),
+        (use) => placed(access.success.name, use),
         Effect.result,
       );
-      if (Result.isSuccess(result)) return yield* conclude(state, b, { how: result.success });
+      if (Result.isSuccess(result)) {
+        const how = result.success;
+        return how ? yield* conclude(state, b, { how }) : "retry";
+      }
       yield* lost(result.failure);
       return yield* conclude(state, b, { how: "refused" });
     }
@@ -1294,6 +1316,7 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
       if (yield* owing(b.start)) return "retry";
       const result = yield* worker("starting").pipe(
         Effect.flatMap((live) => broken(live, attempt(state, b, live, selection, link))),
+        (use) => placed(access.success.name, use),
         Effect.result,
       );
       if (Result.isFailure(result)) {
@@ -1301,7 +1324,7 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
         return yield* refuse(state, b);
       }
       if (result.success === "refused") return yield* refuse(state, b);
-      if (result.success !== "again") return result.success;
+      if (result.success !== "again") return result.success ?? "retry";
     }
   });
   /** The project hears how the last turn went, and what it cost, before it is asked for another. */

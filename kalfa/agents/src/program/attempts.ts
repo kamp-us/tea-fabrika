@@ -175,8 +175,11 @@ export const store = (book: Ledger["Service"], now: number) => {
     born = !passed;
   });
 
-  /** One ready attempt per turn, and only from the newest life. */
-  const save = Effect.fnUntraced(function* (b: Binding, session: SessionId) {
+  /**
+   * One ready attempt per turn, and only from the newest life. With `moves` one that was made for another session is taken back: a trial
+   * closes a session while its question waits, and what is told of a turn is read from the session of its attempt.
+   */
+  const save = Effect.fnUntraced(function* (b: Binding, session: SessionId, moves = false) {
     const cancel = yield* cancelId(b, b.turn);
     const id = SecureRandom.uuidV4Unsafe();
     const reference = EntryId.make(b.reference);
@@ -190,7 +193,9 @@ export const store = (book: Ledger["Service"], now: number) => {
         return "closed";
       if (has(tx, dispatches, reference)) return "moved";
       const ready = open(tx).find((a) => a.reference === b.reference);
-      if (ready) return ready.life === life ? { id: ready.id } : "older";
+      const moved = moves && ready?.life === life && ready.session !== session;
+      if (moved) retire(tx, ready.id);
+      else if (ready) return ready.life === life ? { id: ready.id } : "older";
       const { turn, start } = b;
       const body = Ready.make({ reference: b.reference, turn, session, start, life });
       put(tx, attempts, EntryId.make(id), "ready", body);

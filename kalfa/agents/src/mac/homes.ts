@@ -127,11 +127,12 @@ const PAUSE = Duration.minutes(1);
  * are the agent's. `removing` is saved once
  * nothing in the home is needed: from there nothing starts or reads in it, and only its removal goes on. `removed` is saved
  * after the removal, or when nothing of the home is found where the image of today's settings is. A wrong data folder with
- * that image is not noticed.
+ * that image is not noticed. `one` is a trial's alone, and saved first: the home is in the one container.
  */
 const Placed = Schema.Struct({ project: ProjectId });
 const Empty = Schema.Struct({});
 const rows = {
+  one: Empty,
   making: Placed,
   began: Placed,
   chat: Empty,
@@ -148,6 +149,7 @@ export const makeHomes = Effect.fnUntraced(function* (
     unreviewed,
     chats,
     failure,
+    one,
   }: {
     /** The no of the selected image, where that is not the reviewed one. */
     readonly unreviewed: NotForChat | undefined;
@@ -155,6 +157,8 @@ export const makeHomes = Effect.fnUntraced(function* (
     readonly chats: (harness: string) => boolean;
     /** The private log. */
     readonly failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>;
+    /** For the disposable trial alone: the one container that holds every home, with one of them open at a time. */
+    readonly one?: string | undefined;
   },
 ) {
   const get = Effect.fnUntraced(function* <K extends keyof typeof rows>(kind: K, digest: string) {
@@ -176,8 +180,10 @@ export const makeHomes = Effect.fnUntraced(function* (
     write(book.append(streamOf(kind), EntryId.make(digest), { type: kind, body }));
 
   const fields = (digest: string, project: ProjectId) => ({
-    name: `kalfa-${digest.slice(0, 32)}`,
-    labels: { "kalfa.session": digest, "kalfa.project": project },
+    name: one ?? `kalfa-${digest.slice(0, 32)}`,
+    labels: one
+      ? { "kalfa.trial": one, "kalfa.project": project }
+      : { "kalfa.session": digest, "kalfa.project": project },
     image,
     ...(size === undefined ? {} : { size }),
     ...(cpus === undefined ? {} : { cpus }),
@@ -196,12 +202,15 @@ export const makeHomes = Effect.fnUntraced(function* (
   /** An open guest holds its container's name, so a second open would wait for as long as the session lives. With this lock
    * and the guests below nobody but a session keeps one open. */
   const alone = (digest: string) => {
-    const lock = locks.get(digest) ?? Semaphore.makeUnsafe(1);
-    locks.set(digest, lock);
+    const name = one ?? digest;
+    const lock = locks.get(name) ?? Semaphore.makeUnsafe(1);
+    locks.set(name, lock);
     return Semaphore.withPermit(lock);
   };
   /** The guests that sessions hold. */
   const live = new Map<string, Guest>();
+  /** Whether a session of another home holds the one container. No look and no read may open it then. */
+  const lent = () => one !== undefined && live.size > 0;
 
   const refusals = new Map<
     string,
@@ -313,7 +322,7 @@ export const makeHomes = Effect.fnUntraced(function* (
     const own = Effect.gen(function* () {
       const marked = yield* get("chat", digest);
       if (chat && !marked && !unreviewed) yield* save("chat", digest, {});
-      if (chat || !marked) return;
+      if (chat || !(marked || one)) return;
       const taken = new NotForChat({ part: "home" });
       yield* stopBefore(digest, taken);
       return yield* taken;
@@ -323,8 +332,14 @@ export const makeHomes = Effect.fnUntraced(function* (
       const look = yield* admit;
       if (!(yield* get("began", digest))) {
         // A refused `make` may have made some of it, and nobody else knows.
+        if (one && !(yield* get("one", digest))) yield* save("one", digest, {});
         if (!(yield* get("making", digest))) yield* save("making", digest, { project });
-        yield* containers.make(specOf(digest, project));
+        // The one volume held the sign-in and every talk, so once there was a home nobody makes it anew. A project whose agents had
+        // containers of their own gets none either.
+        const began = one
+          ? yield* write(book.transaction((tx) => tx.head(streamOf("began")).revision))
+          : 0;
+        if (!began) yield* containers.make(specOf(digest, project));
         yield* save("began", digest, { project });
       }
       const { guest, home, found } = yield* enter(digest, project, look);
@@ -358,9 +373,13 @@ export const makeHomes = Effect.fnUntraced(function* (
     const digest = FOLDER.exec(session.folder)?.[1];
     const began = digest && (yield* get("began", digest));
     if (!digest || !began) return false;
+    // A trial says nothing of a home that the installed build made: that one has a container of its own.
+    if (one && !(yield* get("one", digest))) return false;
     return yield* Effect.gen(function* () {
       if (live.has(digest)) return false;
       if (yield* get("removing", digest)) return true;
+      // Whoever holds the one container now opened it after this session closed, and that open saw it stopped.
+      if (lent()) return true;
       const mine = yield* chatsHome(digest, session.harness);
       if (mine && unreviewed) yield* stopOnly(digest, began.project, unreviewed);
       else
@@ -394,6 +413,8 @@ export const makeHomes = Effect.fnUntraced(function* (
               reason: "image",
               detail: "a chat's home is not opened in an image that was not reviewed",
             });
+          if (lent())
+            return yield* new Refused({ reason: "failed", detail: "another talk is open" });
           return yield* Effect.scoped(
             Effect.flatMap(containers.open(specOf(digest, began.project)), now),
           );
@@ -436,6 +457,8 @@ export const makeHomes = Effect.fnUntraced(function* (
       _tag: "kept",
       why,
     });
+    // The one container holds the sign-in and every other talk, so no end of one job judges or removes it.
+    if (one) return kept("unread");
     if (!(yield* get("removing", digest)) && !(yield* release)) return kept("open");
     return yield* Effect.gen(function* () {
       if (live.has(digest)) return kept("open");
