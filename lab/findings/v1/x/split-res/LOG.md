@@ -20,3 +20,30 @@ lines, and its first try fails when new code opens an old folder in the client's
 
 What would prove me wrong: the rival needs no more lines or tries than candidate 2, or candidate 2's migration
 fails across the switch while the rival's hand-kept layout passes. Then the split is not real.
+
+## What happened
+
+- The guess above was committed at 08:02 UTC by the clock, not 08:04 as its heading says. I wrote the time by guess.
+- The rival, done first: 1 try. 5 of 5 tests green on the first run.
+- Candidate 2: 2 tries. The first failed one test: an old folder, every old hold canceled, then a new claim got
+  `seq` 1 and not 4. My new counter state `made` starts at 0 in an old folder, and I had read the top number from
+  the holds that are left. The mend is 2 lines in `cancel`.
+- Then the attacks in `attack.test.ts`: the plain way (a required `seq`, nothing else) and a switch back to the old
+  code. All four refuse to open, with a message that names the key.
+- Decided without asking: `seq` never repeats, and an old hold's `seq` is its place in the old list.
+
+## A second guess, 08:05 UTC, before the second change
+
+A second layout change on top of the first: holds are saved by room, `{ [room]: [{ hour, who, seq }] }`, with no
+new behavior. A folder from the first build and a folder from the first change must both open. I expect the split
+here: candidate 2 adds one migration (about 10 lines, 1 try), and the rival's `current` must read three layouts
+and cannot drop the old key `holds` from its one model (about 20 lines, a failed try). Wrong if the rival is again
+within a few lines and no try behind. The rival first.
+
+## The second change, what happened
+
+- The rival, first: 2 tries. Try 1 failed the client at switch point 0: `free` answered `BadArgument`. The three
+  old questions still read `holds` from the model, and it is now empty or missing. `tsc` shows it as 3 errors. I
+  had run the tests before the type check.
+- Candidate 2: 1 try. One migration, and the reads go through one `load`.
+- 34 tests green, `tsc` clean, at 08:06 UTC.
