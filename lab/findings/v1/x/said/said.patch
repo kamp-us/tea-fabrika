@@ -1,0 +1,89 @@
+diff -ru ../../../../candidates/joined/kalfa/Process.ts kernel/Process.ts
+--- ../../../../candidates/joined/kalfa/Process.ts	2026-12-25 08:41:24.566016248 +0000
++++ kernel/Process.ts	2026-12-25 08:42:56.315928126 +0000
+@@ -45,6 +45,12 @@
+ /** An event that was said by older code, in a form that today's program cannot read. */
+ export class Unreadable extends Schema.TaggedClass<Unreadable>("@kalfa/lab/joined/UnreadableEvent")("Unreadable", { tag: Schema.String, event: Schema.Json }) {}
+ 
++/** What was said up to now. `at` is the step that said it and `index` its number in that step: the two together name one event for good. */
++export interface Said<P extends Program.Any> {
++  readonly events: ReadonlyArray<{ readonly at: number; readonly index: number; readonly event: Program.Event<P> | Unreadable }>
++  readonly next: number
++}
++
+ /** What may go wrong beside the program's own errors. */
+ export type Trouble = Step.StepRefused | Stopped | Store.TakenOver | Store.Unavailable
+ 
+@@ -87,6 +93,11 @@
+   readonly saved: (name: string, ...key: ReadonlyArray<string>) => Effect.Effect<Json, Stopped | Store.TakenOver | Store.Unavailable>
+   /** Every event this process has said, from the first, and then each new one. */
+   readonly events: Stream.Stream<Program.Event<P> | Unreadable, Store.Unavailable>
++  /**
++   * Every event said so far from a place on, in order, and the place to go on from. A place is the number of steps that were read:
++   * 0 is the first, and `next` is the place after the last. A place this process has not reached is a defect.
++   */
++  readonly said: (from?: number) => Effect.Effect<Said<P>, Store.Unavailable>
+   /** The outside work that waits for an answer. */
+   readonly requests: Effect.Effect<ReadonlyArray<Request>>
+   /** Tries a stuck request again. An answer that was refused is taken again, and the work is not done again. */
+@@ -597,6 +608,11 @@
+     /** Taken over, this copy still tells its senders the truth: the newer copy's records say how the step ended. */
+     const elsewhere = (at: number) =>
+       Effect.flatMap(Deferred.await(ended), (why): Effect.Effect<Store.Record, Stopped | Store.Unavailable> => (why._tag === "TakenOver" ? readable(store.waitFor(at)) : Effect.fail(why)))
++    const readEvent = ({ event, tag }: { readonly event: Json; readonly tag: string }) => {
++      const schema = program.events[nameOf(tag)]
++      const read = schema === undefined ? undefined : Schema.decodeUnknownExit(codec(schema))(event)
++      return read !== undefined && Exit.isSuccess(read) ? ({ _tag: nameOf(tag), ...(read.value as object) }) as Program.Event<P> : new Unreadable({ tag, event })
++    }
+     const process: Process<P> = {
+       id,
+       program,
+@@ -631,11 +647,13 @@
+           }
+           return log.states.get(name) ?? toSaved(definition.schema, definition.defaultValue())
+         }),
+-      events: store.said(0).pipe(Stream.flatMap(({ events }) => Stream.fromIterable(events)), Stream.map(({ event, tag }) => {
+-        const schema = program.events[nameOf(tag)]
+-        const read = schema === undefined ? undefined : Schema.decodeUnknownExit(codec(schema))(event)
+-        return read !== undefined && Exit.isSuccess(read) ? ({ _tag: nameOf(tag), ...(read.value as object) }) as Program.Event<P> : new Unreadable({ tag, event })
+-      })),
++      events: store.said(0).pipe(Stream.flatMap(({ events }) => Stream.fromIterable(events)), Stream.map(readEvent)),
++      said: (from = 0) =>
++        Effect.gen(function*() {
++          const steps = yield* store.soFar(from)
++          if (steps.length === 0 && (yield* store.place) < from) return yield* Effect.die(new Error(`${id} has not reached the place ${from}. Is it another process, or one that started over?`))
++          return { events: steps.flatMap(({ at, events }) => events.map((said, index) => ({ at, index, event: readEvent(said) }))), next: steps.at(-1)?.at ?? from }
++        }),
+       requests: Effect.sync(() => [...pending()].map(([id, { command, payload, stuck }]) => ({ id, command, payload, stuck }))),
+       retry: (request) => Effect.asVoid(Effect.catchTag(store.accept(`retry:${crypto.randomUUID()}`, "retry", { request }, () => false), "TooBig", Effect.die)),
+       abandon: (request) => Effect.asVoid(Effect.catchTag(store.accept(`abandon:${crypto.randomUUID()}`, "abandon", { request }, () => false), "TooBig", Effect.die))
+diff -ru ../../../../candidates/joined/kalfa/Store.ts kernel/Store.ts
+--- ../../../../candidates/joined/kalfa/Store.ts	2026-12-25 08:41:24.566016248 +0000
++++ kernel/Store.ts	2026-12-25 08:42:56.315652541 +0000
+@@ -101,6 +101,11 @@
+         return [found, Option.some((found.at(-1)?.revision as number | undefined) ?? from)] as const
+       }))
+ 
++  const eventsOf = ({ body, revision, type }: Entry) => ({
++    at: revision as number,
++    events: (type === "step" ? (body as { readonly events?: ReadonlyArray<typeof Said.Type> }).events : undefined) ?? []
++  })
++
+   /** How the message at inbox place `at` ended. The cursor only grows, so this looks at a few entries only. */
+   const outcomeOf = (at: number) =>
+     Effect.gen(function*() {
+@@ -278,11 +283,9 @@
+     /** The place of the newest step. */
+     place: headOf(steps),
+     /** The events of each step, with the place it has for good. A step that said nothing is there too, with none. */
+-    said: (after: number) =>
+-      Stream.map(tail(steps, after), ({ body, revision, type }) => ({
+-        at: revision as number,
+-        events: (type === "step" ? (body as { readonly events?: ReadonlyArray<typeof Said.Type> }).events : undefined) ?? []
+-      }))
++    said: (after: number) => Stream.map(tail(steps, after), eventsOf),
++    /** The same for the steps that are kept by now, and then it ends. */
++    soFar: (after: number) => Stream.runCollect(Stream.map(Stream.suspend(() => ledger.read(steps, revision(after))), eventsOf)).pipe(Effect.mapError(failed))
+   }
+ })
+ export type Store = Effect.Success<ReturnType<typeof make>>
