@@ -65,6 +65,13 @@ The smallest code pair, the promotion inside `cancel`, is in
 [`reservations/maintainer/REPORT.md`](./reservations/maintainer/REPORT.md#side-by-side). The storage swap is in
 [`notes/maintainer/REPORT.md`](./notes/maintainer/REPORT.md#side-by-side).
 
+**One assumption the maintainer left untested, tried by the director.** On the rival the maintainer made the new key
+optional and never tried a plain required key. With a required key, a new record works, and a record saved before
+the change is refused at open, before any step, with the mend in the message: "Missing key at [\"waits\"]. A new
+field? Give it a default with Schema.withDecodingDefault". Nothing is written, and the old version still opens the
+folder. So the caution was needed and the kernel says so loudly
+([`reservations/probe/`](./reservations/probe/required.test.ts), 3 tests).
+
 **What would prove the tie wrong:** a change that must rewrite or drop old saved data, a change to a library the
 program uses, or the same two changes by a second maintainer in the other order with a different result.
 

@@ -221,3 +221,17 @@ chief's handoff of 06:41 UTC. Each writes its own hypothesis log in its folder `
    the request and before the record kept it. I expect the API to have no honest word for it: the job says `running`.
 5. **Deletions.** I expect the reads group to go at the price of a row on record for each read, the watcher hook to be
    the one that cannot go (Undo becomes a call in every handler), and `family` and `asks` to be library changes only.
+
+## 07:24. A probe of the maintainer's untested assumption, written before the run
+
+The reservations maintainer made the rival's new key optional and never tried it as a plain required key. My guess
+before the run: with a required key the rival cannot open a record saved before the change, and the first message
+after the swap fails or the open itself fails. Control: the maintainer's optional key, which passes at all 41 switch
+points. Candidate 2's control is its new state with a default, which also passes.
+
+**Found, 07:24.** The guess held, and better than I guessed. With a required key, a new record works and the old
+record is refused at open, before any step: `NotOpened`, "the saved value of \"model\" does not fit its schema:
+Missing key at [\"waits\"]. A new field? Give it a default with Schema.withDecodingDefault". Nothing is written and
+the old version still opens the same folder. So the maintainer's caution was needed, and the kernel would have told
+it so in one line. What this cannot show: whether an author reads that line. 3 tests in
+`study/reservations/probe/`.

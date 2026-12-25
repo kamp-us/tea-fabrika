@@ -23,6 +23,7 @@ run. Everything here runs: `node findings/v1/setup.mjs`, then `npx vitest run fi
 | 9. What a step costs as the list grows        | [`cost/`](./cost/)                                 | [`cost.test.ts`](./test/cost.test.ts), 1              |
 | 10. A library that must refuse                | [`candidate2/guards.ts`](./candidate2/guards.ts)   | [`guards.test.ts`](./test/guards.test.ts), 7          |
 | 11. What the workers found                    | [`w-*/`](#11-what-the-workers-found)               | each folder's own                                     |
+| 12. A matched study, and three futures        | [`study/`](./study/RESULTS.md)                     | `study/`, each folder's own                           |
 
 ## 1. One complete Notes program
 
@@ -611,3 +612,39 @@ module, so no page was changed to pass: 22 tests. The first fold is kept as it w
 answered `changed` every time, which is safe, and the break was the message id across a copy. I expected two
 executions for the job outside: the page refuses the second ask, so it is one. I expected the watcher hook to be the
 part that cannot be deleted: Notes works without it, and it is needed only for what a wrap cannot see.
+
+## 12. A matched study, and three futures
+
+**The answer.** Two applications, each built once on candidate 2 and once on the rival by authors who knew neither,
+then changed by a maintainer who had built neither. On all four, the unchanged public client still works across the
+change, every hidden check of the change passes, and all of it survives a reopen. The first builds tied as well. The
+engineering chief predicted that the simpler API helps on the first build and loses that when someone else changes
+the program. Neither half showed. The whole account, with the pairs, the first wrong assumption of each stranger
+and the limits, is in [`study/RESULTS.md`](./study/RESULTS.md). The controls were pushed before any worker started
+([`study/README.md`](./study/README.md)).
+
+| Application        | Candidate 2 after the change                                          | The rival after the change |
+| ------------------ | --------------------------------------------------------------------- | -------------------------- |
+| Reservations       | client works at 41 switch points, 10 of 10 and 13 of 13 checks, 1 try | the same counts, 1 try     |
+| Notes with a brief | client works at 8 swap points, 16 of 16 and 12 of 12 checks, 2 tries  | the same counts, 1 try     |
+
+**What it adds to the comparison in section 7.** Three things, each small.
+
+- Both changes were small because replies and announcements belong to the kernel. That is shared by both APIs.
+- A read that fails is missing on both, and candidate 2 hides it: its contract accepts `error:` on a read and the
+  compiler then refuses the code. That cost the one failed try of the study.
+- Candidate 2's kernel can move a saved state to a new layout (`renamedFrom`, `migrations`), and a stranger with the
+  examples open did not find it. On the rival, a required new key refuses to open an old record and says how to mend
+  it ([the probe](./study/reservations/probe/required.test.ts)).
+
+**The three futures.** By each skeptic's test, fixed first: a pointer to the moment of a decision does not beat a
+written note with a quoted line. A move taught by doing it once does not beat one saved command, and made the only
+wrong edit. A preview of a live program beats a copy and a diff on steps by hand, and neither stops a preview from
+sending real work. What they ask of the program: outside work named so that a preview can run it against a stand-in,
+and ids that do not clash between a preview and the original.
+
+**How sure.** Sure of each count, I ran them. Not sure the tie holds for a change that rewrites old data or touches
+a library. One maintainer and one order for each application.
+
+**To run it.** From `lab/`: `npx vitest run findings/v1/study/`. The authors started from revision `df9638f25`, the
+maintainers from `5e1d79542`.
