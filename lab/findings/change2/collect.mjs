@@ -47,7 +47,11 @@ for (const file of readdirSync(dir).filter((f) => f.endsWith(".jsonl"))) {
               ? b.content
               : (b.content ?? []).map((c) => c.text ?? "").join("\n");
           // What a session tool answered is about this session and its neighbors, and is not kept.
-          steps.push({ result: session.has(b.tool_use_id) ? "(left out: the answer of a session tool)" : text.slice(0, 6000) });
+          steps.push({
+            result: session.has(b.tool_use_id)
+              ? "(left out: the answer of a session tool)"
+              : text.slice(0, 6000),
+          });
         }
   }
   const home = join(bench, "ws", id);
@@ -63,8 +67,13 @@ for (const file of readdirSync(dir).filter((f) => f.endsWith(".jsonl"))) {
   // List price of the subjects' model for each call: $0.10 in, $0.50 out, a cache write 1.25 and a cache read 0.1 of the input price, all
   // five times as much for a prompt over 100K tokens.
   const dollars = [...usage.values()].reduce((n, u) => {
-    const [i, w, r, o] = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"].map((k) => u?.[k] ?? 0);
-    return n + ((i + 1.25 * w + 0.1 * r) * 0.1 + o * 0.5) * (i + w + r > 100_000 ? 5 : 1) / 1e6;
+    const [i, w, r, o] = [
+      "input_tokens",
+      "cache_creation_input_tokens",
+      "cache_read_input_tokens",
+      "output_tokens",
+    ].map((k) => u?.[k] ?? 0);
+    return n + (((i + 1.25 * w + 0.1 * r) * 0.1 + o * 0.5) * (i + w + r > 100_000 ? 5 : 1)) / 1e6;
   }, 0);
   writeFileSync(
     join(out, `${id}.json`),
@@ -76,7 +85,16 @@ for (const file of readdirSync(dir).filter((f) => f.endsWith(".jsonl"))) {
         seconds: (Date.parse(lines.at(-1).timestamp) - Date.parse(lines[0].timestamp)) / 1000,
         dollars: Number(dollars.toFixed(4)),
         // Writes that left the subject's own folder, which another trial could meet.
-        strayWrites: steps.filter((s) => s.tool === "Bash" && [...(s.input.command ?? "").matchAll(/(?:cp|mv)\s[^;&|\n]*?\s(\/\S+)|>\s*(\/\S+)/g)].some((m) => !(m[1] ?? m[2]).startsWith(home + "/") && !/^\/(dev|tmp\/[^c])/.test(m[1] ?? m[2]))).length,
+        strayWrites: steps.filter(
+          (s) =>
+            s.tool === "Bash" &&
+            [
+              ...(s.input.command ?? "").matchAll(/(?:cp|mv)\s[^;&|\n]*?\s(\/\S+)|>\s*(\/\S+)/g),
+            ].some(
+              (m) =>
+                !(m[1] ?? m[2]).startsWith(home + "/") && !/^\/(dev|tmp\/[^c])/.test(m[1] ?? m[2]),
+            ),
+        ).length,
         tokens: {
           input: sum("input_tokens"),
           output: sum("output_tokens"),

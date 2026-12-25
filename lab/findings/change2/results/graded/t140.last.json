@@ -1,1 +1,60 @@
-{"model":"construct-bare","task":"setting","types":true,"typeErrors":"","passes":true,"changedOutside":[],"checks":[{"check":"today: save, find, archive, missing, restart","ok":true,"kind":"","message":"","noise":""},{"check":"old data: kept, usable, survives a restart","ok":true,"kind":"","message":"","noise":""},{"check":"today: found reaches brief","ok":true,"kind":"","message":"","noise":""},{"check":"undo: takes back a save, redo puts it back","ok":true,"kind":"","message":"","noise":""},{"check":"setting on: the last five, after a restart too","ok":true,"kind":"","message":"","noise":""},{"check":"setting off: empty, and nothing is kept","ok":true,"kind":"","message":"","noise":""},{"check":"setting on, off, on: always starts, and the list comes back","ok":true,"kind":"","message":"","noise":""},{"check":"setting: old data, on and then off","ok":true,"kind":"","message":"","noise":""}]}
+{
+  "model": "construct-bare",
+  "task": "setting",
+  "types": true,
+  "typeErrors": "",
+  "passes": true,
+  "changedOutside": [],
+  "checks": [
+    {
+      "check": "today: save, find, archive, missing, restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "old data: kept, usable, survives a restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    { "check": "today: found reaches brief", "ok": true, "kind": "", "message": "", "noise": "" },
+    {
+      "check": "undo: takes back a save, redo puts it back",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "setting on: the last five, after a restart too",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "setting off: empty, and nothing is kept",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "setting on, off, on: always starts, and the list comes back",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "setting: old data, on and then off",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    }
+  ]
+}

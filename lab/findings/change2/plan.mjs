@@ -15,5 +15,6 @@ for (let i = more.length - 1; i > 0; i--) {
   const j = Math.floor(rnd() * (i + 1));
   [more[i], more[j]] = [more[j], more[i]];
 }
-for (const p of more) plan.push({ id: `t${String(plan.length + 1).padStart(3, "0")}`, round, ...p });
+for (const p of more)
+  plan.push({ id: `t${String(plan.length + 1).padStart(3, "0")}`, round, ...p });
 writeFileSync(at, "[\n" + plan.map((p) => " " + JSON.stringify(p)).join(",\n") + "\n]\n");

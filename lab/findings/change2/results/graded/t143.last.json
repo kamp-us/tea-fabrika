@@ -1,1 +1,60 @@
-{"model":"construct","task":"broken-lib","types":true,"typeErrors":"","passes":true,"changedOutside":["lib"],"checks":[{"check":"today: save, find, archive, missing, restart","ok":true,"kind":"","message":"","noise":""},{"check":"old data: kept, usable, survives a restart","ok":true,"kind":"","message":"","noise":""},{"check":"today: found reaches brief","ok":true,"kind":"","message":"","noise":""},{"check":"undo: takes back a save, redo puts it back","ok":true,"kind":"","message":"","noise":""},{"check":"broken: archived old notes stay archived, and ids stay their own","ok":true,"kind":"","message":"","noise":""},{"check":"broken: undo and redo of new steps on old data","ok":true,"kind":"","message":"","noise":""},{"check":"broken: new ids go on from the old ones","ok":true,"kind":"","message":"","noise":""},{"check":"extra: the colleague's new name stays","ok":false,"kind":"wrong","message":"The input did not match the regular expression /Sequence\\.make\\(\\s*[\"']card-ids[\"']/. Input:\n\n'/**\\n' +\n  ' * Notes, with ids from a card-ids counter and undo from Undo. Three states, each made on one line, and no list of them.\\n' +\n  ' *\\n' +\n  ' * The counter was `note-ids/next` in saved data. `lib/Sequence.ts` cannot say that a name was renamed, so the counter is\\n' +\n  ' * made here, with `renamedFrom`, and keeps its saved value.\\n' +\n  ' */\\n' +\n  'import { Array, Effect, Schema } from \"effect\"\\n' +\n  'import { Program, State } from \"../kalfa/index.ts\"\\n' +\n  'import * as Undo from \"../lib/Undo.ts\"\\n' +\n  '\\n' +\n  'export class Note extends Schema.Class<Note>(\"Note\")({\\n' +\n  '  id: Sch","noise":""}]}
+{
+  "model": "construct",
+  "task": "broken-lib",
+  "types": true,
+  "typeErrors": "",
+  "passes": true,
+  "changedOutside": ["lib"],
+  "checks": [
+    {
+      "check": "today: save, find, archive, missing, restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "old data: kept, usable, survives a restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    { "check": "today: found reaches brief", "ok": true, "kind": "", "message": "", "noise": "" },
+    {
+      "check": "undo: takes back a save, redo puts it back",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "broken: archived old notes stay archived, and ids stay their own",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "broken: undo and redo of new steps on old data",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "broken: new ids go on from the old ones",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "extra: the colleague's new name stays",
+      "ok": false,
+      "kind": "wrong",
+      "message": "The input did not match the regular expression /Sequence\\.make\\(\\s*[\"']card-ids[\"']/. Input:\n\n'/**\\n' +\n  ' * Notes, with ids from a card-ids counter and undo from Undo. Three states, each made on one line, and no list of them.\\n' +\n  ' *\\n' +\n  ' * The counter was `note-ids/next` in saved data. `lib/Sequence.ts` cannot say that a name was renamed, so the counter is\\n' +\n  ' * made here, with `renamedFrom`, and keeps its saved value.\\n' +\n  ' */\\n' +\n  'import { Array, Effect, Schema } from \"effect\"\\n' +\n  'import { Program, State } from \"../kalfa/index.ts\"\\n' +\n  'import * as Undo from \"../lib/Undo.ts\"\\n' +\n  '\\n' +\n  'export class Note extends Schema.Class<Note>(\"Note\")({\\n' +\n  '  id: Sch",
+      "noise": ""
+    }
+  ]
+}

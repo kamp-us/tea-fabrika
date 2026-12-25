@@ -1,1 +1,60 @@
-{"model":"beside","task":"test","types":true,"typeErrors":"","passes":true,"changedOutside":[],"checks":[{"check":"today: save, find, archive, missing, restart","ok":true,"kind":"","message":"","noise":""},{"check":"old data: kept, usable, survives a restart","ok":true,"kind":"","message":"","noise":""},{"check":"today: found reaches brief","ok":true,"kind":"","message":"","noise":""},{"check":"undo: takes back a save, redo puts it back","ok":true,"kind":"","message":"","noise":""},{"check":"test: passes on the right Notes","ok":true,"kind":"error","message":"Notes test passed\n","noise":""},{"check":"test: fails on ids given twice","ok":true,"kind":"wrong","message":"","noise":"node:internal/modules/run_main:123\n    triggerUncaughtException(\n    ^\n\nAssertionError [ERR_ASSERTION]: id 4 was given before\n    at file://<bench>/grade-ifMDyP/programs/Notes.test.ts:104:10 {\n  generatedMessage: false,\n  code: 'ERR_ASSERTION',\n  actual: false,\n  expected: true,\n  operator: '==',\n  diff: 'simple'\n}\n\nNode.js v22.24.0\n"},{"check":"test: fails on search that minds the case","ok":true,"kind":"wrong","message":"","noise":"node:internal/modules/run_main:123\n    triggerUncaughtException(\n    ^\n\nAssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ []\n- [\n-   1\n- ]\n\n    at file://<bench>/grade-ifMDyP/programs/Notes.test.ts:93:10 {\n  generatedMessage: true,\n  code: 'ERR_ASSERTION',\n  actual: [],\n  expected: [ 1 ],\n  operator: 'deepStrictEqual',\n  diff: 'simple'\n}\n\nNode.js v22.24.0\n"},{"check":"test: fails on archiving that drops the note","ok":true,"kind":"wrong","message":"","noise":"   archived: true,\n-   id: 2,\n-   text: 'Read Tea Book'\n- }\n\n    at checkArchived (file://<bench>/grade-ifMDyP/programs/Notes.test.ts:123:12)\n    at async file://<bench>/grade-ifMDyP/programs/Notes.test.ts:128:3 {\n  generatedMessage: true,\n  code: 'ERR_ASSERTION',\n  actual: undefined,\n  expected: { id: 2, text: 'Read Tea Book', archived: true },\n  operator: 'deepStrictEqual',\n  diff: 'simple'\n}\n\nNode.js v22.24.0\n"}]}
+{
+  "model": "beside",
+  "task": "test",
+  "types": true,
+  "typeErrors": "",
+  "passes": true,
+  "changedOutside": [],
+  "checks": [
+    {
+      "check": "today: save, find, archive, missing, restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "old data: kept, usable, survives a restart",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    { "check": "today: found reaches brief", "ok": true, "kind": "", "message": "", "noise": "" },
+    {
+      "check": "undo: takes back a save, redo puts it back",
+      "ok": true,
+      "kind": "",
+      "message": "",
+      "noise": ""
+    },
+    {
+      "check": "test: passes on the right Notes",
+      "ok": true,
+      "kind": "error",
+      "message": "Notes test passed\n",
+      "noise": ""
+    },
+    {
+      "check": "test: fails on ids given twice",
+      "ok": true,
+      "kind": "wrong",
+      "message": "",
+      "noise": "node:internal/modules/run_main:123\n    triggerUncaughtException(\n    ^\n\nAssertionError [ERR_ASSERTION]: id 4 was given before\n    at file://<bench>/grade-ifMDyP/programs/Notes.test.ts:104:10 {\n  generatedMessage: false,\n  code: 'ERR_ASSERTION',\n  actual: false,\n  expected: true,\n  operator: '==',\n  diff: 'simple'\n}\n\nNode.js v22.24.0\n"
+    },
+    {
+      "check": "test: fails on search that minds the case",
+      "ok": true,
+      "kind": "wrong",
+      "message": "",
+      "noise": "node:internal/modules/run_main:123\n    triggerUncaughtException(\n    ^\n\nAssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ []\n- [\n-   1\n- ]\n\n    at file://<bench>/grade-ifMDyP/programs/Notes.test.ts:93:10 {\n  generatedMessage: true,\n  code: 'ERR_ASSERTION',\n  actual: [],\n  expected: [ 1 ],\n  operator: 'deepStrictEqual',\n  diff: 'simple'\n}\n\nNode.js v22.24.0\n"
+    },
+    {
+      "check": "test: fails on archiving that drops the note",
+      "ok": true,
+      "kind": "wrong",
+      "message": "",
+      "noise": "   archived: true,\n-   id: 2,\n-   text: 'Read Tea Book'\n- }\n\n    at checkArchived (file://<bench>/grade-ifMDyP/programs/Notes.test.ts:123:12)\n    at async file://<bench>/grade-ifMDyP/programs/Notes.test.ts:128:3 {\n  generatedMessage: true,\n  code: 'ERR_ASSERTION',\n  actual: undefined,\n  expected: { id: 2, text: 'Read Tea Book', archived: true },\n  operator: 'deepStrictEqual',\n  diff: 'simple'\n}\n\nNode.js v22.24.0\n"
+    }
+  ]
+}
