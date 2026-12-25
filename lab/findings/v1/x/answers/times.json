@@ -1,9 +1,17 @@
 {
-  "filling up to 100 (s)": 0.11,
-  "a step, 100 answers kept (ms)": 2.12,
-  "filling up to 500 (s)": 1.14,
-  "a step, 500 answers kept (ms)": 5.79,
-  "filling up to 2000 (s)": 17.55,
-  "a step, 2000 answers kept (ms)": 22.74,
-  "the question for all of them (ms)": 3.7
+  "map": {
+    "a step, 100 answers kept (ms)": 2.07,
+    "a step, 500 answers kept (ms)": 6.08,
+    "a step, 2000 answers kept (ms)": 17.61,
+    "the question for one answer (ms)": 0.24,
+    "a reopen and one question, 2060 kept (ms)": 147
+  },
+  "family": {
+    "a step, 100 answers kept (ms)": 1.07,
+    "a step, 500 answers kept (ms)": 1.03,
+    "a step, 2000 answers kept (ms)": 0.96,
+    "a step, 10000 answers kept (ms)": 0.91,
+    "the question for one answer (ms)": 0.05,
+    "a reopen and one question, 10030 kept (ms)": 82
+  }
 }

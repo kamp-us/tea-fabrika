@@ -681,8 +681,9 @@ sends again and that is right. The cost: a step with 10,000 kept answers takes m
 with 100. What would prove me wrong: a kernel line is needed, a story ends with the work done twice, or the cost
 is under 2 times.
 
-**Found, 09:00.** Right on the stories and the size: no kernel line, 6 lines, and the work is done once in each of
-the five stories, on the first run. The cost is real and I could not reach my own mark: 10,000 kept answers were
-not filled in 300 seconds. A step takes 2.1 ms with 100 kept, 5.8 with 500 and 22.7 with 2,000, since one state
-holds the whole map. The design needs a state with one saved entry for each key, which the kernel lacks.
-[`x/answers/`](./x/answers/REPORT.md).
+**Found, 09:03.** Right on the stories and the size: no kernel line, and the work is done once in each of the five
+stories, on the first run. On the cost I was right for one form and wrong for the one that matters. With every
+answer in one map a step takes 2.1 ms with 100 kept and 17.6 with 2,000, and 10,000 were not filled in 300
+seconds. I then wrote that the kernel lacks a state with one saved entry for each key. That was wrong: it has
+`State.family`. With the family a step takes about 1 ms at 100, 2,000 and 10,000 kept, and the same five stories
+pass. [`x/answers/`](./x/answers/REPORT.md).
