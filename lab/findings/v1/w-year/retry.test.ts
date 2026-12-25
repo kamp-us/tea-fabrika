@@ -38,7 +38,7 @@ it("a retry of the first id and of the newest id", async () => {
       aNewMessageMs: fresh.sort((a, b) => a - b),
     };
     writeFileSync(
-      new URL("./results/retry.json", import.meta.url),
+      new URL(`./results/${process.env.OUT ?? "retry"}.json`, import.meta.url),
       `${JSON.stringify(table, null, 2)}\n`,
     );
   }
