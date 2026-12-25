@@ -40,10 +40,15 @@ export const Calendar = Program.make("calendar", {
   reads: RpcGroup.make(
     Rpc.make("on", {
       payload: { day: Schema.Int },
-      success: Schema.Array(Schema.Struct({ id: Schema.Int, title: Schema.String, start: Schema.Int, end: Schema.Int })),
+      success: Schema.Array(
+        Schema.Struct({ id: Schema.Int, title: Schema.String, start: Schema.Int, end: Schema.Int }),
+      ),
     }),
   ),
-  events: { added: Schema.Struct({ id: Schema.Int }), cancelled: Schema.Struct({ id: Schema.Int }) },
+  events: {
+    added: Schema.Struct({ id: Schema.Int }),
+    cancelled: Schema.Struct({ id: Schema.Int }),
+  },
   outputs: { count: Schema.Int, ...UndoContract.outputs },
 });
 
@@ -86,9 +91,16 @@ export const CalendarLive = Calendar.toLayer(
                 const span = { start: day * DAY, end: (day + 1) * DAY, weekly: false };
                 if (!meets(each, span)) return [];
                 // The repeat that falls on this day.
-                const k = each.weekly ? Math.max(0, Math.floor((span.end - 1 - each.start) / WEEK)) : 0;
+                const k = each.weekly
+                  ? Math.max(0, Math.floor((span.end - 1 - each.start) / WEEK))
+                  : 0;
                 return [
-                  { id: each.id, title: each.title, start: each.start + k * WEEK, end: each.end + k * WEEK },
+                  {
+                    id: each.id,
+                    title: each.title,
+                    start: each.start + k * WEEK,
+                    end: each.end + k * WEEK,
+                  },
                 ];
               })
               .toSorted((a, b) => a.start - b.start),
