@@ -2,6 +2,51 @@
 
 **Done.** Checked at `028507c` of `claude/lab-x-construction`, first at `1ff2139`. The code that opens a process and makes the three checks is the same in both.
 
+## Can I try a change and decline it?
+
+**Yes, if examining and accepting are two acts. Today opening is both.** The kernel already looks first and writes last. What is missing is a stop between the two where a person can say no. I put one
+there from outside, with the kernel unchanged: new code runs over a ledger that refuses every write, and the one entry it then tries to write is what accepting would do (`accept/Look.ts`, about 50 lines).
+
+| | Construction | Through the owner | A list (`record`) |
+| --- | --- | --- | --- |
+| **Look:** does it claim or write? | **No.** Every row of every table and SQLite's count of commits are the same before and after, for code that adds a state, renames one, or is refused. It says which states it would add and rename, the reasons of a refusal, and which waiting messages it cannot read. **But a look runs construction,** so a timer forked there can do its outside work | **No, and nothing of the program runs.** The declarations and the saved data are enough. This closes the one hole on the left | An open that is given no message wrote nothing in my two cases, a new state and a rename. What else runs at such an open (timers, waiting commands) I did not test |
+| **Decline:** can the old version go on? | **Yes, with everything unchanged.** It finishes the message that was already accepted, and undo goes on. Its record is equal to one where nobody looked. A look does not end an old copy that is running | The same store, so the same is expected. I tested only that the look writes nothing | **Yes,** the old code opens after it. It keeps no accepted message without its sender, so that half does not apply |
+| **Accept,** and only undo's history holds a bad value | Study's kernel: **not refused,** and the process is lost (`U1`). Patched: **refused at the undo, before the first bad write.** The state keeps its bytes, other work goes on, and the old code can still open and undo it | The same kernel, so the same. Not run on this form | Refused at the undo: closed by its builder at `e330e90` (`V1`) |
+
+**What has to move for a decline to be free?** Nothing in what is written. Fresh values and renames are already in the claim's own entry, and a refused start or a look never gets there. What must change is that
+**opening may not accept by itself.** `U6` is an acceptance that nobody was asked about.
+
+**To take back a change after it was accepted** is another question:
+
+- **It added a state:** free if the fresh value is saved with that state's first write and not at the claim, as the list does, or with the looser check of names, which is what I tested. The first way brings back
+  the fault the author cured: a fresh value could change between versions while it is unsaved.
+- **It renamed a state:** no way back in either kernel. The rename is on record with the claim.
+- **Accepting ends an old copy that is running, and starts on the waiting messages at once.** One that the new code cannot read is used up (`U10`). So the look has to name them, and it does.
+
+**Where to refuse a bad undo: at the undo, and tell the person before they accept.**
+
+- *At the undo* it is always caught, whatever library made the change, since the kernel checks what a change makes before it is kept. About 5 lines of the patch.
+- *At the start, by reading history,* I advise against it. The kernel does not know which of a library's saved values are history. And one old step among a hundred would refuse a change whose present data is fine.
+- *Before accepting,* a rehearsal can say it: copy the file, open the new code on the copy, press undo until it stops. In the test it stops at the first undo, and the real file is not touched. It covers that one path,
+  and not every later mix of undo, redo and new work. It also runs construction.
+
+**What the person is told today is too little.** The look gives sentences (`no state is named "notes", and one is saved`). The refused undo gives only `misfit:items`. It should say that this step was made by another version
+and cannot be undone by this one. Undo then stops at that step each time, and nothing older can be undone. New work can. Words, and a way past that step, are not built.
+
+**One limit of any look:** the old copy may write after it. Accepting makes the three checks again, so it is safe, but what the person read may be out of date.
+
+| Part of the question | Test |
+| --- | --- |
+| A look makes no claim and no write, and says what would change | new: `accept/try-and-decline`, part 1, with a control that shows the watch on the store does see an acceptance |
+| A refused start writes nothing and disturbs no running copy | had it: `breaks/6`, 20 refused starts |
+| A stop in the middle of accepting leaves the old process or the new one, whole | had it: `breaks/6`, the sweep |
+| The old version finishes the accepted message after a decline | new: `accept/try-and-decline`, part 2. The author's `test/kernel` had it for a refused start |
+| Opening is an acceptance | had it: `U6`, and the control in part 2 |
+| The undo is refused before the first bad write, and the rehearsal | new: `mends/accept.test.ts`, patched kernel only. `U1` is the control on the study's kernel |
+| The other forms | new: `accept/other-forms`, and the last test of `rival/list` |
+
+How sure: very sure of the first two rows for construction, since they compare the whole store. Sure of the third for Undo, and I tried no other library that keeps changes. All of it is on SQLite, with one process, in one evening.
+
 ## Verdict
 
 **The claim stands in its main part: no list is needed.** For states made in the body of construction, the kernel knows every name before the first
@@ -19,7 +64,7 @@ a rule of presence and not of order, and a mend of a few lines removes most of i
 **What I would choose:** a state made through its owner, `const notes = State.make(Notes, "notes", ...)` in spirit, then construction, then a list.
 **About 60% on owner over construction, about 85% on either over a list.** Why the owner form:
 
-- I built it on the study's own kernel (`rival/Owned.ts`, about 40 lines). It gets the same three checks, a library's private state included, with each name written once.
+- I built it on the study's own kernel (`rival/Owned.ts`, about 45 lines). It gets the same three checks, a library's private state included, with each name written once.
 - It keeps what the product uses today: the state stays beside the program, a handler in another file imports it, a test or a page can read it.
 - The six faults that come from running code before the names are settled (`B1` to `B6`) are not needed there. The names are known when the file is loaded, so a kernel can
   check and claim first and construct after. **I did not build that order.** My version still claims inside construction.
@@ -155,7 +200,7 @@ in either form: a clash and a value that no longer fits are found at the start a
 - **How authors do.** One agent is one agent, and it had the author's examples to copy. It did not write the same program in another form.
 - **How often `B5` would happen.** It needs a construction slower than the gap between two messages. I did not measure either in the product.
 - **Whether the mends are complete.** They close 13 of 25, tested by me alone. The other twelve stand.
-- **"Likely" and "not run" in the table are not findings.** I ran four questions on the list candidate, and no more.
+- **"Likely" and "not run" in the table are not findings.** I ran six small tests on the list candidate, and no more.
 - One machine, SQLite only. No power cut and no second host.
 
 ## Run it
@@ -163,7 +208,7 @@ in either form: a clash and a value that no longer fits are found at the start a
 ```sh
 pnpm install --frozen-lockfile        # at the root
 cd lab && npm install && node findings/construction/setup.mjs && node redteam/construction/setup.mjs
-npx vitest run redteam/construction/breaks redteam/construction/rival redteam/construction/newcomer    # seconds
+npx vitest run redteam/construction/breaks redteam/construction/rival redteam/construction/accept redteam/construction/newcomer    # seconds
 SEEDS=2 npx vitest run redteam/construction/conformance --testTimeout 240000                           # 3 minutes
 node redteam/construction/mended.mjs                                                                   # the patched kernel. Closed breaks turn red
 npx tsc --noEmit -p redteam/construction

@@ -4,7 +4,7 @@ import { Program, State } from "../../findings/construction/kalfa/index.ts"
 import * as Undo from "../../findings/construction/lib/Undo.ts"
 import { one } from "../../findings/construction/test/support.ts"
 
-export { Host, Program, Step } from "../../findings/construction/kalfa/index.ts"
+export { Host, Process, Program, Step } from "../../findings/construction/kalfa/index.ts"
 export { State, Undo }
 export { folder, gate, one, rows, said, sleep, until } from "../../findings/construction/test/support.ts"
 export * as Sequence from "../../findings/construction/lib/Sequence.ts"
