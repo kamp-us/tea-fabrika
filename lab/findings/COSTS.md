@@ -40,3 +40,4 @@ subscription.
 | names from construction, and an answer apart from an event            | Opus 5.6                                                   |       8.47 |
 | second opinion on construction, with trying and declining a change    | Opus 5.6                                                   |       6.55 |
 | can a weaker agent write the construction form                        | Opus 5.6, with the smallest model as subjects (6.89 of it) |      20.37 |
+| candidate joined                                                      | Opus 5.6                                                   |      14.94 |
