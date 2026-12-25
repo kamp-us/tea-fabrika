@@ -989,44 +989,6 @@ export type Step = Effect.Success<ReturnType<World["step"]>>;
 type Who = keyof World["people"];
 type Heard = "check" | "note";
 
-/**
- * Let the clock run in small steps until something is there, and fail once `limit` milliseconds went by. The host signs in real time, so the
- * clock moves on only after a while of that in which nothing came. It gives the time that went by.
- */
-export const soon = Effect.fnUntraced(function* <E, R>(
-  what: string,
-  done: Effect.Effect<boolean, E, R>,
-  limit: number,
-) {
-  for (let ms = 0; ms <= limit; ms += 100) {
-    for (let look = 0; look < 40; look++) {
-      if (yield* done) return ms;
-      yield* Effect.promise(() => new Promise((next) => setTimeout(next, 5)));
-    }
-    yield* TestClock.adjust("100 millis");
-  }
-  return yield* Effect.die(new Error(`${what} did not come within ${limit} ms`));
-});
-/** A step hears these words within so many milliseconds of the clock, in this order and each once. */
-export const hears = Effect.fnUntraced(function* (
-  f: World,
-  { id: child }: Pick<Step, "id">,
-  words: readonly string[],
-  limit: number,
-) {
-  const got = () => {
-    const mine = f.heard.filter((one) => one.child === child);
-    return [...new Map(mine.map(({ id, commit }) => [id, commit])).values()];
-  };
-  const ms = yield* soon(
-    `the word ${words.at(-1)}`,
-    Effect.sync(() => got().length >= words.length),
-    limit,
-  );
-  expect(got()).toEqual(words);
-  return ms;
-});
-
 /** Every person behind a line or a word, in order. Only Ada can lose access here. */
 const names = { ada: ["ada"], noor: ["noor"], byAda: ["ada", "noor"], byNoor: ["noor", "ada"] };
 /**
