@@ -47,8 +47,9 @@ but for the API's name and folder, same time. The withheld change is in no file 
 
 ## Order
 
-Drawn before the start with `random.seed(4078)`: the maintainer of **Notes** changes **the rival** first, then
-candidate 2. The maintainer of **reservations** takes the other order: **candidate 2** first, then the rival.
+Drawn before the start with `random.seed(4078)` and `random.sample(['candidate 2', 'the rival'], 2)`, which gave
+candidate 2 first: the maintainer of **Notes** changes **candidate 2** first, then the rival. The maintainer of
+**reservations** takes the other order: **the rival** first, then candidate 2.
 
 ## Known exposure, written before the start
 
