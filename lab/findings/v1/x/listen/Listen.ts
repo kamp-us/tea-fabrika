@@ -13,7 +13,7 @@ import { State } from "../../candidate2/kalfa.ts";
 /** A place in the sender's record: step `at`, and the event's number in that step. */
 export const Place = Schema.Struct({ at: Schema.Int, index: Schema.Int });
 export type Place = typeof Place.Type;
-const past = (a: Place, b: Place) => a.at > b.at || (a.at === b.at && a.index > b.index);
+export const past = (a: Place, b: Place) => a.at > b.at || (a.at === b.at && a.index > b.index);
 
 /** The payload of an input that hears `event`. */
 export const heard = <S extends Schema.Top>(event: S) => ({ ...Place.fields, event });
@@ -40,6 +40,8 @@ export interface Ears<From extends Program.Any, To extends Program.Any> {
   readonly event: keyof From["events"] & string;
   readonly input: keyof Program.Payloads<To> & string;
   readonly place: keyof To["views"] & string;
+  /** Where the place is in that output, when the output holds more than the place. */
+  readonly pick?: (view: any) => Place;
 }
 
 /**
@@ -52,9 +54,13 @@ export const open = <From extends Program.Any, To extends Program.Any>(
   to: Process.Process<To>,
 ): Effect.Effect<{ readonly caughtUp: Effect.Effect<void, unknown> }, never, Scope.Scope> =>
   Effect.gen(function* () {
+    // Each open names its messages anew, so an event refused by old code is tried again by new code. The place in
+    // the listener's state, not the id, is what keeps an event from being handled twice.
+    const opened = yield* Effect.orDie(to.store.place);
     const carry = (until: number | undefined) =>
       Effect.gen(function* () {
-        const cursor = (yield* to.view(ears.place)) as Place;
+        const view = yield* to.view(ears.place);
+        const cursor: Place = ears.pick === undefined ? (view as Place) : ears.pick(view);
         if (until !== undefined && cursor.at >= until) return;
         yield* from.store.said(cursor.at - 1 < 0 ? 0 : cursor.at - 1).pipe(
           Stream.takeUntil(({ at }) => until !== undefined && at >= until),
@@ -66,7 +72,7 @@ export const open = <From extends Program.Any, To extends Program.Any>(
                 !past({ at, index }, cursor)
                   ? Effect.void
                   : to.send(ears.input, { at, index, event: said.event } as never, {
-                      id: `hear:${ears.name}:${at}.${index}`,
+                      id: `hear:${ears.name}:${at}.${index}:${opened}`,
                     }),
               { discard: true },
             ),

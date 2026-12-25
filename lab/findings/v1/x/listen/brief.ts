@@ -50,47 +50,52 @@ export const ears: Listen.Ears<typeof Notebook.program, typeof Brief.program> = 
   place: "ears",
 };
 
-export const BriefLive = Brief.toLayer(
-  Effect.gen(function* () {
-    const known = yield* State.make("known", {
-      schema: Known,
-      defaultValue: () => ({ connected: false, notes: [], answers: {} }),
-    });
-    const at = yield* Listen.place("notebook");
-    return {
-      outputs: { ears: State.get(at) },
-      reads: {
-        about: ({ path }) => Effect.map(State.get(known), (now) => now.answers[path] ?? null),
-      },
-      inputs: {
-        hear: ({ event, ...from }) =>
-          Listen.take(
-            at,
-            from,
-            State.update(known, (now) => ({
-              ...now,
-              notes: [...now.notes.filter((note) => note.id !== event.id), event].sort(
-                (a, b) => a.id - b.id,
-              ),
-            })),
-          ),
-        connect: Effect.fnUntraced(function* () {
-          const now = yield* State.get(known);
-          yield* State.set(known, { ...now, connected: true });
-          return { heard: now.notes.length };
-        }),
-        changed: Effect.fnUntraced(function* ({ path }) {
-          const now = yield* State.get(known);
-          if (!now.connected) return yield* new NotConnected();
-          const answer = {
-            path,
-            notes: now.notes.filter((note) => note.text.includes(path)).map((note) => note.id),
-          };
-          yield* State.set(known, { ...now, answers: { ...now.answers, [path]: answer } });
-          yield* Brief.emit("matched", { ...answer, heard: now.notes.length });
-          return answer;
-        }),
-      },
-    };
-  }),
-);
+/** `chokes` is for a test: the id of a note whose hearing dies. */
+export const briefLive = (how: { readonly chokes?: number } = {}) =>
+  Brief.toLayer(
+    Effect.gen(function* () {
+      const known = yield* State.make("known", {
+        schema: Known,
+        defaultValue: () => ({ connected: false, notes: [], answers: {} }),
+      });
+      const at = yield* Listen.place("notebook");
+      return {
+        outputs: { ears: State.get(at) },
+        reads: {
+          about: ({ path }) => Effect.map(State.get(known), (now) => now.answers[path] ?? null),
+        },
+        inputs: {
+          hear: ({ event, ...from }) =>
+            Listen.take(
+              at,
+              from,
+              event.id === how.chokes
+                ? Effect.die(new Error("brief: a bug in hear"))
+                : State.update(known, (now) => ({
+                    ...now,
+                    notes: [...now.notes.filter((note) => note.id !== event.id), event].sort(
+                      (a, b) => a.id - b.id,
+                    ),
+                  })),
+            ),
+          connect: Effect.fnUntraced(function* () {
+            const now = yield* State.get(known);
+            yield* State.set(known, { ...now, connected: true });
+            return { heard: now.notes.length };
+          }),
+          changed: Effect.fnUntraced(function* ({ path }) {
+            const now = yield* State.get(known);
+            if (!now.connected) return yield* new NotConnected();
+            const answer = {
+              path,
+              notes: now.notes.filter((note) => note.text.includes(path)).map((note) => note.id),
+            };
+            yield* State.set(known, { ...now, answers: { ...now.answers, [path]: answer } });
+            yield* Brief.emit("matched", { ...answer, heard: now.notes.length });
+            return answer;
+          }),
+        },
+      };
+    }),
+  );
+export const BriefLive = briefLive();

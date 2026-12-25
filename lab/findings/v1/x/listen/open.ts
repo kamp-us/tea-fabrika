@@ -7,8 +7,8 @@ import { join } from "node:path";
 
 import { Effect, Exit, Scope } from "effect";
 
-import { flat, open as openProgram, said } from "../../test/kit.ts";
 import type { App, Open, Reply } from "../../study/port.ts";
+import { flat, open as openProgram, said } from "../../test/kit.ts";
 import { Brief, BriefLive, ears } from "./brief.ts";
 import * as Listen from "./Listen.ts";
 import { Notebook, NotebookLive } from "./notebook.ts";
