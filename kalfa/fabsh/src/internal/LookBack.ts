@@ -45,6 +45,8 @@ export function lookBack(log: Printed[]) {
   let row = 0;
   let cursor = 0;
   let anchor = 0;
+  // A whole message is marked behind the sign of the prompt, also when its first character would join that sign.
+  let apart = false;
   let page = 0;
   let filter: string | undefined;
   let job = "";
@@ -56,7 +58,10 @@ export function lookBack(log: Printed[]) {
   const shown = new Map<Printed, Set<number>>();
   const reset = () => {
     cursor = anchor = page = 0;
+    apart = false;
   };
+  const signs = ({ text }: Selection) =>
+    apart ? [text.slice(0, 1), ...graphemes(text.slice(1))] : graphemes(text);
   const selected = () => (requests ? requests[row] : log[through - 1 - row]?.selection);
   const open = (count: number) => {
     through = count;
@@ -105,10 +110,7 @@ export function lookBack(log: Printed[]) {
     const item = selected();
     if (!item) return;
     if (input._tag === "left" || input._tag === "right") {
-      cursor = Math.max(
-        0,
-        Math.min(graphemes(item.text).length, cursor + (input._tag === "left" ? -1 : 1)),
-      );
+      cursor = Math.max(0, Math.min(signs(item).length, cursor + (input._tag === "left" ? -1 : 1)));
       if (!input.shift) anchor = cursor;
     }
     if (input._tag === "history") {
@@ -123,13 +125,21 @@ export function lookBack(log: Printed[]) {
     }
     if (!requests && command === "]") page++;
     if (!requests && command === "[") page = Math.max(0, page - 1);
+    if (command === "w") {
+      // A message is a post with a source. No other row has the sign of the prompt in front.
+      apart = !!item.post && item.source !== undefined;
+      anchor = apart ? 1 : 0;
+      cursor = signs(item).length;
+    }
     if (command === "c" && cursor !== anchor) return "copy";
     if (command === "r" && item.source !== undefined) return "reuse";
   }
-  const copy = () =>
-    graphemes(selected()?.text ?? "")
-      .slice(Math.min(anchor, cursor), Math.max(anchor, cursor))
-      .join("");
+  const copy = () => {
+    const item = selected();
+    return item
+      ? signs(item).slice(Math.min(anchor, cursor), Math.max(anchor, cursor)).join("")
+      : "";
+  };
   // The selected row ends the view. One taller than the view starts at its first words.
   const printed = (available: number, columns: number) => {
     const rows = log.slice(0, through - row).filter((r) => r.drawn);
@@ -162,7 +172,8 @@ export function lookBack(log: Printed[]) {
         : requests
           ? "My requests " + (job || "· all jobs") + "  " + (row + 1) + "/" + requests.length
           : "m My requests   / job   Esc back";
-    const help = "↕ row  ⇧←→ select  c copy  r reuse";
+    // A narrow window cuts the end.
+    const help = "w whole  c copy  r reuse  ↕ row  ⇧←→ select";
     const room = !requests && filter === undefined && controls.length;
     const limit = Math.max(1, columns - 1);
     // A control as wide as the screen or wider takes more than one line of it.
@@ -172,7 +183,7 @@ export function lookBack(log: Printed[]) {
     const available = Math.max(1, rows - used);
     let lines = requests ? [] : printed(available, columns);
     if (item && (requests || cursor || anchor)) {
-      const chars = graphemes(item.text);
+      const chars = signs(item);
       const begin = Math.min(anchor, cursor);
       const end = Math.max(anchor, cursor);
       const inside = chars.slice(begin, end).join("");
