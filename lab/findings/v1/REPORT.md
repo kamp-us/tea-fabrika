@@ -639,6 +639,10 @@ and the limits, is in [`study/RESULTS.md`](./study/RESULTS.md). The controls wer
   through, so there the hand fallback is the only way. On the rival, a required new key refuses to open an old record and says how to mend
   it ([the probe](./study/reservations/probe/required.test.ts)).
 
+- Going back to the first version is never silent. In five builds it works whole or is refused at open by name.
+  Candidate 2 closes the way back once the new code has read its new state, the rival once the new feature is used
+  ([`study/back/`](./study/back/back.test.ts), 7 tests).
+
 **The three futures.** By each skeptic's test, fixed first: a pointer to the moment of a decision does not beat a
 written note with a quoted line. A move taught by doing it once does not beat one saved command, and made the only
 wrong edit. A preview of a live program beats a copy and a diff on steps by hand, and neither stops a preview from

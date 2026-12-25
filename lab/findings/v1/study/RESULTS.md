@@ -78,8 +78,14 @@ the first run. A migration that drops the old notes fails 11 of the 36, so the c
 lines against 81. It buys one state in place of two, no `null` case and no old list left in the record. **The rival
 has no door to it:** its `Machine.make` keeps the model in one kernel state and passes no migration through. So here
 is one difference between the two APIs that the tie hides, and it is in candidate 2's favor only for an author who
-finds it ([`notes/maintainer/probe/`](./notes/maintainer/probe/notebook.ts)). Not tried: opening the moved folder
-with the old version.
+finds it ([`notes/maintainer/probe/`](./notes/maintainer/probe/notebook.ts)).
+
+**Going back, tried by the director.** The client plays on the changed version, then the first version opens the
+folder. In all five builds the result is one of two: it works whole, or the open is refused by name with nothing
+written. Nothing is lost without a word. Candidate 2 closes the way back as soon as the new code has read its new
+state (reservations: fine after 8 moves, refused after 20, with no new feature used). The rival closes it only once
+the new feature is used (fine after 20 moves, refused with one person in line). All three Notes builds are refused
+from the first move ([`back/`](./back/back.test.ts), 7 tests). Neither API has a way back that works.
 
 **What would prove the tie wrong:** a change that must rewrite or drop old saved data, a change to a library the
 program uses, or the same two changes by a second maintainer in the other order with a different result.

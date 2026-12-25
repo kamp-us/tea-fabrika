@@ -252,3 +252,25 @@ case, and no old list left in the saved record. The rival's `Machine.make` keeps
 passes no `migrations` option through, so on the rival the hand fallback is the only way today. What this cannot
 show: going back. I did not open the migrated folder with the old version. 36 tests in
 `study/notes/maintainer/probe/`.
+
+## 07:27. A third probe, written before the run: going back after the change
+
+Nobody in the study opened a changed record with the old version. My guess: candidate 2 refuses to open in both
+applications, by name, because a state is saved that the old program does not declare. The rival opens and carries
+on, since its one model with an optional key reads as the old model with a key too many, and the waiting list is
+dropped without a word. Control: forward across the change, which passes on all four.
+
+**Found, 07:28.** Wrong on the rival, right on candidate 2, and the news is good. Nothing was lost without a word in
+any of five builds. Going back either works whole or is refused at open, by name, with nothing written.
+
+- Reservations, candidate 2: the first version opens after 1 and after 8 moves and is refused after 20, with no
+  new feature used. The new code had read `waits`, which saves its default, and the old program has no such state.
+- Reservations, the rival: the first version opens after 1, 8 and 20 moves, since the old client never joins a line
+  and so the key is never written. With one person in line it is refused: "Expected no excess property at
+  [\"waits\"]". I had guessed the line would be dropped in silence. It is not.
+- Notes, all three (two states by hand, the kernel's migration, the rival): refused from the first move, each by
+  name. The migrated one says "the saved value of \"notes\" is of version 1, and this code knows 0".
+
+So the one difference: candidate 2 closes the way back as soon as the new code has read its new state, the rival
+only once the new feature is used. What this cannot show: a way back that works, which neither API has, and what an
+operator does with the refusal. 7 tests in `study/back/`.
