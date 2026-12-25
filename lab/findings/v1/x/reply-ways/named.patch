@@ -1,0 +1,44 @@
+--- a/Process.ts
++++ b/Process.ts
+@@ -45,8 +45,17 @@
+ /** An event that was said by older code, in a form that today's program cannot read. */
+ export class Unreadable extends Schema.TaggedClass<Unreadable>("@kalfa/lab/joined/UnreadableEvent")("Unreadable", { tag: Schema.String, event: Schema.Json }) {}
+ 
++/** The message ran, once, and how it ended is kept. Today's code cannot read that: it was saved by a version with another shape. */
++export class ReplyUnreadable extends Schema.TaggedError<ReplyUnreadable>("@kalfa/lab/joined/ReplyUnreadable")("ReplyUnreadable", {
++  /** `replied`: its step was kept. `failed`: its handler failed, and nothing of the step was kept. */
++  outcome: Schema.Literals(["replied", "failed"]),
++  /** What was saved, as it was saved. None: that version gave no reply. */
++  saved: Schema.optionalKey(Schema.Json),
++  why: Schema.String
++}) {}
++
+ /** What may go wrong beside the program's own errors. */
+-export type Trouble = Step.StepRefused | Stopped | Store.TakenOver | Store.Unavailable
++export type Trouble = Step.StepRefused | ReplyUnreadable | Stopped | Store.TakenOver | Store.Unavailable
+ 
+ /** Outside work that was asked for and is not answered. */
+ export interface Request {
+@@ -583,9 +592,9 @@
+     const replyOf = (tag: string, record: Store.Record): Effect.Effect<any, any> => {
+       switch (record._tag) {
+         case "step":
+-          return record.reply === undefined ? Effect.void : decode(program.replies[tag]!, record.reply)
++          return kept("replied", program.replies[tag], record.reply)
+         case "failed":
+-          return Effect.flatMap(decode(program.error, record.error), Effect.fail)
++          return Effect.flatMap(kept("failed", program.error, record.error), Effect.fail)
+         case "refused":
+           return Effect.fail(new Step.StepRefused({ reason: record.reason }))
+         default:
+@@ -645,5 +654,10 @@
+ 
+ const encode = (schema: Schema.Top, value: unknown): Effect.Effect<Json> =>
+   Effect.sync(() => toSaved(schema, value))
++const kept = (outcome: ReplyUnreadable["outcome"], schema: Schema.Top | undefined, saved: Json | undefined): Effect.Effect<any, ReplyUnreadable> => {
++  if (schema === undefined && saved === undefined) return Effect.void
++  const exit = Schema.decodeUnknownExit(codec(schema ?? Schema.Never))(saved)
++  return Exit.isSuccess(exit) ? Effect.succeed(exit.value) : Effect.fail(new ReplyUnreadable({ outcome, ...spread(saved !== undefined, { saved: saved! }), why: short(exit.cause) }))
++}
+ const decode = (schema: Schema.Top, value: Json): Effect.Effect<any> =>
+   Effect.orDie(Schema.decodeUnknownEffect(codec(schema))(value)) as Effect.Effect<any>

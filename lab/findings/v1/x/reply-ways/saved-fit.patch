@@ -1,0 +1,32 @@
+--- a/Process.ts
++++ b/Process.ts
+@@ -8,7 +8,7 @@
+ import type { Entry, RemoteLedger } from "@kalfa/ledger"
+ import { Cause, Context, Deferred, Duration, Effect, Exit, Fiber, Schedule, Schema, Scope, Semaphore, Stream, Supervisor } from "effect"
+ import * as Construction from "./Construction.ts"
+-import { type Answer, type Asked, codec, isAnswer, requests, strict, toSaved } from "./Construction.ts"
++import { type Answer, type Asked, codec, isAnswer, misfit, requests, strict, toSaved } from "./Construction.ts"
+ import * as Patch from "./Patch.ts"
+ import * as Program from "./Program.ts"
+ import { CurrentProcess, memberOf, type State } from "./State.ts"
+@@ -583,9 +583,9 @@
+     const replyOf = (tag: string, record: Store.Record): Effect.Effect<any, any> => {
+       switch (record._tag) {
+         case "step":
+-          return record.reply === undefined ? Effect.void : decode(program.replies[tag]!, record.reply)
++          return record.reply === undefined ? Effect.void : asSaved(program.replies[tag], record.reply)
+         case "failed":
+-          return Effect.flatMap(decode(program.error, record.error), Effect.fail)
++          return Effect.flatMap(asSaved(program.error, record.error), Effect.fail)
+         case "refused":
+           return Effect.fail(new Step.StepRefused({ reason: record.reason }))
+         default:
+@@ -645,5 +645,8 @@
+ 
+ const encode = (schema: Schema.Top, value: unknown): Effect.Effect<Json> =>
+   Effect.sync(() => toSaved(schema, value))
++/** Read by today's schema when every field of it fits, and as it was saved when not. */
++const asSaved = (schema: Schema.Top | undefined, value: Json): Effect.Effect<any> =>
++  schema === undefined || misfit(schema, value) !== undefined ? Effect.succeed(value) : decode(schema, value)
+ const decode = (schema: Schema.Top, value: Json): Effect.Effect<any> =>
+   Effect.orDie(Schema.decodeUnknownEffect(codec(schema))(value)) as Effect.Effect<any>

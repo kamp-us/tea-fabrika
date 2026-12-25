@@ -1,0 +1,154 @@
+--- a/Construction.ts
++++ b/Construction.ts
+@@ -277,7 +277,7 @@
+ }
+ 
+ /** A saved value of version `at`, as the newest version has it. Or why there is none. */
+-const migrate = (definition: State.Definition, at: number, value: Json): string | { readonly value: Json } => {
++export const migrate = (definition: Pick<State.Definition, "migrations" | "schema" | "version">, at: number, value: Json): string | { readonly value: Json } => {
+   const { migrations, schema, version } = definition
+   if (at > version) return `is of version ${at}, and this code knows ${version}`
+   if (at === version) {
+--- a/Process.ts
++++ b/Process.ts
+@@ -8,7 +8,7 @@
+ import type { Entry, RemoteLedger } from "@kalfa/ledger"
+ import { Cause, Context, Deferred, Duration, Effect, Exit, Fiber, Schedule, Schema, Scope, Semaphore, Stream, Supervisor } from "effect"
+ import * as Construction from "./Construction.ts"
+-import { type Answer, type Asked, codec, isAnswer, requests, strict, toSaved } from "./Construction.ts"
++import { type Answer, type Asked, codec, isAnswer, migrate, requests, strict, toSaved } from "./Construction.ts"
+ import * as Patch from "./Patch.ts"
+ import * as Program from "./Program.ts"
+ import { CurrentProcess, memberOf, type State } from "./State.ts"
+@@ -45,8 +45,17 @@
+ /** An event that was said by older code, in a form that today's program cannot read. */
+ export class Unreadable extends Schema.TaggedClass<Unreadable>("@kalfa/lab/joined/UnreadableEvent")("Unreadable", { tag: Schema.String, event: Schema.Json }) {}
+ 
++/** The message ran, once, and how it ended is kept. Today's code cannot read that: it was saved by a version with another shape. */
++export class ReplyUnreadable extends Schema.TaggedError<ReplyUnreadable>("@kalfa/lab/joined/ReplyUnreadable")("ReplyUnreadable", {
++  /** `replied`: its step was kept. `failed`: its handler failed, and nothing of the step was kept. */
++  outcome: Schema.Literals(["replied", "failed"]),
++  /** What was saved, as it was saved. None: that version gave no reply. */
++  saved: Schema.optionalKey(Schema.Json),
++  why: Schema.String
++}) {}
++
+ /** What may go wrong beside the program's own errors. */
+-export type Trouble = Step.StepRefused | Stopped | Store.TakenOver | Store.Unavailable
++export type Trouble = Step.StepRefused | ReplyUnreadable | Stopped | Store.TakenOver | Store.Unavailable
+ 
+ /** Outside work that was asked for and is not answered. */
+ export interface Request {
+@@ -207,6 +216,9 @@
+       waiting.delete(record.cursor)
+       Deferred.doneUnsafe(waiter, Effect.succeed(record))
+     }).pipe(Effect.catchTags({ Unreadable: ({ reason }) => refuse(reason), TakenOver: Effect.die }))
++    const versionOf = (name: string) => Math.max(0, ...Object.keys(program.outcomes[name] ?? {}).map(Number))
++    const tagOf = (error: Json) => String((error as { readonly _tag?: unknown } | null)?._tag)
++    const versioned = (name: string) => spread(versionOf(name) > 0, { version: versionOf(name) })
+     const nameOf = (tag: string) => program.renamed[tag] ?? tag
+     const requested = (request: string) => log.states.get(`${requests}${request}`) as Asked | undefined
+ 
+@@ -312,7 +324,7 @@
+         phase = "over"
+         const error = Cause.findErrorOption(exit.cause)
+         if (error._tag === "None" || Cause.hasDies(exit.cause)) return died(exit.cause)
+-        return Effect.map(encode(program.error, error.value), (error) => ({ _tag: "failed", cursor, error }))
++        return Effect.map(encode(program.error, error.value), (error) => ({ _tag: "failed", cursor, error, ...versioned(tagOf(error)) }))
+       }
+       const whole: Step.Whole = {
+         kind: about.kind,
+@@ -343,7 +355,7 @@
+         const patch = Patch.between(log.states.get(state), now(state))
+         return patch === undefined ? [] : [{ state, patch }]
+       })
+-      const reply = replies === undefined ? Effect.succeed({}) : Effect.map(encode(replies, exit.value), (reply) => ({ reply }))
++      const reply = replies === undefined ? Effect.succeed({}) : Effect.map(encode(replies, exit.value), (reply) => ({ reply, ...versioned(about.name) }))
+       return Effect.map(reply, (reply) => ({ _tag: "step", cursor, changes, ...spread(events.length > 0, { events }), ...reply }))
+     }
+     /** What is kept of a refused step. An answer from outside is not lost with it: it stays with its request, for a person to try again. */
+@@ -580,12 +592,18 @@
+         }
+         return yield* store.accept(`in:${messageId}`, "input", { input: tag, payload: json }, same)
+       }).pipe(Effect.catchTag("TooBig", () => Effect.fail(new Step.StepRefused({ reason: "too big" }))))
++    /** Reads what was saved, moved to today's version as the saved value of a state is. */
++    const kept = (outcome: ReplyUnreadable["outcome"], name: string, schema: Schema.Top | undefined, saved: Json | undefined, at = 0): Effect.Effect<any, ReplyUnreadable> => {
++      if (schema === undefined && saved === undefined) return Effect.void
++      const moved = schema === undefined ? "no reply is declared" : saved === undefined ? "no reply was given then" : migrate({ schema: schema as never, migrations: program.outcomes[name] ?? {}, version: versionOf(name) }, at, saved)
++      return typeof moved === "string" ? Effect.fail(new ReplyUnreadable({ outcome, ...spread(saved !== undefined, { saved: saved! }), why: moved })) : decode(schema!, moved.value)
++    }
+     const replyOf = (tag: string, record: Store.Record): Effect.Effect<any, any> => {
+       switch (record._tag) {
+         case "step":
+-          return record.reply === undefined ? Effect.void : decode(program.replies[tag]!, record.reply)
++          return kept("replied", tag, program.replies[tag], record.reply, record.version)
+         case "failed":
+-          return Effect.flatMap(decode(program.error, record.error), Effect.fail)
++          return Effect.flatMap(kept("failed", tagOf(record.error), program.error, record.error, record.version), Effect.fail)
+         case "refused":
+           return Effect.fail(new Step.StepRefused({ reason: record.reason }))
+         default:
+--- a/Program.ts
++++ b/Program.ts
+@@ -24,7 +24,7 @@
+  */
+ import { Context, Effect, Layer, Schema } from "effect"
+ import { claim, type Construction, type Outside, toSaved } from "./Construction.ts"
+-import type { CurrentProcess } from "./State.ts"
++import type { CurrentProcess, Migration } from "./State.ts"
+ import { CurrentStep } from "./Step.ts"
+ 
+ const TypeId = "~@kalfa/lab/joined/Program"
+@@ -81,6 +81,8 @@
+   readonly renamed: Readonly<Record<string, string>>
+   /** @internal */
+   readonly renamedFrom: ReadonlyArray<string>
++  /** @internal */
++  readonly outcomes: Outcomes
+ 
+   /** The arguments this process was started with. They stand for its whole life. */
+   readonly args: Effect.Effect<Args["Type"], never, Running<Name>>
+@@ -121,8 +123,12 @@
+   readonly renamed: Readonly<Record<string, string>>
+   /** @internal */
+   readonly renamedFrom: ReadonlyArray<string>
++  /** @internal */
++  readonly outcomes: Outcomes
+ }
+ 
++type Outcomes = { readonly [name: string]: Readonly<Record<number, Migration>> }
++
+ /** The payload of each input, as its sender writes it. */
+ export type Payloads<P extends Any> = { readonly [K in keyof P["inputs"] & string]: P["inputs"][K]["~type.make.in"] }
+ /** What a sender gets back. */
+@@ -177,6 +183,8 @@
+     readonly error?: Failure | undefined
+     readonly renamed?: Readonly<Record<string, string>> | undefined
+     readonly renamedFrom?: ReadonlyArray<string> | undefined
++    /** For a saved reply, by its input, or a saved failure, by its `_tag`, that has another shape now: the migrations of a state, for both. */
++    readonly outcomes?: Outcomes | undefined
+   }
+ ): Program<Name, ToStructs<Inputs>, Replies extends Schemas ? Replies : {}, ToStructs<Events>, Views, ToStruct<Args>, Failure> => {
+   const events = toStructs(options.events ?? {})
+@@ -192,6 +200,7 @@
+     error: options.error ?? Schema.Never,
+     renamed: options.renamed ?? {},
+     renamedFrom: options.renamedFrom ?? [],
++    outcomes: options.outcomes ?? {},
+     args: Effect.map(running, ({ args }) => args),
+     emit: (tag: string, event: unknown) =>
+       CurrentStep.use((step) =>
+--- a/Store.ts
++++ b/Store.ts
+@@ -40,9 +40,9 @@
+   /** A copy took the process over. `changes` are renames and migrations: with them they are done once. */
+   Schema.TaggedStruct("opened", { ...always, ...known, owner: Schema.String, program: Schema.String, args: Schema.Json, changes: Changes }),
+   /** One message, handled. */
+-  Schema.TaggedStruct("step", { ...always, changes: Changes, events: Schema.optionalKey(Schema.Array(Said)), reply: Schema.optionalKey(Schema.Json) }),
++  Schema.TaggedStruct("step", { ...always, changes: Changes, events: Schema.optionalKey(Schema.Array(Said)), reply: Schema.optionalKey(Schema.Json), version: Schema.optionalKey(Schema.Int) }),
+   /** A message whose handler failed with a typed error. */
+-  Schema.TaggedStruct("failed", { ...always, error: Schema.Json }),
++  Schema.TaggedStruct("failed", { ...always, error: Schema.Json, version: Schema.optionalKey(Schema.Int) }),
+   /** A message whose step was refused, not by its own code. A refused answer is kept with its request. */
+   Schema.TaggedStruct("refused", { ...always, reason: Schema.String, changes: Schema.optionalKey(Changes) })
+ ])
