@@ -37,9 +37,11 @@ Both rows were the same in the two runs whose numbers I printed. `race.test.ts` 
 ## Which tests of the lab change their answer
 
 Against `join/kernel`, one: `ids/kernel.test.ts` asks for the message id, fails there and passes here. It needs the
-patch, so that is what it should do. No other test moved.
+patch, so that is what it should do.
 
-COST_LINE
+One more differed in the first run and is noise: `v1/test/cost.test.ts` compares how long saves take (a ratio of 3.5
+where it allows 2) and failed here while other suites shared the machine. Run again twice on each kernel, the two
+kernels side by side and little else running, it passed 4 of 4. That is the 40 against 39 in the table.
 
 `join/` ran the kernel's suite and six folders. I ran the rest of the lab too. 32 more tests differ from the lab's
 kernel. I ran those files again on four kernels, the lab's and one for each patch alone. All 32 pass on the lab's
