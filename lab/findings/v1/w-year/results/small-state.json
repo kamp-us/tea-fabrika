@@ -1,0 +1,26 @@
+{
+  "1000": {
+    "openMs": [37.3, 44, 57.6, 58.1, 68.5],
+    "stepsBytes": 65540,
+    "inboxBytes": 36618,
+    "snapshotBytes": 0,
+    "snapshots": 0,
+    "file": 311296
+  },
+  "10000": {
+    "openMs": [20.6, 20.7, 23.2, 25.9, 26.1],
+    "stepsBytes": 788331,
+    "inboxBytes": 350898,
+    "snapshotBytes": 78859,
+    "snapshots": 11,
+    "file": 3260416
+  },
+  "40000": {
+    "openMs": [17.6, 17.8, 19.7, 19.8, 20.4],
+    "stepsBytes": 3279545,
+    "inboxBytes": 1398498,
+    "snapshotBytes": 351281,
+    "snapshots": 49,
+    "file": 13508608
+  }
+}

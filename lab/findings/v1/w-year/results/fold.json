@@ -1,0 +1,122 @@
+{
+  "100": {
+    "seedMsEachStep": 4.08,
+    "openMs": {
+      "median": 25.48,
+      "min": 21.24,
+      "max": 36.75
+    },
+    "retryOldIdMs": {
+      "median": 3.99,
+      "min": 2.31,
+      "max": 8.44
+    },
+    "readOneMs": {
+      "median": 0.11,
+      "min": 0.09,
+      "max": 0.44
+    },
+    "load100": {
+      "lastMs": 262.33,
+      "readMs": 0.26,
+      "answeredInSendOrder": true
+    },
+    "disk": {
+      "steps": {
+        "rows": 101,
+        "bytes": 44459
+      },
+      "inbox": {
+        "rows": 100,
+        "bytes": 5190
+      },
+      "snapshots": {
+        "rows": 0,
+        "bytes": 0
+      },
+      "file": 86016
+    },
+    "bytesEachStep": 496.49,
+    "fileBytesEachStep": 860.16
+  },
+  "1000": {
+    "seedMsEachStep": 6.45,
+    "openMs": {
+      "median": 26.09,
+      "min": 21.83,
+      "max": 27.78
+    },
+    "retryOldIdMs": {
+      "median": 2.29,
+      "min": 1.94,
+      "max": 4.76
+    },
+    "readOneMs": {
+      "median": 0.11,
+      "min": 0.06,
+      "max": 3.13
+    },
+    "load100": {
+      "lastMs": 852.61,
+      "readMs": 0.15,
+      "answeredInSendOrder": true
+    },
+    "disk": {
+      "steps": {
+        "rows": 1006,
+        "bytes": 483636
+      },
+      "inbox": {
+        "rows": 1000,
+        "bytes": 52080
+      },
+      "snapshots": {
+        "rows": 7,
+        "bytes": 299272
+      },
+      "file": 1085440
+    },
+    "bytesEachStep": 834.99,
+    "fileBytesEachStep": 1085.44
+  },
+  "4000": {
+    "seedMsEachStep": 24.13,
+    "openMs": {
+      "median": 584.05,
+      "min": 572.16,
+      "max": 791.66
+    },
+    "retryOldIdMs": {
+      "median": 2.76,
+      "min": 1.79,
+      "max": 3.38
+    },
+    "readOneMs": {
+      "median": 0.18,
+      "min": 0.06,
+      "max": 0.29
+    },
+    "load100": {
+      "lastMs": 3098.17,
+      "readMs": 0.21,
+      "answeredInSendOrder": true
+    },
+    "disk": {
+      "steps": {
+        "rows": 4011,
+        "bytes": 2009016
+      },
+      "inbox": {
+        "rows": 4000,
+        "bytes": 213170
+      },
+      "snapshots": {
+        "rows": 17,
+        "bytes": 2016465
+      },
+      "file": 5165056
+    },
+    "bytesEachStep": 1059.66,
+    "fileBytesEachStep": 1291.26
+  }
+}

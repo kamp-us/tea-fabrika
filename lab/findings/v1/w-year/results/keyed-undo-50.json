@@ -1,0 +1,82 @@
+{
+  "100": {
+    "seedMsEachStep": 5.67,
+    "openMs": {
+      "median": 27.76,
+      "min": 22.66,
+      "max": 43.9
+    },
+    "retryOldIdMs": {
+      "median": 2.46,
+      "min": 2.19,
+      "max": 5.74
+    },
+    "readOneMs": {
+      "median": 0.13,
+      "min": 0.09,
+      "max": 0.41
+    },
+    "load100": {
+      "lastMs": 395.6,
+      "readMs": 0.24,
+      "answeredInSendOrder": true
+    },
+    "disk": {
+      "steps": {
+        "rows": 101,
+        "bytes": 64318
+      },
+      "inbox": {
+        "rows": 100,
+        "bytes": 5190
+      },
+      "snapshots": {
+        "rows": 0,
+        "bytes": 0
+      },
+      "file": 106496
+    },
+    "bytesEachStep": 695.08,
+    "fileBytesEachStep": 1064.96
+  },
+  "1000": {
+    "seedMsEachStep": 8.73,
+    "openMs": {
+      "median": 24.67,
+      "min": 21.36,
+      "max": 41.13
+    },
+    "retryOldIdMs": {
+      "median": 5.64,
+      "min": 2.15,
+      "max": 14.9
+    },
+    "readOneMs": {
+      "median": 0.07,
+      "min": 0.06,
+      "max": 0.18
+    },
+    "load100": {
+      "lastMs": 1109.42,
+      "readMs": 0.18,
+      "answeredInSendOrder": true
+    },
+    "disk": {
+      "steps": {
+        "rows": 1006,
+        "bytes": 706403
+      },
+      "inbox": {
+        "rows": 1000,
+        "bytes": 52080
+      },
+      "snapshots": {
+        "rows": 10,
+        "bytes": 682356
+      },
+      "file": 1806336
+    },
+    "bytesEachStep": 1440.84,
+    "fileBytesEachStep": 1806.34
+  }
+}
