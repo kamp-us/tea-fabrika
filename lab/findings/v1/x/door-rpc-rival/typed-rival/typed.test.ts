@@ -66,3 +66,28 @@ it("an argument that is not declared, or declared with another type, is an error
   ];
   expect(said.map(({ argument }) => argument !== undefined)).toEqual([false, true, true, false]);
 });
+
+it("counterexample: a library's question that wants an argument and does not say so compiles, and dies when asked", async () => {
+  const M = Machine.model({ n: Schema.Int });
+  const library: Machine.Use = {
+    key: "marks",
+    slice: Schema.Array(Schema.String),
+    init: () => ["a"],
+    outputs: { mark: { schema: Schema.String, read: (model, { at }) => model.marks[at] } },
+  };
+  const program = Machine.make("p", {
+    model: M.fields,
+    init: () => ({ n: 1 }),
+    inputs: {},
+    outputs: { n: M.output(Schema.Int, ({ n }) => n) },
+    uses: [library],
+  });
+  const group = contract(program);
+  // It is served, and neither the typed contract nor the compiler knows of it.
+  const known: ReadonlyArray<"read:n"> = [...group.requests.values()].map((rpc) => rpc._tag);
+  expect(known).toEqual(["read:n", "read:mark"]);
+  const served = await door(program, program.declaration.questions)(folder());
+  expect(await served.read("n")).toEqual({ ok: 1 });
+  expect(await served.read("mark", { at: 0 })).toMatchObject({ failed: { tag: "Refused" } });
+  expect(await served.read("mark")).toMatchObject({ failed: { data: [{ _tag: "Die" }] } });
+});
