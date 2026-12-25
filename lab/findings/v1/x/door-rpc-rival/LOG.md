@@ -1,6 +1,6 @@
 # door-rpc-rival: the log
 
-## Guess, written at 08:43 UTC before any run
+## Guess, pushed at 08:41 UTC before any run
 
 I had read the briefs, the `door-rpc` folder, the hand-made rival door and `rival/Machine.ts`. I had not looked at the
 rival's study programs yet.
