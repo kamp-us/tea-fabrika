@@ -140,10 +140,11 @@ already, in a costly form.**
     works and every check passes on all four. The engineering chief's prediction did not show in either pair.
     Going back to the first version is never silent: it works whole or is refused by name
     ([the results](./v1/study/RESULTS.md)).
-29. **The three futures did not beat the plain way on their own test, except in part for two futures of a live
-    program.** A pointer into a text does not beat a written handoff with a quoted line. A move taught by doing it
-    once does not beat a saved command. A preview of a live program beats a copy and a diff on steps by hand, and
-    neither stops a preview from sending real work ([the results](./v1/study/RESULTS.md#the-three-futures)).
+29. **None of the three futures beat its plain control by the rule its skeptic fixed first.** A pointer into a text
+    ties with search. A move taught by doing it once ties with a saved command in its best form. A preview of a live
+    program keeps a third person's edits and still sent real work from a rejected preview, which its rule counts as
+    no better. I first read the preview as a partial win. The engineering chief corrected that
+    ([the results](./v1/study/RESULTS.md#the-three-futures)).
 30. **Nothing broke when things happened at once, and age costs disk alone.** 13,000 seeded reads, 2,900 racing
     messages, 134 kill points. A small state opens in 20 ms after 40,000 steps
     ([`w-races`](./v1/w-races/REPORT.md), [`w-year`](./v1/w-year/REPORT.md)).
@@ -1159,8 +1160,9 @@ To run anything: `cd lab && npm install`, then the commands at the top of the re
 ## 11. Handoff, 07:40 UTC on 25 December
 
 - **State.** Everything is pushed on `claude/jolly-brown-9zpbsj`. No file outside `lab/` differs from main. No pull
-  request is open for it. All 39 child sessions of the last hour are archived, and their branches
-  (`claude/v1-*`, `claude/study-*`, `claude/future-*`) are merged here and can be deleted.
+  request is open for it. All 40 child sessions of the last hour are archived, and their branches
+  (`claude/v1-*`, `claude/study-*`, `claude/future-*`) are merged here and can be deleted. The one
+  exception is `claude/study-notes-maint2`, which holds a note that nothing was done and is not merged.
 - **To check the last hour.** `cd lab && npm install`, then `npx tsc --noEmit -p findings/v1` (clean) and
   `npx vitest run findings/v1/study/ --maxWorkers=2` (341 tests). One worker folder at a time:
   `npx vitest run findings/v1/w-week/`. A run rewrites a few tracked result files (`results/*.json`,
@@ -1168,7 +1170,7 @@ To run anything: `cd lab && npm install`, then the commands at the top of the re
 - **Revisions.** The study's authors, testers and client authors started from `df9638f25`, the maintainers from
   `5e1d79542`. The controls were pushed before either.
 - **Not done.** Build inbox and outline of the matched study. A second maintainer in the other order. The kernel
-  patches joined in the kernel. A change that rewrites old saved data. One of the 40 allowed sessions was not used.
+  patches joined in the kernel. A change that rewrites old saved data. The fortieth session gave no result: see the costs file.
 - **Open for the engineering chief**, each with its evidence: who sent a message (`v1/w-sender`), a read that can
   fail (`v1/study/RESULTS.md`), one program hearing another (`v1/w-talk`), outside work named in the program
   (`v1/w-outside`, the second future), a copy below the program (`v1/w-copy`), and whether the smallest version is

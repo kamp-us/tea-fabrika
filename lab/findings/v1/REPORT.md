@@ -643,11 +643,13 @@ and the limits, is in [`study/RESULTS.md`](./study/RESULTS.md). The controls wer
   Candidate 2 closes the way back once the new code has read its new state, the rival once the new feature is used
   ([`study/back/`](./study/back/back.test.ts), 7 tests).
 
-**The three futures.** By each skeptic's test, fixed first: a pointer to the moment of a decision does not beat a
-written note with a quoted line. A move taught by doing it once does not beat one saved command, and made the only
-wrong edit. A preview of a live program beats a copy and a diff on steps by hand, and neither stops a preview from
-sending real work. What they ask of the program: outside work named so that a preview can run it against a stand-in,
-and ids that do not clash between a preview and the original.
+**The three futures.** By each skeptic's rule, fixed first, none of the three beat its plain control. A pointer to
+the moment of a decision ties with search on where the line is now. A move taught by doing it once ties with one
+saved command in its best form, and in another form lost an item. A preview of a live program keeps the third
+person's edits, and is no better by its rule, since a rejected preview sent one real request. I first called the
+preview "beaten in part". The engineering chief checked it against the published rule and corrected me, and reran
+the other two with the skeptics' scorers. What the futures ask of the program: outside work named so that a preview
+can run it against a stand-in, and ids that do not clash between a preview and the original.
 
 **How sure.** Sure of each count, I ran them. Not sure the tie holds for a change that rewrites old data or touches
 a library. One maintainer and one order for each application.

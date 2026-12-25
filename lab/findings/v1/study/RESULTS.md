@@ -31,6 +31,8 @@ that a tie here means a tie on a harder change: both changes fit in about fifty 
   [`notes/first.test.ts`](./notes/first.test.ts) 26 of 26, `reservations/maintainer/` 48 of 48,
   `notes/maintainer/` 72 of 72. From `lab/`: `npx vitest run findings/v1/study/`.
 - **Unfinished pairs:** none of the two. Build inbox and outline were not started, for want of session slots.
+- **A second maintainer in the other order** was started at 07:28 UTC for Notes and gave no result: it judged its
+  time too short and changed nothing. So the order's bias is named and not measured.
 
 ## The first wrong assumption of each stranger
 
@@ -95,11 +97,24 @@ program uses, or the same two changes by a second maintainer in the other order 
 Exploratory, and apart from the pairs above. Each skeptic committed its test alone, first
 (`moment/skeptic/TEST-FIRST.md`, `two-futures/skeptic/TEST-FIRST.md`, `teach/skeptic/TEST-FIRST.md`).
 
-| Future                                                                                                                                     | The builder's demonstration                                                                                                                                                                             | The plain control                                                                                                                                                      | By the skeptic's test                                                                                                                                                                                                                         |
-| ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **The exact moment of a decision** ([builder](./futures/moment/builder/REPORT.md), [skeptic](./futures/moment/skeptic/REPORT.md))          | A handle that quotes the line with its neighbors: 43 of 45 right, 0 wrong and confident, 2 honest misses, both where the line appears twice. By position alone: 15 of 45                                | A written note with a revision number, a paragraph number and the quoted words: 21 of 24, no wrong answer. With find in page: 23 of 24                                 | **Not beaten.** The one answer a pointer could win is the line that appears twice, and there the pointer says it cannot tell. The builder's own finding: the revision, the kind of act and the person come from the log, not from the pointer |
-| **Two futures of a live program** ([builder](./futures/two-futures/builder/REPORT.md), [skeptic](./futures/two-futures/skeptic/REPORT.md)) | A preview is a copy of the saved folder with the proposed code. Adoption plays the preview's messages again on the original. The third person's edits survive, and the pin is replayed under its own id | Best of three: the proposal's code on the original and the pin done again. 10 steps by hand. The other two lose the third person's edits or cannot be done by a person | **Beaten in part.** The demonstration saves the hand steps and keeps the edits. **Both sent 1 real request from the rejected preview**, and nothing takes it back. The demonstration also breaks on an id handed out in both futures          |
-| **Teach a move by doing it once** ([builder](./futures/teach/builder/REPORT.md), [skeptic](./futures/teach/skeptic/REPORT.md))             | Replay by position: 3 of 6 right. By name: 3 of 6, and the only wrong edit of the study, a lost item. By name with refusal: 2 of 6, no wrong edit, a person steps in 4 times                            | One line, `move "book the room" from "inbox" to "today"`: the right outcome on 6 of 6, 0 wrong edits                                                                   | **Not beaten.** A taught move, once read by name, is the saved input. If the program has that input, the demonstration adds only that the person did not type the names                                                                       |
+**By each skeptic's published rule, none of the three beat its plain control.** My first reading called the second
+one "beaten in part". The engineering chief checked all three against the rules and the scorers, and corrected
+that reading. The table is the corrected one. The engineering chief's own runs are marked as such: I did not repeat
+them.
+
+| Future                                                                                                                                     | The builder's demonstration                                                                                                                                        | The plain control                                                                                                                            | By the skeptic's test                                                                                                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **The exact moment of a decision** ([builder](./futures/moment/builder/REPORT.md), [skeptic](./futures/moment/skeptic/REPORT.md))          | A handle that quotes the line with its neighbors: 43 of 45 right by the builder's count, 2 honest misses where the line appears twice. By position alone: 15 of 45 | A written note with a revision number, a paragraph number and the quoted words: 21 of 24 by the skeptic's count. With find in page: 23 of 24 | **A tie with search.** The two reports count over different sets, so 43 of 45 and 23 of 24 cannot be compared. The engineering chief ran both on the four "where is it now" cases: a tie, with the honest miss at revision 8 on both                        |
+| **Two futures of a live program** ([builder](./futures/two-futures/builder/REPORT.md), [skeptic](./futures/two-futures/skeptic/REPORT.md)) | A preview is a copy of the saved folder with the proposed code. Adoption plays the preview's messages again on the original. The third person's edits survive      | Best of three: the proposal's code on the original and the pin done again, 10 steps by hand                                                  | **Not beaten.** The published rule says a preview is no better if the recorder sees 1 or more real requests, and it saw 1. Keeping the third person's edits is useful apart from the score. The 10 hand steps are the control's cost, not a measured saving |
+| **Teach a move by doing it once** ([builder](./futures/teach/builder/REPORT.md), [skeptic](./futures/teach/skeptic/REPORT.md))             | Four ways to replay. By the skeptic's own scorer, as the engineering chief ran it, the penalties are 15, 19, 6 and 3. The second way lost an item                  | One line, `move "book the room" from "inbox" to "today"`: penalty 3                                                                          | **A tie, for the best way to replay.** It gives the same list as the command on all six cases, with the three right refusals. The builder's own counts (3 of 6, 3 of 6, 2 of 6) differ because it used other rules for a section that is doubled or renamed |
+
+**Three cases outside the scores, from the engineering chief's runs.**
+
+- Teaching: leave the task in inbox and put a second task with the same words last in today. The taught move says
+  "already done", the text command moves the inbox task. No rule says which is right.
+- The moment: reword the first line at revision 8 and keep the copy in the appendix. The pointer now picks the copy,
+  and is sure of it. The W3C text says to treat every surviving match as a match and not to pick one.
+- The moment: the control's answer to "what is still open" is written into it by hand.
 
 **What each needs from Program v1.**
 
@@ -111,7 +126,9 @@ Exploratory, and apart from the pairs above. Each skeptic committed its test alo
 
 **Sources.** The builders were asked for a primary source. Two could not fetch theirs: this environment's network
 rules refused `www.w3.org`, `www.gnu.org` and `acypher.com`. Both say so and mark their account of the old system as
-from memory and not checked. The third read Git's own manual page for `git worktree` from Git's repository.
+from memory and not checked. The third read Git's own manual page for `git worktree` from Git's repository. The
+engineering chief has since read the Emacs manual on recording and repeating keys, and the W3C section on the text
+quote selector, and confirms what is used here.
 
 ## What this cannot tell us
 

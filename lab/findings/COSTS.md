@@ -82,19 +82,28 @@ subscription.
 | future: two futures, skeptic                                                                                    | Fable 5.2                                                  |       1.82 |
 | future: teach a move, builder                                                                                   | Fable 5.2                                                  |       1.68 |
 | future: teach a move, skeptic                                                                                   | Fable 5.2                                                  |       1.40 |
-| **The 39 child sessions of 06:42 to 07:20 UTC**                                                                 |                                                            | **109.20** |
-| **All sessions**                                                                                                |                                                            | **601.02** |
+| study: Notes, a second maintainer in the other order (no result)                                                | Fable 5.2                                                  |       0.61 |
+| **The 40 child sessions of 06:42 to 07:30 UTC**                                                                 |                                                            | **109.81** |
+| **All sessions**                                                                                                |                                                            | **601.63** |
 
 The director's session was first written down here as 28.59 at 02:03 UTC. The session's own report at 03:47 UTC says
 98.02 for the whole session, and two hours of one session's work do not explain the gap. The later reading is the one
 kept. At 05:38 UTC it says 113.85, and at 06:15 UTC 124.08: the seven Program v1 experiments cost 10.23 so far.
 
-**The last hour, 06:42 to 07:20 UTC.** 39 child sessions were started of the 40 the engineering chief allowed. None
-was started again, none failed, all 39 pushed their work and are archived. The most that ran at one time was about
-16, at 07:12 UTC (eight for the study, six for the futures and two from earlier waves). Each ran 3 to 15 minutes by
-the clock. Together they report 109.20. Each session's record says it was not using overage, so this is a
-list-price estimate of work done under the subscription and no charge. The cost of the checks and the merges the
-director ran is in the director's row.
+**The last hour, 06:42 to 07:30 UTC.** 40 child sessions were started, which is the most the engineering chief
+allowed. None was started again. 39 finished, pushed their work and are archived. Together the 40 report 109.81.
+Each session's record says it was not using overage, so this is a list-price estimate of work done under the
+subscription and no charge. The cost of the checks and the merges the director ran is in the director's row.
+
+**The fortieth gave no result, and should not have been started.** At 07:23 UTC the engineering chief asked to keep
+the spare slot. I started the fortieth at 07:28 UTC without having read that. It was a second Notes maintainer in
+the other order. It judged its seven minutes too short, changed neither version, and ended after 48 seconds. I
+archived it and did not merge its branch. 0.61.
+
+**How many ran at once.** By the sessions' own times, 14 were at work between 07:11:22 and 07:11:38 UTC: the eight
+of the study, none of which had ended, and the six of the futures, all started. Two older ones may still have been
+at work then, so the most is 14 to 16. I wrote "13" to the engineering chief at 07:23 UTC. That was the size of the
+first wave, and it was wrong as a peak.
 
 **The director's row is stale.** At 07:21 UTC the session's own report still says 124.08, the same as at 06:15 UTC,
 after an hour of work with a large context. The figure seems to move only when a turn ends, and this turn has run

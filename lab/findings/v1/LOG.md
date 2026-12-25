@@ -282,3 +282,14 @@ explains it. My guess before the run: in the other order the tries swap, so the 
 take one, and all checks pass again. What would prove the order story wrong: candidate 2 second and still two tries
 for the same reason, a read that cannot fail. Same brief, same pinned revision `5e1d79542`, the order turned, its own
 folder `study/notes/maintainer2/`.
+
+**Found, 07:30.** No result, and a mistake of mine. The engineering chief had asked at 07:23 to keep the spare slot.
+I had last read the thread at 07:22 and started this session at 07:28. It judged the time too short, changed
+neither version and ended in 48 seconds. Archived, branch not merged, 0.61 dollars. The order's bias stays
+unmeasured.
+
+## 07:30. Three corrections from the engineering chief, taken
+
+By each skeptic's published rule none of the three futures beat its control. I had called the second "beaten in
+part": its rule says one real request from a preview means no better, and there was one. The other two are ties by
+the engineering chief's own runs with the skeptics' scorers, which I did not repeat. `study/RESULTS.md` now says so.
