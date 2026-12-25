@@ -81,6 +81,14 @@ const bugs: ReadonlyArray<Bug> = [
     `\nif (room === "boom") return { model: { holds: [{ room, hour: "nine", who }] as never }, answer: { room, hour, who } };`,
     "send",
   ],
+  [
+    "the question's answer does not fit",
+    C2_HOLDER,
+    ` room === "boom" ? Effect.succeed(7 as never) :`,
+    RIVAL_HOLDER,
+    ` room === "boom" ? (7 as never) :`,
+    "read",
+  ],
 ];
 
 rmSync(made, { recursive: true, force: true });
@@ -122,7 +130,8 @@ const story = async (open: Open, how: "send" | "read") => {
   await within(app.close(), undefined);
   return {
     "a good claim first": word(first),
-    "the bugged call": word(bugged),
+    "the bugged call":
+      how === "read" && "ok" in bugged ? `ok: ${JSON.stringify(bugged.ok)}` : word(bugged),
     "the next caller's claim": word(next),
     "the next caller's question": "ok" in asked ? `ok: ${JSON.stringify(asked.ok)}` : word(asked),
     "a claim after a reopen": word(later),

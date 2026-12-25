@@ -227,7 +227,7 @@ already, in a costly form.**
     one caller a refusal on both. An input that fails with a failure it never declared stops the application for
     every caller, also after a reopen, on both, on the lab's kernel. An announcement or a saved value that does
     not fit costs one refusal on candidate 2 and stops the application on the rival, until 6 lines mend the
-    rival's layer. On the patched kernel copy every one of the six costs one message on both
+    rival's layer. A seventh bug, a question whose answer does not fit, is handed to the caller as right by both. On the patched kernel copy every one of the six costs one message on both
     ([`wrong`](./v1/study/wrong/REPORT.md)).
 
 How sure: high on 1, 2 and 4, each rests on tests that an independent session reran. High that the numbers in 5 are

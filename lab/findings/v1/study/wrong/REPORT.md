@@ -1,10 +1,10 @@
 # How each API treats a wrong program, matched
 
-**On four of six bugs the two APIs treat a wrong program the same. On two they differ: an announcement or a saved
+**On five of seven bugs the two APIs treat a wrong program the same, and one of the five is a wrong answer that both hand out as right. On two they differ: an announcement or a saved
 value that does not fit costs one caller a refusal on candidate 2 and stops the application for every caller on
 the rival, on the lab's kernel. Six lines in a copy of the rival's layer close that. Under both sits the kernel's
 rule: on the lab's kernel a step that dies outside a guard ends the application for good, and on the patched
-kernel copy it costs one message.** 10 tests, run on two kernels.
+kernel copy it costs one message.** 11 tests, run on two kernels.
 
 ## Why
 
@@ -51,6 +51,12 @@ APIs differ there by a word. The mend is 6 lines for 1 in a copy of `rival/Machi
 layer's save step runs under `Effect.exit`, and a failure becomes `Unanswerable`. With it nothing of the bugged
 call is kept and 3 announcements stand at the end, as on candidate 2. I guessed both the difference and the mend.
 
+## A seventh bug that neither API catches
+
+A question that answers a number where its schema says text or null: **both APIs hand `7` to the caller as if it
+were right**, on both kernels. Nothing stops and nothing is refused. [`../reads/`](../reads/REPORT.md) found this
+on candidate 2 and mends it with 13 lines; the rival has the same gap. I guessed that.
+
 ## Against my guess
 
 I guessed no difference between the APIs on the first three and a stop on both for the fourth. Right on all four.
@@ -68,7 +74,7 @@ one program and six bugs.
 
 ## What this cannot tell us
 
-- One application and six bugs that I chose. A bug in a library's fold, in a migration or in outside work was not
+- One application and seven bugs that I chose. A bug in a library's fold, in a migration or in outside work was not
   planted here.
 - The door words the failures. A different door could word them otherwise.
 - The mended layer keeps the study's one-door judge whole: 258 of 258 tests pass on a temporary copy of the lab

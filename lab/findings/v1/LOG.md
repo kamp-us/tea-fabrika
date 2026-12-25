@@ -950,3 +950,12 @@ Right: 258 of 258 on a temporary copy of the lab with the mend in `rival/Machine
 **The wait, 10:33.** The fixed wait is the 3 seconds of `within` in `w-doors/kit.ts`, a kit that many suites share.
 The old id sent again takes about 385 ms alone and went past 3 seconds once with three workers on the machine. I
 left the shared kit as it is at the end of the window. A mend would give that one call its own longer wait.
+
+## 10:34. A seventh bug: a question whose answer does not fit
+
+**Guess, before I run it.** A question that answers a number where its schema says text or null. Candidate 2 hands
+the wrong value to the caller as if it were right, as `study/reads` found. The rival does the same. What would
+prove me wrong: a refusal on either.
+
+**Found, 10:35.** Right. Both APIs answer `ok: 7` to the caller, on both kernels. Neither checks a question's
+answer. [`study/wrong/`](./study/wrong/REPORT.md).
