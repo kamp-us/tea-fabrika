@@ -4,8 +4,7 @@ Three small programs that a person runs, connects and changes in an installed pr
 
 - `notes` keeps short notes.
 - `brief` puts a changed path beside the notes about it.
-- `watch` looks for changed files. **It does not start yet:** it asks its project for the changed files of a folder, and no
-  project supplies that.
+- `watch` tells which files the newest commits changed, only when you ask.
 
 ## Set it up
 
@@ -68,8 +67,29 @@ brief as today
 `notes` tells whoever listens which notes are active, after each line that it takes. That is `kept`, and it leaves no line in the
 room. A connection starts with the next one, so `brief` knows your notes once you save, find or archive something.
 
-The first path has a note, the second has none, and the third line about a path says that nothing is new. **You type the path and
-a name for the change yourself.** That stands in for `watch`.
+The first path has a note, the second has none, and the third line about a path says that nothing is new. Here you typed the path and
+a name for the change yourself. `watch` takes them from your commits.
+
+## Let `watch` read your commits
+
+`watch` reads the project's own repository and no other folder. It gives names of files, never what is in them, and everybody in the room
+sees those names. Make a folder that belongs to that repository, so each commit there is in the project at once:
+
+```sh
+git --git-dir="$HOME/first-project/project/.kalfa-mini/.kalfa/repository.git" worktree add --orphan -b main ~/first-files
+```
+
+This needs Git 2.42 or newer. Commit a file `src/cart.ts` in that folder. Then, in the room:
+
+```text
+watch --branch main as eye
+@eye: changed -> @today.changed
+@mine save --text "src/cart.ts rounds the total wrong"
+@eye scan
+```
+
+The first scan says where it starts. Change the file, commit, and type `@eye scan` again: `brief` puts your note beside the path. The same
+scan once more says that nothing is new. Work that you did not commit is not told, and one scan tells at most 20 files.
 
 ## Change a program
 

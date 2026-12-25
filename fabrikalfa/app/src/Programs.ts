@@ -14,6 +14,7 @@ import { Effect } from "effect";
 
 import { projectAgents } from "./Agents.ts";
 import { turnHosts } from "./AgentTurns.ts";
+import { commitHosts } from "./Commits.ts";
 import { inPack } from "./KalfaPack.ts";
 import { localHosts } from "./ProjectChanges.ts";
 import { ticketHosts } from "./Tickets.ts";
@@ -37,6 +38,7 @@ export const programs: ProjectPrograms<ProjectPlace> = {
   }),
   hosts: [
     localHosts,
+    commitHosts,
     ticketHosts((path) => Effect.map(inPack(path), ({ version }) => version), tickets),
   ],
   turns: (place) =>
