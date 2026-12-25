@@ -1,0 +1,20 @@
+{
+ "candidate 2": {
+  "input, an extra field": "{\"ok\":{\"a\":1}}",
+  "the same message again": "{\"ok\":{\"a\":1}}",
+  "question, an extra field": "{\"ok\":{\"a\":1,\"secret\":\"s\"}}",
+  "question, a wrong type": "{\"ok\":{\"a\":\"one\",\"secret\":\"s\"}}",
+  "input, a wrong type": "{\"failed\":{\"tag\":\"Unanswerable\",\"data\":{\"input\":\"put\",\"problem\":\"SchemaError(Expected number   at [\\\"a\\\"])\",\"kept\":false}}}",
+  "question after that": "{\"ok\":{\"a\":1,\"secret\":\"s\"}}",
+  "the next input": "{\"ok\":{\"a\":2}}"
+ },
+ "the rival": {
+  "input, an extra field": "{\"ok\":{\"a\":1}}",
+  "the same message again": "{\"ok\":{\"a\":1}}",
+  "question, an extra field": "{\"ok\":{\"a\":1,\"secret\":\"s\"}}",
+  "question, a wrong type": "{\"ok\":{\"a\":\"one\",\"secret\":\"s\"}}",
+  "input, a wrong type": "{\"failed\":{\"tag\":\"Unanswerable\",\"data\":{\"input\":\"put\",\"problem\":\"SchemaError(Expected number   at [\\\"a\\\"])\"}}}",
+  "question after that": "{\"ok\":{\"a\":1,\"secret\":\"s\"}}",
+  "the next input": "{\"ok\":{\"a\":2}}"
+ }
+}

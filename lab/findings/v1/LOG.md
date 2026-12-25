@@ -520,3 +520,22 @@ rival's did. [`study/door/`](./study/door/REPORT.md).
 served the same way and work. The message id rides in a header. Upstream refuses a wrong name and a bad payload
 with a reason, which the hand-made door does not. The announcements still come from the kit. So the door is a thin
 piece of ours over upstream's.
+
+## 08:31. Found: the four Opus maintainers, and a probe that follows
+
+All four runs tie on the primary measure: the unchanged client works at all 41 points on both APIs, and every
+change check passes (inbox 65 of 65, outline 56 of 56). Tries: inbox with candidate 2 first 1 and 1, inbox with the
+rival first 1 on the rival and 2 on candidate 2 (85 of 162 failed in the first run, which I replayed from its
+commit), outline 1 and 1 in both orders. My guess of a trip on the rival's one model was wrong as a count: two
+maintainers named it as their first wrong assumption and both caught it before a run. The trip that cost a try was
+on candidate 2, and I did not guess it: a read's answer is not cut down to its schema.
+
+**A director's probe, guess first.** What does each API do with a question's answer that does not fit the
+question's schema? I guess candidate 2 lets an extra field out and lets a wrong type out too, since nothing saves a
+read. I guess the rival does the same, since its door calls a plain function. An input's answer with an extra
+field is cut on both, since the kernel saves it by its schema. What would prove me wrong: either API cutting or
+refusing a question's answer.
+
+**Found, 08:33.** Right on each point, on both APIs: an input's answer is cut to its schema or refused as
+`Unanswerable`, and a question's answer gets out as the code made it, extra field and wrong type alike.
+[`study/reads/`](./study/reads/REPORT.md).
