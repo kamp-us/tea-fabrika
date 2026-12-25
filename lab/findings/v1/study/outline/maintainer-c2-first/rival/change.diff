@@ -1,0 +1,143 @@
+diff -ru -x test -x NOTES.md -x change.test.ts -x change.diff rival/open.ts maintainer-c2-first/rival/open.ts
+--- rival/open.ts	2026-12-25 08:18:21.720202865 +0000
++++ maintainer-c2-first/rival/open.ts	2026-12-25 08:21:06.386983619 +0000
+@@ -4,14 +4,14 @@
+  */
+ import { Cause, Exit } from "effect";
+ 
+-import { open as start, rows } from "../../../test/kit.ts";
+-import type { App, Open, Reply } from "../../port.ts";
++import { open as start, rows } from "../../../../test/kit.ts";
++import type { App, Open, Reply } from "../../../port.ts";
+ import { outline } from "./program.ts";
+ 
+ /** The name of the one process in the folder. Its steps are saved under it. */
+ const PROCESS = "p";
+ /** The failures `../SPEC.md` names. Add a new one here when you add it to `program.ts`. */
+-const DECLARED = new Set(["Empty", "NoItem", "Cycle", "NoPlace", "NoSiblingAbove"]);
++const DECLARED = new Set(["Empty", "NoItem", "Cycle", "NoPlace", "NoSiblingAbove", "NotTop"]);
+ 
+ /**
+  * A declared failure is a tagged error: `_tag` is its name, the other fields are its data.
+diff -ru -x test -x NOTES.md -x change.test.ts -x change.diff rival/program.ts maintainer-c2-first/rival/program.ts
+--- rival/program.ts	2026-12-25 08:18:21.720202865 +0000
++++ maintainer-c2-first/rival/program.ts	2026-12-25 08:20:52.714059264 +0000
+@@ -1,11 +1,11 @@
+ /**
+- * The outline as one rival program: the model, the four inputs, the four questions and the three announcements.
++ * The outline as one rival program: the model, the five inputs, the five questions and the four announcements.
+  * The rules of each input are in its `run`, in the order `../SPEC.md` gives its failures.
+  */
+-import { Schema } from "effect";
++import { Effect, Schema } from "effect";
+ 
+-import * as Machine from "../../../rival/Machine.ts";
+-import { below, childrenOf, find, pathTo, place, placeOf, reading } from "./tree.ts";
++import * as Machine from "../../../../rival/Machine.ts";
++import { below, childrenOf, find, pathTo, place, placeOf, reading, type Tree } from "./tree.ts";
+ 
+ const Id = Schema.Int;
+ const Parent = Schema.NullOr(Id);
+@@ -22,16 +22,29 @@
+ export class NoSiblingAbove extends Schema.TaggedError<NoSiblingAbove>()("NoSiblingAbove", {
+   id: Id,
+ }) {}
++/** The item left as part of a larger branch. `top` is the id that remove named, and the one to restore. */
++export class NotTop extends Schema.TaggedError<NotTop>()("NotTop", { id: Id, top: Id }) {}
+ 
+-/** `items` is the tree (see `tree.ts`). `next` is the id the next add gets. It only goes up. */
++const Stored = Schema.Struct({ id: Id, text: Schema.String, under: Parent });
++/** One remove that can be taken back: the item it named with its old position, and all that was below it. */
++const Branch = Schema.Struct({ top: Stored, at: Schema.Int, below: Schema.Array(Stored) });
++
++/**
++ * `items` is the tree (see `tree.ts`). `next` is the id the next add gets. It only goes up.
++ * `branches` are the ones that can be restored, oldest remove first. A model saved before `restore` has no such key.
++ */
+ const M = Machine.model({
+-  items: Schema.Array(Schema.Struct({ id: Id, text: Schema.String, under: Parent })),
++  items: Schema.Array(Stored),
+   next: Id,
++  branches: Schema.Array(Branch).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+ });
+ 
++/** The ids of these items, rising. */
++const idsOf = (items: Tree) => items.map(({ id }) => id).toSorted((a, b) => a - b);
++
+ export const outline = Machine.make("outline", {
+   model: M.fields,
+-  init: () => ({ items: [], next: 1 }),
++  init: () => ({ items: [], next: 1, branches: [] }),
+   inputs: {
+     add: M.input({
+       payload: { text: Schema.String, under: Schema.NullOr(Schema.Number) },
+@@ -94,19 +107,46 @@
+       payload: { id: Schema.Number },
+       success: Schema.Struct({ removed: Schema.Array(Id) }),
+       error: NoItem,
+-      run: ({ items }, { id }) => {
+-        const item = find(items, id);
+-        if (item === undefined) return Machine.fail(new NoItem({ id }));
+-        const removed = below(items, item)
+-          .map((each) => each.item.id)
+-          .toSorted((a, b) => a - b);
++      run: ({ branches, items }, { id }) => {
++        const top = find(items, id);
++        if (top === undefined) return Machine.fail(new NoItem({ id }));
++        const [, ...under] = below(items, top).map(({ item }) => item);
++        const removed = idsOf([top, ...under]);
+         return {
+-          model: { items: items.filter((each) => !removed.includes(each.id)) },
++          model: {
++            items: items.filter((each) => !removed.includes(each.id)),
++            branches: [...branches, { top, at: placeOf(items, top), below: under }],
++          },
+           answer: { removed },
+           events: [["removed", { ids: removed }]],
+         };
+       },
+     }),
++    restore: M.input({
++      payload: { id: Schema.Number },
++      success: Placed,
++      error: Schema.Union([NoItem, NotTop]),
++      run: ({ branches, items }, { id }) => {
++        const branch = branches.find(
++          (each) => each.top.id === id || find(each.below, id) !== undefined,
++        );
++        if (branch === undefined) return Machine.fail(new NoItem({ id }));
++        const { top } = branch;
++        if (top.id !== id) return Machine.fail(new NotTop({ id, top: top.id }));
++        const home = top.under === null || find(items, top.under) !== undefined;
++        const under = home ? top.under : null;
++        const last = childrenOf(items, under).length;
++        const answer = { id, under, at: home ? Math.min(branch.at, last) : last };
++        return {
++          model: {
++            items: place([...items, ...branch.below], top, under, answer.at),
++            branches: branches.filter((each) => each !== branch),
++          },
++          answer,
++          events: [["restored", { ids: idsOf([top, ...branch.below]) }]],
++        };
++      },
++    }),
+   },
+   outputs: {
+     item: M.output(Schema.NullOr(Whole), ({ items }, { id }: { readonly id: number }) => {
+@@ -130,10 +170,15 @@
+       ({ items }) =>
+         reading(items).map(({ depth, item }) => ({ id: item.id, text: item.text, depth })),
+     ),
++    removed: M.output(
++      Schema.Array(Schema.Struct({ id: Id, text: Schema.String })),
++      ({ branches }) => branches.map(({ top }) => ({ id: top.id, text: top.text })),
++    ),
+   },
+   events: {
+     added: Placed,
+     moved: Placed,
+     removed: Schema.Struct({ ids: Schema.Array(Id) }),
++    restored: Schema.Struct({ ids: Schema.Array(Id) }),
+   },
+ });
