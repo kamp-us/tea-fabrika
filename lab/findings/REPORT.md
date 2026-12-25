@@ -216,11 +216,12 @@ already, in a costly form.**
 43. **On the joined kernel a resend grows with the record.** The newest of 10,000 ids sent again takes 2 ms on the
     lab's kernel and 143 ms on the joined one, whose saved step time makes a resend's body differ from the first
     send. A resend is the recovery path that every design here leans on ([`resend`](./v1/x/resend/REPORT.md)).
-44. **The study's hidden checks are sharp, and its primary measure is blind to the new behavior.** Of 12 single
-    faults planted in one study build the hidden checks catch 12 and the client's script 10. Of 8 planted in its
-    changed version the change checks catch 8 and the unchanged client none. So the tie on the unchanged client
-    says that neither API made a maintainer break old behavior, and no more
-    ([`mutants`](./v1/study/mutants/REPORT.md)).
+44. **The study's hidden checks are sharp, the same on both APIs, and its primary measure is blind to the new
+    behavior.** Of 12 single faults planted in one study build the hidden checks catch 12 and the client's script
+    10, fault by fault the same on candidate 2 and on the rival. Five crude faults planted in the kernel fail 46 to
+    252 of 258 tests, the same number on each API. Of 8 faults planted in a changed version the change checks catch
+    8 and the unchanged client none. So the tie on the unchanged client says that neither API made a maintainer
+    break old behavior, and no more ([`mutants`](./v1/study/mutants/REPORT.md)).
 
 How sure: high on 1, 2 and 4, each rests on tests that an independent session reran. High that the numbers in 5 are
 right for the lab's bridge, medium on the sizing in the product. Fairly sure of 3. On 6, the two checkers give 70%
@@ -1272,7 +1273,7 @@ To run anything: `cd lab && npm install`, then the commands at the top of the re
   [`v1/x/RESULTS.md`](./v1/x/RESULTS.md) and [`v1/study/RESULTS2.md`](./v1/study/RESULTS2.md). Every guess stands
   in [`v1/LOG.md`](./v1/LOG.md) before its run.
 - **To check it.** `cd lab && npm install`, then `npx tsc --noEmit -p findings/v1` (clean) and
-  `npx vitest run findings/v1/x/ findings/v1/study/ --maxWorkers=3`: 111 files pass and 1 is skipped, 3,987 tests pass, 27 are expected to fail and 1 is skipped, on my run at 09:24 UTC. A test marked `it.fails` states a
+  `npx vitest run findings/v1/x/ findings/v1/study/ --maxWorkers=3`: 111 files pass and 1 is skipped, 3,987 tests pass, 27 are expected to fail and 1 is skipped, on my run at 09:24 UTC. One file of 14 tests was added after that run and passes when its folder is run alone (`findings/v1/study/mutants/`, 38 tests). A test marked `it.fails` states a
   wanted behavior that is missing. A run rewrites a few tracked result files (`times.json`, `results/table.json`):
   `git checkout -- lab/findings/v1` puts them back. Some folders build a kernel copy from patches at the first run
   (`reply-ways/kernels`, git leaves it out).
