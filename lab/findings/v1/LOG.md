@@ -719,3 +719,18 @@ stops the whole process for every caller.
 - **`events-forms`.** The cause is one spread of the value into an object with the name. The worker refuses a
   non-record announcement at construction, in under 10 lines, and one test of the kernel's suite changes. Every
   other way in and out keeps all eight kinds, except at most one.
+
+## 09:08. A director's probe: an undeclared failure of an input, on the lab's kernel and on the joined one
+
+The `read-wire` worker saw, on candidate 2 as it is, that an input which fails with a failure it did not declare
+stops the whole process for every caller, and that a reopen does not help. The stopped-process rule of the joined
+kernel was written for a step that dies of a bug.
+
+**Guess, before I write it.** On the lab's kernel the process is stopped for every caller, also after a reopen. On
+the joined kernel the same input is one refused message, the next message runs, and after a reopen the process
+works. What would prove me wrong: the joined kernel stops too, since a failure is no defect and the rule may look
+at defects alone.
+
+**Found, 09:10.** Right. The lab's kernel stops for every caller, also after a reopen. The joined kernel and the
+one with the message id answer `refused: died` to the sender and serve the next caller.
+[`x/undeclared/`](./x/undeclared/REPORT.md).

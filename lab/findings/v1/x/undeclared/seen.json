@@ -1,0 +1,56 @@
+{
+  "the lab's kernel, declared": {
+    "before": "ok 1",
+    "said": "failed: Bad",
+    "next": "ok 2",
+    "reopened": "ok 3"
+  },
+  "the lab's kernel, undeclared": {
+    "before": "ok 1",
+    "said": "STOPPED",
+    "next": "STOPPED",
+    "reopened": "STOPPED"
+  },
+  "the lab's kernel, bug": {
+    "before": "ok 1",
+    "said": "STOPPED",
+    "next": "STOPPED",
+    "reopened": "STOPPED"
+  },
+  "the joined kernel, declared": {
+    "before": "ok 1",
+    "said": "failed: Bad",
+    "next": "ok 2",
+    "reopened": "ok 3"
+  },
+  "the joined kernel, undeclared": {
+    "before": "ok 1",
+    "said": "refused: died",
+    "next": "ok 2",
+    "reopened": "ok 3"
+  },
+  "the joined kernel, bug": {
+    "before": "ok 1",
+    "said": "refused: died",
+    "next": "ok 2",
+    "reopened": "ok 3"
+  },
+  "the worker's kernel with the message id, declared": {
+    "before": "ok 1",
+    "said": "failed: Bad",
+    "next": "ok 2",
+    "reopened": "ok 3"
+  },
+  "the worker's kernel with the message id, undeclared": {
+    "before": "ok 1",
+    "said": "refused: died",
+    "next": "ok 2",
+    "reopened": "ok 3"
+  },
+  "the worker's kernel with the message id, bug": {
+    "before": "ok 1",
+    "said": "refused: died",
+    "next": "ok 2",
+    "reopened": "ok 3"
+  }
+}
