@@ -2,9 +2,10 @@
  * The study's port over `serve.ts`. The wire is a web `Request` and `Response` in memory, and each carries JSON text.
  * A caller here has a name known only at run time, so it speaks upstream's wire format and not the typed client.
  */
-import { Scope } from "effect";
+import { type Layer, Scope } from "effect";
 import type { RpcMessage } from "effect/rpc";
 
+import type { Program as Joined } from "../../../../candidates/joined/kalfa/index.ts";
 import type { App, Open, Reply } from "../../study/port.ts";
 import { open as start, said } from "../../test/kit.ts";
 import { contract, MessageId, serve } from "./serve.ts";
@@ -35,8 +36,14 @@ export const reply = (answer: RpcMessage.FromServerEncoded): Reply => {
   return { failed: { tag: "Refused", data: answer.exit.cause } };
 };
 
+/** Any program of candidate 2: its contract, and the kernel's program under it. */
+interface Program {
+  readonly program: Joined.Any;
+  readonly declaration: Parameters<typeof contract<any, any>>[0];
+}
+
 export const door =
-  (program: any, live: any): Open =>
+  (program: Program, live: Layer.Layer<any>): Open =>
   async (dir) => {
     const group = contract(program.declaration);
     const opened = async () => {
