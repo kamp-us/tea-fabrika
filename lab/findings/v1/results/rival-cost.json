@@ -1,0 +1,18 @@
+{
+  "candidate, 100": {
+    "ms": 6.6,
+    "bytes": 740
+  },
+  "rival, 100": {
+    "ms": 8.9,
+    "bytes": 771
+  },
+  "candidate, 1000": {
+    "ms": 40.6,
+    "bytes": 754
+  },
+  "rival, 1000": {
+    "ms": 63.6,
+    "bytes": 786
+  }
+}

@@ -118,3 +118,27 @@ Three of four expectations held (no argument on an output, a family is not a sta
 outside work). The fourth did not: a reorder never took back the wrong card. It costs bytes instead, 25 times a rename.
 Not expected: Undo takes back a step's state and not its ask, so outside work goes on for a job that is gone; an
 outside answer that does not fit leaves a job running with no sign; a watcher has no value from before the step.
+
+## 06:07. Q7, a rival Program API
+
+- **The rival, in one line.** One model, pure steps, libraries as slices and folds: a program is one object with a
+  model schema, inputs whose handlers are pure functions `(model, payload) -> model, answer`, outputs that are pure
+  reads and may take an argument, and `uses`, where a library adds its slice, its fold, its inputs and its outputs.
+- **Why this one.** It is the shape tea settled on, and questions 4 to 6 each failed at a point where the candidate
+  lets code run with effects around a step: a watcher that refuses or dies, a library that hides its state, a
+  handler that writes and then dies, a read that must be a step.
+- **I expect the rival to win** on: lines for a library with a button (1 against 8), a bad answer and a dying handler
+  (nothing to recover, since nothing is written before the handler ends), a veto and a stop by a library (a fold
+  cannot refuse, and a fold that throws can be set aside), a read with an argument, Undo over keyed state.
+- **I expect it to lose** on: the split between a contract and its implementation (one object holds both), cost when
+  the model is large (the whole model is read and compared at every step), renaming and retiring one state (there is
+  one state), and anything that wants an Effect service inside a step.
+- **How.** Built on the same kernel, so replay, message ids and the record are the same. The same tests as questions
+  1, 2, 3, 4 and 6 are run on it, and the cost of a step is measured at 100 and 1,000 notes for both.
+- **Control.** The candidate's own results on those tests, already on record.
+
+## 06:12. Q7, found
+
+The rival won every case I expected, and three more (Undo of a step that asked, the value before a step, a declared
+failure for a rule). It lost on the split of contract and code, on one state, and on types inside a library, as
+expected. Not expected: the cost with size is small, 25 to 35 percent, because the candidate also grows with the list.

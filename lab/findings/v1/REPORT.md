@@ -8,7 +8,7 @@ there are five ways one of them hurts the page or itself.
 
 These are research candidates, not product decisions. Each hypothesis was written in [`LOG.md`](./LOG.md) before its
 run. Everything here runs: `node findings/v1/setup.mjs`, then `npx vitest run findings/v1/` and
-`npx tsc --noEmit -p findings/v1` from `lab/`. 68 tests pass, 153 with the two folders this one builds on.
+`npx tsc --noEmit -p findings/v1` from `lab/`. 81 tests pass, 166 with the two folders this one builds on.
 
 | Question                             | File                                               | Tests                                             |
 | ------------------------------------ | -------------------------------------------------- | ------------------------------------------------- |
@@ -18,6 +18,7 @@ run. Everything here runs: `node findings/v1/setup.mjs`, then `npx vitest run fi
 | 4. Three libraries                   | [`Shelf.ts`](./Shelf.ts), [`lib/`](./lib/)         | [`shelf.test.ts`](./test/shelf.test.ts), 20       |
 | 5. The state a library needs         | [`state/`](./state/)                               | [`state.test.ts`](./test/state.test.ts), 8        |
 | 6. Three programs that are not Notes | [`programs/`](./programs/)                         | [`programs.test.ts`](./test/programs.test.ts), 13 |
+| 7. A rival Program API               | [`rival/`](./rival/)                               | [`rival.test.ts`](./test/rival.test.ts), 13       |
 
 ## 1. One complete Notes program
 
@@ -314,3 +315,106 @@ fifteenth findings has inputs, events and outputs only. Two of three programs ne
 **What this cannot tell us.** Three programs by the person who built the API. Each is under 90 lines, so nothing here
 is about size. Jobs talks to a fake outside, and at-least-once is all that was shown. I did not try a program with a
 clock, or one that takes its arguments at the start, as Brief does.
+
+## 7. A rival Program API
+
+**In short.** The rival is one model, pure steps, and libraries as slices and folds. On the tests of questions 1, 2,
+3, 4 and 6 it matches the candidate where the candidate was right and passes eight cases where the candidate failed.
+It loses on four things, and one of them (a contract apart from its code) is the reason the candidate has the shape it
+has. I did not favor either: the same kernel is under both, and the same tests ran on both.
+
+**The rival** ([`rival/Machine.ts`](./rival/Machine.ts), 336 lines over the kernel). A program is one object.
+
+```ts
+const N = Machine.model({ notes: List, next: Schema.Int });
+export const Notes = Machine.make("notes", {
+  model: N.fields,
+  init: () => ({ notes: [], next: 1 }),
+  inputs: {
+    save: N.input({
+      payload: { text: Schema.String },
+      success: Note,
+      error: EmptyNote,
+      run: (model, { text }) => {
+        if (text.trim() === "") return Machine.fail(new EmptyNote());
+        const note = { id: model.next, text, archived: false, pinned: false };
+        return {
+          model: { notes: [...model.notes, note], next: model.next + 1 },
+          answer: note,
+          events: [["saved", { id: note.id }]],
+        };
+      },
+    }),
+  },
+  outputs: { active: N.output(List, (model) => model.notes.filter((note) => !note.archived)) },
+  events: { saved: Schema.Struct({ id: Schema.Int }) },
+  uses: [Undo.use("edits", { over: ["notes"] }), audit(), search("search", { of: "notes", ... })],
+});
+```
+
+- A handler is a pure function of the model and the payload. It gives the keys that change, an answer, events and
+  asks for outside work, or a typed failure. Nothing is written before it has ended and its answer was checked.
+- An output is a pure read of the model and may take an argument.
+- A library is one `Use`: a slice of the model, a pure fold that is given the model before and after every step, and
+  inputs and outputs of its own, which join the program's declaration.
+
+**The comparison.** Every line is a test in [`test/rival.test.ts`](./test/rival.test.ts), against the candidate's test
+of the same thing.
+
+|                                                                                       | Candidate (author page on the kernel)                       | Rival                                                                  |
+| ------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Notes: answers, typed failure, events, Undo and Redo by button, reopen, a lost answer | passes                                                      | passes                                                                 |
+| A library with a button, on the author's page                                         | 8 lines in 4 places                                         | **1 line**                                                             |
+| The declaration as data, libraries included                                           | the author writes the libraries' part                       | the libraries add their part                                           |
+| A bad answer, a handler that dies                                                     | 3 strategies to choose from, `refuse` is 40 lines of wiring | **nothing to choose**: the message fails, nothing was written          |
+| A button of another notebook                                                          | `changed`, after question 3's change                        | `changed`                                                              |
+| Three libraries in any order                                                          | the same record, to the byte                                | the same record, to the byte                                           |
+| A library whose quota is spent                                                        | **vetoes every step, Undo included**                        | cannot refuse. Its slice says `full`, the author may act on it         |
+| A bug in a library's watcher or fold                                                  | **stops the page at every input**                           | set aside: the step is kept, the model says which library is behind    |
+| A library away for a while, then back                                                 | Search stale, **Audit has a hole it cannot see**            | Audit writes `missed: 1`. Search reads right                           |
+| A library called in a handler, and Undo                                               | blocked until the author names the library's state          | the slice is a key of the author's model                               |
+| Two libraries under one name                                                          | let in                                                      | refused when the program is made                                       |
+| A read with an argument (Bank)                                                        | an input: 10 reads, 10 steps on record                      | **an output: 10 reads, 0 steps**                                       |
+| Undo over keyed state (Bank)                                                          | **cannot**                                                  | `undone`                                                               |
+| A rule over a step (Bank)                                                             | a watcher. The caller gets `StepRefused`, undeclared        | a function around the handler. Its failure is **declared**             |
+| The value before a step, for a rule                                                   | not given                                                   | both models are given                                                  |
+| Undo of a step that asked for outside work (Jobs)                                     | **`undone`, and the ask goes on**                           | `Blocked, asked`                                                       |
+| One save at 100 notes                                                                 | 5.5 ms, 740 bytes                                           | 7.5 ms, 771 bytes                                                      |
+| One save at 1,000 notes                                                               | 46.8 ms, 754 bytes                                          | 58.7 ms, 786 bytes                                                     |
+| Casts on the author's page                                                            | 0                                                           | 0                                                                      |
+| Casts in a library                                                                    | 1 in Undo                                                   | **8 in Undo, 4 in the other two**: a slice is `unknown` to the library |
+| Lines of the Undo library                                                             | 408, with field picking and two sharing rules               | 160, with neither                                                      |
+
+**Where the rival loses, and how badly.**
+
+1. **A contract apart from its code.** The candidate's `Program.make` is data that a caller imports without the
+   implementation, and `toLayer` gives the code. That is what let question "replace Notes without changing the
+   caller" pass (the thirteenth findings). The rival's object holds both. Its `declaration` can be read as data, but
+   it cannot be imported without the handlers. This is fixable (declare first, give `run` later) and then the rival
+   has two places again, like the candidate.
+2. **One state.** The kernel's `rename`, `retire` and `migration` work on one named state. The rival has one, so a
+   new field in the model is a migration of the whole model, which I did not build. A library taken out is refused
+   with a message that names the wrong cure, until the author writes `retired`.
+3. **Types inside a library.** A fold is given the model as a record of unknowns, so a library casts its own slice.
+4. **Cost with size.** 25 to 35 percent slower a step, 4 percent more bytes, at both sizes. Both designs grow with the
+   list, tenfold for ten times the notes, so the gap is not the model's doing alone. Not measured: a model with large
+   keys that a step does not touch, where the candidate should pay nothing and the rival still reads them.
+5. **No Effect inside a step.** A handler cannot `yield*` anything. In the candidate a handler can only use state,
+   events and asks too, so little is lost today. It would be lost for good.
+
+**What I would take to Chief 1. Not "take the rival". Take four parts of it into the candidate:**
+
+- **Write after the handler ends, not during.** It removes the whole question of recovery (question 2) and a handler
+  that wrote and then died. Cost: handlers return what to write, or the kernel buffers writes and checks the answer
+  before it keeps them. The kernel already buffers. How sure: sure.
+- **A library's watcher is a pure fold with the values before and after, and cannot refuse.** It removes the veto,
+  the stop, the hole in the trail and the missing "before". Cost: a library that must refuse (a permission check)
+  needs another door, and I did not build one. How sure: fairly. This is the change I would test hardest.
+- **A library adds its inputs and outputs to the declaration.** One line against eight. Cost: the page no longer
+  shows every input in one place. How sure: sure of the saving, not of what authors will prefer.
+- **An output may take an argument.** Cost: the kernel's view takes none today. In the rival the reader computes it.
+
+**What this cannot tell us.** I designed the rival after seeing where the candidate failed, so it is fitted to those
+tests, and the candidate was not allowed the same second try. Its Undo has no field picking and no sharing rule, which
+the thirteenth findings needed. Its outputs are computed by the reader from the whole model, which a real host would
+not do. Nobody but me has written a page on it.
