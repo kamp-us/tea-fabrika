@@ -9,8 +9,8 @@ name: scheduled
 # in the failed job's log (https://github.com/kamp-us/tea-fabrika/issues/3720).
 #
 #   what           legs   how
-#   tests          2      `test` (every package's plain tests), `integration`; turbo runs each
-#                         package's own script
+#   tests          6      the plain tests on three machines and the integration tests on three: the `tests`
+#                         job's matrix names each leg; turbo runs each package's own script
 #   visual         1      every package's `test:visual`, in Playwright's own image
 #   dead-exports   1      `lint:dead` and its ledger
 #   broken-main    1      on main, after the others: opens a ticket when one of them did not pass
@@ -27,7 +27,8 @@ on:
 # A newer push can replace a waiting run on its ref, and its tree holds the replaced commit. A run in progress always
 # finishes unless a person stops it, so every push is in a full run that ends (ticket 4359). One finished run per push would take
 # about 6 of the 20 machines GitHub gives us: 91 pushes in 18 hours, 14 to 66 minutes a run. Daily runs have their own
-# group so a landing cannot displace the fresh check. Manual runs still share their ref's group with pushes.
+# group so a landing cannot displace the fresh check. Manual runs still share their ref's group with pushes. A run
+# holds 8 machines at once (6 test legs, visual, dead exports), so a push's run beside the daily one holds 16.
 concurrency:
   group: scheduled-${{ github.event_name == 'schedule' && 'daily' || github.ref }}
   cancel-in-progress: false
@@ -37,27 +38,65 @@ permissions:
   contents: read
 
 # The test step's limit, written once: the turbo steps read it. A job's limit cannot read `env`, so each test job's
-# own backstop is a plain number. This run puts every integration test on one runner, 28 to 40 minutes, and an uncached
-# `test` leg took up to 78 minutes, in the seven full runs before the limit fell to 30 (run 48006336589 and earlier;
-# issue 3562).
+# own backstop is a plain number. On two machines an uncached `test` leg took up to 78 minutes and the integration leg
+# up to 89 (runs 51601186707 and 48006336589; issue 3562). The limit stays there until the six legs have times of
+# their own.
 env:
   TURBO_RUN_TIMEOUT_MINUTES: 90
 
 jobs:
-  # The plain and integration tests, in one matrix of two legs: `test` runs every package's plain tests, `integration`
-  # every package's `test:integration`. `fail-fast` is off, so a red leg never cancels the other and one run shows both
-  # legs' failures (https://github.com/kamp-us/tea-fabrika/issues/4115). Turbo selects each package's own script
-  # at full depth. The shared Vitest base keeps Vitest's own reporters, so a failing test whose error's stack reaches the
-  # test file prints an annotation that names it on the run's page. A failure from inside an async fast-check property
-  # prints none yet; its name is in the job's log (https://github.com/kamp-us/tea-fabrika/issues/3720).
+  # The plain and integration tests, in one matrix of six legs, a machine each. On two machines the run took 68 to 118
+  # minutes: 142 minutes of plain test tasks on one and 133 of integration tasks on the other, two tasks at a time
+  # (runs 51601186707 and 51725585548). Four tasks are most of it, so each has a machine and all 4 cores: the two
+  # halves of @kalfa/os's plain tests (53 minutes each when they shared one) and the two halves of the app's
+  # integration tests (30 and 44). The other two legs take every package the filters leave, so a new package lands in
+  # one the day it appears. Together the legs run each task of `turbo run test test:integration` once, with the hash
+  # it has there: the law in .github/ci/legs.turbo.test.ts holds that. `fail-fast` is off, so a red leg never cancels another
+  # and one run shows every leg's failures (https://github.com/kamp-us/tea-fabrika/issues/4115). Turbo selects each
+  # package's own script at full depth. The shared Vitest base keeps Vitest's own reporters, so a failing test whose
+  # error's stack reaches the test file prints an annotation that names it on the run's page. A failure from inside an
+  # async fast-check property prints none yet; its name is in the job's log
+  # (https://github.com/kamp-us/tea-fabrika/issues/3720).
   tests:
+    name: tests (${{ matrix.leg }})
     runs-on: ubuntu-latest
     # A backstop past the test step's own limit (TURBO_RUN_TIMEOUT_MINUTES), which ends the step `failure`.
     timeout-minutes: 120
     strategy:
       fail-fast: false
+      # `tasks` is what `turbo run` gets. `concurrency` is turbo's tasks at once and `workers` Vitest's workers in
+      # each, and their product stays at most the runner's 4 cores. A leg of many tasks runs two tasks of two workers,
+      # which #3370 measured fastest (https://github.com/kamp-us/tea-fabrika/issues/3370#issuecomment-7445157077):
+      # median job time, tasks x workers, 2x2 821 s, 1x4 880 s, 4x1 1383 s, and 2x2 swung least run to run. A leg of
+      # one task gives it all 4 workers, as check.yaml's test jobs do. Without these counts turbo runs 10 tasks at
+      # once and Vitest starts a worker per core but one, which put about 20 workers on 4 cores and 38 tests of
+      # unrelated laws ran into their 60 s limit (run 46408431732, ticket 2389).
       matrix:
-        shard: [test, integration]
+        include:
+          - leg: plain
+            tasks: test --filter=!@kalfa/os
+            concurrency: 2
+            workers: 2
+          - leg: os one
+            tasks: "@kalfa/os#test:one"
+            concurrency: 1
+            workers: 4
+          - leg: os two
+            tasks: "@kalfa/os#test:two"
+            concurrency: 1
+            workers: 4
+          - leg: integration
+            tasks: test:integration --filter=!@kampus/fabrikalfa
+            concurrency: 2
+            workers: 2
+          - leg: app integration one
+            tasks: "@kampus/fabrikalfa#test:integration:one"
+            concurrency: 1
+            workers: 4
+          - leg: app integration two
+            tasks: "@kampus/fabrikalfa#test:integration:two"
+            concurrency: 1
+            workers: 4
     env:
       KALFA_QUALITY_VITEST_DEPTH: full
       TURBO_TELEMETRY_DISABLED: "1"
@@ -76,19 +115,15 @@ jobs:
       - name: turbo
         timeout-minutes: ${{ fromJSON(env.TURBO_RUN_TIMEOUT_MINUTES) }}
         env:
-          TASKS: ${{ matrix.shard == 'test' && 'test' || format('test:{0}', matrix.shard) }}
-          # Two tasks of two Vitest workers each on the runner's 4 cores, which #3370 measured fastest
-          # (https://github.com/kamp-us/tea-fabrika/issues/3370#issuecomment-7445157077): median job time, tasks x
-          # workers, 2x2 821 s, 1x4 880 s, 4x1 1383 s, and 2x2 swung least run to run. Tasks times workers stays at most
-          # the 4 cores. Without these counts turbo runs 10 tasks at once and Vitest starts a worker per core but one,
-          # which put about 20 workers on 4 cores and 38 tests of unrelated laws ran into their 60 s limit (run
-          # 46408431732, ticket 2389).
-          CONCURRENCY: 2
-          VITEST_MAX_WORKERS: 2
+          LEG: ${{ matrix.leg }}
+          TASKS: ${{ matrix.tasks }}
+          CONCURRENCY: ${{ matrix.concurrency }}
+          VITEST_MAX_WORKERS: ${{ matrix.workers }}
         run: |-
-          # Only full pushes can reuse a comparison. Hand runs, the daily check and any incomplete
-          # observation keep the original fresh graph. Hash host tools outside the frozen install.
-          if [[ $TASKS == test:integration && $GITHUB_EVENT_NAME == push && $GITHUB_REF == refs/heads/main &&
+          # TASKS is this leg's words for `turbo run`, from the matrix above alone, split into words on purpose.
+          # Only full pushes can reuse a comparison, in the leg that holds @kalfa/git. Hand runs, the daily check and
+          # any incomplete observation keep the original fresh graph. Hash host tools outside the frozen install.
+          if [[ $LEG == integration && $GITHUB_EVENT_NAME == push && $GITHUB_REF == refs/heads/main &&
                 $KALFA_QUALITY_VITEST_DEPTH == full && -d $RUNNER_TEMP ]] &&
              kernel=$(uname -srvm) &&
              node_version=$(node --version) &&
@@ -110,11 +145,13 @@ jobs:
                 | .tasks["test:integration"].dependsOn += ["test:integration:reuse"]
                 | .tasks["test:integration"].passThroughEnv += ["INTEGRATION_REMAINDER"]' \
                turbo.json > "$RUNNER_TEMP/integration.json"
+            # shellcheck disable=SC2086 # TASKS is split into words on purpose.
             INTEGRATION_RUNTIME="$runtime" INTEGRATION_REMAINDER=1 \
-               pnpm exec turbo run "$TASKS" --continue --concurrency="$CONCURRENCY" \
+               pnpm exec turbo run $TASKS --continue --concurrency="$CONCURRENCY" \
                --root-turbo-json="$RUNNER_TEMP/integration.json"
           else
-            pnpm exec turbo run "$TASKS" --continue --concurrency="$CONCURRENCY"
+            # shellcheck disable=SC2086 # TASKS is split into words on purpose.
+            pnpm exec turbo run $TASKS --continue --concurrency="$CONCURRENCY"
           fi
 
   # The visual tests, in Playwright's own image: the browsers and their system libraries are in it, so no step runs apt
@@ -182,7 +219,7 @@ jobs:
   # link. While a ticket labeled `broken-main` is open it opens no second one. A person closes it, never this job. A
   # waiting run that a newer one replaced starts no job. Daily checks can overlap pushes, so serialize the ticket
   # lookup and creation across both groups. A step that cannot write fails, and the run shows it. `needs` folds the
-  # two test legs into `tests`. The run's page says which. A new job here joins this `needs`.
+  # six test legs into `tests`. The run's page says which. A new job here joins this `needs`.
   broken-main:
     concurrency:
       group: scheduled-broken-main
