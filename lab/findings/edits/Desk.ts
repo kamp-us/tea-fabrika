@@ -77,12 +77,12 @@ export const DeskDraft = Program.make("desk", {
 export const Choice = Schema.Union([
   Schema.TaggedStruct("Empty", {}),
   Schema.TaggedStruct("Blocked", { of: Schema.String, reason: Schema.String }),
-  Schema.TaggedStruct("Ready", { of: Schema.String, edit: Schema.Number }),
+  Schema.TaggedStruct("Ready", { of: Schema.String, edit: Schema.String }),
 ]);
 export const Result = Schema.Literals(["undone", "changed", "blocked"]);
 /** The program whose undo for the notes names the edit it means, and answers what became of it. */
 export const DeskChecked = Program.make("desk", {
-  inputs: { ...inputs, undoNotes: { edit: Schema.Number } },
+  inputs: { ...inputs, undoNotes: { edit: Schema.String } },
   replies: { ...replies, undoNotes: Result },
   events: { ...events, ...undoEvents },
   views: { ...views, nextInNotes: Choice },

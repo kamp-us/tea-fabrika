@@ -36,10 +36,10 @@ const held = async () => {
   await desk.tell("save", {});
   const button = await desk.run(desk.p.view("nextInNotes"));
   expect(button).toMatchObject({ _tag: "Ready", of: "save" });
-  return { dir, desk, edit: button.edit as number };
+  return { dir, desk, edit: button.edit as string };
 };
 /** Everything stops and opens again, and the old button is used. */
-const click = async (dir: string, desk: Copy, edit: number, id?: string) => {
+const click = async (dir: string, desk: Copy, edit: string, id?: string) => {
   await desk.kill();
   const again = await checked(dir);
   const reply = await again.tell("undoNotes", { edit }, id);

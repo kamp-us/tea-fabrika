@@ -655,7 +655,7 @@ describe("what it costs", () => {
     // By whole steps the cost of an archive does not grow with the list. Recorded, it does, and so the history grows with the square.
     expect(
       table["stepwide, 100 notes"]!.archive - table["stepwide, 2 notes"]!.archive,
-    ).toBeLessThan(10);
+    ).toBeLessThan(20); // the name of an edit is some bytes longer when the place has more digits
     expect(table["recorded, 100 notes"]!.archive).toBeGreaterThan(
       table["stepwide, 100 notes"]!.archive * 5,
     );

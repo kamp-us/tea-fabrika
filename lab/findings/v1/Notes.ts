@@ -37,44 +37,47 @@ export const Notes = Program.make("notes", {
   outputs: { active: List, nextUndo: Undo.Choice, nextRedo: Undo.Choice },
 });
 
-export const NotesLive = Notes.toLayer(
-  Effect.gen(function* () {
-    const notes = yield* State.make("notes", { schema: List, defaultValue: () => [] });
-    const ids = yield* Sequence.make("note-ids");
-    const edits = (yield* Undo.make("edits")).over([notes], { restores: [] });
+/** The Layer. `undo` is for the tests that compare ways to name an edit. An author writes `Undo.make("edits")`. */
+export const notesLayer = (undo: Undo.Options = {}) =>
+  Notes.toLayer(
+    Effect.gen(function* () {
+      const notes = yield* State.make("notes", { schema: List, defaultValue: () => [] });
+      const ids = yield* Sequence.make("note-ids");
+      const edits = (yield* Undo.make("edits", undo)).over([notes], { restores: [] });
 
-    const active = Effect.map(State.get(notes), (all) => all.filter((note) => !note.archived));
-    const change = Effect.fnUntraced(function* (id: number, to: Partial<typeof Note.Type>) {
-      const note = (yield* active).find((note) => note.id === id);
-      if (note === undefined) return yield* new Missing({ id });
-      const next = { ...note, ...to };
-      yield* State.update(notes, (all) => all.map((each) => (each.id === id ? next : each)));
-      return next;
-    });
+      const active = Effect.map(State.get(notes), (all) => all.filter((note) => !note.archived));
+      const change = Effect.fnUntraced(function* (id: number, to: Partial<typeof Note.Type>) {
+        const note = (yield* active).find((note) => note.id === id);
+        if (note === undefined) return yield* new Missing({ id });
+        const next = { ...note, ...to };
+        yield* State.update(notes, (all) => all.map((each) => (each.id === id ? next : each)));
+        return next;
+      });
 
-    return {
-      outputs: { active, nextUndo: edits.choice, nextRedo: edits.redoChoice },
-      inputs: {
-        save: Effect.fnUntraced(function* ({ text }) {
-          if (text.trim() === "") return yield* new EmptyNote();
-          const note = { id: yield* ids.next, text, archived: false, pinned: false };
-          yield* State.update(notes, (all) => [...all, note]);
-          yield* Notes.emit("saved", { id: note.id });
-          return note;
-        }),
-        find: ({ text }) =>
-          Effect.map(active, (all) =>
-            all.filter((note) => note.text.toLowerCase().includes(text.toLowerCase())),
-          ),
-        archive: Effect.fnUntraced(function* ({ id }) {
-          const note = yield* change(id, { archived: true });
-          yield* Notes.emit("archived", { id });
-          return note;
-        }),
-        pin: ({ id, pinned }) => change(id, { pinned }),
-        undo: ({ edit }) => edits.undoThe(edit),
-        redo: ({ edit }) => edits.redoThe(edit),
-      },
-    };
-  }),
-);
+      return {
+        outputs: { active, nextUndo: edits.choice, nextRedo: edits.redoChoice },
+        inputs: {
+          save: Effect.fnUntraced(function* ({ text }) {
+            if (text.trim() === "") return yield* new EmptyNote();
+            const note = { id: yield* ids.next, text, archived: false, pinned: false };
+            yield* State.update(notes, (all) => [...all, note]);
+            yield* Notes.emit("saved", { id: note.id });
+            return note;
+          }),
+          find: ({ text }) =>
+            Effect.map(active, (all) =>
+              all.filter((note) => note.text.toLowerCase().includes(text.toLowerCase())),
+            ),
+          archive: Effect.fnUntraced(function* ({ id }) {
+            const note = yield* change(id, { archived: true });
+            yield* Notes.emit("archived", { id });
+            return note;
+          }),
+          pin: ({ id, pinned }) => change(id, { pinned }),
+          undo: ({ edit }) => edits.undoThe(edit),
+          redo: ({ edit }) => edits.redoThe(edit),
+        },
+      };
+    }),
+  );
+export const NotesLive = notesLayer();

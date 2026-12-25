@@ -35,3 +35,39 @@ through the generator's return. The fifteenth findings' page annotates four payl
   saves the note twice.
 - **Control.** A good answer behaves the same in all three. A typed failure behaves the same in all three.
 - **Also tried:** a handler that dies. I expect `keep` cannot keep it, since nobody knows how far the handler got.
+
+## 05:47. Q2, found
+
+As expected, with one thing more: under `stop`, a message sent while the process is stopped is told `Stopped` and is
+kept all the same. It runs after the mend. A caller who was told `Stopped` and sent again has its note twice.
+
+## 05:48. Q3, the identity of a captured edit
+
+- **Question.** A button holds the number of an edit. Is that number enough to name the edit across two notebooks, a
+  replacement, a copy of the record, a restart, two callers at once, and an undo followed by a redo?
+- **I expect** it holds over a restart and with two callers (one `undone`, one `changed`). I expect it to FAIL across
+  two notebooks: the number is the place of a step in one process's record, two processes count alike, and a button of
+  notebook A sent to notebook B takes back B's edit of the same number. I expect the same failure after a replacement by
+  a fresh process, and for a copy. After undo and redo I expect the old number to work again, which may or may not be
+  what a person means.
+- **Control.** The three button cases of the sixteenth findings.
+- **Smallest counterexample I will look for.** Two notebooks, one save in each, one click.
+
+## 05:50. Q3, found
+
+As expected for two notebooks and for a fresh notebook: a name that is only a place takes back the other notebook's
+edit. A name made of the history's mark, the place and a mark of the change is refused there. Not expected: nothing
+else separated the two ways. Restart, replacement in place, a copy, two callers and undo then redo behave alike.
+What is left open: two copies that make the very same change at the same place share a name.
+
+## 05:51. Q4, three libraries that do not know each other
+
+- **Question.** Undo, Audit and Search are each written against the kernel alone. Does a page that takes all three
+  behave the same whatever the order of the three lines? What does a reader see when one is taken out later, and when
+  one of them fails?
+- **I expect** order not to matter (watchers run by name). I expect one real clash: Audit and Search each keep their own
+  state in a watcher, Undo's own steps are steps too, so Audit counts an undo as an edit (right) and Search must follow
+  an undo (it reads the change, so it should). I expect the smallest counterexample to be about failure: a watcher that
+  refuses, or dies, takes the author's step with it, so one library can veto or stop the whole page, and the author
+  cannot say otherwise. Taking a library out should leave its state behind as an orphan and refuse or not refuse to open.
+- **Control.** The page with no library, and with each one alone.

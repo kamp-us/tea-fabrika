@@ -25,6 +25,8 @@ const Act = Schema.Struct({
   whole: Schema.optionalKey(Schema.String),
   /** The place of the step in the process's record. It names this edit, and no other edit of the process has it. */
   at: Schema.optionalKey(Schema.Number),
+  /** What a button holds to name this edit. See `Options.identity`. */
+  id: Schema.optionalKey(Schema.String),
   changes: Schema.Array(Step.Change),
 });
 type Act = typeof Act.Type;
@@ -37,6 +39,8 @@ const Log = Schema.Struct({
   done: Schema.Array(Act),
   undone: Schema.Array(Act),
   marks: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  /** A mark made once for this history in this record. Another process, or a fresh one under the same name, has another. */
+  origin: Schema.optionalKey(Schema.String),
 });
 type Marks = Readonly<Record<string, string>>;
 
@@ -71,10 +75,10 @@ const under = (fields: ReadonlyArray<string>, path: string) =>
 export const Choice = Schema.Union([
   Schema.TaggedStruct("Empty", {}),
   Schema.TaggedStruct("Blocked", { of: Schema.String, reason: Schema.String }),
-  Schema.TaggedStruct("Ready", { of: Schema.String, edit: Schema.Number }),
+  Schema.TaggedStruct("Ready", { of: Schema.String, edit: Schema.String }),
 ]);
 /** The payload of an undo or a redo that names its edit, and what it answers. */
-export const Edit = { edit: Schema.Number };
+export const Edit = { edit: Schema.String };
 export const Undone = Schema.Literals(["undone", "changed", "blocked"]);
 export const Redone = Schema.Literals(["redone", "changed", "blocked"]);
 
@@ -84,11 +88,17 @@ export interface Options {
   readonly dependents?: boolean;
   /** For a state that is one record: the fields that go back, as paths (`/notes`). The others never go back. */
   readonly fields?: Readonly<Record<string, ReadonlyArray<string>>>;
+  /**
+   * How an edit is named for a button.
+   * - `place`: the place of its step in the process's record. Two processes count alike, so the name means nothing outside one record.
+   * - `origin`: the mark of this history, the place, and a mark of what the edit changed. It names one edit of one history.
+   */
+  readonly identity?: "place" | "origin";
 }
 
 export const make = (
   name = "edits",
-  { dependents = true, fields = {}, marks = true }: Options = {},
+  { dependents = true, fields = {}, identity = "origin", marks = true }: Options = {},
 ) =>
   State.library(
     name,
@@ -148,7 +158,8 @@ export const make = (
           // A step that wrote the log is an undo or a redo of ours. It has looked for itself.
           if (step.changes.some(({ state }) => state === log.name))
             return yield* State.update(log, (all) => ({ ...all, marks: marked(now) }));
-          const { done, marks: kept, undone } = yield* State.get(log);
+          const { done, marks: kept, origin: known, undone } = yield* State.get(log);
+          const origin = known ?? globalThis.crypto.randomUUID().slice(0, 8);
           // What each state held before this step: its value now, with the step's change taken back.
           const before = { ...now };
           for (const change of all)
@@ -161,12 +172,17 @@ export const make = (
             ...(step.kind === "input" ? {} : { late: true as const }),
             ...(whole === undefined ? {} : { whole }),
             at: step.at,
+            id:
+              identity === "place"
+                ? String(step.at)
+                : `${origin}.${step.at}.${mark(changes).split(".")[1]}`,
           };
           // What was undone can still come back if this step touched other places.
           yield* State.set(log, {
             done: fresh ? [act] : [...done, act],
             undone: fresh ? [] : remaining(undone, act, dependents),
             marks: marked(now),
+            origin,
           });
         }),
       );
@@ -205,7 +221,11 @@ export const make = (
             const all = yield* State.get(log);
             const state = away(all.marks, yield* values);
             if (state === undefined || all.done.length + all.undone.length === 0) return all;
-            yield* State.set(log, { done: [], undone: [] });
+            yield* State.set(log, {
+              done: [],
+              undone: [],
+              ...(all.origin === undefined ? {} : { origin: all.origin }),
+            });
             yield* say(cannot, {
               of: (all.done.at(-1) ?? all.undone.at(-1))!.of,
               state,
@@ -232,7 +252,14 @@ export const make = (
             .flatMap((later) => later.changes)
             .find((later) => act.changes.some((change) => !Step.apart(change, later)));
           if (written !== undefined) return blocked("moved");
-          return { _tag: "Ready" as const, of: act.of, edit: act.at ?? -1, act, index: at, all };
+          return {
+            _tag: "Ready" as const,
+            of: act.of,
+            edit: act.id ?? String(act.at ?? -1),
+            act,
+            index: at,
+            all,
+          };
         });
         /** For a view: the choice a button shows. */
         const choice = Effect.map(decide, (next) =>
@@ -242,11 +269,13 @@ export const make = (
          * Takes back the edit a button was shown, and only that one. `changed`: another edit is next now. `blocked`: it is
          * still next and cannot go back. Neither changes anything. The check and the writes are one step.
          */
-        const undoThe = Effect.fnUntraced(function* (edit: number) {
+        const undoThe = Effect.fnUntraced(function* (edit: string) {
           const next = yield* decide;
           if (next._tag === "Blocked") {
             const still = (yield* State.get(log)).done.findLast(touches);
-            return still?.at === edit ? ("blocked" as const) : ("changed" as const);
+            return (still?.id ?? String(still?.at)) === edit
+              ? ("blocked" as const)
+              : ("changed" as const);
           }
           if (next._tag === "Empty" || next.edit !== edit) return "changed" as const;
           const { act, all, index } = next;
@@ -272,17 +301,26 @@ export const make = (
           const blocked = (reason: string) => ({ _tag: "Blocked" as const, of: act.of, reason });
           if (away(all.marks, yield* values) !== undefined) return blocked("away");
           if (foreign(act) !== undefined) return blocked("shared");
-          return { _tag: "Ready" as const, of: act.of, edit: act.at ?? -1, act, index: at, all };
+          return {
+            _tag: "Ready" as const,
+            of: act.of,
+            edit: act.id ?? String(act.at ?? -1),
+            act,
+            index: at,
+            all,
+          };
         });
         const redoChoice = Effect.map(decideRedo, (next) =>
           next._tag === "Ready" ? { _tag: next._tag, of: next.of, edit: next.edit } : next,
         );
         /** Brings back the edit a button was shown, and only that one. An edit that no longer fits is given up, with what was made on top of it. */
-        const redoThe = Effect.fnUntraced(function* (edit: number) {
+        const redoThe = Effect.fnUntraced(function* (edit: string) {
           const next = yield* decideRedo;
           if (next._tag === "Blocked") {
             const still = (yield* State.get(log)).undone.findLast(touches);
-            return still?.at === edit ? ("blocked" as const) : ("changed" as const);
+            return (still?.id ?? String(still?.at)) === edit
+              ? ("blocked" as const)
+              : ("changed" as const);
           }
           if (next._tag === "Empty" || next.edit !== edit) return "changed" as const;
           const { act, all, index } = next;
