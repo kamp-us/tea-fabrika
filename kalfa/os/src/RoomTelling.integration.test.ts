@@ -61,7 +61,8 @@ const more = Arbitrary.array(
 // The two readers of a job, asked by the same people: a room's file, and the reply that a joined prompt prints. The steps of a real script
 // say every kind of event. One step sits in a folder that one of the two people may not open: the first step, a middle one or the last.
 // Plants: leave out one kind on one side; show the bare name of a quiet event on one side; tell a nested step's stop on one side; find the
-// words of a step before the check of its folder.
+// words of a step before the check of its folder; give the lines of the one who typed to the other one too; tell a typed line twice; leave out
+// a row of the job at the prompt.
 // The job ends with an event of its own, and its steps stop with it, or a step ends and the job ends after it.
 for (const [place, order, ends] of [
   ["first", ["secret", "one", "two"], "step"],
@@ -69,7 +70,7 @@ for (const [place, order, ends] of [
   ["last", ["one", "two", "secret"], "step"],
 ] as const)
   it.effect.prop(
-    "W9 a room's file and a joined prompt tell the same lines, and neither tells a step its reader may not open (" +
+    "W9 a joined prompt tells what a room's file tells, plus the lines its own reader typed and nothing else, and neither tells a step its reader may not open (" +
       place +
       ")",
     { ...draws, more },
@@ -223,13 +224,23 @@ for (const [place, order, ends] of [
           }),
           ...events[list]!.map((event) => own(passed(event) + "-" + name)),
         ];
-        const whole = [
+        // What the host typed, in the place where each line stands at their prompt. Every other row is the job's.
+        const line = (text: string): Said => ({ who: "typed", text: "@after " + text });
+        const [first, ...later] = order.map((name) => [
+          line("tell-" + name + " --list " + name),
+          { who: name, text: "running" },
+          ...speaks(name),
+        ]);
+        const whole: readonly Said[] = [
+          first![0]!,
           own("running"),
-          ...order.flatMap((name) => [{ who: name, text: "running" }, ...speaks(name)]),
+          ...first!.slice(1),
+          ...later.flat(),
+          line("tell-one --list answer"),
           ...speaks("one", "answer"),
           ...(ends === "step"
-            ? [{ who: "two", text: "ended (normal)" }, own("ended (normal)")]
-            : [{ who: "one", text: "over" }, own("done")]),
+            ? [line("leave"), { who: "two", text: "ended (normal)" }, own("ended (normal)")]
+            : [line("finish"), { who: "one", text: "over" }, own("done")]),
         ];
         for (const [sender, sees] of [
           [f.host, true],
@@ -251,12 +262,14 @@ for (const [place, order, ends] of [
             Effect.provideService(Tree, bound.tree),
             Effect.provideService(SendDoor, bound.sendDoor),
           );
-          const expected = sees ? whole : whole.filter(({ who }) => who !== "secret");
+          const job = whole.filter(({ who }) => who !== "typed");
+          // The file has a typed line for neither of them. The prompt has them all for the host, who typed them, and none for the guest.
+          const expected = sees ? job : job.filter(({ who }) => who !== "secret");
           expect(
             prompted.map(({ step, result, text, question }) => ({ step, result, text, question })),
           ).toEqual(
-            expected.map(({ who, by, result, text, question }) => {
-              const nested = who === "after" ? [] : [who];
+            (sees ? whole : expected).map(({ who, by, result, text, question }) => {
+              const nested = who === "after" || who === "typed" ? [] : [who];
               return result
                 ? { step: nested[0], result, text }
                 : { text: [...nested, ...(by ? [by] : []), text].join(": "), question };

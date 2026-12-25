@@ -199,3 +199,40 @@ it.live(
       expect(jobs(s.log)).toEqual(["running", "progress", "done"]);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+// Plant: show the line only when its job answered.
+it.live(
+  "T1 scenario: a laptop shows each line its person typed to a job, above the answer and alone when none comes, open and opened again after a restart",
+  () =>
+    Effect.gen(function* () {
+      const { f, link } = yield* joined;
+      const quiet = "@after check --commit quiet";
+      const note = "@after check --commit note";
+      const said = (log: readonly string[]) =>
+        log.flatMap((line) => {
+          const text = line.trim();
+          const typed = [quiet, note].find((one) => text.endsWith(">  " + one));
+          return typed ? [typed] : text.endsWith("noted") ? ["noted"] : [];
+        });
+      const all = [note, "noted", quiet, note, "noted"];
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const s = yield* link;
+          yield* s.enter("from /bin use ci");
+          yield* s.enter(f.line(7));
+          yield* s.reach("idle");
+          yield* s.enter(note);
+          yield* s.see("noted");
+          yield* s.enter(quiet);
+          // It shows with nothing else to show.
+          yield* s.see(">  " + quiet);
+          yield* s.enter(note);
+          yield* s.see("noted");
+          expect(said(s.log)).toEqual(all);
+        }),
+      );
+      const s = yield* link;
+      yield* s.see("noted");
+      expect(said(s.log)).toEqual(all);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

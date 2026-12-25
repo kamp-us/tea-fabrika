@@ -18,6 +18,9 @@ import { digest, keyOf } from "./Send.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 import { stamped } from "./Writers.ts";
 
+/** What the place of each reply ends with for a reader who typed no line to a job. It is no job. */
+const untyped = ({ root }: { readonly root: string }) => ({ target: root, after: "0" });
+
 const settle = TestClock.adjust("10 seconds");
 /** Move the clock until `done`. A job on a busy machine can start to wait for its next look after a single step. */
 const until = <A, E, R>(done: Effect.Effect<A, E, R>) =>
@@ -144,7 +147,8 @@ it.effect.prop(
       expect(answer.rows.length).toBeGreaterThan(0);
       expect(yield* plain.ask(ask)).toEqual(answer);
       expect(JSON.stringify(answer)).not.toContain(hidden.id);
-      expect(answer.after.jobs.map((j) => j.target)).toEqual([f.to.id, two.to.id]);
+      expect(answer.after.jobs.map((j) => j.target)).toEqual([f.to.id, two.to.id, f.root]);
+      expect(answer.after.jobs.at(-1)).toEqual(untyped(f));
       yield* two.publish(0, "two", "b");
       const next = yield* guest.ask({ follow, after: answer.after, history: true });
       expect(next.rows.length).toBeGreaterThan(0);
@@ -292,7 +296,7 @@ it.effect.prop(
       for (const place of [after!, undefined, { through, jobs: [{ target: f.to.id }] }])
         expect(
           yield* holed.ask({ follow, history: true, ...(place ? { after: place } : {}) }),
-        ).toMatchObject({ rows: [], after: { jobs: [] }, more: false });
+        ).toMatchObject({ rows: [], after: { jobs: [untyped(f)] }, more: false });
     }).pipe(Effect.scoped),
   depth,
 );
@@ -438,7 +442,7 @@ it.effect.prop(
       });
       expect(yield* quick({})).toEqual({
         rows: [],
-        after: { through: 0, jobs: [] },
+        after: { through: 0, jobs: [untyped(f)] },
         more: false,
       });
       // Your own jobs show whether you joined or not.
@@ -450,7 +454,8 @@ it.effect.prop(
       yield* f.save(two.to, [f.host]);
       yield* two.publish(0, "two", "a");
       const { after } = yield* guest.ask({});
-      expect(after.jobs).toHaveLength(2);
+      expect(after.jobs).toHaveLength(3);
+      expect(after.jobs.at(-1)).toEqual(untyped(f));
       expect((yield* quick({ after })).rows).toEqual([]);
       const { pin } = guest;
       for (const read of [
@@ -597,10 +602,10 @@ it.effect.prop(
       yield* f.publish(0, "one", "a");
       const second = yield* guest.ask({ after: first.after!, history: true });
       expect(second.rows.map((r) => r.text)).toEqual(["left: running", "left: passed"]);
-      expect(second.after.jobs.map((j) => j.target)).toEqual([f.to.id]);
+      expect(second.after.jobs.map((j) => j.target)).toEqual([f.to.id, f.root]);
       yield* f.grant("secret", "reader");
       const third = yield* guest.ask({ after: first.after!, history: true });
-      expect(third.after.jobs.map((j) => j.target)).toEqual([f.to.id]);
+      expect(third.after.jobs.map((j) => j.target)).toEqual([f.to.id, f.root]);
       const read = { ...guest.pin, since: Position.make(guest.pin.since + 1) };
       const other = yield* Effect.flip(guest.ask({ read, after: second.after }));
       expect(other.reason).toBe("denied");
@@ -642,7 +647,7 @@ it.effect.prop(
       expect(mine(f.to)).toMatchObject([{ text: missing, job: { name: "taskone" } }]);
       expect(mine(two.to).map((r) => r.text)).toEqual(["left: running", "left: passed"]);
       expect(yield* holed.ask(query)).toEqual(lost);
-      expect(lost.after.jobs.map((j) => j.target)).toEqual([two.to.id]);
+      expect(lost.after.jobs.map((j) => j.target)).toEqual([two.to.id, f.root]);
       yield* f.publish(0, "more", "c");
       expect((yield* guest.ask({ ...query, after: lost.after })).rows).toEqual([]);
     }).pipe(Effect.scoped),
@@ -790,7 +795,7 @@ it.effect.prop(
       expect(first.rows).toEqual([]);
       const { rows, after } = yield* guest.all();
       expect(rows.map((r) => r.text)).toEqual(["left: running", "left: passed"]);
-      const shown = new Set([...jobs.map((j) => j.id), f.to.id]);
+      const shown = new Set([...jobs.map((j) => j.id), f.to.id, f.root]);
       expect(after!.jobs).toHaveLength(shown.size);
       expect(new Set(after!.jobs.map((j) => j.target))).toEqual(shown);
     }).pipe(Effect.scoped),
@@ -812,7 +817,9 @@ it.effect.prop(
       const guest = yield* f.reader();
       let { after } = yield* guest.all();
       // The one asked last would wait for all the others each time.
-      const last = after!.jobs.at(-1)!.target;
+      // The last entry is the place of typed lines.
+      expect(after!.jobs.at(-1)).toEqual(untyped(f));
+      const last = after!.jobs.at(-2)!.target;
       const quiet = jobs.find((job) => job.to.id === last)!;
       yield* quiet.publish(1, "once", "once");
       const rows: string[] = [];
@@ -821,7 +828,7 @@ it.effect.prop(
           if (job !== quiet) yield* job.publish(0, "busy" + turn + job.to.name, "busy");
         const reply = yield* guest.ask({ history: true, after: after! });
         expect(reply.more).toBe(true);
-        expect(new Set(reply.after.jobs.map((j) => j.target)).size).toBe(jobs.length);
+        expect(new Set(reply.after.jobs.map((j) => j.target)).size).toBe(jobs.length + 1);
         rows.push(...reply.rows.filter((r) => r.job.id === quiet.to.id).map((r) => r.text));
         after = reply.after;
       }
@@ -914,11 +921,11 @@ it.effect.prop(
       for (const from of [undefined, first.after])
         expect(yield* ask(gone, from)).toMatchObject({
           rows: [],
-          after: { jobs: [] },
+          after: { jobs: [untyped(f)] },
           more: false,
         });
       const own = wrap(f.runner, spoiled("processes/" + to.name));
-      expect((yield* f.ask(f.hosts.installed, undefined, own)).after.jobs).toEqual([]);
+      expect((yield* f.ask(f.hosts.installed, undefined, own)).after.jobs).toEqual([untyped(f)]);
     }).pipe(Effect.scoped),
   depth,
 );
@@ -976,7 +983,7 @@ it.effect.prop(
   (draw) =>
     Effect.gen(function* () {
       const f = yield* world(draw, ["after"]);
-      expect((yield* f.ask(undefined)).after.jobs).toHaveLength(1);
+      expect((yield* f.ask(undefined)).after.jobs).toMatchObject([{}, untyped(f)]);
       // Its program's folder can still be read, but its start names a line from before that folder was there.
       const own = "processes/" + f.tos[0]!.name;
       const object = Schema.decodeUnknownSync(Schema.JsonObject);
@@ -1004,11 +1011,18 @@ it.effect.prop(
       }));
       for (const build of ["installed", "missing"]) {
         const reply = yield* f.ask(f.hosts[build], undefined, elsewhere, "again" + build);
-        expect(reply).toMatchObject({ rows: [], after: { through: 0, jobs: [] }, more: false });
+        expect(reply).toMatchObject({
+          rows: [],
+          after: { through: 0, jobs: [untyped(f)] },
+          more: false,
+        });
       }
       // A new name for its folder changes nothing for its reader.
       yield* f.change({ _tag: "renamed", parent: "public", room: "vault", name: "moved" });
-      expect((yield* f.ask(undefined, undefined, f.runner, "renamed")).after.jobs).toHaveLength(1);
+      expect((yield* f.ask(undefined, undefined, f.runner, "renamed")).after.jobs).toMatchObject([
+        {},
+        untyped(f),
+      ]);
     }).pipe(Effect.scoped),
   depth,
 );
@@ -1048,10 +1062,10 @@ it.effect.prop(
           }),
       }));
       const ask = (key: string) => f.ask(f.hosts.installed, undefined, blind, key);
-      const none = { rows: [], after: { through: 0, jobs: [] }, more: false };
+      const none = { rows: [], after: { through: 0, jobs: [untyped(f)] }, more: false };
       expect(yield* ask("private")).toEqual(none);
       yield* f.grant("side", "reader");
-      expect(yield* ask("open")).toMatchObject({ rows: [], after: { jobs: [{}] } });
+      expect(yield* ask("open")).toMatchObject({ rows: [], after: { jobs: [{}, untyped(f)] } });
       yield* f.grant("vault", "reader", f.them, "Delete");
       expect(yield* ask("closed")).toEqual(none);
     }).pipe(Effect.scoped),
@@ -1113,13 +1127,15 @@ it.effect.prop(
       for (let i = 0; i < 64 + extra; i++) yield* f.save(yield* f.native("q" + i));
       const guest = yield* f.reader();
       const { after } = yield* guest.all();
-      const order = after!.jobs.map((job) => job.target);
+      expect(after!.jobs.at(-1)).toEqual(untyped(f));
+      const order = after!.jobs.slice(0, -1).map((job) => job.target);
       expect(order).toHaveLength(64 + extra);
       const reply = yield* guest.ask({ history: true, after: after! });
       expect(reply).toMatchObject({ rows: [], more: false });
       expect(reply.after.jobs.map((job) => job.target)).toEqual([
         ...order.slice(64),
         ...order.slice(0, 64),
+        f.root,
       ]);
     }).pipe(Effect.scoped),
   depth,

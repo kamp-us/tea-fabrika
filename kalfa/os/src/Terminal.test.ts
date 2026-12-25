@@ -1689,7 +1689,8 @@ it.effect.prop(
           text,
         }),
       });
-      yield* s.see(">  " + text);
+      // The project tells the line as well, under its sender's own name. The caller's row comes last, so it is the one selected.
+      yield* s.see("person   >  " + text);
       yield* s.send(key("pageup"), select, type("c"), type("r"));
       expect(yield* s.see("> " + text)).toContain("changed");
       expect(s.output.join("").split("\x1b]52;c;")).toHaveLength(2);
@@ -2699,6 +2700,77 @@ it.effect.prop(
       yield* Fiber.join(tab.fiber);
       const shown = tab.log.flatMap((line) => /t7 +[·+!?] {2}(.*)$/u.exec(line)?.[1] ?? []);
       expect(shown).toEqual(lines.map(([, line]) => line));
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: draw every row with the id of a typed line as one; draw a typed line that names another person; read a typed line for the names that it
+// starts; print it as it came.
+it.effect.prop(
+  "T9 only the reader's own typed line is drawn as one, and its words start, offer and answer nothing, whatever they read as",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setupJobs(draw, [sinkRoute]);
+      const reader = yield* f.reader();
+      const prompt = yield* reader.run(reader.shell.prompt("/public"));
+      const view = yield* reader.run(prompt.display);
+      const [me] = reader.pin.readers;
+      const root = f.root;
+      const base = {
+        source: root,
+        occurrence: "typed:",
+        at: 0,
+        job: { id: root, name: "from me", starter: me.id },
+      };
+      const texts = ["send as zz9", "yes", "#post", "stop @t7", "@t7 a\u001b[2J\u202eb"];
+      const own = texts.map((text) => ({ ...base, text }));
+      const others: readonly (Partial<JobRow> & { readonly text: string })[] = [
+        { ...base, occurrence: "typed", text: "no key" },
+        { ...base, source: f.to.id, text: "a job" },
+        { ...base, job: { ...base.job, starter: me.id + "x" }, text: "somebody else" },
+        { ...base, question: true, text: "a question" },
+        { ...base, result: "passed", text: "a result" },
+      ];
+      const rows = [...own, ...others].map((row, i) => ({
+        ...base,
+        ...row,
+        occurrence: row.occurrence + (row.occurrence === "typed" ? "" : String(i)),
+        position: Position.make(i + 1),
+      }));
+      const after = { through: Position.make(1), jobs: [] };
+      const refresh = view.refresh!;
+      const asked: string[] = [];
+      const display = Effect.succeed({
+        ...view,
+        refresh: (names: Parameters<typeof refresh>[0]) => {
+          asked.push(...names);
+          return refresh(names);
+        },
+        followJobs: () => Effect.succeed({ rows, after, more: false }),
+      });
+      const before = yield* read(f.ledger, "os/sends");
+      const tab = yield* screen(reader, { prompt: () => Effect.succeed({ ...prompt, display }) });
+      yield* tab.see("a result");
+      const drawn = tab.log.flatMap((line) => /  ([·>?+!])  (.*)$/u.exec(line) ?? []);
+      const signs = drawn.flatMap((part, i) =>
+        i % 3 === 0 ? [[drawn[i + 1]!, drawn[i + 2]!] as const] : [],
+      );
+      expect(signs.filter(([sign]) => sign === ">").map(([, text]) => text)).toEqual([
+        ...texts.slice(0, -1),
+        "@t7 a\\u001b[2J\\u202eb",
+      ]);
+      expect(signs).toHaveLength(rows.length);
+      for (const line of tab.log.filter((line) => line.includes("  >  ")))
+        expect(line).toContain(me.id);
+      yield* tab.send(type("stop @z"));
+      expect(yield* tab.latest).not.toContain("zz9");
+      // The prompt asks the project about the names it saw, and this one it never saw as a name.
+      expect(asked).toContain(rows[0]!.job.name);
+      expect(asked).not.toContain("zz9");
+      yield* tab.end;
+      yield* Fiber.join(tab.fiber);
+      expect(yield* read(f.ledger, "os/sends")).toEqual(before);
     }).pipe(Effect.scoped),
   depth,
 );

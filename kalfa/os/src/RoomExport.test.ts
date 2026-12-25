@@ -854,7 +854,14 @@ for (const [state, [act, end]] of Object.entries(states))
         const pin = yield* member.run(member.client().open(f.path));
         const query = { read: pin, follow: delivery("prompt"), history: true } as const;
         const { rows } = yield* member.run(member.client().followJobs(query));
-        expect(rows.map((row) => row.text)).toEqual(["running", ...words, ...(end ? [end] : [])]);
+        // The prompt also has what this person typed to the job, which no file holds.
+        expect(rows.map((row) => row.text)).toEqual([
+          "@after check --commit " + (refused ? "c1" : "publish"),
+          "running",
+          ...words,
+          ...(act?.startsWith("@") ? [act] : []),
+          ...(end ? [end] : []),
+        ]);
         // Who asked reads why it was refused, in a line of their own. Nobody else does.
         const why = "ci was refused: you may not do this here.";
         for (const file of yield* member.files())

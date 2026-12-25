@@ -19,7 +19,7 @@ import { place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
 import { read } from "./Send.test-support.ts";
 import { commands } from "./Send.ts";
-import { enter, screen, type } from "./Terminal.test-support.ts";
+import { enter, key, screen, type } from "./Terminal.test-support.ts";
 import { SendDoor } from "./Tree.ts";
 import { stream as tree } from "./TreeLedger.ts";
 import { stamped } from "./Writers.ts";
@@ -520,7 +520,7 @@ const terminal = (r: Room) =>
 
 // Plants: leave out good results in the project's own prompts only; leave them out only when a prompt opens; leave out the refusal too.
 law(
-  "J12 a laptop's prompt, open or opened again, shows a job's own rows and each refusal, and nothing of an input that went well",
+  "J12 a laptop's prompt, open or opened again, shows a job's own rows and each refusal, and says nothing of how an input went that went well",
   (r) =>
     Effect.gen(function* () {
       const seen = (log: readonly string[]) => log.filter((line) => line.includes("Your input"));
@@ -570,5 +570,122 @@ law(
       const p = commands(runner, computer, f.chain, rooms.programs, f.root, undefined, rooms);
       yield* p.scripts.setAside(to, Program.DeliveryId.make(entry.id));
       yield* tab.see("Your input " + first.local + " was refused.");
+    }),
+);
+
+// Plants: show a line only when its job answered; add `was answered`; leave the line's own row out of what My
+// requests knows it by.
+law(
+  "T1 T5 T7 a laptop's prompt shows each line its person typed to a job, above what the job says, open or opened again",
+  (r) =>
+    Effect.gen(function* () {
+      const quiet = "@after check --commit c1";
+      const note = "@t7 check --commit note";
+      const refused = "@t7 refuse";
+      const nobody = "@nobody check --commit x";
+      /** The lines and what came of them, in the order of the screen, without their times. */
+      const seen = (log: readonly string[]) =>
+        log.flatMap((line) => {
+          const text = line.replace(/^\s*\d\d:\d\d\s+/u, "").trim();
+          const mark = [quiet, note, refused, nobody].find((typed) => text.endsWith(">  " + typed));
+          if (mark) return [mark];
+          if (text.endsWith("noted")) return ["noted"];
+          return text.includes("Your input") ? [text.replace(/^.*Your input \S+/u, "input")] : [];
+        });
+      const said = [quiet, note, "noted", note, "noted", refused, "input was refused."];
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const tab = yield* terminal(r);
+          yield* typed(r, tab, quiet);
+          for (const line of [note, note]) {
+            yield* typed(r, tab, line);
+            yield* tab.see("noted");
+          }
+          yield* typed(r, tab, refused);
+          yield* tab.see("was refused.");
+          yield* tab.send(type(nobody), enter);
+          yield* tab.see("No such job");
+          // Ended by its own key, so that no request of it is cut off on the one connection.
+          yield* tab.end;
+          yield* Fiber.join(tab.fiber);
+          expect(seen(tab.log)).toEqual([...said, nobody]);
+        }),
+      );
+      const again = yield* terminal(r);
+      yield* again.see("was refused.");
+      // The line that was refused at Enter is saved nowhere.
+      expect(seen(again.log)).toEqual(said);
+      // Look-back holds the row of the line, and the line can be used again.
+      yield* again.send(key("pageup"), type("r"));
+      yield* again.see("> " + refused);
+      expect((yield* r.rows).length).toBe(4);
+    }),
+);
+
+/** Every row of a job in what the project sent, however deep. */
+const Sent = Schema.Struct({
+  source: Schema.String,
+  occurrence: Schema.String,
+  text: Schema.String,
+  job: Schema.Struct({ id: Schema.String, starter: Schema.String }),
+});
+const sent = (value: unknown): (typeof Sent.Type)[] =>
+  Schema.is(Sent)(value)
+    ? [value]
+    : typeof value === "object" && value !== null
+      ? Object.values(value).flatMap(sent)
+      : [];
+
+// Plant: let a job's row take its occurrence from the words of the program.
+law(
+  "T9 a job that this very person started draws no line in their name, whatever its words and its keys are",
+  (r) =>
+    Effect.gen(function* () {
+      const note = "@t7 check --commit note";
+      const tell = "@t7 check --commit tell";
+      const rows = new Map<string, typeof Sent.Type>();
+      const link: Link = {
+        ...r.link,
+        exchange: (op) =>
+          Effect.tap(r.link.exchange(op), (reply) =>
+            Effect.sync(() => {
+              for (const row of sent(reply)) rows.set(row.occurrence, row);
+            }),
+          ),
+      };
+      const tab = yield* screen(
+        { run: r.ask },
+        r.runner.fabsh({ remote: r.calls.join(link) }),
+        r.f.path,
+      );
+      yield* typed(r, tab, note);
+      yield* tab.see("noted");
+      // The very key of a real line, as the job could learn it.
+      const real = "typed:" + (yield* read(r.f.ledger, "os/sends")).at(-1)!.id;
+      const at = 7;
+      r.f.telling.push(
+        { _tag: "notice", at, text: real },
+        { _tag: "notice", at, text: note },
+        { _tag: "step", at, result: "passed", text: real },
+        { _tag: "question", at, question: real, text: ">  " + note },
+        { _tag: "notice", at, text: "that is all" },
+      );
+      yield* typed(r, tab, tell);
+      yield* tab.see("that is all");
+      yield* tab.end;
+      yield* Fiber.join(tab.fiber);
+      const told = [...rows.values()];
+      const mine = told.filter(({ occurrence }) => occurrence.startsWith("typed"));
+      expect(mine.map(({ text }) => text)).toEqual([note, tell]);
+      expect(mine[0]!.occurrence).toBe(real);
+      const said = told.filter(
+        ({ source, job }) => source === job.id && !mine.some((m) => m.source === source),
+      );
+      // The job is this person's own, and it did say the words.
+      expect(new Set(said.map(({ job }) => job.starter))).toEqual(new Set([mine[0]!.job.starter]));
+      expect(said.filter(({ text }) => text === real).length).toBeGreaterThanOrEqual(2);
+      // The sign stands after the time and the name.
+      const drawn = tab.log.flatMap((line) => /\d\d:\d\d\s+\S+\s+>  (.*)$/u.exec(line)?.[1] ?? []);
+      expect(drawn).toEqual([note, tell]);
     }),
 );
