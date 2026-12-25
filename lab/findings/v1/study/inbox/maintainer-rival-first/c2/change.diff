@@ -1,0 +1,257 @@
+diff -ru -x '*.test.ts' -x test -x NOTES.md -x change.diff c2/contract.ts maintainer-rival-first/c2/contract.ts
+--- c2/contract.ts	2026-12-25 08:18:20.985232769 +0000
++++ maintainer-rival-first/c2/contract.ts	2026-12-25 08:20:26.946235031 +0000
+@@ -1,31 +1,40 @@
+ /**
+  * The build inbox: what it takes in, what it answers, what it announces. No code here.
+- * The rules are in `../SPEC.md`. The code is in `program.ts`.
++ * The rules are in `../../SPEC.md`. The code is in `program.ts`.
+  *
+  * To add an input: add an `Rpc.make` line to `inputs` here, then a handler of the same name in `program.ts`.
+  * To add a question: the same, in `reads`. To add an announcement: add it to `events`.
+  */
+-import { Schema } from "effect";
++import { Effect, Schema } from "effect";
+ import { Rpc, RpcGroup } from "effect/rpc";
+ 
+-import { Program } from "../../../candidate2/kalfa.ts";
++import { Program } from "../../../../candidate2/kalfa.ts";
+ 
+ export const Outcome = Schema.Literals(["passed", "failed"]);
+ export const BuildState = Schema.Literals(["waiting", "ready", "taken", "closed"]);
+ 
+-/** One build, as the program keeps it and as the `build` question answers it. */
+-export const Build = Schema.Struct({
++/** One build, as the `build` question answers it. */
++const Shown = Schema.Struct({
+   build: Schema.String,
+   /** The person who asked. */
+   who: Schema.String,
+   state: BuildState,
+-  /** `null` until a result is in. */
++  /** The newest attempt's outcome. `null` until its result is in. */
+   outcome: Schema.NullOr(Outcome),
+   /** The person who took it, or `null`. A close keeps it. */
+   by: Schema.NullOr(Schema.String),
+   /** The last snooze, or `null`. A close clears it. */
+   until: Schema.NullOr(Schema.Number),
+ });
++/** One build, as the program keeps it. */
++export const Build = Schema.Struct({
++  ...Shown.fields,
++  /**
++   * The outcomes of the attempts before the newest, oldest first. A build saved before there were attempts has no such
++   * key, and is read as one with none.
++   */
++  earlier: Schema.Array(Outcome).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
++});
+ export type Build = typeof Build.Type;
+ 
+ /** One line of the `inbox` and `mine` lists. */
+@@ -35,14 +44,17 @@
+ export class Known extends Schema.TaggedError<Known>()("Known", { state: BuildState }) {}
+ export class Unknown extends Schema.TaggedError<Unknown>()("Unknown", { build: Schema.String }) {}
+ export class Closed extends Schema.TaggedError<Closed>()("Closed", {}) {}
++export class Stale extends Schema.TaggedError<Stale>()("Stale", { attempt: Schema.Int }) {}
+ export class Settled extends Schema.TaggedError<Settled>()("Settled", { outcome: Outcome }) {}
+ export class Waiting extends Schema.TaggedError<Waiting>()("Waiting", {}) {}
++export class Passed extends Schema.TaggedError<Passed>()("Passed", {}) {}
+ export class Taken extends Schema.TaggedError<Taken>()("Taken", { by: Schema.String }) {}
+ export class NotYours extends Schema.TaggedError<NotYours>()("NotYours", { by: Schema.String }) {}
+ export class BadTime extends Schema.TaggedError<BadTime>()("BadTime", { until: Schema.Number }) {}
+ 
+ const build = Schema.String;
+ const who = Schema.String;
++const attempt = Schema.Int;
+ 
+ export const Inbox = Program.make("inbox", {
+   inputs: RpcGroup.make(
+@@ -52,9 +64,15 @@
+       error: Known,
+     }),
+     Rpc.make("result", {
+-      payload: { build, outcome: Outcome },
++      // `attempt` is any number here, so that an odd one gets `Stale` and not a refusal of the whole message.
++      payload: { build, outcome: Outcome, attempt: Schema.optionalKey(Schema.Number) },
+       success: Schema.Struct({ build, outcome: Outcome }),
+-      error: Schema.Union([Unknown, Closed, Settled]),
++      error: Schema.Union([Unknown, Closed, Stale, Settled]),
++    }),
++    Rpc.make("again", {
++      payload: { build, who },
++      success: Schema.Struct({ build, attempt }),
++      error: Schema.Union([Unknown, Closed, Waiting, Passed]),
+     }),
+     Rpc.make("take", {
+       payload: { build, who },
+@@ -74,14 +92,23 @@
+     }),
+   ),
+   reads: RpcGroup.make(
+-    Rpc.make("build", { payload: { build }, success: Schema.NullOr(Build) }),
++    Rpc.make("build", { payload: { build }, success: Schema.NullOr(Shown) }),
++    Rpc.make("attempts", {
++      payload: { build },
++      success: Schema.NullOr(
++        Schema.Array(Schema.Struct({ attempt, outcome: Schema.NullOr(Outcome) })),
++      ),
++    }),
+     Rpc.make("inbox", { payload: { now: Schema.Number }, success: Schema.Array(Line) }),
+     Rpc.make("mine", { payload: { who, now: Schema.Number }, success: Schema.Array(Line) }),
+     Rpc.make("waiting", { success: Schema.Array(Schema.String) }),
+   ),
+   events: {
+     asked: Schema.Struct({ build, who }),
++    /** The result of attempt 1. Later ones are `finished-again`, so `finished` is still once per build. */
+     finished: Schema.Struct({ build, outcome: Outcome }),
++    "asked-again": Schema.Struct({ build, who, attempt }),
++    "finished-again": Schema.Struct({ build, outcome: Outcome, attempt }),
+     taken: Schema.Struct({ build, who }),
+     snoozed: Schema.Struct({ build, until: Schema.Number }),
+     /** `by` is the person who closed it. */
+diff -ru -x '*.test.ts' -x test -x NOTES.md -x change.diff c2/open.ts maintainer-rival-first/c2/open.ts
+--- c2/open.ts	2026-12-25 08:18:20.985232769 +0000
++++ maintainer-rival-first/c2/open.ts	2026-12-25 08:20:26.933308782 +0000
+@@ -1,11 +1,11 @@
+ /**
+- * The inbox behind the public port (`../../port.ts`). This file knows the port and the test kit, and no rule of the
++ * The inbox behind the public port (`../../../port.ts`). This file knows the port and the test kit, and no rule of the
+  * inbox. A new input, question or announcement needs no change here.
+  */
+ import { Effect } from "effect";
+ 
+-import { open as openProgram, rows } from "../../../test/kit.ts";
+-import type { App, Open, Reply } from "../../port.ts";
++import { open as openProgram, rows } from "../../../../test/kit.ts";
++import type { App, Open, Reply } from "../../../port.ts";
+ import { Inbox } from "./contract.ts";
+ import { InboxLive } from "./program.ts";
+ 
+diff -ru -x '*.test.ts' -x test -x NOTES.md -x change.diff c2/program.ts maintainer-rival-first/c2/program.ts
+--- c2/program.ts	2026-12-25 08:18:20.985232769 +0000
++++ maintainer-rival-first/c2/program.ts	2026-12-25 08:20:44.838675924 +0000
+@@ -2,12 +2,12 @@
+  * The build inbox: the code. One saved value, `builds`, holds every build by name.
+  *
+  * Each input handler has the same shape: look the build up, go down the failures in the order of the table in
+- * `../SPEC.md` (the first that applies wins), then the "same again, change nothing" case, then the change and its
++ * `../../SPEC.md` (the first that applies wins), then the "same again, change nothing" case, then the change and its
+  * announcement. A failure is returned before anything is written, so a failed input changes nothing.
+  */
+ import { Effect, Schema } from "effect";
+ 
+-import { State } from "../../../candidate2/kalfa.ts";
++import { State } from "../../../../candidate2/kalfa.ts";
+ import {
+   BadTime,
+   Build,
+@@ -15,7 +15,9 @@
+   Inbox,
+   Known,
+   NotYours,
++  Passed,
+   Settled,
++  Stale,
+   Taken,
+   Unknown,
+   Waiting,
+@@ -26,6 +28,8 @@
+   a.build < b.build ? -1 : a.build > b.build ? 1 : 0;
+ /** A build is snoozed at `now` when it has an `until` greater than `now`. */
+ const snoozedAt = (build: Build, now: number) => build.until !== null && build.until > now;
++/** The number of the newest attempt, counted from 1. */
++const newest = (build: Build) => build.earlier.length + 1;
+ /** The lines of a list: the chosen builds, by name. Only builds with a result are ever chosen. */
+ const lines = (chosen: ReadonlyArray<Build>) =>
+   chosen
+@@ -48,7 +52,22 @@
+     return {
+       outputs: {},
+       reads: {
+-        build: ({ build }) => Effect.map(find(build), (found) => found ?? null),
++        build: ({ build }) =>
++          Effect.map(find(build), (found) => {
++            if (found === undefined) return null;
++            // A read's answer is not cut down to its schema, so what is only kept is taken out here.
++            const { earlier: _, ...shown } = found;
++            return shown;
++          }),
++        attempts: ({ build }) =>
++          Effect.map(find(build), (found) =>
++            found === undefined
++              ? null
++              : [...found.earlier, found.outcome].map((outcome, i) => ({
++                  attempt: i + 1,
++                  outcome,
++                })),
++          ),
+         inbox: ({ now }) =>
+           Effect.map(all, (all) =>
+             lines(all.filter((build) => build.state === "ready" && !snoozedAt(build, now))),
+@@ -73,22 +92,51 @@
+         ask: Effect.fnUntraced(function* ({ build, who }) {
+           const found = yield* find(build);
+           if (found !== undefined) return yield* new Known({ state: found.state });
+-          yield* put({ build, who, state: "waiting", outcome: null, by: null, until: null });
++          yield* put({
++            build,
++            who,
++            state: "waiting",
++            outcome: null,
++            by: null,
++            until: null,
++            earlier: [],
++          });
+           yield* Inbox.emit("asked", { build, who });
+           return { build };
+         }),
+-        result: Effect.fnUntraced(function* ({ build, outcome }) {
++        result: Effect.fnUntraced(function* ({ attempt = 1, build, outcome }) {
+           const found = yield* find(build);
+           if (found === undefined) return yield* new Unknown({ build });
+           if (found.state === "closed") return yield* new Closed();
++          const last = newest(found);
++          if (attempt !== last) {
++            // An old attempt may repeat its own outcome. Anything else is too late.
++            if (found.earlier[attempt - 1] === outcome) return { build, outcome };
++            return yield* new Stale({ attempt: last });
++          }
+           if (found.outcome !== null && found.outcome !== outcome)
+             return yield* new Settled({ outcome: found.outcome });
+           // The runner may answer twice.
+           if (found.outcome === outcome) return { build, outcome };
+-          yield* put({ ...found, state: "ready", outcome });
+-          yield* Inbox.emit("finished", { build, outcome });
++          // The person who took an earlier attempt still has it.
++          yield* put({ ...found, state: found.by === null ? "ready" : "taken", outcome });
++          if (last === 1) yield* Inbox.emit("finished", { build, outcome });
++          else yield* Inbox.emit("finished-again", { build, outcome, attempt: last });
+           return { build, outcome };
+         }),
++        again: Effect.fnUntraced(function* ({ build, who }) {
++          const found = yield* find(build);
++          if (found === undefined) return yield* new Unknown({ build });
++          if (found.state === "closed") return yield* new Closed();
++          if (found.outcome === null) return yield* new Waiting();
++          if (found.outcome === "passed") return yield* new Passed();
++          const earlier = [...found.earlier, found.outcome];
++          const attempt = earlier.length + 1;
++          // `by` stays. The snooze is cleared.
++          yield* put({ ...found, state: "waiting", outcome: null, until: null, earlier });
++          yield* Inbox.emit("asked-again", { build, who, attempt });
++          return { build, attempt };
++        }),
+         take: Effect.fnUntraced(function* ({ build, who }) {
+           const found = yield* find(build);
+           if (found === undefined) return yield* new Unknown({ build });
+@@ -117,7 +165,9 @@
+           if (found === undefined) return yield* new Unknown({ build });
+           // Closing a closed build is fine, whoever sends it.
+           if (found.state === "closed") return { build };
+-          if (found.by !== null && found.by !== who) return yield* new NotYours({ by: found.by });
++          // Anyone may close a waiting build, also one that waits again and has a holder.
++          if (found.state === "taken" && found.by !== null && found.by !== who)
++            return yield* new NotYours({ by: found.by });
+           // The close keeps `who`, `outcome` and `by` (the taker), and clears the snooze.
+           yield* put({ ...found, state: "closed", until: null });
+           yield* Inbox.emit("closed", { build, by: who });

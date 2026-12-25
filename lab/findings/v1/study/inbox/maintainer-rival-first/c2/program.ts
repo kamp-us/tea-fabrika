@@ -52,7 +52,13 @@ export const InboxLive = Inbox.toLayer(
     return {
       outputs: {},
       reads: {
-        build: ({ build }) => Effect.map(find(build), (found) => found ?? null),
+        build: ({ build }) =>
+          Effect.map(find(build), (found) => {
+            if (found === undefined) return null;
+            // A read's answer is not cut down to its schema, so what is only kept is taken out here.
+            const { earlier: _, ...shown } = found;
+            return shown;
+          }),
         attempts: ({ build }) =>
           Effect.map(find(build), (found) =>
             found === undefined
