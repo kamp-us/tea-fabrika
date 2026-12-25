@@ -36,3 +36,4 @@ subscription.
 | second opinion on candidate component                                 | Opus 5.6                                  |       8.06 |
 | second opinion on candidate record                                    | Opus 5.6                                  |       7.80 |
 | who decides that an input committed                                   | Opus 5.6                                  |      12.14 |
+| candidate record, through two attacks                                 | Opus 5.6                                  |      26.72 |

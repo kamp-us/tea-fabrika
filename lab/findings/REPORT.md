@@ -363,6 +363,15 @@ above it are still being fixed."
   showing that most of Kalfa's real libraries wrap a program and few are called from a handler, or a next attack that
   finds as many faults again.
 
+**The builder of `record` then answered its checker** (`lab/candidates/record/REPORT.md`, "The second opinion"). Of
+the eighteen that stood it closed fifteen, the five named first: a copy that is behind asks the store before it
+refuses, `migrate` replaces `version` so a value is read through each change since it was written and nothing runs
+twice, a renamed input is refused at the start, a request that always dies no longer holds its queue, and an answer
+that comes late is taken back by itself. Three stay open, and they are the two that sit on the shape: a synchronous
+client or a detached fiber in a handler, and two kept records for an idle poll. It also ran construction on its own
+kernel in 16 lines with nothing in the kernel changed (`readings/Construction.ts`). **These last fixes have had no
+attacker of their own,** and the builder says so: "Each round so far found faults in the one before."
+
 **I reran both checkers' counterexamples on my own box:** 22 files, 109 tests pass and 8 fail as expected (a failure
 that the builder closed). The `record` builder's own kill test timed out here, 4 of 5, as its checker reported: the
 test cuts each life before a process on a busy box has opened. The checker's version of it passes.
