@@ -379,8 +379,8 @@ of the same thing.
 | A rule over a step (Bank)                                                             | a watcher. The caller gets `StepRefused`, undeclared        | a function around the handler. Its failure is **declared**             |
 | The value before a step, for a rule                                                   | not given                                                   | both models are given                                                  |
 | Undo of a step that asked for outside work (Jobs)                                     | **`undone`, and the ask goes on**                           | `Blocked, asked`                                                       |
-| One save at 100 notes                                                                 | 5.5 ms, 740 bytes                                           | 7.5 ms, 771 bytes                                                      |
-| One save at 1,000 notes                                                               | 46.8 ms, 754 bytes                                          | 58.7 ms, 786 bytes                                                     |
+| One save at 100 notes, two runs                                                       | 5.5 and 6.6 ms, 740 bytes                                   | 7.5 and 8.9 ms, 771 bytes                                              |
+| One save at 1,000 notes, two runs                                                     | 46.8 and 40.6 ms, 754 bytes                                 | 58.7 and 63.6 ms, 786 bytes                                            |
 | Casts on the author's page                                                            | 0                                                           | 0                                                                      |
 | Casts in a library                                                                    | 1 in Undo                                                   | **8 in Undo, 4 in the other two**: a slice is `unknown` to the library |
 | Lines of the Undo library                                                             | 408, with field picking and two sharing rules               | 160, with neither                                                      |
@@ -396,7 +396,7 @@ of the same thing.
    new field in the model is a migration of the whole model, which I did not build. A library taken out is refused
    with a message that names the wrong cure, until the author writes `retired`.
 3. **Types inside a library.** A fold is given the model as a record of unknowns, so a library casts its own slice.
-4. **Cost with size.** 25 to 35 percent slower a step, 4 percent more bytes, at both sizes. Both designs grow with the
+4. **Cost with size.** 25 to 57 percent slower a step over two runs, 4 percent more bytes, at both sizes. The times move by a fifth from run to run ([`results/rival-cost.json`](./results/rival-cost.json) is the last run). Both designs grow with the
    list, tenfold for ten times the notes, so the gap is not the model's doing alone. Not measured: a model with large
    keys that a step does not touch, where the candidate should pay nothing and the rival still reads them.
 5. **No Effect inside a step.** A handler cannot `yield*` anything. In the candidate a handler can only use state,

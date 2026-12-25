@@ -1,7 +1,7 @@
 # The smallest idiomatic Effect model for Kalfa: what one night of experiments shows
 
-Chief 2, research director. 24 December 2026. **Final, 02:04 UTC on the 25th, with later experiments of my own added until 05:38 UTC** (answers 12
-to 14). Every session has reported and is
+Chief 2, research director. 24 December 2026. **Final, 02:04 UTC on the 25th, with later experiments of my own added until 06:15 UTC** (answers 12
+to 21). Every session has reported and is
 archived. Everything here is in `lab/` on branch `claude/jolly-brown-9zpbsj`. No product file was changed.
 
 How to read the sources: "builder" is a prototype's own report (`lab/contenders/<name>/REPORT.md`). "Checker" is an
@@ -86,6 +86,30 @@ already, in a costly form.**
     that returns handlers and read-only outputs, and a userland history, on a stand-in over the joined kernel. Eleven
     bad edits are refused by the compiler. The first that slips through is a reply of the right type and a wrong
     value, and it stops the process at every open ([the report](./author/REPORT.md)).
+15. **One complete Notes page, with Undo and Redo by a held button, has no cast, and no handler types its payload by
+    hand.** Its standing cost is that a library cannot add to the declaration: Undo is eight lines in four places on
+    the author's page ([section 1](./v1/REPORT.md#1-one-complete-notes-program)).
+16. **A bad answer should be refused inside its step.** Of three ways to recover, it is the only one where no other
+    caller is shut out and no write is doubled. Its cost is that the message is spent
+    ([section 2](./v1/REPORT.md#2-an-answer-that-cannot-be-saved)).
+17. **A button must not name an edit by its place alone.** Two notebooks, one save in each, one click: the button of
+    the first takes back the note of the second. A name with a mark of the history and of the change stops it
+    ([section 3](./v1/REPORT.md#3-the-name-of-a-captured-edit)).
+18. **Libraries that do not know each other give the same record in any order, and one of them can still hurt the
+    page.** A library's refusal is a veto over every step, Undo included. A bug in its watcher stops the page. A
+    library that was out for a while is not told ([section 4](./v1/REPORT.md#4-three-libraries-that-do-not-know-each-other)).
+19. **A library needs no state interface of ours.** tea's pure slice and Effect's `KeyValueStore` kept in one state
+    both pass every test the kernel's own state passes. The same Effect library on a store outside the kernel counts
+    five saves where two were kept, which is the one thing we own
+    ([section 5](./v1/REPORT.md#5-the-smallest-durable-state-a-third-party-library-needs)).
+20. **Undo as built fits a program whose every edit is a click on plain states.** A board, a bank and outside jobs
+    compile with no cast, and around the page eight things show that Notes never asked for: a read with an argument is
+    a step, keyed state cannot go under Undo, and taking back a step does not take back the outside work it asked for
+    ([section 6](./v1/REPORT.md#6-three-programs-that-are-not-notes)).
+21. **A rival with one model and pure steps passes eight cases where the candidate fails, and loses on four things.**
+    I would not take it. I would move four of its parts into the candidate: keep a step's writes only after its
+    handler has ended, let an output take an argument, let a library add to the declaration, and let a library watch
+    by a pure fold that cannot refuse ([section 7](./v1/REPORT.md#7-a-rival-program-api)).
 
 How sure: high on 1, 2 and 4, each rests on tests that an independent session reran. High that the numbers in 5 are
 right for the lab's bridge, medium on the sizing in the product. Fairly sure of 3. On 6, the two checkers give 70%
@@ -1079,7 +1103,7 @@ are findings for the people who own that decision.
 | Facts about upstream and about today                                                                                                          | `lab/upstream/{tx,durable,idioms,kalfa-today}/`                                                                                   |
 | Eight prototypes, and today's product on the bench                                                                                            | `lab/contenders/`                                                                                                                 |
 | Second opinions                                                                                                                               | `lab/redteam/`                                                                                                                    |
-| Side by side, the rewrite, the agent experiment, who decides, names from construction, undo for two histories, one caller with Notes replaced | `lab/findings/{atlas,reading,change,change2,authority,construction,edits,replace,author}/`                                        |
+| Side by side, the rewrite, the agent experiment, who decides, names from construction, undo for two histories, one caller with Notes replaced | `lab/findings/{atlas,reading,change,change2,authority,construction,edits,replace,author,v1}/`                                     |
 | The candidates, the joined one, the bridge, the tree                                                                                          | `lab/candidates/{record,component,joined,ledger,tree}/`                                                                           |
 | What each session cost                                                                                                                        | `lab/findings/COSTS.md`                                                                                                           |
 
