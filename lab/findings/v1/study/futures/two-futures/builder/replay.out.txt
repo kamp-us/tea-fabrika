@@ -1,0 +1,23 @@
+original  m1 save {"text":"buy milk"}
+original  m2 save {"text":"call the plumber"}
+fork      preview A and preview B opened on copies of the folder
+preview A a1 pin {"id":2} -> {"_id":"Exit","_tag":"Success","value":{"id":2,"text":"call the plumber","archived":false,"pinned":true}}
+preview B b1 save {"text":"pay rent"} -> {"_id":"Exit","_tag":"Success","value":{"id":3,"text":"pay rent","archived":false,"spelling":"ok"}}
+the origi m3 save {"text":"water the plants"} -> {"_id":"Exit","_tag":"Success","value":{"id":3,"text":"water the plants","archived":false}}
+the origi m4 archive {"id":1} -> {"_id":"Exit","_tag":"Success","value":{"id":1,"text":"buy milk","archived":true}}
+before    original ["2:call the plumber","3:water the plants"]
+before    preview A ["2:call the plumber (pinned)","1:buy milk"]
+before    preview B ["1:buy milk","2:call the plumber","3:pay rent (checked)"]
+adopt A   original restarted under A's code: ["2:call the plumber","3:water the plants"]
+replay    a1 -> {"_id":"Exit","_tag":"Success","value":{"id":2,"text":"call the plumber","archived":false,"pinned":true}}
+replay    a1 again -> {"_id":"Exit","_tag":"Success","value":{"id":2,"text":"call the plumber","archived":false,"pinned":true}}
+replay    pin of archived note 1 -> {"_id":"Exit","_tag":"Failure","cause":{"_id":"Cause","reasons":[{"_tag":"Fail","error":{"_tag":"Missing","id":1}}]}}
+restart   notebook reads ["2:call the plumber (pinned)","3:water the plants"]
+checker   1 request(s) from preview B, 1 in all after the restart
+what if   B adopted by replay: b1 gives ["4:pay rent (checked)"], checker now at 2
+
+Answers
+1. cy's m3 and m4 after adoption: ["2:call the plumber (pinned)","3:water the plants"]
+2. right after adoption, before replay: ["2:call the plumber","3:water the plants"]; replay: a1 -> {"_id":"Exit","_tag":"Success","value":{"id":2,"text":"call the plumber","archived":false,"pinned":true}} | a1 again -> {"_id":"Exit","_tag":"Success","value":{"id":2,"text":"call the plumber","archived":false,"pinned":true}}
+3. checker requests: 1 from preview B, 1 after restart, 2 if B were adopted by replay
+4. notes of B left in the notebook: 0; requests left at the outside checker: 1
