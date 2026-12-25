@@ -946,3 +946,7 @@ measures a slow path with a fixed wait, and three workers shared the machine. No
 
 **The mended rival layer under the study's judge, 10:31.** I guessed it keeps all 258 tests of the one-door judge.
 Right: 258 of 258 on a temporary copy of the lab with the mend in `rival/Machine.ts`.
+
+**The wait, 10:33.** The fixed wait is the 3 seconds of `within` in `w-doors/kit.ts`, a kit that many suites share.
+The old id sent again takes about 385 ms alone and went past 3 seconds once with three workers on the machine. I
+left the shared kit as it is at the end of the window. A mend would give that one call its own longer wait.
