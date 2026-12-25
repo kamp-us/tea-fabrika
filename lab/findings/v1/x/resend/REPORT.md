@@ -41,8 +41,14 @@ comes from one of its four patches. That the newest is slow and the oldest is no
 
 ## What a mend would be
 
-Keep the time out of what the ledger compares, or look the first message up by its id and not by a read from the
-start. Either is a few lines. Not built, so I do not know what else it touches.
+Two ways, neither built.
+
+- **Keep the time out of what the ledger compares.** Then a resend has the same body as the first send and the
+  ledger answers at once, as on the lab's kernel. The time then needs another home that a step run again after a
+  kill can still read.
+- **Let the ledger say where the first entry is.** Its `IdReused` answer carries nothing today
+  (`kalfa/ledger/src/Errors.ts`), so the kernel can only read from the start. With the place in it, the kernel
+  reads one entry. That is a change to a product package, which this lab does not touch.
 
 ## What this cannot tell us
 
