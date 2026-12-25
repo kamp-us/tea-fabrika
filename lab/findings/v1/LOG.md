@@ -810,3 +810,12 @@ or more.
 **Found, 09:29.** Right. The 10 change checks catch all 8 planted faults. The unchanged client catches none of
 them. So the study's primary measure shows that a change broke nothing old, and is blind to a fault in the new
 behavior. That part rests on the hidden change checks. [`study/mutants/`](./study/mutants/REPORT.md).
+
+## 09:31. The planted faults on the rival's build
+
+The judge was measured on candidate 2 alone. A tie means less if the judge is sharper for one API than for the
+other.
+
+**Guess, before I write it.** The same 12 faults, planted in the rival's first build of reservations, are caught
+the same way: 12 by the hidden checks and 10 by the client's script, with the same two getting past the client.
+What would prove me wrong: a fault that is caught on one API and not on the other.

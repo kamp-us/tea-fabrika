@@ -1,0 +1,75 @@
+{
+  "summary": {
+    "mutants": 12,
+    "caught by the hidden checks": 12,
+    "caught by the client's script": 10,
+    "caught by neither": []
+  },
+  "seen": {
+    "control": {
+      "checks": 0,
+      "firstCheck": null,
+      "client": "passes"
+    },
+    "the last hour is closed": {
+      "checks": 4,
+      "firstCheck": "a claim outside 8 to 17 or on a part hour is Closed, the edges 8 and 17 are open",
+      "client": "caught"
+    },
+    "a half hour is open": {
+      "checks": 1,
+      "firstCheck": "a claim outside 8 to 17 or on a part hour is Closed, the edges 8 and 17 are open",
+      "client": "caught"
+    },
+    "another person may take a held slot": {
+      "checks": 6,
+      "firstCheck": "a claim on a held slot is Taken with the holder, and changes nothing",
+      "client": "caught"
+    },
+    "a claim is not saved": {
+      "checks": 12,
+      "firstCheck": "a claim works, and holder, mine, free and the announcements show it",
+      "client": "caught"
+    },
+    "a claim is not announced": {
+      "checks": 9,
+      "firstCheck": "a claim works, and holder, mine, free and the announcements show it",
+      "client": "caught"
+    },
+    "a repeated claim is announced again": {
+      "checks": 1,
+      "firstCheck": "claiming a slot you hold is ok again and announces nothing new",
+      "client": "caught"
+    },
+    "anybody may cancel": {
+      "checks": 1,
+      "firstCheck": "a cancel of a free slot is NotHeld, of another person's slot NotYours, and both change nothing",
+      "client": "caught"
+    },
+    "a cancel frees the whole room": {
+      "checks": 1,
+      "firstCheck": "holds, questions and the announcements survive reopen, and work goes on after it",
+      "client": "passes"
+    },
+    "a cancel is not announced": {
+      "checks": 4,
+      "firstCheck": "a cancel by the holder frees the slot and announces freed once",
+      "client": "caught"
+    },
+    "`mine` is not sorted by hour": {
+      "checks": 1,
+      "firstCheck": "mine is ordered by room then hour, free is rising, and each is for one person or room",
+      "client": "passes"
+    },
+    "`free` leaves out the first hour": {
+      "checks": 5,
+      "firstCheck": "a claim works, and holder, mine, free and the announcements show it",
+      "client": "caught"
+    },
+    "`Taken` names the asker": {
+      "checks": 6,
+      "firstCheck": "a claim on a held slot is Taken with the holder, and changes nothing",
+      "client": "caught"
+    }
+  }
+}

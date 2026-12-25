@@ -3,7 +3,7 @@
 **Sharper than I guessed, for faults in what a program does. Of 12 single faults planted in candidate 2's
 reservations program, the 13 hidden start checks catch all 12, and the client's script catches 10. None gets past
 both. Of 8 faults planted in a changed version, the hidden change checks catch all 8 and the unchanged client
-catches none. The judge's known blind spot is elsewhere: values in a form that no study program uses.** 24 tests.
+catches none. The judge's known blind spot is elsewhere: values in a form that no study program uses.** 38 tests.
 From `lab/`: `npx vitest run findings/v1/study/mutants/` (about a minute).
 
 The study's answer rests on "every changed version passes". The `said` worker showed that a door which hands out
@@ -32,6 +32,14 @@ through the one door ([`../door/c2.ts`](../door/c2.ts)).
 **Against my guess.** I said the checks would catch 9 or 10 of 12 and the client 6 to 8. Wrong: 12 and 10. I
 expected a repeated claim's announcement and a boundary hour to get through. Both are caught. The two that pass the
 client's script are a cancel that frees the whole room and a list that is not sorted by hour.
+
+## The same faults on the rival's build
+
+[`rival.test.ts`](./rival.test.ts) plants the same 12 faults in the rival's first build of reservations and runs it
+through the rival's one door. **Fault by fault the judge says the same on both APIs**: the same number of hidden
+checks fail (1 to 12 of 13), the same 10 are caught by the client's script, and the same two get past it
+([`seen-rival.json`](./seen-rival.json)). So on these faults the judge is not sharper for one API than for the
+other. I guessed that, and it held.
 
 ## The change: the waiting list
 
@@ -64,7 +72,7 @@ are sharp here. A tie on the primary measure says that neither API made a mainta
 
 **What this cannot tell us.**
 
-- One application of four and one API. The other three testers and the rival's builds were not mutated.
+- One application of four. The other three testers were not mutated, and the rival's changed version was not.
 - The 12 faults are mine, written while I could read the checks' names. A fault I did not think of is not counted.
 - Every fault is in the program's own code. A fault in the kernel, in the wiring or in the door is another kind,
   and the one known miss is of that kind.
