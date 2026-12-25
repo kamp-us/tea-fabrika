@@ -4,7 +4,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import {
   appendFile,
   copyFile,
@@ -17,6 +17,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import { afterAll, expect, it, vi } from "@effect/vitest";
@@ -403,7 +404,26 @@ it("S4 a container that was still being made at the interruption is deleted once
 it("S4 an interruption before the first case starts nothing", async () => {
   const { given, calls } = await setup([one]);
   expect(await attempt({ ...given, signal: AbortSignal.abort() })).toBe("interrupted");
+  // A tool that was started all the same needs a moment to write its call down.
+  await setTimeout(1000);
   expect(await calls()).toStrictEqual([]);
+});
+
+it("S4 an interruption between two cases starts no next one", async () => {
+  const { at, given, started, record } = await setup([one, two]);
+  // It says that it is aborted from the moment when the first case is done, and no event comes that could end a call.
+  const signal = new AbortController().signal;
+  const calls = at("tool/calls");
+  Object.defineProperty(signal, "aborted", {
+    get: () => existsSync(calls) && readFileSync(calls, "utf8").includes('"done"'),
+  });
+  expect(await attempt({ ...given, signal })).toBe("interrupted");
+  await setTimeout(1000);
+  expect(await started()).toStrictEqual([[one]]);
+  expect((await record()).slice(-2)).toMatchObject([
+    { event: "case ended", case: one, outcome: "passed" },
+    { event: "attempt ended", outcome: "interrupted" },
+  ]);
 });
 
 it("S5 the record has the list, its checksum, and a line before and after each case", async () => {
