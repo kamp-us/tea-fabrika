@@ -26,7 +26,8 @@ forward anything.
 
 ## The director's row
 
-- "Set by the last host": supported by the notes' reading of `w-sender/kalfa.ts`. I did not open that file.
+- "Set by the last host": supported. `w-sender/kalfa.ts` line 18 saves `{ from, body }` with one `from`, and
+  `w-sender/host.ts` line 11 sets it from the door's name. `w-talk/Peer.ts` line 13 has a `Wire` with no sender slot.
 - "The body is not read": supported by one line (counter, line 46), for the `say` input of one program.
 - "One forward" as the smallest breaking input: fair, but it is a forward played by hand in both probes.
 - The row leaves out that both lab probes needed one setup step the brief does not list
@@ -34,9 +35,9 @@ forward anything.
 
 ## What I ran
 
-Not run. There were seven minutes from start to the hard stop. I read the three notes and three test files only.
+Not run. There were seven minutes from start to the hard stop. I read the three notes, the three test files and the
+three code lines named above.
 
 ## What this review cannot show
 
-Whether a real `w-talk` Peer forward inside a step loses the sender, since no probe did one and I ran nothing and
-did not read `w-sender` or `w-talk` code.
+Whether a real `w-talk` Peer forward inside a step loses the sender, since no probe did one and I ran nothing.
