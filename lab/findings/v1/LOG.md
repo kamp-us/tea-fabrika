@@ -823,3 +823,20 @@ What would prove me wrong: a fault that is caught on one API and not on the othe
 **Found, 09:33.** Right. Fault by fault the judge says the same on the rival as on candidate 2: the same number of
 checks fail for each, the same 10 are caught by the client's script, and the same two get past it.
 [`study/mutants/`](./study/mutants/REPORT.md).
+
+## 09:36. Faults planted in the kernel, under the study's judge
+
+The planted faults so far are in a program's own code, where the two APIs do not differ. Both APIs sit on one
+kernel. A fault there is the kind the judge has already missed once (the form of an announcement).
+
+**Guess, before I write it.** Four single faults in a copy of the lab's kernel, each run under the one-door judge
+of three applications on both APIs (258 tests on the kernel as it is). Announcements not saved, and a step's
+changes not saved: each fails many tests, more than 30. A saved reply that is lost when an id is sent again: at
+most 10 tests fail. A declared failure that turns into success when its id is sent again: none fails, since I
+expect no script to send a failed message's id twice. What would prove me wrong: all four caught, or a fault of
+the first two that no test sees.
+
+**Found, 09:40.** Wrong on two of four, to the judge's credit again. All five kernel faults are caught, by the same
+number of tests on each API: 212, 140, 158 and 252 of 258, and 46 for a fault that strikes only when an id is sent
+again. My first two mutants broke every reply and not only a repeated one, since the kernel reads both through one
+line. And the judge does send a failed message's id again. [`study/mutants/`](./study/mutants/REPORT.md).

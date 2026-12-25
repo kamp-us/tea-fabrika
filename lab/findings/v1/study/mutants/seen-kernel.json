@@ -1,0 +1,82 @@
+{
+  "k0-control": {
+    "tests": 258,
+    "passed": 258,
+    "failed": 0,
+    "failed by door": {
+      "candidate 2": 0,
+      "the rival": 0
+    },
+    "first failures": []
+  },
+  "k1-reply-lost-on-resend": {
+    "tests": 258,
+    "passed": 46,
+    "failed": 212,
+    "failed by door": {
+      "candidate 2": 106,
+      "the rival": 106
+    },
+    "first failures": [
+      "one door: reservations, candidate 2: the starting behavior a claim works, and holder, mine, free and the announcements show it",
+      "one door: reservations, candidate 2: the starting behavior claiming a slot you hold is ok again and announces nothing new",
+      "one door: reservations, candidate 2: the starting behavior a claim outside 8 to 17 or on a part hour is Closed, the edges 8 and 17 are open"
+    ]
+  },
+  "k2-failure-becomes-ok-on-resend": {
+    "tests": 258,
+    "passed": 118,
+    "failed": 140,
+    "failed by door": {
+      "candidate 2": 70,
+      "the rival": 70
+    },
+    "first failures": [
+      "one door: reservations, candidate 2: the starting behavior a claim on a held slot is Taken with the holder, and changes nothing",
+      "one door: reservations, candidate 2: the starting behavior a claim outside 8 to 17 or on a part hour is Closed, the edges 8 and 17 are open",
+      "one door: reservations, candidate 2: the starting behavior a cancel of a free slot is NotHeld, of another person's slot NotYours, and both change nothing"
+    ]
+  },
+  "k3-announcements-not-saved": {
+    "tests": 258,
+    "passed": 100,
+    "failed": 158,
+    "failed by door": {
+      "candidate 2": 79,
+      "the rival": 79
+    },
+    "first failures": [
+      "one door: reservations, candidate 2: the starting behavior a claim works, and holder, mine, free and the announcements show it",
+      "one door: reservations, candidate 2: the starting behavior claiming a slot you hold is ok again and announces nothing new",
+      "one door: reservations, candidate 2: the starting behavior a claim on a held slot is Taken with the holder, and changes nothing"
+    ]
+  },
+  "k4-changes-not-saved": {
+    "tests": 258,
+    "passed": 6,
+    "failed": 252,
+    "failed by door": {
+      "candidate 2": 126,
+      "the rival": 126
+    },
+    "first failures": [
+      "one door: reservations, candidate 2: the starting behavior a claim works, and holder, mine, free and the announcements show it",
+      "one door: reservations, candidate 2: the starting behavior claiming a slot you hold is ok again and announces nothing new",
+      "one door: reservations, candidate 2: the starting behavior a claim on a held slot is Taken with the holder, and changes nothing"
+    ]
+  },
+  "k5-answer-lost-when-an-id-is-sent-again": {
+    "tests": 258,
+    "passed": 212,
+    "failed": 46,
+    "failed by door": {
+      "candidate 2": 23,
+      "the rival": 23
+    },
+    "first failures": [
+      "one door: reservations, candidate 2: the starting behavior the same message id sent again gives the first reply and nothing new",
+      "one door: reservations, candidate 2: the starting behavior the same message id sent again after reopen gives the first reply and nothing new",
+      "one door: reservations, the rival: the starting behavior the same message id sent again gives the first reply and nothing new"
+    ]
+  }
+}

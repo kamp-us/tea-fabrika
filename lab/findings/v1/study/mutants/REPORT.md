@@ -3,7 +3,7 @@
 **Sharper than I guessed, for faults in what a program does. Of 12 single faults planted in candidate 2's
 reservations program, the 13 hidden start checks catch all 12, and the client's script catches 10. None gets past
 both. Of 8 faults planted in a changed version, the hidden change checks catch all 8 and the unchanged client
-catches none. The judge's known blind spot is elsewhere: values in a form that no study program uses.** 38 tests.
+catches none. The judge's known blind spot is elsewhere: values in a form that no study program uses.** 38 tests, and five kernel copies under 258 more.
 From `lab/`: `npx vitest run findings/v1/study/mutants/` (about a minute).
 
 The study's answer rests on "every changed version passes". The `said` worker showed that a door which hands out
@@ -41,7 +41,30 @@ checks fail (1 to 12 of 13), the same 10 are caught by the client's script, and 
 ([`seen-rival.json`](./seen-rival.json)). So on these faults the judge is not sharper for one API than for the
 other. I guessed that, and it held.
 
-## The change: the waiting list
+## Faults in the kernel under both APIs
+
+Both APIs sit on one kernel. Five single faults were planted in copies of the lab's kernel, and the one-door judge
+of three applications ran on each, with [`../../x/join/join.sh`](../../x/join/join.sh). On the kernel as it is the
+judge has 258 tests and all pass. The copies are not kept. [`seen-kernel.json`](./seen-kernel.json) has the counts
+and the first failures.
+
+| The fault in the kernel                          | Tests that fail, of 258 | On candidate 2 | On the rival |
+| ------------------------------------------------ | ----------------------- | -------------- | ------------ |
+| None (control)                                   | 0                       | 0              | 0            |
+| Every reply is lost                              | 212                     | 106            | 106          |
+| Every declared failure reads as success          | 140                     | 70             | 70           |
+| Announcements are not saved                      | 158                     | 79             | 79           |
+| A step's changes are not saved                   | 252                     | 126            | 126          |
+| The answer is lost only when an id is sent again | 46                      | 23             | 23           |
+
+**Every one is caught, and by the same number of tests on each API.** The last row is the narrow one: it strikes
+only on a resend, and the judge still has 23 tests on each side that send an id again, some after a reopen and some
+for a failed message.
+
+**Against my guess.** I said that a lost reply on a resend would fail at most 10 tests and a failure that turns
+into success on a resend none. Both wrong, twice over. My first two mutants were cruder than their names: the
+kernel reads a first answer and a repeated one through the same line, so they broke every reply. And the judge does
+send a failed message's id again. Announcements and changes not saved fail more than 30 each: right.
 
 The study's primary measure is the changed version. [`changed.test.ts`](./changed.test.ts) plants 8 single faults in
 the first maintainer's changed program on candidate 2 and runs the 10 hidden change checks against the first build,
@@ -74,5 +97,5 @@ are sharp here. A tie on the primary measure says that neither API made a mainta
 
 - One application of four. The other three testers were not mutated, and the rival's changed version was not.
 - The 12 faults are mine, written while I could read the checks' names. A fault I did not think of is not counted.
-- Every fault is in the program's own code. A fault in the kernel, in the wiring or in the door is another kind,
-  and the one known miss is of that kind.
+- The five kernel faults are crude. The one known miss is a subtle one of that kind: the form of an announcement's
+  value, which no study program uses. A fault in the wiring or in the door was not planted.
