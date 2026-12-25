@@ -32,7 +32,7 @@ moves the end of the stream when it opens, so the first one's next append is ref
 
 ## What is owned
 
-784 lines: `Store.ts` 239, `Process.ts` 337, `Patch.ts` 86, and four small files. The page is 315 more. `node lines.mjs` counts them by
+793 lines: `Store.ts` 239, `Process.ts` 337, `Patch.ts` 86, and four small files. The page is 315 more. `node lines.mjs` counts them by
 what they do. From the Ledger: ids, order, the expected revision, waiting, SQLite and memory. From Effect: schemas, JSON
 patches, scopes, schedules, layers.
 

@@ -5,12 +5,38 @@ Branch `claude/lab-k-ledger`, folder `lab/candidates/ledger/`, 24 December. **Do
 
 ## Latest
 
+**Three follow-up measurements, 25 December** (section 10 has the numbers and how to run them):
+
+1. **`kept` is no part of the 192 MB, and it would add its own square.** My bench, `main` and `lab/reference/first-pack/` have no `kept` event. It
+   is in the walkthrough's branch only (commit `58ce017`). Of the 192.5 MB, 187.1 MB is state and 0.12 MB is events. With `kept`, 1,000 saves take 230.7 MB: the
+   same 187.1 MB of state and **37.8 MB of events, 16%**. So state is still the first thing to cure today, but **curing state alone is not enough.**
+   With `kept` the bridge takes 61.8 MB in place of 0.78 MB, and it grows with the square too.
+2. **A listener makes it worse.** Today each connection of `kept` writes the whole list about four more times, in the listener's inbox and journal. With one
+   listener from the first save, events cost as much as state (200 saves: 7.3 MB and 7.4 MB). The bridge writes it once for each listener.
+3. **A1 is measured: 39% less, and the growth stays square.** I built it on a copy of `@kalfa/program`, 3 files, about 21 lines in and 12 out. 1,000 saves:
+   117.7 MB, from 192.5. 2,000 saves: 463.5 MB, from 766.2. With Undo, 200 saves: 85.4 MB, from 141.6. **The product's laws hold on the
+   copy:** 1,068 unit tests, of which 4 needed a larger state to reach "too large", because a state may now be about twice as big.
+4. **The "engine kept" row is a size, not a time.** I took its times out of the table. They came from a stand-in that does less work.
+5. **Two faults of my own bridge, found by this run.** Its connections began at the sender's first event. The product's rule is that a new
+   one starts live (issue 3751). That is mended, with a test. And large events make it take far too many snapshots: 23 of the 61.8 MB. That is
+   not mended. One setting brings the file to 38.5 MB (section 10).
+
+**A retry and a second try.** The bridge tells them apart by the message id alone, and the caller must hold on to it. The same id
+with the same content is a retry: it adds nothing, runs nothing and gets the first answer, now or after a restart. The same id with other content is an
+error at the sender. A new id is a new act, even with the same content. An answer is final for its id, also a typed error or a refusal,
+so trying again on purpose needs a new id. A step that died of a defect has no answer yet, so the same id goes on with it. **Two limits:** a call
+with no id gets a random one, so a caller who lost the reply and calls again acts twice. And nothing records that a new id is a second try
+of an earlier one. Tests: "one id is one step, at once, later and after a restart", "one id with another message is an error at the
+sender", "a typed error keeps nothing ...", "the same program on the memory ledger says the same".
+
+**The first report:**
+
 - **It is a change of the layer, not a rewrite.** Notes, Watch, Brief, Sequence and Undo run on `@kalfa/ledger` as it is
-  published, with no `@demlik/tea` between. The runner is 784 lines of code. The Ledger needed no change.
+  published, with no `@demlik/tea` between. The runner is 793 lines of code. The Ledger needed no change.
 - **1,000 saves take 0.76 MB. Today they take 192 MB, about 254 times more.** Opening again takes about 20 ms. Today it takes 8.6 s.
 - **But the engine is not to blame for the 192 MB, and this matters for decision 0004.** Today the whole state sits in the
   engine's model and in its `step` command. I kept the engine, moved the states out of its model, and the same 1,000 saves took
-  2.7 MB. So the disk alone is no reason to drop the engine.
+  2.7 MB. So the disk alone is no reason to drop the engine. (All of this is for a program whose events are small.)
 - **Two guarantees of the 266 were lost with the engine,** both small, and both could be had again without it.
   Another 151 were not built here. They are Kalfa's own code today, not the engine's, and they are the real size of a move.
 
@@ -24,9 +50,9 @@ change, apart from this one. Either can go first.
 committed write, under real `SIGKILL`s, and with two live copies in two real processes. It does not have the life of a process
 (names, parents, monitors, supervisors), the permission fronts or Cloudflare.
 
-**What I would do.** Move the states out of the engine's model first, keeping the engine (route A, section 6). It cures the growth, it is needed on
+**What I would do.** Move the states out of the engine's model first, keeping the engine (route A, section 6). It cures the growth of state, it is needed on
 either road, and it leaves the engine so little to hold that decision 0004 can then be asked as a small question. How sure:
-high that it cures the growth (measured), medium that it is the cheaper first step (I sized it and did not build it in the product).
+high that it cures the growth of state (measured on a stand-in), medium that it is the cheaper first step (I sized it and did not build it in the product).
 
 **Decision 0004:** its ban on a second durable model is well supported. Its first sentence, that every state is a tea machine,
 is not. Section 7 has it clause by clause.
@@ -39,11 +65,11 @@ All on one box with 4 cores, Node 22, SQLite, Effect 4.2.1 (what the product pin
 | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | Shared suite, C1 to C6, 25 seeds of 40 operations (`run-conformance.sh`)                                                | passes                                                                                                                              |
 | `test/kills.test.ts`: a kill at committed write 1 to 15 of every operation, and at 16 places between statement 1 and 90 | 32 of 32 pass. Each place was reached. No operation drawn makes a 16th write                                                        |
-| `test/` guarantees, libraries, evolution, connections, patch, rows                                                      | 77 of 77 pass                                                                                                                       |
-| `real/real.test.ts`: 30 `SIGKILL`s at uneven moments                                                                    | 126 saves confirmed, 126 on file, once each, in order. An earlier run: 132 and 132                                                  |
+| `test/` guarantees, libraries, evolution, connections, patch, rows                                                      | 78 of 78 pass                                                                                                                       |
+| `real/real.test.ts`: 30 `SIGKILL`s at uneven moments                                                                    | 126 saves confirmed, 126 on file, once each, in order. Other runs: 132 of 132, 255 of 255                                           |
 | `real/real.test.ts`: two live Node processes on one file                                                                | 399 saves confirmed to the two, all there once, no id twice. The older copy heard `TakenOver`, and still told its senders the truth |
 | `test/mutants.mjs`: 14 copies of the runner, each with one promise broken                                               | every one is caught. The unbroken copy passes                                                                                       |
-| The 77 again on `@kalfa/ledger` 0.2.0 from npm                                                                          | 77 of 77. The suite (6 seeds) and the two real tests passed there too, before the last few tests were written                       |
+| The 78 again on `@kalfa/ledger` 0.2.0 from npm                                                                          | 78 of 78. The suite (6 seeds) and the two real tests passed there too, before the last few tests were written                       |
 | `tsc --noEmit`                                                                                                          | clean                                                                                                                               |
 
 Two mutants lived at first: a step written with no expected revision, and a life that writes on after a failed write. The
@@ -111,18 +137,15 @@ these rows survive a change of layer. **I did not prove it.**
 
 One machine, same harness and same short notes, SQLite with no full sync. The last step's time is for one save when that many are there.
 
-| Saves  |                                      |     File | Last step |    Open again | Read all events |
-| ------ | ------------------------------------ | -------: | --------: | ------------: | --------------: |
-| 100    | today                                |   2.3 MB |    7.5 ms |        150 ms |          134 ms |
-|        | bridge                               |  0.07 MB |      2 ms |    8 to 16 ms |      7 to 12 ms |
-|        | engine kept, states out of its model |  0.27 MB |           |   28 to 33 ms |                 |
-| 1,000  | today                                | 192.4 MB |     27 ms |         8.6 s |          10.9 s |
-|        | bridge                               |  0.76 MB | 4 to 5 ms |   19 to 21 ms |     52 to 71 ms |
-|        | engine kept, states out of its model |   2.7 MB |           | 139 to 170 ms |                 |
-| 2,000  | today                                | 766.2 MB |     65 ms |        39.3 s |          53.2 s |
-| 10,000 | today                                |  not run |           |               |                 |
-|        | bridge                               |  10.2 MB |     23 ms |         51 ms |          403 ms |
-|        | engine kept, states out of its model |  26.9 MB |           |         1.7 s |                 |
+| Saves  |        |     File | Last step |  Open again | Read all events |
+| ------ | ------ | -------: | --------: | ----------: | --------------: |
+| 100    | today  |   2.3 MB |    7.5 ms |      150 ms |          134 ms |
+|        | bridge |  0.07 MB |      2 ms |  8 to 16 ms |      7 to 12 ms |
+| 1,000  | today  | 192.4 MB |     27 ms |       8.6 s |          10.9 s |
+|        | bridge |  0.76 MB | 4 to 5 ms | 19 to 21 ms |     52 to 71 ms |
+| 2,000  | today  | 766.2 MB |     65 ms |      39.3 s |          53.2 s |
+| 10,000 | today  |  not run |           |             |                 |
+|        | bridge |  10.2 MB |     23 ms |       51 ms |          403 ms |
 
 With Undo, 20 steps deep:
 
@@ -140,7 +163,15 @@ With Undo, 20 steps deep:
   writing and comparing the whole list through its schema. The disk is flat, the processor is not. A state for each note
   (a family) would be flat, and the page has a way to write that (`libraries.test.ts`, "a state for each key").
 - With a full sync on every commit, 1,000 saves take 5.1 s in place of about 3 s, and the last step 6 ms.
-- The third row is a measuring stick, not a product (`bench/tea-light.ts`). It has no snapshots, no schema work and no recovery test. Do not compare its speed.
+
+**Size only: the engine kept, and the states taken out of its model.** This is a stand-in (`bench/tea-light.ts`), not a product. It has no snapshots, no
+schema work and no recovery test, so **its times say nothing and are not given.** An earlier version of this page gave them.
+
+| Saves  |    Today | Engine kept, states out of its model |  Bridge |
+| ------ | -------: | -----------------------------------: | ------: |
+| 100    |   2.3 MB |                              0.27 MB | 0.07 MB |
+| 1,000  | 192.4 MB |                               2.7 MB | 0.76 MB |
+| 10,000 |  not run |                              26.9 MB | 10.2 MB |
 
 **Where the 192 MB comes from** (`bench/today-rows.ts`). One save next to 100 notes, a list of 7.2 KB, writes the whole list five times:
 
@@ -180,7 +211,7 @@ wrap every store call, find a private symbol of the engine by its description (`
 alongside tea's sequence numbers" (`ledgerPublications.ts:145`). The bridge's whole store is 239 lines. It does less: it has no
 settings check, no spans, and does not reopen its own open for a host that sleeps.
 
-**The lines the bridge owns** (`node lines.mjs`, no blanks or comments): 784, plus 315 for the page and 52 for `Later`.
+**The lines the bridge owns** (`node lines.mjs`, no blanks or comments): 793, plus 315 for the page and 52 for `Later`.
 
 |                                                                   | Lines |
 | ----------------------------------------------------------------- | ----: |
@@ -189,7 +220,7 @@ settings check, no spans, and does not reopen its own open for a host that sleep
 | Run a step on a draft, in a fiber a host can end                  |    76 |
 | The process's face, options and imports                           |    62 |
 | Keep a tool's answer                                              |    59 |
-| Connections                                                       |    51 |
+| Connections                                                       |    60 |
 | What an entry may hold, and errors                                |    48 |
 | Read the states back                                              |    40 |
 | Read a state, and refuse two under one name                       |    32 |
@@ -225,10 +256,10 @@ Counted by reading imports and record shapes, not by doing it. "Lines" are lines
 
 **Route A: keep the engine, take the states out of its model.** The page stays, the packages stay.
 
-| Step                                                                 | Files                                                                                                            |      Lines | Ships alone                 | Sure?                                                                                                                                                               |
-| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ---------: | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A1. Take `states` out of the `step` command                          | `machine.ts`, `process.ts`, `ledgerPublications.ts`, which reads them at lines 269 and 662                       |   30 to 60 | yes                         | High on the files. It saves about 40% of the disk, and the growth stays square. Not built: whether the model is always at the same point when a cut step runs again |
-| A2. Save small changes, keep states beside the model, take snapshots | the same three, `journal.ts`, `step.ts`, `serviceChange.ts`, `cloudflare/internal/outputs.ts`, and two new files | 400 to 700 | yes, with a new saved shape | Medium on the files, low on the lines. The end is measured: 2.7 KB a save, flat                                                                                     |
+| Step                                                                 | Files                                                                                                            |      Lines | Ships alone                 | Sure?                                                                                                                                                                                 |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ---------: | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A1. Take `states` out of the `step` command                          | `machine.ts`, `process.ts`, `ledgerPublications.ts`, which reads them at lines 269 and 662                       |         33 | yes                         | High: built on a copy (section 10). 39% less disk, still square. The product's unit laws pass, 4 of them with a larger state. Its integration tests and `kalfa/os` were not run on it |
+| A2. Save small changes, keep states beside the model, take snapshots | the same three, `journal.ts`, `step.ts`, `serviceChange.ts`, `cloudflare/internal/outputs.ts`, and two new files | 400 to 700 | yes, with a new saved shape | Medium on the files, low on the lines. The end is measured: 2.7 KB a save, flat                                                                                                       |
 
 **Route B: take the engine out.** It holds all of A2, plus:
 
@@ -288,8 +319,67 @@ If it is reopened, 0009 needs a line too: it says the journal is a tea journal a
 - **Whether the small kernel stays small.** Every prototype in this lab is small partly because of what it leaves out, and so is this one.
 - **Cloudflare, a power cut, a torn write.** Nothing here ran on them. Most kills close the database inside one process. The 30 in `real/` are signals.
 - **Large or odd states.** The bench is short notes at the end of a list. A program that rewrites a whole value each time gains nothing from patches.
+- **Other programs' events.** `kept` is one event of one program. I did not count which of the product's programs say a whole state in an event.
 - **How long a file may grow.** Nothing is trimmed, and I measured 10,000 saves, not a year.
 - **Timings are one to three runs on a shared box.** Today's 2,000 row, and the bridge's 10,000 rows, ran while other work did. Trust the growth and the sizes, not the digits.
 - **Today's bench runs in a host with admissions,** and the bridge has none. Some of the step's time is that. None of the 192 MB is.
 - **Whether people like the page.** It is another study's, and I took it as it was.
 - **The rows of `GUARANTEES.md` are my reading** of one line each. A row marked kept has a test for what the test's name says, and the product's own law may ask more.
+
+## 10. State and events apart, and A1 built
+
+`bench/bytes.ts` sorts every byte of every saved entry. The same saves, ids and notes for all. "Rest" is messages, ids and the engine's own words. The file is larger
+than the sum by SQLite's pages and indexes. Sizes in MB.
+
+| 1,000 saves, no listener                                  |  File | State | Events | Rest |
+| --------------------------------------------------------- | ----: | ----: | -----: | ---: |
+| Today                                                     | 192.5 | 187.1 |   0.12 |  1.6 |
+| Today, with `kept`                                        | 230.7 | 187.1 |   37.8 |  1.6 |
+| Today with A1                                             | 117.7 | 112.0 |   0.12 |  1.6 |
+| Today with A1, with `kept`                                | 155.6 | 112.0 |   37.8 |  1.6 |
+| Bridge                                                    |  0.78 |  0.32 |   0.10 | 0.11 |
+| Bridge, with `kept`                                       |  61.8 |  23.3 |   37.0 | 0.12 |
+| Bridge, with `kept`, a snapshot each 5 million characters |  38.5 |  0.55 |   37.0 | 0.11 |
+
+**Does it stay square?** Twice the saves, times what?
+
+| File                |  250 |  500 | 1,000 | 2,000 | Last doubling |
+| ------------------- | ---: | ---: | ----: | ----: | ------------: |
+| Today               | 12.9 | 49.3 | 192.5 | 766.2 |           4.0 |
+| Today with A1       |  8.3 | 30.7 | 117.7 | 463.5 |           3.9 |
+| Today, with `kept`  | 15.4 | 58.9 | 230.7 |       |           3.9 |
+| Bridge              | 0.18 | 0.36 |  0.78 |       |           2.2 |
+| Bridge, with `kept` |  3.1 | 13.2 |  61.8 |       |           4.7 |
+
+**With listeners, 200 saves.** One is connected before the first save. One is connected after 100.
+
+|                            | File | Notes: state | Notes: events | Early listener, all it saves | Late listener, all it saves |
+| -------------------------- | ---: | -----------: | ------------: | ---------------------------: | --------------------------: |
+| Today                      |  9.7 |          7.4 |          0.02 |                         0.38 |                        0.19 |
+| Today, with `kept`         | 22.2 |          7.4 |           1.5 |                          6.2 |                         4.6 |
+| Today with A1, with `kept` | 19.2 |          4.4 |           1.5 |                          6.2 |                         4.6 |
+| Bridge                     | 0.27 |         0.03 |          0.02 |                         0.04 |                        0.02 |
+| Bridge, with `kept`        |  4.8 |         0.26 |           1.5 |                          1.5 |                         1.1 |
+
+**What was seen, the same in all six runs.** Each save ended well for its caller, and its step said `saved`, and `kept` where the program has it. The early
+listener heard 200 words, from note 1 to note 200. The late one heard 100, from note 101 to note 200, and nothing from before. With `kept` its
+first word holds 101 notes, so it knows all of them at once. Without `kept` it never learns of the first 100. **That is what `kept` is for,** and a cure must keep it.
+
+**So the cure has two parts.** State: small changes in place of whole values (A2, or the bridge). Events: an event should say what changed. A listener that
+is new, or was lost, then needs a way to ask for the whole once. I did not build that, and it changes what an author writes.
+
+- **The bridge's extra snapshots.** It takes a snapshot when the steps since the last one weigh more than it. It weighs events too, because an open reads them. With
+  `kept`, that is nearly each step. A higher bar (`SNAPSHOT=5000000`) gives 38.5 MB, and it opened in 26 ms, not 7. With no snapshots at all it opened in 298 ms.
+- **What A1 is.** The step reads the states from the engine's model, not from its command. `ledgerPublications.ts` checks an answer against the model before
+  it, not against the copy in the command. Three more tests failed first, only because my copy lacked two files of the repo root. They pass now. The four that need a larger state (KC2 twice, KC6, DE7)
+  still fail as they are written. With 40,000 and 32,000 characters where they say 20,000 and 16,000, they pass.
+- **Whose connections.** Today's live in `@kalfa/os`. For today the bench carries the events itself, by the product's rules: read from the saved steps, one id for
+  each delivery, live from the moment it is made. The listener's own journal is the product's.
+- **What this cannot say.** `@kalfa/os` may write more for each connection than I counted. The notes are short and none is archived, which is the worst case for `kept`.
+
+```sh
+node candidates/ledger/bench/a1.mjs /tmp/a1                  # the product with A1, on a copy
+node candidates/ledger/bench/a1.mjs /tmp/today unchanged     # the same copy with no edit
+node candidates/ledger/bench/bytes.ts /tmp/a1 kept 1000      # or: bridge, /tmp/today; plain; and `listen` at the end
+(cd /tmp/a1/kalfa/program && npx vitest run)                 # the product's laws on the copy
+```

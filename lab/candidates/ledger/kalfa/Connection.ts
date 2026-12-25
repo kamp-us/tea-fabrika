@@ -27,8 +27,11 @@ export type InputFor<P extends Program.Any, Event> = {
 const NOTE = 64
 
 /**
- * Connects an event to an input, until the scope closes. Every event is delivered once, from the first one the sender
- * ever emitted. An event the receiver's code cannot take is refused on the receiver's record, and the next one goes on.
+ * Connects an event to an input, until the scope closes. A new connection starts with the next event the sender saves.
+ * One that was made before goes on where it was, so it also carries what was said while it was down. To hear what was
+ * said before it was ever made is a thing to ask for: `since: "first"`.
+ *
+ * It is made once this effect ends. Each event is delivered once. An event the receiver's code cannot take is refused on the receiver's record, and the next one goes on.
  *
  * @stability experimental
  * @category constructors
@@ -43,6 +46,7 @@ export const make = <
   readonly event: Tag
   readonly to: Process.Process<To>
   readonly input: NoInfer<InputFor<To, Program.Event<From, Tag>>>
+  readonly since?: "now" | "first" | undefined
 }): Effect.Effect<void, never, Scope.Scope | RemoteLedger> =>
   Effect.gen(function*() {
     const { event, from, input, to } = options
@@ -51,6 +55,15 @@ export const make = <
     const inputs: Program.Any["inputs"] = { ...to.program.inputs, ...to.program.merged }
     const out = Schema.toCodecJson(from.program.events[event]!) as unknown as Schema.Codec<any, any>
     const into = Schema.toCodecJson(inputs[input]!) as unknown as Schema.Codec<any, any>
+    const again = { schedule: Schedule.spaced("1 second") }
+    // The place it starts from is kept before it carries anything. The first one kept stands, also after a lost answer.
+    yield* Effect.gen(function*() {
+      if (Option.isSome(yield* Stream.runHead(ledger.read(stream, Revision.make(0))))) return
+      const body = options.since === "first" ? 0 : yield* from.store.place
+      yield* ledger.append(stream, EntryId.make("made"), { type: "at", body }, { expectedRevision: Revision.make(0) }).pipe(
+        Effect.catchIf((error) => error._tag === "RevisionConflict" || error._tag === "IdReused", () => Effect.void)
+      )
+    }).pipe(Effect.retry(again), Effect.orDie)
     const carry = Effect.gen(function*() {
       const noted = yield* Stream.runLast(ledger.read(stream, Revision.make(0)))
       let after = Option.match(noted, { onNone: () => 0, onSome: (entry) => entry.body as number })
@@ -74,7 +87,7 @@ export const make = <
     })
     yield* carry.pipe(
       Effect.tapError((error) => Effect.logWarning(`${stream} stopped for now`, error)),
-      Effect.retry(Schedule.spaced("1 second")),
+      Effect.retry(again),
       Effect.orDie,
       Effect.forkScoped
     )
