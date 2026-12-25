@@ -1,0 +1,10 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the once guard > A1: a middleware that catches the guard's defect. What the caller sees and what is kept 1`] = `
+{
+  "how": "{"_id":"Exit","_tag":"Success","value":7}",
+  "list": [
+    2,
+  ],
+}
+`;
