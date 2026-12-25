@@ -1,0 +1,98 @@
+{
+  "counter": {
+    "twins differ": true,
+    "resend gives the first id": true,
+    "things after 3 sends of 2 messages": 2,
+    "reopen keeps every id": true,
+    "steps on record": 2,
+    "a copy keeps the ids": true,
+    "preview and original clash": true,
+    "adoption keeps the preview's id": false,
+    "ids": {
+      "preview": "c2",
+      "original": "c2",
+      "adopted": "c3"
+    },
+    "undo and redo": "undone, redone",
+    "redo gives the same id": true,
+    "a new thing takes the undone thing's id": true,
+    "the refused step kept nothing": true,
+    "the next thing takes the refused id": true,
+    "a resent refusal is the same refusal": true,
+    "resend after Undo answers an id that is not there": true
+  },
+  "sequence": {
+    "twins differ": true,
+    "resend gives the first id": true,
+    "things after 3 sends of 2 messages": 2,
+    "reopen keeps every id": true,
+    "steps on record": 2,
+    "a copy keeps the ids": true,
+    "preview and original clash": true,
+    "adoption keeps the preview's id": false,
+    "ids": {
+      "preview": "s2",
+      "original": "s2",
+      "adopted": "s3"
+    },
+    "undo and redo": "undone, redone",
+    "redo gives the same id": true,
+    "a new thing takes the undone thing's id": false,
+    "the refused step kept nothing": true,
+    "the next thing takes the refused id": true,
+    "a resent refusal is the same refusal": true,
+    "resend after Undo answers an id that is not there": true
+  },
+  "message": {
+    "twins differ": true,
+    "resend gives the first id": true,
+    "things after 3 sends of 2 messages": 2,
+    "reopen keeps every id": true,
+    "steps on record": 2,
+    "a copy keeps the ids": true,
+    "preview and original clash": false,
+    "adoption keeps the preview's id": true,
+    "ids": {
+      "preview": "m:a1/0",
+      "original": "m:o1/0",
+      "adopted": "m:a1/0"
+    },
+    "undo and redo": "undone, redone",
+    "redo gives the same id": true,
+    "a new thing takes the undone thing's id": false,
+    "the refused step kept nothing": true,
+    "the next thing takes the refused id": false,
+    "a resent refusal is the same refusal": true,
+    "resend after Undo answers an id that is not there": true,
+    "two messages with one key in the payload clash": true,
+    "part numbers keep two things of one message apart": true,
+    "the same id with another content": "{\"_id\":\"Exit\",\"_tag\":\"Failure\",\"cause\":{\"_id\":\"Cause\",\"reasons\":[{\"_tag\":\"Die\",\"defect\":{}}]}}",
+    "the same message id for two things in two copies clashes": true,
+    "last step in preview and original": [
+      "step:2",
+      "step:2"
+    ]
+  },
+  "random": {
+    "twins differ": true,
+    "resend gives the first id": true,
+    "things after 3 sends of 2 messages": 2,
+    "reopen keeps every id": true,
+    "steps on record": 2,
+    "a copy keeps the ids": true,
+    "preview and original clash": false,
+    "adoption keeps the preview's id": false,
+    "ids": {
+      "preview": "r:f68447c7-4",
+      "original": "r:2e742d1a-a",
+      "adopted": "r:91fa532c-0"
+    },
+    "undo and redo": "undone, redone",
+    "redo gives the same id": true,
+    "a new thing takes the undone thing's id": false,
+    "the refused step kept nothing": true,
+    "the next thing takes the refused id": false,
+    "a resent refusal is the same refusal": true,
+    "resend after Undo answers an id that is not there": true
+  }
+}
