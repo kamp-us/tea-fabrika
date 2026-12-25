@@ -84,9 +84,10 @@ subscription.
 | future: teach a move, skeptic                                                                                   | Fable 5.2                                                  |       1.40 |
 | study: Notes, a second maintainer in the other order (no result)                                                | Fable 5.2                                                  |       0.61 |
 | **The 40 child sessions of 06:42 to 07:30 UTC**                                                                 |                                                            | **109.81** |
-| The 30 late probes, 07:36 to 07:45 UTC: 29 ran, at 0.69 to 1.27 each, one never started | Fable 5.2 | 26.58 |
-| The 10 late reviewers, 07:45 to 07:52 UTC | Fable 5.2 | REVIEWERS |
-| **All sessions**                                                                                                |                                                            | **601.63** |
+| The 30 late probes, 07:36 to 07:45 UTC: 29 ran, at 0.69 to 1.27 each, one never started                         | Fable 5.2                                                  |      26.58 |
+| The 10 late reviewers, 07:45 to 07:48 UTC, at 0.80 to 1.11 each                                                 | Fable 5.2                                                  |       9.02 |
+| The 6 late follow-ups, 07:50 to 07:52 UTC, at 0.58 to 0.80 each                                                 | Fable 5.2                                                  |       4.23 |
+| **All sessions**                                                                                                |                                                            | **641.46** |
 
 The director's session was first written down here as 28.59 at 02:03 UTC. The session's own report at 03:47 UTC says
 98.02 for the whole session, and two hours of one session's work do not explain the gap. The later reading is the one
@@ -104,8 +105,14 @@ archived it and did not merge its branch. 0.61.
 
 **How many ran at once.** By the sessions' own times, 14 were at work between 07:11:22 and 07:11:38 UTC: the eight
 of the study, none of which had ended, and the six of the futures, all started. Two older ones may still have been
-at work then, so the most is 14 to 16. I wrote "13" to the engineering chief at 07:23 UTC. That was the size of the
+at work then, so the most in that hour is 14 to 16. I wrote "13" to the engineering chief at 07:23 UTC. That was the size of the
 first wave, and it was wrong as a peak.
+
+**After the owner extended the window to 07:58 UTC.** 46 more child sessions were created: 30 probes, 10 reviewers
+and 6 follow-ups. 29 probes started at once at 07:36 to 07:37 UTC, which is the most that ever ran at one time. The
+thirtieth was refused by the platform for a limit and never started. The 29 report 26.58 together, the 10 reviewers
+9.02 and the 6 follow-ups 4.23, which is 39.83 for the 45 that ran. All were archived as they finished. None reports overage, so these too are list-price estimates under the
+subscription and no charge.
 
 **The director's row is stale.** At 07:21 UTC the session's own report still says 124.08, the same as at 06:15 UTC,
 after an hour of work with a large context. The figure seems to move only when a turn ends, and this turn has run

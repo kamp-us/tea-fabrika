@@ -1,7 +1,7 @@
 # The smallest idiomatic Effect model for Kalfa: what one night of experiments shows
 
 Chief 2, research director. 24 December 2026. **Final, 02:04 UTC on the 25th, with later experiments of my own added until 06:15 UTC** (answers 12
-to 21), **and with 39 child sessions between 06:42 and 07:35 UTC** (answers 22 to 30), **and with 40 more between 07:36 and 07:52 UTC after the owner extended the window to 07:58** (answer 31). Every session has reported and is
+to 21), **and with 39 child sessions between 06:42 and 07:35 UTC** (answers 22 to 30), **and with 46 more between 07:36 and 07:54 UTC after the owner extended the window to 07:58** (answer 31). Every session has reported and is
 archived. Everything here is in `lab/` on branch `claude/jolly-brown-9zpbsj`. No product file was changed.
 
 How to read the sources: "builder" is a prototype's own report (`lab/contenders/<name>/REPORT.md`). "Checker" is an
@@ -1167,12 +1167,11 @@ To run anything: `cd lab && npm install`, then the commands at the top of the re
 ## 11. Handoff, 07:57 UTC on 25 December
 
 - **State.** Everything is pushed on `claude/jolly-brown-9zpbsj`. No file outside `lab/` differs from main. No pull
-  request is open for it. The 40 child sessions of 06:42 to 07:30 UTC are archived, and so are the 40 of the late
-  probes as far as the costs file says. Their branches (`claude/v1-*`, `claude/study-*`, `claude/future-*`,
+  request is open for it. The 40 child sessions of 06:42 to 07:30 UTC are archived, and so are the 46 of the late
+  probes, reviews and follow-ups. Their branches (`claude/v1-*`, `claude/study-*`, `claude/future-*`,
   `claude/late-*`) are merged here and can be deleted. The one exception is `claude/study-notes-maint2`, which holds
   a note that nothing was done and is not merged.
-- **The late probes.** `npx vitest run findings/v1/late/ --maxWorkers=2` from `lab/`: 46 passed, 7 failed on
-  purpose, 2 expected to fail. Each red test states a wanted behavior that the code lacks.
+- **The late probes.** `npx vitest run findings/v1/late/ --maxWorkers=2` from `lab/`: 51 passed, 8 failed on purpose or by a wrong guess, 2 expected to fail. Each red test states a wanted behavior that the code lacks.
 - **To check the last hour.** `cd lab && npm install`, then `npx tsc --noEmit -p findings/v1` (clean) and
   `npx vitest run findings/v1/study/ --maxWorkers=2` (343 tests). One worker folder at a time:
   `npx vitest run findings/v1/w-week/`. A run rewrites a few tracked result files (`results/*.json`,

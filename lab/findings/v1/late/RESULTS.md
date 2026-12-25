@@ -45,6 +45,20 @@ made above. The ones that matter most:
 
 Each review is in `review-q<N>/REVIEW.md`, with every probe marked sound, weak or wrong and the reason.
 
+## Six follow-ups on what the reviewers left open
+
+One worker each, started 07:50 UTC with a hard stop at 07:54. Three ran out of time before their setup was done.
+I ran every test file that was pushed.
+
+| Open point                                                         | Result                                                                                                                                                                                                                                                                                                                |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 8: are the job reading `running` again and the second `ended` real | **Both hold, asserted.** After Undo of the typed-in result the job reads `running`, and after the worker's late answer there are exactly 2 `ended` events for one run. The worker ran it once and so did I. Its weak spot: it finds `ended` by the word                                                               |
+| 9: does a held Undo after a rename really change nothing           | **Holds, on the four outputs the program shows.** The worker pushed a draft it never ran. I ran it: it passes. It does not read the saved files or the announcements                                                                                                                                                  |
+| 4: the smallest mend of the pointer, in a copy                     | **The mend works and costs something.** Checking the neighbors on a single match too turns the wrong "here" at the copy into "cannot tell". It also turns one right answer into an honest miss, when the line stays and the paragraph above it is reworded. The builder's revisions 6 to 9 were not rerun on the mend |
+| 2: a step that reads the new state and writes nothing              | **Cannot be asked through this program.** No input reads the waiting list from its default without a write. The nearest case, the same person waiting twice, is refused, and it cannot tell the two readings apart                                                                                                    |
+| 1: the edit on candidate 2, run and not read                       | Not run: time                                                                                                                                                                                                                                                                                                         |
+| 5: outside work through the declared door, in a preview            | Not run: time. The worker read that the page imports its worker as a module, which may mean a preview cannot bring its own                                                                                                                                                                                            |
+
 ## My guesses, written before any report
 
 Six right (3, 4, 5, 6, 7, 10). One right on the count and wrong on the reason (1). Three wrong:
@@ -64,7 +78,8 @@ The workers' own guesses are in their notes. Six say plainly that theirs was wro
 
 - **Seven tests are red on purpose.** They state the wanted behavior and show the gap: `q1-counter`, `q2-counter`,
   `q3-example`, `q4-example` (2), `q5-example`, `q8-counter`. From `lab/`:
-  `npx vitest run findings/v1/late/ --maxWorkers=2` gives 46 passed, 7 failed, 2 expected to fail.
+  `npx vitest run findings/v1/late/ --maxWorkers=2` gives 51 passed, 8 failed, 2 expected to fail with the follow-ups in. The eighth red test is the nearest case of
+  follow-up 2, red because its worker guessed the other way.
 - **The brief's setup was one step short.** Several workers had to add a package for `kalfa/ledger` by hand before
   any test would load. They say so in their notes.
 - **The spec has no edit.** Question 1 asks about an edited note, and the Notes spec only saves. Each worker for
@@ -76,7 +91,7 @@ The workers' own guesses are in their notes. Six say plainly that theirs was wro
 10, was refused by the platform for a limit. It was asked once to start at 07:42 and never did, so the director ran
 that probe. All 29 pushed a guess, a test and a note within about six minutes. Two were archived while their last
 step was still under way (`q6-counter`, `q8-counter`): both notes hold their result. Ten reviewers started at 07:45
-UTC, one for each question. Costs are in [`../../COSTS.md`](../../COSTS.md).
+UTC, one for each question, and six follow-ups at 07:50. Costs are in [`../../COSTS.md`](../../COSTS.md).
 
 ## What this cannot tell us
 

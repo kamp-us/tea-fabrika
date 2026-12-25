@@ -331,3 +331,23 @@ lost on forwarding unless the forwarder passes it by hand. (7) No typed missing 
 says "undone" for a step whose outside work ran, unless the program says otherwise. (9) An Undo survives an
 upgrade in place. (10) 40 switch points, not 41. 29 started at once. The thirtieth was refused by the platform for
 a limit.
+
+**Found, 07:43 to 07:49.** 29 probes pushed a guess, a test and a note within six minutes. Of my ten guesses six
+were right, one right for the wrong reason, three wrong (2, 8, 9): see `late/RESULTS.md`. The thirtieth probe never
+started, so I ran it: 40 rounds switch, 39 of them on a record that holds something. Ten reviewers, started 07:45,
+each let its row stand with a change, and I made the changes. None of the reviewers ran a test.
+
+## 07:50. Six follow-ups on what the reviewers left open
+
+One worker each, hard stop 07:54: a step that reads the new state and writes nothing (2), the two things printed
+and not asserted after Undo of a typed-in result (8), that a held Undo after a rename really changes nothing (9),
+outside work through the declared door in a preview (5), the edit on candidate 2 run and not read (1), and the
+smallest mend of the pointer in a copy (4). My guesses: (2) it does close the way back, since the kernel saves a
+default on the first step that reads it. (8) both hold. (9) holds. (5) with a made-up worker handed to the preview
+the real recorder stays at 0. (1) candidate 2's host has the same rule and refuses the same way. (4) the mend works
+and costs an honest miss somewhere.
+
+**Found, 07:54.** Of the six follow-ups, two ran and held as I guessed (8, and the mend of 4 with its cost). One
+showed that its question cannot be asked of this program (2), so my guess there stays unchecked. Three did not run
+for want of time (1, 5, 9). I ran 9's draft myself: it passes on the four outputs. All 46 late sessions are
+archived. The window closes at 07:58 UTC.
