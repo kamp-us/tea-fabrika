@@ -85,7 +85,7 @@ Where the rival differs from candidate 2 over the same server:
 
 [`typed-rival/Machine.ts`](./typed-rival/Machine.ts) is a copy where a question may carry a schema for its argument,
 and `make` keeps the types of inputs and questions. It is 27 lines added and 9 taken out. A further
-[16 lines](./typed-rival/contract.ts), with one cast, give the typed group.
+[15 lines](./typed-rival/contract.ts), with one cast, give the typed group.
 
 - Reservations on it passes its start checks and its client's script. **No map, no hand-written group.** The program
   went from 73 to 78 lines of code, most of it the formatter breaking lines.
