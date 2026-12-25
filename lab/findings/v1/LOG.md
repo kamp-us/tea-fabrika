@@ -71,3 +71,9 @@ What is left open: two copies that make the very same change at the same place s
   refuses, or dies, takes the author's step with it, so one library can veto or stop the whole page, and the author
   cannot say otherwise. Taking a library out should leave its state behind as an orphan and refuse or not refuse to open.
 - **Control.** The page with no library, and with each one alone.
+
+## 05:54. Q4, found
+
+Order did not matter, to the byte. The failure cases went as expected (a veto, a stop). Not expected: two libraries
+under one name are let in; Audit comes back with a hole it cannot see; and a library called inside a handler meets
+Undo's local rule, so the author has to know both.
