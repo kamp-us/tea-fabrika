@@ -539,3 +539,19 @@ refusing a question's answer.
 **Found, 08:33.** Right on each point, on both APIs: an input's answer is cut to its schema or refused as
 `Unanswerable`, and a question's answer gets out as the code made it, extra field and wrong type alike.
 [`study/reads/`](./study/reads/REPORT.md).
+
+## 08:34. A director's probe: the mend for a question's answer, built and timed
+
+Two reports say "not built": mine on a question's answer ([`study/reads/`](./study/reads/REPORT.md)) and the
+`read-fail` worker's on a question's failure. They are one piece: a question's answer and its failure go through
+their declared schemas in the wiring.
+
+**Guess, before I write it.** Under 8 lines in a copy of candidate 2's wiring. An extra field is cut, a wrong type
+and an undeclared failure become defects, and the declared failure still comes through as its class. The cost is
+real for a large answer: for a list of 10,000 small records the checked question takes more than twice as long as
+the unchecked one. What would prove me wrong: more than 15 lines, or a cost under 20 percent.
+
+**Found, 08:36.** 13 lines, not under 8. It works on the first run: the extra field is cut, a wrong type and an
+undeclared failure are defects, the declared failure comes through as its class. The cost: 3.45 ms for an answer of
+10,000 rows against about 0.1 ms unchecked, and 0.35 ms against about 0.2 ms at 100 rows.
+[`study/reads/REPORT.md`](./study/reads/REPORT.md).
