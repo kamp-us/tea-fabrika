@@ -56,7 +56,7 @@ export interface Local extends Homes {
         }
       /**
        * Claude Code for a chat. It starts in the reviewed image alone, by one line, so there is nothing else to give. A home
-       * that it opened takes no other harness, and no other image opens it.
+       * that it started in takes no other harness, and no other image opens it.
        */
       | { readonly chat: true; readonly harness?: never; readonly signIn?: never }
     >
@@ -142,7 +142,7 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
   );
   const homes = yield* makeHomes(book, local, {
     unreviewed: no,
-    chats: (name) => name !== undefined && harnesses.get(name)?.chat === true,
+    chats: (name) => harnesses.get(name)?.chat === true,
     failure: host.failure,
   });
   const ready = new Map<string, ReturnType<Turns<D, S>["open"]>>();
@@ -399,22 +399,19 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
           const entry = launches.get(folder);
           launches.delete(folder);
           if (!entry) return yield* deny();
+          const waits = entry.action === "open" || entry.prompt;
           const begin = yield* enter(entry).pipe(
-            // A request that waits is tried again quietly, and a quiet try reports only where the kind of its wait changes.
-            // A no by the image is of the same kind as "the agent is not up yet", so it is reported here, before the wait.
-            Effect.tapErrorTag(["NotForChat", "NotStopped"], (error) =>
-              host.failure(Cause.fail(error)),
-            ),
-            // One for a request that waits goes to the provider with its cause. A `reopen` answers its caller, so the cause
-            // stays here.
-            later(entry.action === "open" || entry.prompt),
+            // One for a request that waits goes to the provider with its cause, is tried again quietly, and a quiet try
+            // reports only where the kind of its wait changes. A no by the image is of the same kind as "the agent is not up
+            // yet", so it is reported here, before the wait. A `reopen` answers its caller, so its cause stays here.
             Effect.tapError((error) =>
-              error._tag === "NoSession" ||
               error._tag === "NotForChat" ||
-              error._tag === "NotStopped"
-                ? Effect.void
-                : host.failure(Cause.fail(error)),
+              error._tag === "NotStopped" ||
+              (!waits && error._tag !== "NoSession")
+                ? host.failure(Cause.fail(error))
+                : Effect.void,
             ),
+            later(waits),
           );
           return yield* begin(folder);
         },

@@ -65,17 +65,6 @@ export const bind = Effect.fnUntraced(function* (
   if (!ok) return yield* new NoSession();
 }, Effect.withTracerEnabled(false));
 
-/** The harness that this home's sessions run in. */
-export const harnessOf = Effect.fnUntraced(function* (book: Ledger["Service"], digest: string) {
-  const saved = yield* write(book.transaction((tx) => tx.get(stream, EntryId.make(digest))));
-  return Option.getOrUndefined(
-    Option.map(
-      Option.flatMap(saved, ({ body }) => decode(body)),
-      ({ harness }) => harness,
-    ),
-  );
-}, Effect.withTracerEnabled(false));
-
 /** Whose home this is. */
 export const originOf = (tx: Transaction, id: EntryId): Option.Option<Origin> =>
   Option.map(
@@ -83,15 +72,16 @@ export const originOf = (tx: Transaction, id: EntryId): Option.Option<Origin> =>
     ({ start, work, caller }) => ({ start, work, caller }),
   );
 
-/** Whether the saved allocation belongs to this start, work and caller. */
+/** The harness of this home's sessions, where the saved allocation belongs to this start, work and caller. Else nothing. */
 export const owns = Effect.fnUntraced(function* (
   book: Ledger["Service"],
   digest: string,
   { start, work, caller }: Origin,
 ) {
   const saved = yield* write(book.transaction((tx) => tx.get(stream, EntryId.make(digest))));
-  return Option.exists(
+  const theirs = Option.filter(
     Option.flatMap(saved, ({ body }) => decode(body)),
     (old) => same(old, { ...old, start, work, caller }),
   );
+  return Option.getOrUndefined(theirs)?.harness;
 }, Effect.withTracerEnabled(false));

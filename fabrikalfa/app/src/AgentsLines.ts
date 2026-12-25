@@ -103,7 +103,7 @@ export const saying = (line: Line) => {
 };
 /** The start check of a chat said no. */
 const isNotForChat = Schema.is(Schema.Struct({ _tag: Schema.Literal("NotForChat") }));
-/** A chat opened this home, and what should start in it now is no chat. */
+/** A chat started in this home, and what should start in it now is no chat. */
 const isTaken = Schema.is(
   Schema.Struct({ _tag: Schema.Literal("NotForChat"), part: Schema.Literal("home") }),
 );

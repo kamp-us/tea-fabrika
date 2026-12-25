@@ -10,7 +10,7 @@ import { bad, read, write } from "../ledger/history.ts";
 import { every } from "../program/attempts.ts";
 import type { Origin } from "../program/work.ts";
 import { NoSession, type SessionId } from "../values.ts";
-import { digestOf, harnessOf, originOf, owns } from "./binding.ts";
+import { digestOf, originOf, owns } from "./binding.ts";
 import { stopLeft, type Unseen } from "./stop.ts";
 
 /** Where one private session works: two folders on its own volume, and one way to run a program there. */
@@ -122,8 +122,8 @@ const PAUSE = Duration.minutes(1);
 /**
  * `making` is saved before anything is made: from there a removal knows of the home, whatever was made of it. A home of an
  * older version has only `began`. `began` is saved before a container first opens: from there a volume that is missing is
- * lost, and none is made. `chat` is saved before a chat makes or opens the home: from there the home is a chat's, whatever its
- * row says later, until it is removed. An older version does not read it. `filled` is saved after `fill`: from there the files
+ * lost, and none is made. `chat` is saved at a chat's start, before the home is made or opened: from there the home is a
+ * chat's, whatever its row says later, until it is removed. An older version does not read it. `filled` is saved after `fill`: from there the files
  * are the agent's. `removing` is saved once
  * nothing in the home is needed: from there nothing starts or reads in it, and only its removal goes on. `removed` is saved
  * after the removal, or when nothing of the home is found where the image of today's settings is. A wrong data folder with
@@ -152,7 +152,7 @@ export const makeHomes = Effect.fnUntraced(function* (
     /** The no of the selected image, where that is not the reviewed one. */
     readonly unreviewed: NotForChat | undefined;
     /** Whether the harness of this name is a chat now. */
-    readonly chats: (harness: string | undefined) => boolean;
+    readonly chats: (harness: string) => boolean;
     /** The private log. */
     readonly failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>;
   },
@@ -231,15 +231,12 @@ export const makeHomes = Effect.fnUntraced(function* (
   });
 
   /**
-   * Whether this home is a chat's: it has the row, or `chat` says that its harness is one now. Such a home holds a person's
-   * talk, so no image but the reviewed one may open it. The row is saved before a chat opens it there, and is never taken
-   * back. It is asked under the lock, and a row that cannot be read or saved fails, so nothing is opened.
+   * Whether this home is a chat's: it has the `chat` row, or its harness is a chat now. Such a home holds a person's talk, so
+   * no image but the reviewed one may open it. It is asked under the lock, and a row that cannot be read fails, so nothing is
+   * opened.
    */
-  const chatsHome = Effect.fnUntraced(function* (digest: string, chat: boolean) {
-    if (yield* get("chat", digest)) return true;
-    if (chat && !unreviewed) yield* save("chat", digest, {});
-    return chat;
-  });
+  const chatsHome = (digest: string, harness: string) =>
+    Effect.map(get("chat", digest), (marked) => marked !== undefined || chats(harness));
   /** What starts or reads asks this under the lock. Else a removal can begin after the answer. */
   const standing = Effect.fnUntraced(function* <A, E, R>(
     digest: string,
@@ -309,9 +306,14 @@ export const makeHomes = Effect.fnUntraced(function* (
     { chat, admit, signIn }: Start<A>,
   ) {
     const digest = yield* digestOf(origin);
-    /** A home that a chat opened takes no other program. */
+    /**
+     * A chat's start marks its home before anything of it is made or opened, and nothing takes that back. Nothing else marks
+     * one. A marked home takes no other program.
+     */
     const own = Effect.gen(function* () {
-      if (!(yield* chatsHome(digest, chat)) || chat) return;
+      const marked = yield* get("chat", digest);
+      if (chat && !marked && !unreviewed) yield* save("chat", digest, {});
+      if (chat || !marked) return;
       const taken = new NotForChat({ part: "home" });
       yield* stopBefore(digest, taken);
       return yield* taken;
@@ -359,7 +361,7 @@ export const makeHomes = Effect.fnUntraced(function* (
     return yield* Effect.gen(function* () {
       if (live.has(digest)) return false;
       if (yield* get("removing", digest)) return true;
-      const mine = yield* chatsHome(digest, chats(session.harness));
+      const mine = yield* chatsHome(digest, session.harness);
       if (mine && unreviewed) yield* stopOnly(digest, began.project, unreviewed);
       else
         yield* paced(digest, Effect.scoped(containers.open(specOf(digest, began.project)))).pipe(
@@ -378,17 +380,16 @@ export const makeHomes = Effect.fnUntraced(function* (
   const home = Effect.fnUntraced(function* (origin: Origin) {
     const digest = yield* digestOf(origin);
     const began = yield* get("began", digest);
-    if (!began || !(yield* get("filled", digest)) || !(yield* owns(book, digest, origin)))
-      return yield* new NoSession();
-    if (yield* get("removing", digest)) return yield* new NoSession();
-    const harness = yield* harnessOf(book, digest);
+    if (!began || !(yield* get("filled", digest))) return yield* new NoSession();
+    const harness = yield* owns(book, digest, origin);
+    if (!harness || (yield* get("removing", digest))) return yield* new NoSession();
     return {
       folder: folderOf(digest),
       scratch: SCRATCH,
       read: (...args) => {
         const now = (guest: Guest) => guest.read(...args);
         const opened = Effect.gen(function* () {
-          if ((yield* chatsHome(digest, chats(harness))) && unreviewed)
+          if ((yield* chatsHome(digest, harness)) && unreviewed)
             return yield* new Refused({
               reason: "image",
               detail: "a chat's home is not opened in an image that was not reviewed",
@@ -428,7 +429,8 @@ export const makeHomes = Effect.fnUntraced(function* (
   ) {
     const digest = yield* digestOf(origin);
     const home = yield* placed(digest);
-    if (!home || !(yield* owns(book, digest, origin))) return yield* new NoSession();
+    const harness = home && (yield* owns(book, digest, origin));
+    if (!home || !harness) return yield* new NoSession();
     const { project } = home;
     const kept = (why: Extract<Finished, { _tag: "kept" }>["why"]): Finished => ({
       _tag: "kept",
@@ -438,7 +440,7 @@ export const makeHomes = Effect.fnUntraced(function* (
     return yield* Effect.gen(function* () {
       if (live.has(digest)) return kept("open");
       if (!(yield* get("removing", digest))) {
-        const mine = yield* chatsHome(digest, chats(yield* harnessOf(book, digest)));
+        const mine = yield* chatsHome(digest, harness);
         const judged = paced(
           digest,
           enter(digest, project, () => Effect.void),
