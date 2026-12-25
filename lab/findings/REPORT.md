@@ -1306,10 +1306,10 @@ To run anything: `cd lab && npm install`, then the commands at the top of the re
   (`v1/x/join2`, `v1/x/replay-time`), a loud stop or a quiet default for a new key on an old record
   (`v1/study/fill`), whether the door is upstream's server with a thin piece of ours (`v1/x/door-rpc`), whether
   the rival should declare what a wire needs (`v1/x/door-rpc-rival`), and the form of a public announcement
-  (`v1/x/said`, `v1/x/events-forms`), and what a resend costs on the joined kernel (`v1/x/resend`). These are research candidates and no product decisions.
+  (`v1/x/said`, `v1/x/events-forms`), what a resend costs on the joined kernel (`v1/x/resend`), and whether a step that dies ends an application or costs one message (`v1/study/wrong`, `v1/x/undeclared`). These are research candidates and no product decisions.
 - **Holds that stand.** No product file, no paid or hosted run, no external model call, no new login or service.
   The old hourly task stays off. Pull request 4820 and issue 4274 were not restarted.
 - **What I got wrong in this window, so that a reader can weigh the rest.** I offered answers kept as plain state as
   a competing design, and a second agent broke it within twenty minutes. I wrote that the kernel has no state for
   each key, and it has. I guessed that the lab's kernel pays for a resend, and it is the joined one that does. I
-  guessed that the study's judge would miss faults, and it caught all 20. Each is in the log beside its guess.
+  guessed that the study's judge would miss faults, and it caught all 20. After the handoff I wrote to the engineering chief that the two APIs differ in how they treat a wrong program, then that they do not, and the matched probe shows the true picture: the same on five bugs and different on two. Both comments carry their correction. And my whole runs at 09:06 and 09:24 UTC carried an unhandled error that I did not report until 09:45. Each is in the log beside its guess.
