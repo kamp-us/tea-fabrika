@@ -5,12 +5,12 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { Effect, Scope, Stream } from "effect";
+import { Effect, Scope } from "effect";
 
 import type { Machine } from "../../../rival/Machine.ts";
 import type { App, Open, Reply } from "../../../study/port.ts";
-import { open as start, type Opened } from "../../../test/kit.ts";
-import * as Listen from "../../listen/Listen.ts";
+import { open as start } from "../../../test/kit.ts";
+import * as Listen from "../Listen.ts";
 import { brief, ears } from "./brief.ts";
 import { notebook } from "./notebook.ts";
 
@@ -33,15 +33,6 @@ const run = async (dir: string, machine: Machine) => {
       machine.read(await p.read("model"), output, argument),
     kill: () => p.kill(),
   };
-};
-
-/** Every event a program has said, each with its place in the record. */
-const placed = async ({ p, run }: Opened) => {
-  const newest = await run(p.store.place);
-  const steps = p.store.said(0).pipe(Stream.takeUntil(({ at }) => at >= newest));
-  return (await run(Stream.runCollect(steps))).flatMap(({ at, events }) =>
-    events.map(({ tag, event }, index) => ({ at, index, tag, said: { tag, data: event } })),
-  );
 };
 
 export const open: Open = async (dir) => {
@@ -74,24 +65,12 @@ export const open: Open = async (dir) => {
       return { failed: { tag: "UnknownQuestion", data: { name } } };
     },
     events: async () => {
-      const told = (await placed(book.p)).filter(({ tag }) => tag !== ears.event);
       const log = (await listener.out("log")) as ReadonlyArray<{
         after: Listen.Place | number;
         match: unknown;
       }>;
-      const out: Array<{ tag: string; data: unknown }> = [];
-      let next = 0;
-      // A match comes after every announcement of the notebook that Brief had heard by then.
-      // Before `Listen` every announcement was a `saved`, so the count of notes was the count heard.
-      for (const { after, match } of log) {
-        while (
-          next < told.length &&
-          (typeof after === "number" ? next < after : !Listen.past(told[next]!, after))
-        )
-          out.push(told[next++]!.said);
-        out.push({ tag: "matched", data: match });
-      }
-      return [...out, ...told.slice(next).map(({ said }) => said)];
+      const matches = log.map(({ after, match }) => ({ after, tag: "matched", data: match }));
+      return listener.p.run(Listen.inOrder(ears, book.p.p, matches));
     },
     reopen: async () => {
       await book.kill();
