@@ -8,7 +8,9 @@ it("saves, connects late, matches, and survives a reopen", async () => {
   expect(await app.send("a", "save", { text: "see src/a.ts" })).toEqual({
     ok: { id: 1, text: "see src/a.ts" },
   });
-  expect(await app.send("b", "save", { text: "  " })).toEqual({ failed: { tag: "Empty", data: {} } });
+  expect(await app.send("b", "save", { text: "  " })).toEqual({
+    failed: { tag: "Empty", data: {} },
+  });
   expect(await app.send("c", "changed", { path: "src/a.ts" })).toMatchObject({
     failed: { tag: "NotConnected" },
   });

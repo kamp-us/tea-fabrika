@@ -3,7 +3,7 @@
  * Brief hears the notebook this way: before `connect` and before each `changed`, the host asks the notebook's
  * public `notes` question and hands the answer to Brief.
  */
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { Exit } from "effect";
@@ -23,7 +23,9 @@ export const open: Open = async (dir) => {
   const notebookDir = join(dir, "notebook");
   const briefDir = join(dir, "brief");
   mkdirSync(notebookDir, { recursive: true });
+  const handedDir = join(dir, "handed");
   mkdirSync(briefDir, { recursive: true });
+  mkdirSync(handedDir, { recursive: true });
   const start = async () => ({
     notebook: await openProgram(notebookDir, Notebook, NotebookLive),
     brief: await openProgram(briefDir, Brief, BriefLive),
@@ -31,11 +33,22 @@ export const open: Open = async (dir) => {
   let now = await start();
   const query = (p: (typeof now)["notebook"], tag: string, payload: unknown) =>
     p.run((p.p.view as any)(`read:${tag}`, payload)) as Promise<unknown>;
+  /**
+   * The notes handed to Brief with message `id`. The kernel treats the same id with other content as a defect,
+   * so a resend must carry the very same notes: they are kept in a file before the first send.
+   */
+  const handed = async (id: string): Promise<unknown> => {
+    const file = join(handedDir, `${encodeURIComponent(id)}.json`);
+    if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8"));
+    const notes = await now.notebook.read("notes");
+    writeFileSync(file, JSON.stringify(notes));
+    return notes;
+  };
   const app: App = {
     send: async (id, input, payload) => {
       if (input === "save") return reply(await now.notebook.exit("save", payload, id));
       if (input === "connect" || input === "changed") {
-        const notes = await now.notebook.read("notes");
+        const notes = await handed(id);
         return reply(await now.brief.exit(input, { ...(payload as object), notes }, id));
       }
       return { failed: { tag: "UnknownInput", data: { input } } };
