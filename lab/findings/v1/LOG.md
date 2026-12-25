@@ -903,3 +903,26 @@ a cell where the two differ.
 failure stops the application for every caller, also after a reopen, on both. On the patched kernel copy both
 refuse that one message and serve everybody else. This corrects my sentence of 09:57 in the 38th findings, that the
 two APIs differ here: the earlier probes compared two kernels. [`study/wrong/`](./study/wrong/REPORT.md).
+
+## 10:12. Two more bugs: an announcement and a saved value that do not fit
+
+The four bugs were all caught by a guard around the author's function. On the rival an announcement and the model
+are written after its guard, in its own code.
+
+**Guess, before I run it.** Here the two APIs differ. On candidate 2 both bugs die inside the guarded handler and
+cost that one caller a refusal. On the rival both happen after its guard, so the step dies unguarded and the lab's
+kernel stops the application for everybody. What would prove me wrong: the same story on both.
+
+**Found, 10:14.** Right. On the lab's kernel candidate 2 refuses that one caller for both bugs and the rival stops
+the application for everybody, also after a reopen. On the patched kernel copy the rival refuses one message too,
+and the two differ by a word.
+
+## 10:16. A mend of the rival's layer for the two bugs
+
+**Guess, before I run it.** The rival's guard ends before it saves and announces. A mend of at most 10 lines in a
+copy of its layer, a guard around that part too, makes both bugs cost one refusal on the lab's kernel, with nothing
+saved from the bugged call. What would prove me wrong: a later caller refused, or a part of the bugged call kept.
+
+**Found, 10:18.** Right. With 6 lines for 1 in a copy of the rival's layer both bugs cost one refusal, later
+callers are served, and nothing of the bugged call is kept. The mended copy was not run under the rival's 129
+study tests. [`study/wrong/`](./study/wrong/REPORT.md).

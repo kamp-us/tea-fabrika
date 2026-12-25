@@ -65,6 +65,22 @@ const bugs: ReadonlyArray<Bug> = [
     `\nif (room === "boom") return Machine.fail({ _tag: "Surprise" } as never);`,
     "send",
   ],
+  [
+    "the input announces a value that does not fit",
+    C2_CLAIM,
+    `\nif (room === "boom") { yield* Reservations.emit("claimed", { room, hour: "nine", who } as never); return { room, hour, who }; }`,
+    RIVAL_CLAIM,
+    `\nif (room === "boom") return { answer: { room, hour, who }, events: [["claimed", { room, hour: "nine", who } as never]] };`,
+    "send",
+  ],
+  [
+    "the input saves a value that does not fit",
+    C2_CLAIM,
+    `\nif (room === "boom") { yield* State.set(holds, [{ room, hour: "nine", who }] as never); return { room, hour, who }; }`,
+    RIVAL_CLAIM,
+    `\nif (room === "boom") return { model: { holds: [{ room, hour: "nine", who }] as never }, answer: { room, hour, who } };`,
+    "send",
+  ],
 ];
 
 rmSync(made, { recursive: true, force: true });
@@ -154,6 +170,42 @@ for (const [n, [name, c2From, c2Add, rivalFrom, rivalAdd, how]] of bugs.entries(
       "candidate 2": await story(c2Door(a.Reservations, a.ReservationsLive), how),
       "the rival": await story(rivalDoor(b.reservations), how),
     };
+  }, 120_000);
+
+/** The mend: the rival's guard also covers what it saves and announces. 6 lines for 1, in a copy of its layer. */
+const KEEP = '                yield* keep(before, next, { name: tag, kind: "input", payload });';
+const MENDED = `                const kept = yield* Effect.exit(keep(before, next, { name: tag, kind: "input", payload }));
+                if (kept._tag === "Failure")
+                  return yield* new Unanswerable({
+                    input: tag,
+                    problem: \`could not be kept: \${String(Cause.squash(kept.cause)).split("\\n")[0]!.slice(0, 120)}\`,
+                  });`;
+
+for (const n of [4, 5])
+  it(`the mend: on a mended copy of the rival's layer, bug ${n + 1} costs one refusal`, async () => {
+    const layer = readFileSync(join(here, "../../rival/Machine.ts"), "utf8");
+    once(layer, KEEP);
+    writeFileSync(
+      join(made, "Machine.ts"),
+      layer
+        .replace(KEEP, () => MENDED)
+        .replaceAll('"../../../candidates/', '"../../../../../candidates/'),
+    );
+    const [name, , , rivalFrom, rivalAdd] = bugs[n]!;
+    writeFileSync(
+      join(made, `rival-mended-${n}.ts`),
+      rival
+        .replace(rivalFrom, () => rivalFrom + rivalAdd)
+        .replaceAll('"../../../rival/Machine.ts"', '"./Machine.ts"'),
+    );
+    const b = await import(/* @vite-ignore */ join(made, `rival-mended-${n}.ts`));
+    const told = await story(rivalDoor(b.reservations), "send");
+    seen[name]!["the rival, mended"] = told;
+    expect(told["the bugged call"]).toBe("failed: Unanswerable");
+    expect(told["the next caller's claim"]).toBe("ok");
+    expect(told["a claim after a reopen"]).toBe("ok");
+    expect(told["a question after a reopen"]).toBe('ok: "bob"');
+    expect(told["announcements at the end"]).toBe(3);
   }, 120_000);
 
 it("writes what was seen", () => {

@@ -1,9 +1,10 @@
 # How each API treats a wrong program, matched
 
-**On four bugs the two APIs treat a wrong program the same. The difference that matters is in the kernel under
-them: on the lab's kernel one failure that an input never declared stops the application for every caller, also
-after a reopen, on both APIs. On the patched kernel copy both refuse that one message and serve everybody else.**
-6 tests, run on two kernels.
+**On four of six bugs the two APIs treat a wrong program the same. On two they differ: an announcement or a saved
+value that does not fit costs one caller a refusal on candidate 2 and stops the application for every caller on
+the rival, on the lab's kernel. Six lines in a copy of the rival's layer close that. Under both sits the kernel's
+rule: on the lab's kernel a step that dies outside a guard ends the application for good, and on the patched
+kernel copy it costs one message.** 10 tests, run on two kernels.
 
 ## Why
 
@@ -34,24 +35,44 @@ message ([`seen-joined-kernel.json`](./seen-joined-kernel.json)): the first four
 row reads `StepRefused` for the bugged call, with every later caller served, before and after the reopen, on both
 APIs.
 
+## Two bugs that happen after the rival's guard
+
+The four bugs above are all caught by a guard around the author's function. On candidate 2 the author's function
+also saves and announces, so its guard covers that. On the rival the author's function is pure and the layer saves
+and announces afterwards, outside its guard.
+
+| The bug, on the lab's kernel                  | Candidate 2                                | The rival                                      | The rival, mended          |
+| --------------------------------------------- | ------------------------------------------ | ---------------------------------------------- | -------------------------- |
+| The input announces a value that does not fit | one refusal, `Unanswerable`, others served | `Stopped` for every caller, after a reopen too | one refusal, others served |
+| The input saves a value that does not fit     | one refusal, `Unanswerable`, others served | `Stopped` for every caller, after a reopen too | one refusal, others served |
+
+On the patched kernel copy the rival refuses that one message (`StepRefused`) and serves everybody else, so the two
+APIs differ there by a word. The mend is 6 lines for 1 in a copy of `rival/Machine.ts`, made by the test: the
+layer's save step runs under `Effect.exit`, and a failure becomes `Unanswerable`. With it nothing of the bugged
+call is kept and 3 announcements stand at the end, as on candidate 2. I guessed both the difference and the mend.
+
 ## Against my guess
 
 I guessed no difference between the APIs on the first three and a stop on both for the fourth. Right on all four.
-It corrects a sentence I wrote one probe earlier, that the two APIs differ in how they treat a wrong program. The
-earlier probes that found a refusal against a stopped process compared two kernels, not the two APIs.
+The earlier probes that found a refusal against a stopped process compared two kernels, not the two APIs. I then
+wrote to the engineering chief that the two APIs treat a wrong program the same. The two bugs above show that this
+was too wide, and I corrected it within minutes: the same on four bugs, different on two.
 
 ## What it means
 
-A Program v1 proposal does not choose between the two authoring APIs on this ground. It does have to choose the
-kernel's rule: one input that fails with something it never declared can end an application for good, or cost one
-message. The cost of the second rule is the patch in `x/join`. How sure: sure of what was seen, on one program and
-four bugs.
+For a Program v1 proposal there are two separate things. The kernel's rule matters most: with a step that dies as
+one refused message, no bug here ends an application on either API. Without it, an API has to guard every place
+where an author's value is checked, and the rival's layer misses two that candidate 2 covers by its shape. The
+rival's gap is small to close (6 lines) and is not a property of its design. How sure: sure of what was seen, on
+one program and six bugs.
 
 ## What this cannot tell us
 
-- One application and four bugs that I chose. A bug in a library's fold, in a migration or in outside work was not
+- One application and six bugs that I chose. A bug in a library's fold, in a migration or in outside work was not
   planted here.
 - The door words the failures. A different door could word them otherwise.
+- The mended copy of the rival's layer was run on these two bugs alone, not under the study's 129 tests for the
+  rival.
 - Nothing about the product's kernel, which was not run.
 
 From `lab/`: `npx vitest run findings/v1/study/wrong/`. On the patched kernel:
