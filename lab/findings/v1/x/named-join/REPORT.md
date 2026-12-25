@@ -29,7 +29,7 @@ declared failure of the first version that the later one can still read comes ba
 ## The swap
 
 [`kernel/`](./kernel/) is the joined kernel with `outdated` replaced by the worker's `named` by hand:
-18 lines in and 7 out in `Process.ts` ([`named-on-joined.diff`](./named-on-joined.diff)). The worker's patch
+17 lines in and 8 out in `Process.ts` ([`named-on-joined.diff`](./named-on-joined.diff)). The worker's patch
 did not apply as a patch, since both change the same two lines.
 
 ## What the lab's suites say

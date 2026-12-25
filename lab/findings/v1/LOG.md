@@ -633,5 +633,32 @@ Three follow-ups, each from a thing the reports of this window say they did not 
   text is under 5 lines at the door.
 
 **Found, 08:46.** Right on each point. On the joined kernel the careful caller adds 6 crates where it wanted 3, and
-with the named failure 3. The swap is 18 lines in and 7 out. Of 250 tests one changes its answer, the one that
+with the named failure 3. The swap is 17 lines in and 8 out. Of 250 tests one changes its answer, the one that
 pins the word `outdated`. [`x/named-join/`](./x/named-join/REPORT.md).
+
+## 08:49. The attack on the kernel join is in, and a probe of mine from its third counterexample
+
+`join2` pushed its report (its session still ran one last comparison at 08:44). I ran its tests: 27 pass and 1 is
+expected to fail. Against my guess: the message id joins with no conflict, right (16 lines in, 8 out). A replayed
+step hands out the same id, right. At least one new clash between the stopped-process rule and a resend, right:
+after a good replay the old id says `refused: died` for good. What I did not guess: the joined kernel keeps a
+step's time in a value of the module, so with two processes in one host 23 of 6,000 steps read the other's time
+(I read the line: `let stepTime` at the top of `join/kernel/Process.ts`). Two patches together let saved times go
+back, which neither does alone. And the id the kernel gives to outside work is the same in a copy and in the
+original, with no patch at all.
+
+**The probe.** This is the second kernel answer of this window that tells a careful caller something false about
+its work: `refused` for a message that a person later replayed well. The first was `outdated`.
+
+**Guess, before I write it.** Under 15 lines in a copy of the worker's kernel make the old id give the replay's
+answer once a replay was kept. The worker's `it.fails` wish then passes. The careful caller that sends again under
+a new id after `StepRefused` makes two things on the worker's kernel (the control) and one on mine. A replay that
+died too still says refused. The tests of `w-doors` that pin "the old id keeps its old answer" change their answer
+and no other test of the kernel's suite or of `w-doors` does. What would prove me wrong: over 15 lines, or a test
+that changes for another reason.
+
+**Found, 08:52.** The control makes the thing twice and the mend once: right. One test changes, the one that pins
+"the old id keeps its answer": right. Under 15 lines: wrong at the edge (15, and 17 with comments). And one thing
+I did not guess: my look for the replay reads the whole inbox, so one resend of a died id costs 385 ms after 3,000
+messages against 2 ms. The mend shows the behavior and is no version to ship.
+[`x/replayed/`](./x/replayed/REPORT.md).

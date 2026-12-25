@@ -1,0 +1,22 @@
+{
+  "paths": "candidates/joined w-doors w-contract w-time w-sender w-replace",
+  "before": {
+    "tests": 250,
+    "passed": 234,
+    "failed": 14,
+    "skipped": 2
+  },
+  "mended": {
+    "tests": 250,
+    "passed": 233,
+    "failed": 15,
+    "skipped": 2
+  },
+  "changed": [
+    {
+      "test": "findings/v1/w-doors/cost.test.ts | a replay, asked for by a person runs the dead message once at a new place, and the old id keeps its answer",
+      "before": "passed",
+      "mended": "failed"
+    }
+  ]
+}
