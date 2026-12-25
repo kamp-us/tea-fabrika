@@ -3,7 +3,7 @@
 **Sharper than I guessed, for faults in what a program does. Of 12 single faults planted in candidate 2's
 reservations program, the 13 hidden start checks catch all 12, and the client's script catches 10. None gets past
 both. Of 8 faults planted in a changed version, the hidden change checks catch all 8 and the unchanged client
-catches none. The judge's known blind spot is elsewhere: values in a form that no study program uses.** 64 tests, and five kernel copies under 258 more.
+catches none. The judge's known blind spot is elsewhere: values in a form that no study program uses.** 64 tests, and five kernel copies and four wiring copies under 258 more.
 From `lab/`: `npx vitest run findings/v1/study/mutants/` (about a minute).
 
 The study's answer rests on "every changed version passes". The `said` worker showed that a door which hands out
@@ -83,6 +83,27 @@ into success on a resend none. Both wrong, twice over. My first two mutants were
 kernel reads a first answer and a repeated one through the same line, so they broke every reply. And the judge does
 send a failed message's id again. Announcements and changes not saved fail more than 30 each: right.
 
+## Faults in candidate 2's wiring: none of four is seen
+
+The wiring is the layer where candidate 2 is itself and not the rival. Four single faults were planted in a
+temporary copy of it, one at a time, and the same 258 tests ran. The copies are not kept.
+[`seen-wiring.json`](./seen-wiring.json) has the counts.
+
+| The fault in the wiring                                             | File                  | Tests that fail, of 258 |
+| ------------------------------------------------------------------- | --------------------- | ----------------------- |
+| A question's argument is no longer checked against its schema       | `candidate2/kalfa.ts` | 0                       |
+| The default for an answer that does not fit is `stop`, not `refuse` | `candidate2/kalfa.ts` | 0                       |
+| An answer that does not fit its schema is let through               | `author/kalfa.ts`     | 0                       |
+| A bug in a handler is no longer turned into a refusal               | `author/kalfa.ts`     | 0                       |
+
+**The judge sees none of them.** I guessed that. These are the API's guards for a program that misbehaves, and
+every study program is well behaved: none has a bug, returns an answer that does not fit, or is asked a question
+with a bad argument. So the study measures the two APIs on correct programs alone. It says nothing about which one
+treats a wrong program better, and that is where this window found them to differ (a refusal against a stopped
+process, and the false answers about kept work).
+
+## The change: the waiting list
+
 The study's primary measure is the changed version. [`changed.test.ts`](./changed.test.ts) plants 8 single faults in
 the first maintainer's changed program on candidate 2 and runs the 10 hidden change checks against the first build,
 and the unchanged client across a switch at every move.
@@ -116,4 +137,4 @@ are sharp here. A tie on the primary measure says that neither API made a mainta
   and the rival's changed version was not.
 - The 12 faults are mine, written while I could read the checks' names. A fault I did not think of is not counted.
 - The five kernel faults are crude. The one known miss is a subtle one of that kind: the form of an announcement's
-  value, which no study program uses. A fault in the wiring or in the door was not planted.
+  value, which no study program uses. A fault in the door, or in the rival's own layer, was not planted.

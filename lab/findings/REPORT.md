@@ -220,7 +220,8 @@ already, in a costly form.**
     behavior.** Of 12 single faults planted in one study build the hidden checks catch 12 and the client's script
     10, fault by fault the same on candidate 2 and on the rival. Two more applications with other testers: 12 of 12 and 10 of 10. Five crude faults planted in the kernel fail 46 to
     252 of 258 tests, the same number on each API. Of 8 faults planted in a changed version the change checks catch
-    8 and the unchanged client none. So the tie on the unchanged client says that neither API made a maintainer
+    8 and the unchanged client none. Four faults planted in candidate 2's own wiring, each in a guard for a program that
+    misbehaves, fail none of the 258: the study's programs are all well behaved. So the tie on the unchanged client says that neither API made a maintainer
     break old behavior, and no more ([`mutants`](./v1/study/mutants/REPORT.md)).
 
 How sure: high on 1, 2 and 4, each rests on tests that an independent session reran. High that the numbers in 5 are

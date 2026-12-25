@@ -874,3 +874,6 @@ cases a well-behaved program never reaches.
 default for an answer that does not fit, `refuse`, turned into `stop`: not caught. An answer that does not fit
 let through unchecked: not caught. A bug in a handler no longer turned into a refusal: not caught. So none of
 four, since no study program has a bug or sends a bad argument. What would prove me wrong: any one caught.
+
+**Found, 09:57.** Right: none of the four is seen, 258 of 258 pass with each. The study's programs are all well
+behaved, so the judge never reaches a guard of the wiring. [`study/mutants/`](./study/mutants/REPORT.md).

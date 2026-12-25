@@ -105,7 +105,8 @@ A probe of mine planted single faults by text in real builds and ran the judge o
 | The same after the first maintainer's change (a waiting list) | 8      | 8                           | 0, by the unchanged client    |
 
 Five crude faults planted in the kernel under both APIs fail 46 to 252 of the one-door judge's 258 tests, and the
-same number on each API. So the two halves of the judge do different work. The unchanged client, the primary measure, shows that a change
+same number on each API. Four faults planted in candidate 2's own wiring, each in a guard for a program that misbehaves, fail none of the
+258: every study program is well behaved, so the study does not measure how an API treats a wrong one. So the two halves of the judge do different work. The unchanged client, the primary measure, shows that a change
 broke nothing old, and it cannot see a fault in the new behavior. That the new behavior is right rests on the
 hidden change checks. One blind spot of both is known: a value in a form that no study program uses
 ([`../x/said/`](../x/said/REPORT.md)). Three applications of four were mutated, with faults that I chose.
