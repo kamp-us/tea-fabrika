@@ -20,8 +20,8 @@ it.effect("undo over a field that was dropped on purpose does not leave a journa
       } as any) as Program.Implementation<any, any, never>;
     const Old = Schema.Struct({ text: Schema.String, color: Schema.String });
     const old = make(State.make("note", { schema: Old }));
-    // The README: to drop a field on purpose, also raise the state's version.
-    const now = make(State.make("note", { schema: Schema.Struct({ text: Schema.String }), version: 1 }));
+    // The README: to drop a field on purpose, say so in `migrate`.
+    const now = make(State.make("note", { schema: Schema.Struct({ text: Schema.String }), migrate: [({ text }: any) => ({ text })] }));
     const open = (impl: any) => Process.make(impl as Program.Implementation<any, any, never>, { id: "p" });
     yield* life(disk, Effect.gen(function* () {
       const p = yield* open(old);
@@ -117,17 +117,18 @@ for (const snapshotEvery of [1000, 3])
       }));
     }) as Effect.Effect<any, any>);
 
-it.effect("undo of a change made before a new meaning is refused, though the shape is the same", () =>
+it.effect("undo goes on over a change of meaning: a value comes back in the version it had, and reads in today's", () =>
   Effect.gen(function* () {
     const disk = new Store.Disk();
     const undo = Undo.make("u");
-    const price = (version: number) => State.make("price", { schema: Schema.Int, defaultValue: () => 0, version });
+    const euros = State.make("price", { schema: Schema.Int, defaultValue: () => 0 });
+    const cents = State.make("price", { schema: Schema.Int, defaultValue: () => 0, migrate: [(n: number) => n * 100] });
     const make = (state: any) => pair([state], State.update(state, (n: any) => n + 5), undo);
-    const run = (impl: any, ...inputs: ReadonlyArray<string>) =>
-      life(disk, Effect.flatMap(Process.make(impl as Program.Implementation<any, any, never>, { id: "p" }) as Effect.Effect<any, any, any>, (p) =>
-        Effect.forEach(inputs, (input) => p.send(input, {}) as Effect.Effect<ReadonlyArray<any>, any>))) as any as Effect.Effect<ReadonlyArray<ReadonlyArray<any>>, any>;
-    yield* run(make(price(0)), "go", "go"); // euros
-    // Cents from here on. The step made in cents found a value in euros, so it cannot be taken back either.
-    const said = yield* run(make(price(1)), "go", "go", "undo", "undo", "undo");
-    expect(said.slice(2).map(([event]) => event._tag)).toEqual(["undone", "cannot-undo", "cannot-undo"]);
+    const run = (state: any, ...inputs: ReadonlyArray<string>) =>
+      life(disk, Effect.flatMap(Process.make(make(state), { id: "p" }) as Effect.Effect<any, any, any>, (p) =>
+        Effect.forEach(inputs, (input) => Effect.andThen(p.send(input, {}), p.query(State.get(state))) as Effect.Effect<number, any>))) as any as Effect.Effect<ReadonlyArray<number>, any>;
+    expect(yield* run(euros, "go", "go")).toEqual([5, 10]);
+    expect(yield* run(cents, "go", "go")).toEqual([1005, 1010]);
+    expect(yield* run(cents, "undo", "undo", "undo", "undo")).toEqual([1005, 1000, 500, 0]);
+    expect(yield* run(cents, "redo", "redo", "redo", "redo")).toEqual([500, 1000, 1005, 1010]);
   }));

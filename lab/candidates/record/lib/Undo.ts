@@ -2,7 +2,8 @@
  * Undo and redo for any program. It reads what earlier steps did from `Step.history` and takes it back with
  * `Step.revert`. The kernel does not know it.
  *
- * One undo takes back one input: its step, and the steps that took the answers of the outside work it asked for.
+ * One undo takes back one input: its step, and the steps that took the answers of the outside work it asked for. An
+ * answer that came after something else had changed the same value is taken back by itself, before that.
  * States that only move forward are left alone. If something else has changed a state since, nothing is taken back, and
  * `cannot-undo` says which input, which state and why. The next undo then goes on to the input before that one. Events
  * that were said stay said.
@@ -36,6 +37,16 @@ const Stacks = Schema.Struct({
   seen: Schema.Int,
 });
 
+interface Unit {
+  /** The place of its first step. */
+  readonly seq: number;
+  readonly name: string;
+  readonly writes: Array<Step.PastWrite>;
+  readonly cells: Set<string>;
+  /** How many undos and redos came before it. */
+  readonly moves: number;
+}
+
 /** Its name is the caller's. `except` lists states it leaves alone, beside the ones that only move forward. */
 export const make = <const Name extends string>(name: Name, options: { readonly except?: ReadonlyArray<State.Declaration> } = {}) => {
   const stacks = State.make(`Undo/${name}`, {
@@ -45,23 +56,42 @@ export const make = <const Name extends string>(name: Name, options: { readonly 
   const except = new Set(options.except?.map((state) => state.name));
   const mine = (write: Step.PastWrite) => !Context.get(write.annotations, State.ForwardOnly) && !except.has(write.state);
 
+  const cellOf = ({ key, state }: Step.PastWrite) => JSON.stringify([state, key ?? null]);
   const read = Effect.gen(function* () {
     const history = yield* Step.history;
+    const since = yield* Step.since;
     const { redo, seen, undone } = yield* State.get(stacks);
-    /** The inputs that changed something, by the place of their step. An undo is not one of them. */
-    const inputs = new Map<number, { readonly name: string; readonly writes: Array<Step.PastWrite> }>();
+    /**
+     * What one undo takes back, in the order it happened: an input with the answers of the work it asked for. An answer
+     * that came late stands alone, as what happened last: when a later input changed the same value first, or when an
+     * undo or redo came between.
+     */
+    const units: Array<Unit> = [];
+    const byRoot = new Map<number, Unit>();
+    let moves = 0;
     let stale = false;
     for (const step of history) {
+      if (step.writes.some((write) => write.state === stacks.name)) {
+        moves++;
+        continue;
+      }
       const writes = step.writes.filter(mine);
       // An input whose first steps are out of the history cannot be taken back whole. So it is not taken back.
-      if (step.root === undefined || step.root < history[0]!.seq || writes.length === 0 || step.writes.some((write) => write.state === stacks.name)) continue;
-      const input = inputs.get(step.root);
-      if (input === undefined) inputs.set(step.root, { name: step.name ?? "", writes });
-      else input.writes.push(...writes);
+      if (step.root === undefined || step.root < since || writes.length === 0) continue;
       stale ||= step.seq > seen;
+      const cells = writes.map(cellOf);
+      const unit = byRoot.get(step.root);
+      if (unit !== undefined && unit.moves === moves && !units.slice(units.indexOf(unit) + 1).some((later) => cells.some((cell) => later.cells.has(cell)))) {
+        unit.writes.push(...writes);
+        for (const cell of cells) unit.cells.add(cell);
+      } else {
+        const next = { seq: step.seq, name: step.name ?? "", writes, cells: new Set(cells), moves };
+        units.push(next);
+        byRoot.set(step.root, next);
+      }
     }
-    const oldest = history[0]?.seq ?? 0;
-    return { inputs, undone: undone.filter((seq) => seq >= oldest), redo: stale ? [] : redo };
+    const inputs = new Map(units.map((unit) => [unit.seq, unit]));
+    return { inputs, undone: undone.filter((seq) => inputs.has(seq)), redo: stale ? [] : redo };
   });
 
   /** Moves all of an input's writes, or none of them and says why. */

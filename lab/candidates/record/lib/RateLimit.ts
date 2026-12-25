@@ -27,12 +27,12 @@ export const make = <const Name extends string>(name: Name, options: { readonly 
 export const take = <Name extends string>(self: RateLimit<Name>): Effect.Effect<void, RateLimited, State.Write<`RateLimit/${Name}`>> =>
   Effect.gen(function* () {
     const { at } = yield* Step.info;
-    const used = yield* State.modify(self.states[0], (last) => {
-      // A clock that was far ahead, and was set right, starts a new window.
-      const now = Math.abs(at - last.since) < self.window ? { since: last.since, count: last.count + 1 } : { since: at, count: 1 };
-      return [now, now];
-    });
-    if (used.count > self.limit) return yield* new RateLimited({ limit: self.name, retryAt: used.since + self.window });
+    const last = yield* State.get(self.states[0]);
+    // A clock that was far ahead, and was set right, starts a new window.
+    const used = Math.abs(at - last.since) < self.window ? last : { since: at, count: 0 };
+    // Refused before anything is written, so that a program that catches this has counted nothing.
+    if (used.count >= self.limit) return yield* new RateLimited({ limit: self.name, retryAt: used.since + self.window });
+    yield* State.set(self.states[0], { since: used.since, count: used.count + 1 });
   }) as any;
 
 /** Puts a limit before a handler. A handler is a function that returns an Effect, so nothing of the kernel is needed. */

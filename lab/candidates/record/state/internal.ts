@@ -13,6 +13,7 @@ export interface CurrentStep {
   readonly set: (state: Cell, value: unknown) => void;
   readonly remove: (state: Cell) => void;
   readonly history: () => ReadonlyArray<Past>;
+  readonly since: () => number;
   /** Puts back what `write` found (`back`), or makes it again (`to`). Says why when it cannot. */
   readonly move: (write: Write, direction: "back" | "to") => "overtaken" | "unknown" | "unreadable" | undefined;
   /** Remembers the draft as it is, and gives back a function that returns to it. */

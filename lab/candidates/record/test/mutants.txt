@@ -1,10 +1,9 @@
 green  a copy with nothing changed
 
 red  2. old code may drop what it does not know
-       - a union of both shapes, as the README advises, drops nothing of the old one
        - T7e old code meets the new field: it is refused before its first step, and nothing is dropped
        - T7e old code that is still running is refused at its next step, and at its next look
-       - a field is dropped on purpose, or a value gets a new meaning: the author raises the state's version once
+       - a field is dropped on purpose, or a value gets a new meaning: the author says once how to go on
 
 red  1. two states may share a name
        - T8, I-a, I-c: two states with one name are refused when the program is made, with no process and no message
@@ -12,14 +11,18 @@ red  1. two states may share a name
 
 red  2. old code may open a newer version
        - `ask` fails, and does not wait for ever, when its process is refused on the way
-       - a field is dropped on purpose, or a value gets a new meaning: the author raises the state's version once
+       - a field is dropped on purpose, or a value gets a new meaning: the author says once how to go on
+       - V4, V4b: a new meaning is given with the code that turns the old one into it: once, by `get`, in a family, over restarts and later changes
 
 red  3. undo takes back what only moves forward
-       - undo goes on over a rename that is a fact of the journal, with a snapshot every 1000 steps
-       - undo goes on over a rename that is a fact of the journal, with a snapshot every 3 steps
        - Notes: save, find, archive, undo, redo, and a restart between each
-       - T9: undo takes back every state of a step, over libraries, but no id; redo; twice; over a restart
-       and 6 more
+       - U1: an answer that lands after a person changed the same value is what happened last, and all three come back
+       - C3: an answer that lands after its input was undone can be undone too
+       - 40 drawn histories with late answers, undos, redos and restarts: undo always gets back to nothing, and redo to where it was
+       and 5 more
+
+red  4. a step may wait for outside work
+       - a step never waits: a promise, a sleep, a held lock and a stuck fiber are refused by name, at once
 
 red  5. a saved name that nobody lists is passed over
        - T7b a state that is renamed and says so keeps its value; one that forgets is refused, not empty
@@ -27,15 +30,12 @@ red  5. a saved name that nobody lists is passed over
        - T7d a state is removed on purpose: say so. Its data stays, and the old code can come back
        - I-f, E6: another program started by mistake on Notes' journal is refused, and Notes goes on
 
-red  4. a step may wait for outside work
-       - a step never waits: a promise, a sleep, a held lock and a stuck fiber are refused by name, at once
-
 red  5. a rename is not kept as a fact
        - a snapshot after a rename whose old name is used again: both values are there after a restart
        - a renamed again state: the newest copy goes on when a middle copy keeps its own rename beside it
        - undo goes on over a rename that is a fact of the journal, with a snapshot every 1000 steps
-       - undo goes on over a rename that is a fact of the journal, with a snapshot every 3 steps
-       and 7 more
+       - T7b a state that is renamed and says so keeps its value; one that forgets is refused, not empty
+       and 6 more
 
 red  undo puts a patch on a value it was not made from
        - tx, workflow, cluster: undo never wipes what an unrelated writer changed since: it refuses, and says which state
@@ -45,19 +45,19 @@ red  undo puts a patch on a value it was not made from
 red  undo may stop half way and keep the half
        - an undo that can take back one state and not the other takes back neither
 
+red  an answer's step does not know its input
+       - undo takes back an input whole or not at all, also when its first step is out of the history
+       - T5, law 2, C-j: killed at each append of an ask, sent again: paid once in effect, and never again once it was kept
+       - a typed failure of the host is an answer; a defect, or an answer that does not fit, is tried again with an error in the log
+       - Watch tells each change once, by itself and over a restart; Brief puts notes beside it
+       and 5 more
+
 red  memory trusts an append that failed
        - C-a, C-b: whose answer is lost: an append of the sender, sent again, loses no event, with the wire up or made later, over a restart
        - C-k, service: two live copies of the sender: every event is heard once, and none that was not kept
        - T7e old code that is still running is refused at its next step, and at its next look
        - runs a step once for an id
        and 2 more
-
-red  an answer's step does not know its input
-       - T5, law 2, C-j: killed at each append of an ask, sent again: paid once in effect, and never again once it was kept
-       - a typed failure of the host is an answer; a defect, or an answer that does not fit, is tried again with an error in the log
-       - Watch tells each change once, by itself and over a restart; Brief puts notes beside it
-       - sql, workflow: an input that asked the host is two steps, and one undo takes back both
-       and 1 more
 
 red  the store overwrites a place
        - service: two live copies of Watch tell each change once, and when one stops the other goes on
@@ -77,10 +77,11 @@ red  a step that changed nothing leaves a record
        - T5, law 2, C-j: killed at each append of an ask, sent again: paid once in effect, and never again once it was kept
        - law 2: a step that fails asks for nothing, and one that was refused by the store asks once
        - today's product: the host refuses a whole step for what it asks, and the program cannot catch it
-       and 10 more
+       and 11 more
 
 red  an answer whose step dies is lost
        - sql: an answer whose step dies is kept, and fixed code takes it without asking again
+       - C2: a kept answer that today's code cannot read stops the start
 
 red  a request has another id each time
        - T5, law 2, C-j: killed at each append of an ask, sent again: paid once in effect, and never again once it was kept
@@ -94,25 +95,28 @@ red  the later answer of two copies is taken too
 
 red  outside work that dies is not tried again
        - a host that keeps dying is asked less and less often, and never forgotten
+       - C1: a request that always dies lets the others go first, is asked less and less often, and can be given up
 
 red  a request this code does not know is passed over
        - sql, service, workflow: a request of the old version is refused by name at the start, never forgotten
 
 red  all wires between two processes share a place
+       - an event renamed after it was handed over is not handed over again
        - two wires whose names join to the same text each keep a place of their own
        - C-d, C-e, service, workflow: one event to two inputs, and a wire added later: each wire has a place of its own
+       - C-f, sql: a sender that was wiped, and two senders of one program, are all heard
+       and 5 more
 
 red  a wiped sender is taken for the old one
        - C-f, sql: a sender that was wiped, and two senders of one program, are all heard
+       - V9b: an input or an event that was renamed with no word is refused, and does not hear all again
 
 red  a wire with a new name starts over
        - an event renamed after it was handed over is not handed over again
+       - V9b: an input or an event that was renamed with no word is refused, and does not hear all again
 
 red  an older copy may write under a name that a rename wants
        - a live old copy that writes another state under the new name: nobody reads it as the renamed one
-
-red  a rename that the snapshot has seen moves values again
-       - a snapshot after a rename whose old name is used again: both values are there after a restart
 
 red  a key that reads as another key is let through
        - a field with a default added to a key: the old value is found under the key it reads as
@@ -126,18 +130,21 @@ red  a family may become a single state
 
 red  a union takes the first member that fits loosely
        - a union of both shapes, as the README advises, drops nothing of the old one
+       - V5b: a union writes through the member that knows every field
 
 red  undo puts back what the next start refuses
-       - undo over a field that was dropped on purpose does not leave a journal that this same code refuses
        - undo of a removal under an old kind of key does not leave a member that nobody can read
-       - undo of a change made before a new meaning is refused, though the shape is the same
        - atom, cluster: an undo that would bring back a shape today's code cannot read is refused, and nothing is written
 
-red  undo takes back the half of an input that it still remembers
-       - undo takes back an input whole or not at all, also when its first step is out of the history
+red  undo puts a value back in today's version
+       - undo over a field that was dropped on purpose does not leave a journal that this same code refuses
+       - undo goes on over a change of meaning: a value comes back in the version it had, and reads in today's
+
+SURVIVES  undo takes back the half of an input that it still remembers
 
 red  undo passes over a state that is gone
        - undo of an input that wrote a state that is retired now: whole or not at all
+       - undo goes on over a rename that is a fact of the journal, with a snapshot every 1000 steps
 
 red  a new command takes the requests of an old name
        - a renamed command whose old name is taken by a new one: the kept request goes to the renamed one, or the code is refused
@@ -177,7 +184,7 @@ red  the receiver does not look at its place
        - tx T6: a connection started twice delivers once
        - C-g: a bad build of the receiver is refused at its start, and loses no message
        - many ends, stopped at any moment: 40 drawn worlds of two senders and two receivers lose and double nothing
-       and 1 more
+       and 3 more
 
 red  an id may name two messages
        - I-g, sql T6: one message id with two messages is refused by name, and a sender cannot take the kernel's ids
@@ -188,9 +195,78 @@ red  a clock that was replaced still ticks
 red  a snapshot is believed whatever the records say
        - the records alone decide: a snapshot put back, lost, or left behind when the records were put back changes nothing
 
-red  a snapshot stands above the records after it
+red  a snapshot forgets the history
        - undo goes on over a rename that is a fact of the journal, with a snapshot every 3 steps
+       - C5: an idle timer never pushes a person's change out of undo's memory, over a restart too
+       - 40 drawn histories with late answers, undos, redos and restarts: undo always gets back to nothing, and redo to where it was
        - the sync test: a journal folded from its records, or from a snapshot and the rest, is the one in memory
-       - 60 drawn histories of changes, undo, redo, limits and restarts agree with a plain list, with a snapshot every few steps
+       and 1 more
 
-48 mutants, 48 turn a test red, 0 survive
+red  a repeat runs the handler again
+       - S3: a repeat of a kept message does not run its handler again
+       - a repeat gets the first answer, also when the handler would fail now, and over a restart
+
+red  a copy that is behind refuses on old news
+       - S4: a copy that is behind reads on before it refuses, for the program's own error and for the host's
+
+red  the host is not asked about a start step
+       - S5: the host has its say over a start step too
+
+red  work that dies keeps its queue
+       - C1: a request that always dies lets the others go first, is asked less and less often, and can be given up
+
+red  a kept answer is not looked at before the start
+       - C2: a kept answer that today's code cannot read stops the start
+
+red  a forgotten input name hears all again
+       - V9b: an input or an event that was renamed with no word is refused, and does not hear all again
+
+red  a forgotten event name leaves events behind
+       - V9b: an input or an event that was renamed with no word is refused, and does not hear all again
+
+red  a wire keeps no place of its own on the way
+       - G2: a wire that never had news does not make each start read the sender from the beginning
+
+red  an old meaning is read as the new one
+       - undo over a field that was dropped on purpose does not leave a journal that this same code refuses
+       - undo goes on over a change of meaning: a value comes back in the version it had, and reads in today's
+       - a field is dropped on purpose, or a value gets a new meaning: the author says once how to go on
+       - V4, V4b: a new meaning is given with the code that turns the old one into it: once, by `get`, in a family, over restarts and later changes
+
+red  the same number in another version is no change
+       - V4, V4b: a new meaning is given with the code that turns the old one into it: once, by `get`, in a family, over restarts and later changes
+
+red  a union writes through the first member that fits
+       - V5b: a union writes through the member that knows every field
+
+red  a record of a later kernel is read without its new part
+       - V10: a record with a part that this kernel does not know is refused
+
+red  steps that only move forward take room in the history
+       - C5: an idle timer never pushes a person's change out of undo's memory, over a restart too
+
+red  removed members stay for ever
+       - G1: a removed member leaves memory and the snapshot once no step can go back to it
+
+red  tidying forgets a place that undo needs
+       - the sync test: a journal folded from its records, or from a snapshot and the rest, is the one in memory
+
+red  a late answer blocks what it landed on
+       - U1: an answer that lands after a person changed the same value is what happened last, and all three come back
+       - 40 drawn histories with late answers, undos, redos and restarts: undo always gets back to nothing, and redo to where it was
+
+red  an answer that lands after an undo cannot be reached
+       - C3: an answer that lands after its input was undone can be undone too
+       - 40 drawn histories with late answers, undos, redos and restarts: undo always gets back to nothing, and redo to where it was
+
+red  a library cannot rename for itself
+       - a library that renames its own state says so itself
+
+SURVIVES  a retry goes on after a refusal
+
+red  work that another copy has answered goes on here
+       - C1: a request that always dies lets the others go first, is asked less and less often, and can be given up
+
+SURVIVES  a removed forward-only member keeps a place
+
+69 mutants, 66 turn a test red, 3 survive

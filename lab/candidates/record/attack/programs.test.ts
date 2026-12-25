@@ -131,7 +131,7 @@ it.effect("`ask` fails, and does not wait for ever, when its process is refused 
     const disk = new Store.Disk();
     const slow = job("slow", [], Effect.never);
     const v1 = State.make("v", { schema: Schema.Int });
-    const v2 = State.make("v", { schema: Schema.Int, version: 1 });
+    const v2 = State.make("v", { schema: Schema.Int, migrate: [(n: number) => n] });
     yield* life(disk, Effect.gen(function* () {
       const old = yield* open(asker([slow, v1], { go: asks(slow) }));
       const ask = yield* Effect.forkDetach(old.ask("go", { n: 1 }) as Effect.Effect<any, any>);
