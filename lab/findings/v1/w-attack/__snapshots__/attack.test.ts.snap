@@ -1,0 +1,84 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Fold: the value before a step > F3c: a handler that only READS a state nobody wrote. What the fold is told 1`] = `
+[
+  {
+    "away": false,
+    "before": "{"obj":{},"when":0,"list":[]}",
+    "changed": [],
+  },
+  {
+    "away": false,
+    "before": "{"obj":{},"when":0,"list":[]}",
+    "changed": [],
+  },
+]
+`;
+
+exports[`Undo over a family > U1: keys "" and "x" 1`] = `
+{
+  "after": [
+    100,
+    0,
+  ],
+  "again": [
+    70,
+    30,
+  ],
+  "button": "Ready",
+  "redone": "{"_id":"Exit","_tag":"Success","value":"redone"}",
+  "undone": "{"_id":"Exit","_tag":"Success","value":"undone"}",
+}
+`;
+
+exports[`Undo over a family > U1: keys "_" and "__" 1`] = `
+{
+  "after": [
+    100,
+    0,
+  ],
+  "again": [
+    70,
+    30,
+  ],
+  "button": "Ready",
+  "redone": "{"_id":"Exit","_tag":"Success","value":"redone"}",
+  "undone": "{"_id":"Exit","_tag":"Success","value":"undone"}",
+}
+`;
+
+exports[`Undo over a family > U1: keys "a//b" and "%" 1`] = `
+{
+  "after": [
+    100,
+    0,
+  ],
+  "again": [
+    70,
+    30,
+  ],
+  "button": "Ready",
+  "redone": "{"_id":"Exit","_tag":"Success","value":"redone"}",
+  "undone": "{"_id":"Exit","_tag":"Success","value":"undone"}",
+}
+`;
+
+exports[`Undo over a family > U1: keys "a/b" and "a%2Fb" 1`] = `
+{
+  "after": [
+    100,
+    0,
+  ],
+  "again": [
+    70,
+    30,
+  ],
+  "button": "Ready",
+  "redone": "{"_id":"Exit","_tag":"Success","value":"redone"}",
+  "undone": "{"_id":"Exit","_tag":"Success","value":"undone"}",
+}
+`;
+
+exports[`guards: what a middleware may do inside the step > G3b: a swallowed failure turned into a value that does not fit the success schema 1`] = `"{"_id":"Exit","_tag":"Failure","cause":{"_id":"Cause","reasons":[{"_tag":"Fail","error":{"_tag":"Unanswerable","input":"save","problem":"SchemaError(Expected number)","kept":false}}]}}"`;
+
+exports[`guards: what a middleware may do inside the step > G3b: a swallowed failure turned into a value that does not fit the success schema 2`] = `"{"_id":"Exit","_tag":"Success","value":4}"`;
