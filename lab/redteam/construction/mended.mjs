@@ -1,7 +1,7 @@
 /**
  * Runs tests against a copy of the study's kernel with `mends/mends.patch` on it, and takes the copy away. From `lab/`:
  *   node redteam/construction/mended.mjs            the author's tests, then the breaks, then the tests of the mends
- * A break that is closed turns red: that is the point. `mends/README.md` says which and why.
+ * A break that is closed turns red: that is the point. `REPORT.md` says which and why.
  */
 import { execFileSync, spawnSync } from "node:child_process"
 import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs"
