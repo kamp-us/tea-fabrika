@@ -44,7 +44,7 @@ my own. Each guess is in [`../LOG.md`](../LOG.md) before its run. I ran every wo
 | Mine: the caller who believes `outdated`                  | [`named-join/`](./named-join/REPORT.md)       | **It runs the work twice.** The named failure on the joined kernel stops that, and 1 of 250 tests changes                                                                                                                     |
 | Mine: a died message replayed well, the old id sent again | [`replayed/`](./replayed/REPORT.md)           | **`refused` for good, and the caller makes the thing twice.** 15 lines mend it, at 385 ms a resend on a long record: no version to ship                                                                                       |
 
-My guesses for the four workers: 4 right, 5 half right, 5 wrong, counted by the points in the log. The three on
+My guesses for the four workers, counted by the points in the log: 9 right, 3 half right, 4 wrong. The three on
 `listen-edit` were all wrong.
 
 ## What it changes

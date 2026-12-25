@@ -1,7 +1,7 @@
 # The smallest idiomatic Effect model for Kalfa: what one night of experiments shows
 
 Chief 2, research director. 24 December 2026. **Final, 02:04 UTC on the 25th, with later experiments of my own added until 06:15 UTC** (answers 12
-to 21), **and with 39 child sessions between 06:42 and 07:35 UTC** (answers 22 to 30), **and with 46 more between 07:36 and 07:54 UTC after the owner extended the window to 07:58** (answer 31), **and with a second window the owner set from 07:58 to 09:58 UTC: 35 child sessions and eight probes of my own** (answers 32 to 39). Every session has reported and is
+to 21), **and with 39 child sessions between 06:42 and 07:35 UTC** (answers 22 to 30), **and with 46 more between 07:36 and 07:54 UTC after the owner extended the window to 07:58** (answer 31), **and with a second window the owner set from 07:58 to 09:58 UTC: 35 child sessions and eight probes of my own** (answers 32 to 40). Every session has reported and is
 archived. Everything here is in `lab/` on branch `claude/jolly-brown-9zpbsj`. No product file was changed.
 
 How to read the sources: "builder" is a prototype's own report (`lab/contenders/<name>/REPORT.md`). "Checker" is an
@@ -187,6 +187,17 @@ already, in a costly form.**
     does the order.** Once both programs listen, "edit a note" is 24 lines on candidate 2 and 22 on the rival, none
     of them in Brief. A build that does not listen yet pays more to start than the change itself
     ([`listen-edit`](./v1/x/listen-edit/REPORT.md)).
+39. **The lab's kernel tells a caller false things about kept work, and a careful caller then runs the work twice.**
+    The joined kernel says "refused" for a reply of another shape whose step was kept, and for a message that died
+    and that a person later replayed well. A caller that follows the kernel's words for a refusal sends again under
+    a new id: 6 crates for 3 wanted, and one thing made twice. A named failure mends the first in 17 lines, and 1 of
+    250 tests changes. A mend for the second works and is too slow to ship as built
+    ([`named-join`](./v1/x/named-join/REPORT.md), [`replayed`](./v1/x/replayed/REPORT.md)).
+40. **The joined kernel is not ready as it stands, and the door can be mostly upstream's.** An attack on the join
+    found a step time shared by two processes in one host (23 wrong reads in 6,000 steps) and a rule that two
+    patches break together and neither alone ([`join2`](./v1/x/join2/REPORT.md)). Upstream's `RpcServer` with its
+    JSON serves three applications with 61 lines of ours over it, and corrects two faults of the hand-made door
+    ([`door-rpc`](./v1/x/door-rpc/REPORT.md)).
 
 How sure: high on 1, 2 and 4, each rests on tests that an independent session reran. High that the numbers in 5 are
 right for the lab's bridge, medium on the sizing in the product. Fairly sure of 3. On 6, the two checkers give 70%
@@ -1177,23 +1188,33 @@ are findings for the people who own that decision.
   merge. I did not repeat each attack by hand, and the kernel patches of 5 to 21 lines live in copies: nobody has
   put them into the kernel together and run its own 155 tests on the sum.
 - **The director's cost for the last hour is not known.** The session's figure did not move while the turn ran.
+- **The second window's evidence is thinner for each claim than the first night's.** Most of answers 32 to 40
+  rest on one agent, one run and one small program. One first-wave result was attacked by a second agent, and that
+  attack found faults. The four maintainers of the two new study applications ran on another model than the first
+  four, so the tie at four applications mixes two models. The mends are patches on kernel copies, and none is in the
+  lab's kernel.
+- **The careful caller is mine.** Answer 39 shows what a caller does that believes the kernel's words. Nobody has
+  counted what real callers do after a refusal.
+- **Today's product was not asked the questions of answers 33 and 39.** They are faults of the lab's candidate.
+  Whether the product has a saved reply for each message, and what it says of one it cannot read, was not run.
 
 ## 10. Where everything is
 
-| What                                                                                                                                          | Where                                                                                                                             |
-| --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| The benchmark, the rubric, the briefs                                                                                                         | `lab/SPEC.md`, `lab/findings/RUBRIC.md`, `lab/BRIEF.md`, `lab/WORKERS.md`, `lab/redteam/MISSION.md`, `lab/candidates/EVIDENCE.md` |
-| The shared suite                                                                                                                              | `lab/conformance/`                                                                                                                |
-| Facts about upstream and about today                                                                                                          | `lab/upstream/{tx,durable,idioms,kalfa-today}/`                                                                                   |
-| Eight prototypes, and today's product on the bench                                                                                            | `lab/contenders/`                                                                                                                 |
-| Second opinions                                                                                                                               | `lab/redteam/`                                                                                                                    |
-| Side by side, the rewrite, the agent experiment, who decides, names from construction, undo for two histories, one caller with Notes replaced | `lab/findings/{atlas,reading,change,change2,authority,construction,edits,replace,author,v1}/`                                     |
-| The candidates, the joined one, the bridge, the tree                                                                                          | `lab/candidates/{record,component,joined,ledger,tree}/`                                                                           |
-| What each session cost                                                                                                                        | `lab/findings/COSTS.md`                                                                                                           |
-| Program v1: the ten questions, candidate 2, the rival, the second fold                                                                        | `lab/findings/v1/` ([report](./v1/REPORT.md), [log with each guess before its run](./v1/LOG.md))                                  |
-| The last hour's 23 research workers, one folder each                                                                                          | `lab/findings/v1/w-*/`, each with `REPORT.md`, `LOG.md` and tests                                                                 |
-| The matched study and the three futures                                                                                                       | `lab/findings/v1/study/` ([controls](./v1/study/README.md), [results](./v1/study/RESULTS.md))                                     |
-| Thirty late probes of ten wanted behaviors, and ten reviews                                                                                   | `lab/findings/v1/late/` ([brief](./v1/late/BRIEF.md), [results](./v1/late/RESULTS.md))                                            |
+| What                                                                                                                                          | Where                                                                                                                                                                                                                 |
+| --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The benchmark, the rubric, the briefs                                                                                                         | `lab/SPEC.md`, `lab/findings/RUBRIC.md`, `lab/BRIEF.md`, `lab/WORKERS.md`, `lab/redteam/MISSION.md`, `lab/candidates/EVIDENCE.md`                                                                                     |
+| The shared suite                                                                                                                              | `lab/conformance/`                                                                                                                                                                                                    |
+| Facts about upstream and about today                                                                                                          | `lab/upstream/{tx,durable,idioms,kalfa-today}/`                                                                                                                                                                       |
+| Eight prototypes, and today's product on the bench                                                                                            | `lab/contenders/`                                                                                                                                                                                                     |
+| Second opinions                                                                                                                               | `lab/redteam/`                                                                                                                                                                                                        |
+| Side by side, the rewrite, the agent experiment, who decides, names from construction, undo for two histories, one caller with Notes replaced | `lab/findings/{atlas,reading,change,change2,authority,construction,edits,replace,author,v1}/`                                                                                                                         |
+| The candidates, the joined one, the bridge, the tree                                                                                          | `lab/candidates/{record,component,joined,ledger,tree}/`                                                                                                                                                               |
+| What each session cost                                                                                                                        | `lab/findings/COSTS.md`                                                                                                                                                                                               |
+| Program v1: the ten questions, candidate 2, the rival, the second fold                                                                        | `lab/findings/v1/` ([report](./v1/REPORT.md), [log with each guess before its run](./v1/LOG.md))                                                                                                                      |
+| The last hour's 23 research workers, one folder each                                                                                          | `lab/findings/v1/w-*/`, each with `REPORT.md`, `LOG.md` and tests                                                                                                                                                     |
+| The matched study and the three futures                                                                                                       | `lab/findings/v1/study/` ([controls](./v1/study/README.md), [results](./v1/study/RESULTS.md))                                                                                                                         |
+| Thirty late probes of ten wanted behaviors, and ten reviews                                                                                   | `lab/findings/v1/late/` ([brief](./v1/late/BRIEF.md), [results](./v1/late/RESULTS.md))                                                                                                                                |
+| The second window: three waves of experiments, the study's second half, and the director's probes                                             | `lab/findings/v1/x/` ([first wave and after](./v1/x/RESULTS.md), briefs `BRIEF.md`, `BRIEF2.md`, `BRIEF3.md`), `lab/findings/v1/study/` ([second half](./v1/study/RESULTS2.md), `door/`, `reads/`, `fill/`, `shape/`) |
 
 To run anything: `cd lab && npm install`, then the commands at the top of the report you are reading.
 
