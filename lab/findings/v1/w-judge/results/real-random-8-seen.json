@@ -1,0 +1,14 @@
+{
+  "target": "real",
+  "mode": "random",
+  "seed": 8,
+  "length": 25,
+  "reopenEach": false,
+  "rules": "seen",
+  "histories": 250,
+  "moves": 6250,
+  "ms": 33458,
+  "disagreeing": 0,
+  "shrunk": [],
+  "first": []
+}

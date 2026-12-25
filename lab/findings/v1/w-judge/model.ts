@@ -51,19 +51,26 @@ export const rules: Rules = {
   newEditClearsRedo: true,
 };
 /**
- * What a new edit does to the redo list. Under my rule it empties it. Under the rule as seen, the new edit gives up
- * each undone edit it meets and every undone edit made after that one; undone edits made before it stay. A save meets
- * every undone edit. An archive meets every undone save and an undone archive of the same note. The list holds the
- * edit made first at its end, so what stays is the part after the last edit that is met.
+ * What a new edit does to the redo list. Under my rule it empties it. Under the rule as seen (fifth form, see
+ * LOG), a save gives up every undone edit, and an archive gives up what the comment below says.
  */
-const redoAfter = (world: World, of: Edit["of"], id: number, rule: Rules): ReadonlyArray<Edit> =>
-  rule.newEditClearsRedo
-    ? []
-    : world.redo.slice(
-        world.redo.findLastIndex(
-          (edit) => of === "save" || edit.of === "save" || edit.note.id === id,
-        ) + 1,
-      );
+const redoAfter = (
+  world: World,
+  of: Edit["of"],
+  id: number,
+  rule: Rules,
+  third = process.env.REDO === "third",
+): ReadonlyArray<Edit> => {
+  if (rule.newEditClearsRedo || of === "save") return [];
+  const meets = (edit: Edit) => edit.of === "save" || edit.note.id === id;
+  // The third form, kept for the runs made under it: all undone edits made after one that is met go too.
+  if (third) return world.redo.slice(world.redo.findLastIndex(meets) + 1);
+  // The fifth form: every undone edit made after an undone save goes with that save, and of the rest, the undone
+  // archive of the same note goes. Undone archives of other notes stay.
+  return world.redo
+    .slice(world.redo.findLastIndex((edit) => edit.of === "save") + 1)
+    .filter((edit) => edit.note.id !== id);
+};
 /** The rules as the program was seen to read them, used to look past question 1. */
 export const asSeen: Rules = { ...rules, newEditClearsRedo: false };
 /** Does an edit's change again: a save puts its note at the end if it is not there, an archive puts its note away. */

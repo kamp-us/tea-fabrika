@@ -1,0 +1,45 @@
+{
+  "target": "B_placeButton",
+  "mode": "enumerate",
+  "seed": 1,
+  "length": 4,
+  "reopenEach": false,
+  "rules": "seen",
+  "histories": 1641,
+  "moves": 5334,
+  "ms": 20571,
+  "disagreeing": 1,
+  "shrunk": [
+    {
+      "kind": "nextUndo is A's kept button",
+      "firstAt": 1641,
+      "count": 1,
+      "from": ["save milk", "hold A", "undo", "save milk"],
+      "history": ["save milk", "hold A", "undo", "save milk"],
+      "misses": [
+        {
+          "at": 3,
+          "op": "save milk",
+          "field": "nextUndo is A's kept button",
+          "program": "true",
+          "model": "false"
+        }
+      ]
+    }
+  ],
+  "first": [
+    {
+      "n": 1641,
+      "history": ["save milk", "hold A", "undo", "save milk"],
+      "misses": [
+        {
+          "at": 3,
+          "op": "save milk",
+          "field": "nextUndo is A's kept button",
+          "program": "true",
+          "model": "false"
+        }
+      ]
+    }
+  ]
+}

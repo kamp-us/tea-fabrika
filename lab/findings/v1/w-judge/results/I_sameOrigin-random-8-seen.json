@@ -1,0 +1,108 @@
+{
+  "target": "I_sameOrigin",
+  "mode": "random",
+  "seed": 8,
+  "length": 25,
+  "reopenEach": false,
+  "rules": "seen",
+  "histories": 244,
+  "moves": 6100,
+  "ms": 27878,
+  "disagreeing": 1,
+  "shrunk": [
+    {
+      "kind": "nextRedo",
+      "firstAt": 244,
+      "seed": 8000267,
+      "count": 1,
+      "from": [
+        "save milk tea",
+        "save milk",
+        "kill save tea",
+        "archive 1",
+        "redoThe A",
+        "archive 3",
+        "hold B",
+        "kill undo",
+        "kill undo",
+        "kill archive 1",
+        "archive 2",
+        "undoThe B",
+        "redo",
+        "kill archive 1",
+        "reopen",
+        "save milk tea",
+        "reopen",
+        "save tea",
+        "save tea",
+        "archive 1",
+        "save milk",
+        "undoThe B",
+        "redoThe B",
+        "kill undo",
+        "redo"
+      ],
+      "history": [
+        "save milk tea",
+        "save milk",
+        "kill save tea",
+        "archive 1",
+        "archive 3",
+        "kill undo",
+        "kill undo",
+        "kill archive 1"
+      ],
+      "misses": [
+        {
+          "at": 7,
+          "op": "kill archive 1",
+          "field": "nextRedo",
+          "program": "{\"_tag\":\"Ready\",\"of\":\"archive\"}",
+          "model": "{\"_tag\":\"Empty\"}"
+        }
+      ]
+    }
+  ],
+  "first": [
+    {
+      "n": 244,
+      "seed": 8000267,
+      "history": [
+        "save milk tea",
+        "save milk",
+        "kill save tea",
+        "archive 1",
+        "redoThe A",
+        "archive 3",
+        "hold B",
+        "kill undo",
+        "kill undo",
+        "kill archive 1",
+        "archive 2",
+        "undoThe B",
+        "redo",
+        "kill archive 1",
+        "reopen",
+        "save milk tea",
+        "reopen",
+        "save tea",
+        "save tea",
+        "archive 1",
+        "save milk",
+        "undoThe B",
+        "redoThe B",
+        "kill undo",
+        "redo"
+      ],
+      "misses": [
+        {
+          "at": 9,
+          "op": "kill archive 1",
+          "field": "nextRedo",
+          "program": "{\"_tag\":\"Ready\",\"of\":\"archive\"}",
+          "model": "{\"_tag\":\"Empty\"}"
+        }
+      ]
+    }
+  ]
+}

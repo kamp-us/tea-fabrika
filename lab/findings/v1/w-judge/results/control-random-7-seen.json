@@ -7,7 +7,7 @@
   "rules": "seen",
   "histories": 2000,
   "moves": 20000,
-  "ms": 75213,
+  "ms": 96010,
   "disagreeing": 0,
   "shrunk": [],
   "first": []

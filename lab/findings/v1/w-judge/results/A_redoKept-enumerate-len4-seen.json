@@ -1,0 +1,45 @@
+{
+  "target": "A_redoKept",
+  "mode": "enumerate",
+  "seed": 1,
+  "length": 4,
+  "reopenEach": false,
+  "rules": "seen",
+  "histories": 141,
+  "moves": 303,
+  "ms": 1820,
+  "disagreeing": 1,
+  "shrunk": [
+    {
+      "kind": "nextRedo",
+      "firstAt": 141,
+      "count": 1,
+      "from": ["save milk", "undo", "save milk"],
+      "history": ["save milk", "undo", "save milk"],
+      "misses": [
+        {
+          "at": 2,
+          "op": "save milk",
+          "field": "nextRedo",
+          "program": "{\"_tag\":\"Ready\",\"of\":\"save\"}",
+          "model": "{\"_tag\":\"Empty\"}"
+        }
+      ]
+    }
+  ],
+  "first": [
+    {
+      "n": 141,
+      "history": ["save milk", "undo", "save milk"],
+      "misses": [
+        {
+          "at": 2,
+          "op": "save milk",
+          "field": "nextRedo",
+          "program": "{\"_tag\":\"Ready\",\"of\":\"save\"}",
+          "model": "{\"_tag\":\"Empty\"}"
+        }
+      ]
+    }
+  ]
+}
