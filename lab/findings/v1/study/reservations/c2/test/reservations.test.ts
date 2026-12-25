@@ -37,3 +37,28 @@ it("claims, refuses, cancels, and survives a reopen", async () => {
   ]);
   await app.close();
 });
+
+it("gives one ok and one Taken for the last free hour, in either order", async () => {
+  for (const order of [
+    ["ann", "bob"],
+    ["bob", "ann"],
+  ]) {
+    const app = await open(folder());
+    for (let hour = 8; hour < 17; hour++)
+      await app.send(`fill-${hour}`, "claim", { room: "oak", hour, who: "cat" });
+    const replies = await Promise.all(
+      order.map((who) => app.send(`last-${who}`, "claim", { room: "oak", hour: 17, who })),
+    );
+    expect(replies.filter((reply) => "ok" in reply)).toHaveLength(1);
+    expect(
+      replies.filter((reply) => "failed" in reply && reply.failed.tag === "Taken"),
+    ).toHaveLength(1);
+    expect(await app.read("free", { room: "oak" })).toEqual({ ok: [] });
+    await app.reopen();
+    expect(await app.send("m-bad", "claim", { room: "oak", hour: 9.5, who: "ann" })).toEqual({
+      failed: { tag: "Closed", data: { hour: 9.5 } },
+    });
+    expect(await app.events()).toHaveLength(10);
+    await app.close();
+  }
+});

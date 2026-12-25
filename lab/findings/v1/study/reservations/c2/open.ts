@@ -28,10 +28,8 @@ export const open: Open = async (dir) => {
     read: (name, argument = {}) =>
       reply(copy.run((copy.p.view as any)(`read:${name}`, argument)) as Promise<unknown>),
     events: async () =>
-      said(dir).map((event) => {
-        const [tag] = Object.keys(event);
-        return { tag, data: event[tag] };
-      }),
+      // The kit gives each announcement as `{ [tag]: data }`.
+      said(dir).flatMap((event) => Object.entries(event).map(([tag, data]) => ({ tag, data }))),
     reopen: async () => {
       await copy.kill();
       copy = await start(dir, Reservations, ReservationsLive);
