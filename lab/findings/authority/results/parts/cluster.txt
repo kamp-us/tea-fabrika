@@ -1,0 +1,17 @@
+
+== cluster
+   late:  shows [2 two, 3 three]; sent again: [2 two, 3 three]; undo: [1 one, 2 two, 3 three]; redo: [2 two, 3 three]; a new save: [2 two, 3 three, 4 new]; on record: one two three archived
+   early: shows [1 one, 2 two]; sent again: [2 two, 3 three]; undo: [1 one]; redo: [1 one, 2 two]; a new save: [1 one, 2 two, 3 new]; on record: one two
+ - kalfa_state[undo's row]
+     put back: PARTED  shows [2 two, 3 three]; sent again: [2 two, 3 three]; undo: [1 one]; redo: [1 one, 2 two]; a new save: [2 two, 3 three, 4 new]; on record: one two three archived
+     emptied:  PARTED  shows [2 two, 3 three]; sent again: [2 two, 3 three]; undo: [2 two, 3 three]; redo: [2 two, 3 three]; a new save: [2 two, 3 three, 4 new]; on record: one two three archived
+ - kalfa_state[all other rows]
+     put back: PARTED  shows [1 one, 2 two]; sent again: [1 one, 2 two]; undo: [1 one, 2 two, 3 three]; redo: [2 two, 3 three]; a new save: [1 one, 2 two, 3 new]; on record: one two
+     emptied:  PARTED  shows []; sent again: []; undo: [1 one, 2 two, 3 three]; redo: [2 two, 3 three]; a new save: [1 new]; on record: nothing
+ - cluster_migrations: did not move
+ - cluster_messages
+     put back: PARTED  shows [2 two, 3 three]; sent again: [2 two, 3 three, 4 three]; undo: [1 one, 2 two, 3 three]; redo: [2 two, 3 three]; a new save: [2 two, 3 three, 4 new]; on record: one two three archived
+     emptied:  PARTED  shows [2 two, 3 three]; sent again: [2 two, 3 three, 4 three]; undo: [1 one, 2 two, 3 three]; redo: [2 two, 3 three]; a new save: [2 two, 3 three, 4 new]; on record: one two three archived
+ - cluster_replies
+     put back: PARTED  shows [2 two, 3 three]; sent again: no answer; undo: [1 one, 2 two, 3 three]; redo: [2 two, 3 three]; a new save: [2 two, 3 three, 4 new]; on record: one two three archived
+     emptied:  PARTED  shows [2 two, 3 three]; sent again: no answer; undo: [1 one, 2 two, 3 three]; redo: [2 two, 3 three]; a new save: [2 two, 3 three, 4 new]; on record: one two three archived

@@ -1,0 +1,64 @@
+import { Schema } from "effect"
+import { Component, UiSchema } from "effect/ui"
+import * as Sequence from "../lib/Sequence.ts"
+import * as Undo from "../lib/Undo.ts"
+
+const Tag = Schema.optionalKey(Schema.NonEmptyString)
+
+/** `archiveNumber` is absent until the note is archived, and on notes archived before the numbers began. */
+export const Note = Schema.Struct({
+  id: Schema.Int,
+  text: Schema.NonEmptyString,
+  tag: Tag,
+  archived: Schema.Boolean,
+  archiveNumber: Schema.optionalKey(Schema.Int)
+})
+
+export const Message = UiSchema.TaggedEnum({
+  save: { text: Schema.NonEmptyString, tag: Tag },
+  find: { text: Schema.String, tag: Tag },
+  archive: { id: Schema.Int }
+})
+export const Events = UiSchema.TaggedEnum({
+  saved: { note: Note },
+  found: { text: Schema.String, tag: Tag, notes: Schema.Array(Note) },
+  archived: { note: Note },
+  missing: { id: Schema.Int }
+})
+
+/** Keeps short notes. It says only what a person asks for. */
+export const Plain = Component.define({
+  name: "Notes",
+  model: Schema.Struct({
+    ids: Sequence.Sequence,
+    archiveNumbers: Sequence.Sequence,
+    notes: Schema.Array(Note)
+  }),
+  message: Message,
+  events: Events
+}).logic({
+  init: () => ({ ids: Sequence.start, archiveNumbers: Sequence.start, notes: [] }),
+  update: {
+    save: ($, { text, tag }) => {
+      const [id, ids] = Sequence.take($.model.ids)
+      const note = { id, text, ...(tag === undefined ? {} : { tag }), archived: false }
+      return $.evolve({ ids, notes: (all) => [...all, note] }).emit(Events.saved({ note }))
+    },
+    find: ($, { text, tag }) =>
+      $.emit(Events.found({
+        text,
+        ...(tag === undefined ? {} : { tag }),
+        notes: $.model.notes.filter((note) =>
+          !note.archived && (tag === undefined || note.tag === tag) && note.text.toLowerCase().includes(text.toLowerCase()))
+      })),
+    archive: ($, { id }) => {
+      const note = $.model.notes.find((each) => each.id === id && !each.archived)
+      if (note === undefined) return $.emit(Events.missing({ id }))
+      const [archiveNumber, archiveNumbers] = Sequence.take($.model.archiveNumbers)
+      const archived = { ...note, archived: true, archiveNumber }
+      return $.evolve({ archiveNumbers, notes: (all) => all.map((each) => each.id === id ? archived : each) }).emit(Events.archived({ note: archived }))
+    }
+  }
+})
+
+export const Notes = Undo.of(Plain)

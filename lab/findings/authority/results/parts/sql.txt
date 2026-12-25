@@ -1,0 +1,28 @@
+
+== sql
+   late:  shows [2 two, 3 three]; sent again: [2 two, 3 three]; undo: [1 one, 2 two, 3 three]; redo: [2 two, 3 three]; a new save: [2 two, 3 three, 4 new]; on record: one two three archived
+   early: shows [1 one, 2 two]; sent again: [2 two, 3 three]; undo: [1 one]; redo: [1 one, 2 two]; a new save: [1 one, 2 two, 3 new]; on record: one two
+ - kalfa_migrations_kernel: did not move
+ - kalfa_inbox
+     put back: PARTED  shows [2 two, 3 three]; sent again: [2 two, 3 three, 4 three]; undo: [1 one, 2 two, 3 three]; redo: [2 two, 3 three]; a new save: [2 two, 3 three, 4 new]; on record: one two three archived
+     emptied:  PARTED  shows [2 two, 3 three]; sent again: [2 two, 3 three, 4 three]; undo: [1 one, 2 two, 3 three]; redo: [2 two, 3 three]; a new save: [2 two, 3 three, 4 new]; on record: one two three archived
+ - kalfa_outbox
+     put back: PARTED  shows [2 two, 3 three]; sent again: [2 two, 3 three]; undo: [1 one, 2 two, 3 three]; redo: [2 two, 3 three]; a new save: [2 two, 3 three, 4 new]; on record: one two
+     emptied:  PARTED  shows [2 two, 3 three]; sent again: [2 two, 3 three]; undo: [1 one, 2 two, 3 three]; redo: [2 two, 3 three]; a new save: [2 two, 3 three, 4 new]; on record: nothing
+ - kalfa_cell: did not move
+ - kalfa_ask: did not move
+ - kalfa_delivery: did not move
+ - kalfa_migrations_sequence: did not move
+ - sequence
+     put back: PARTED  shows [2 two, 3 three]; sent again: [2 two, 3 three]; undo: [1 one, 2 two, 3 three]; redo: [2 two, 3 three]; a new save: error: Error: StepFailed: ; on record: one two three archived
+     emptied:  PARTED  shows [2 two, 3 three]; sent again: [2 two, 3 three]; undo: [1 one, 2 two, 3 three]; redo: [2 two, 3 three]; a new save: error: Error: StepFailed: ; on record: one two three archived
+ - kalfa_migrations_undo: did not move
+ - undo_log
+     put back: PARTED  shows [2 two, 3 three]; sent again: [2 two, 3 three]; undo: [3 three]; redo: [2 two, 3 three]; a new save: [2 two, 3 three, 4 new]; on record: one two three archived
+     emptied:  PARTED  shows [2 two, 3 three]; sent again: [2 two, 3 three]; undo: [2 two, 3 three]; redo: [2 two, 3 three]; a new save: [2 two, 3 three, 4 new]; on record: one two three archived
+ - undo_undone: did not move
+ - undo_state: did not move
+ - kalfa_migrations_program_notes: did not move
+ - note
+     put back: PARTED  shows [1 one, 2 two]; sent again: [1 one, 2 two]; undo: [1 one, 2 two]; redo: [2 two]; a new save: [1 one, 2 two, 4 new]; on record: one two three archived
+     emptied:  PARTED  shows []; sent again: []; undo: [1 one]; redo: []; a new save: [4 new]; on record: one two three archived

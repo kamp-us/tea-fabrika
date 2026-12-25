@@ -1,0 +1,136 @@
+import { Effect, Schema, Stream } from "effect"
+import { Component, UiSchema } from "effect/ui"
+import { expect, it } from "vitest"
+import { Journal, Process } from "../kalfa/index.ts"
+import * as Sequence from "../lib/Sequence.ts"
+import * as Undo from "../lib/Undo.ts"
+import { Message, Notes } from "./Notes.ts"
+
+/** Notes as it was before tags and archive numbers. Do not update it: it writes the old files. */
+const Old = (() => {
+  const Note = Schema.Struct({ id: Schema.Int, text: Schema.NonEmptyString, archived: Schema.Boolean })
+  const Message = UiSchema.TaggedEnum({
+    save: { text: Schema.NonEmptyString },
+    find: { text: Schema.String },
+    archive: { id: Schema.Int }
+  })
+  const Events = UiSchema.TaggedEnum({
+    saved: { note: Note },
+    found: { text: Schema.String, notes: Schema.Array(Note) },
+    archived: { note: Note },
+    missing: { id: Schema.Int }
+  })
+  const Plain = Component.define({
+    name: "Notes",
+    model: Schema.Struct({ ids: Sequence.Sequence, notes: Schema.Array(Note) }),
+    message: Message,
+    events: Events
+  }).logic({
+    init: () => ({ ids: Sequence.start, notes: [] }),
+    update: {
+      save: ($, { text }) => {
+        const [id, ids] = Sequence.take($.model.ids)
+        const note = { id, text, archived: false }
+        return $.evolve({ ids, notes: (all) => [...all, note] }).emit(Events.saved({ note }))
+      },
+      find: ($, { text }) =>
+        $.emit(Events.found({ text, notes: $.model.notes.filter((note) => !note.archived && note.text.toLowerCase().includes(text.toLowerCase())) })),
+      archive: ($, { id }) => {
+        const note = $.model.notes.find((each) => each.id === id && !each.archived)
+        if (note === undefined) return $.emit(Events.missing({ id }))
+        const archived = { ...note, archived: true }
+        return $.evolve({ notes: (all) => all.map((each) => each.id === id ? archived : each) }).emit(Events.archived({ note: archived }))
+      }
+    }
+  })
+  return { Message, Notes: Undo.of(Plain) }
+})()
+
+const undo = Undo.Message.undo()
+const redo = Undo.Message.redo()
+
+/** Opens a process on a store, uses it, and stops it. */
+const open = <C extends typeof Notes | typeof Old.Notes, A, E>(program: C, store: Journal.MemoryStore, use: (notes: Process.Process<C>) => Effect.Effect<A, E>) =>
+  Effect.runPromise(Effect.scoped(Effect.flatMap(Process.make(program as typeof Notes, { id: "n" }), (notes) => use(notes as never))).pipe(
+    Effect.provide(Journal.layerMemory(store))
+  ))
+
+it("saves a tag, and finds by it", async () => {
+  await open(Notes, new Map(), (notes) => Effect.gen(function*() {
+    const tea = { id: 1, text: "buy tea", tag: "shop", archived: false }
+    const plain = { id: 2, text: "drink tea", archived: false }
+    expect(yield* notes.send(Message.save({ text: "buy tea", tag: "shop" }))).toEqual([{ _tag: "saved", note: tea }])
+    expect(yield* notes.send(Message.save({ text: "drink tea" }))).toStrictEqual([{ _tag: "saved", note: plain }])
+    expect(yield* notes.send(Message.find({ text: "tea" }))).toStrictEqual([{ _tag: "found", text: "tea", notes: [tea, plain] }])
+    expect(yield* notes.send(Message.find({ text: "TEA", tag: "shop" }))).toStrictEqual([{ _tag: "found", text: "TEA", tag: "shop", notes: [tea] }])
+    expect(yield* notes.send(Message.find({ text: "milk", tag: "shop" }))).toMatchObject([{ notes: [] }])
+    expect(yield* notes.send(Message.find({ text: "", tag: "home" }))).toMatchObject([{ notes: [] }])
+  }))
+})
+
+it("never gives an archive number twice, over undo, redo and a stop", async () => {
+  const store: Journal.MemoryStore = new Map()
+  await open(Notes, store, (notes) => Effect.gen(function*() {
+    for (const text of ["a", "b", "c"]) yield* notes.send(Message.save({ text }))
+    expect(yield* notes.send(Message.archive({ id: 2 }))).toStrictEqual([{ _tag: "archived", note: { id: 2, text: "b", archived: true, archiveNumber: 1 } }])
+    expect(yield* notes.send(Message.archive({ id: 2 }))).toStrictEqual([{ _tag: "missing", id: 2 }])
+    yield* notes.send(undo)
+    expect((yield* notes.model).notes[1]).toStrictEqual({ id: 2, text: "b", archived: false })
+    // A redo brings back the same archiving, so the same note has its own number again.
+    yield* notes.send(redo)
+    expect((yield* notes.model).notes[1]).toMatchObject({ archived: true, archiveNumber: 1 })
+    yield* notes.send(undo)
+    expect(yield* notes.send(Message.archive({ id: 1 }))).toMatchObject([{ note: { id: 1, archiveNumber: 2 } }])
+    yield* notes.send(undo)
+  }))
+  await open(Notes, store, (notes) => Effect.gen(function*() {
+    expect(yield* notes.send(Message.archive({ id: 1 }))).toMatchObject([{ note: { id: 1, archiveNumber: 3 } }])
+  }))
+})
+
+// Few notes leave only entries. Many also leave a snapshot, which is the other way a file is opened.
+it.each([{ extra: 0, snapshot: false }, { extra: 200, snapshot: true }])("opens a file of the old version (snapshot: $snapshot)", async ({ extra, snapshot }) => {
+  const store: Journal.MemoryStore = new Map()
+  const before = await open(Old.Notes, store, (notes) => Effect.gen(function*() {
+    yield* notes.send(Old.Message.save({ text: "buy tea" }), { id: "first" })
+    yield* notes.send(Old.Message.save({ text: "sell tea" }))
+    for (let n = 0; n < extra; n++) yield* notes.send(Old.Message.save({ text: `extra ${n}` }))
+    yield* notes.send(Old.Message.find({ text: "tea" }))
+    yield* notes.send(Old.Message.archive({ id: 1 }))
+    return yield* notes.model
+  }))
+  expect(store.get("n")!.snapshot !== undefined).toBe(snapshot)
+  expect(JSON.stringify([...store])).not.toContain("archiveNumber")
+  const next = 3 + extra
+
+  await open(Notes, store, (notes) => Effect.gen(function*() {
+    expect(yield* notes.model).toStrictEqual({ ...before, archiveNumbers: { next: 1 } })
+    // What the old version said can still be read, and a message sent again is still the same message.
+    const said = yield* Stream.runCollect(Stream.take(notes.events(), 4 + extra))
+    expect([...said].at(-1)!.event).toStrictEqual({ _tag: "archived", note: { id: 1, text: "buy tea", archived: true } })
+    expect(yield* notes.send(Message.save({ text: "buy tea" }), { id: "first" })).toStrictEqual([{ _tag: "saved", note: { id: 1, text: "buy tea", archived: false } }])
+    // The old version's archive can be undone, and done again with a number.
+    expect(yield* notes.send(undo)).toMatchObject([{ _tag: "undone", what: "archive" }])
+    expect(yield* notes.send(Message.archive({ id: 1 }))).toMatchObject([{ note: { id: 1, archiveNumber: 1 } }])
+    expect(yield* notes.send(Message.save({ text: "new tea", tag: "shop" }))).toMatchObject([{ note: { id: next, tag: "shop" } }])
+  }))
+  // What the new version wrote on top of the old file opens too.
+  await open(Notes, store, (notes) => Effect.gen(function*() {
+    expect(yield* notes.send(Message.find({ text: "tea" }))).toMatchObject([{ notes: [{ id: 2 }, { id: next, tag: "shop" }] }])
+    expect(yield* notes.send(Message.archive({ id: 2 }))).toMatchObject([{ note: { id: 2, archiveNumber: 2 } }])
+  }))
+})
+
+// Known gap: the old version's undo history holds the old change, without a number, and a redo puts back exactly that.
+it("redoes an archive of the old version without a number", async () => {
+  const store: Journal.MemoryStore = new Map()
+  await open(Old.Notes, store, (notes) => Effect.gen(function*() {
+    yield* notes.send(Old.Message.save({ text: "buy tea" }))
+    yield* notes.send(Old.Message.archive({ id: 1 }))
+    yield* notes.send(undo)
+  }))
+  await open(Notes, store, (notes) => Effect.gen(function*() {
+    yield* notes.send(redo)
+    expect((yield* notes.model).notes).toStrictEqual([{ id: 1, text: "buy tea", archived: true }])
+  }))
+})
