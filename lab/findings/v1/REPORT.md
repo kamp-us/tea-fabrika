@@ -794,6 +794,21 @@ five stories end with the work done once ([`x/answers/`](./x/answers/REPORT.md),
 changed answer shape by the state's name, a default fills it, and a step costs about 1 ms with 10,000 answers kept.
 No kernel line beyond the message id. The price is a second call.
 
+**A second agent then broke the plain form of it.** An open writes every migration as one entry of about 2 MB, so
+700 kept answers of 3,000 characters stop every later version that migrates them. Kept answers can stand beside the
+kernel's saved reply, in a form that reads an old answer when it is asked for, and never in its place
+([`x/answers-lib/`](./x/answers-lib/REPORT.md), 83 tests). So three mends stand side by side for the engineering
+chief: a named failure (17 kernel lines), a version with each reply and a migration (37), and answers kept beside
+the reply (a library of 137 lines and about 11 kernel lines), which alone tells the truth after a good replay.
+
+**The joined kernel has one more cost.** Sending the newest of 10,000 ids again takes 2 ms on the lab's kernel and
+143 ms on the joined one. The saved step time makes a resend's body differ from the first send, and the kernel then
+reads its inbox from the start ([`x/resend/`](./x/resend/REPORT.md)).
+
+**The form of an announcement.** The kernel's public announcements lay the value's fields over the name. 4 changed
+lines give the value its own place, and every other way in and out of a program keeps the same eight kinds of value
+([`x/events-forms/`](./x/events-forms/REPORT.md)).
+
 **The wire.** The rival's door over upstream's server is 65 lines against candidate 2's 61, but the rival's author
 must write each question's argument twice ([`x/door-rpc-rival/`](./x/door-rpc-rival/REPORT.md)). Behind that door
 upstream checks each answer, so the door is the place for the check
@@ -806,27 +821,27 @@ small program, on candidate 2's side. The times are one busy box.
 
 ## 17. What the second window's evidence asks of a Program v1 proposal
 
-The engineering chief owns the proposal. This is the evidence side: nine things the second window found, each with
+The engineering chief owns the proposal. This is the evidence side: ten things the second window found, each with
 where it was run and how sure I am. None is a product decision.
 
-| What the evidence says                                                                                                                                      | Where                                                                                      | How sure                                                      |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
-| An old message id must never say "refused" for work that was kept. Today the lab's kernel does, in two cases                                                | [`x/named-join`](./x/named-join/REPORT.md), [`x/replayed`](./x/replayed/REPORT.md)         | Sure of the faults: tests, green on the first run             |
-| There are two mends: a named failure in the kernel (17 lines), or answers kept as state (no kernel line)                                                    | [`x/reply-ways`](./x/reply-ways/REPORT.md), [`x/answers`](./x/answers/REPORT.md)           | Sure both work. Not sure which is better: one program each    |
-| A step needs its message id, held in the process and not in the module                                                                                      | [`x/ids`](./x/ids/REPORT.md), [`x/join2`](./x/join2/REPORT.md)                             | Sure: 16 lines, and the race is counted                       |
-| The joined kernel needs a choice of what time a replay reads, before two of its patches ship together. One option is built: the time of the replay, 2 lines | [`x/join2`](./x/join2/REPORT.md), [`x/replay-time`](./x/replay-time/REPORT.md)             | Sure of the break and of the built option. The choice is open |
-| A contract made of upstream's groups pays at the wire: the door is 61 lines. The rival must declare more                                                    | [`x/door-rpc`](./x/door-rpc/REPORT.md), [`x/door-rpc-rival`](./x/door-rpc-rival/REPORT.md) | Fairly sure: one transport, in memory                         |
-| A question must be able to fail, and its answer is best checked at the door                                                                                 | [`x/read-fail`](./x/read-fail/REPORT.md), [`x/read-wire`](./x/read-wire/REPORT.md)         | Sure of the behavior. The place is a judgment                 |
-| A new key or state on an old record: the rival stops loudly, candidate 2 fills quietly. Neither offers both                                                 | [`study/fill`](./study/fill/REPORT.md), [`x/lean`](./x/lean/REPORT.md)                     | Sure of each. Which is better for authors is not shown        |
-| Announcements need a call with places and an end, and the public form must match the record                                                                 | [`x/said`](./x/said/REPORT.md)                                                             | Sure of the call. The form fault is one worker's find         |
-| The host's door and the listening are libraries. Every study author wrote the door again by hand                                                            | [`study/door`](./study/door/REPORT.md), [`x/listen-edit`](./x/listen-edit/REPORT.md)       | Sure for three applications and Notes                         |
+| What the evidence says                                                                                                                                                                     | Where                                                                                                                          | How sure                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| An old message id must never say "refused" for work that was kept. Today the lab's kernel does, in two cases                                                                               | [`x/named-join`](./x/named-join/REPORT.md), [`x/replayed`](./x/replayed/REPORT.md)                                             | Sure of the faults: tests, green on the first run                                        |
+| There are three mends: a named failure in the kernel (17 lines), a version with each reply (37), or answers kept beside the reply by a library. A plain state in place of the reply breaks | [`x/reply-ways`](./x/reply-ways/REPORT.md), [`x/answers-lib`](./x/answers-lib/REPORT.md), [`x/answers`](./x/answers/REPORT.md) | Sure each works on its rows. Not sure which is best: they ran on different kernel copies |
+| A step needs its message id, held in the process and not in the module                                                                                                                     | [`x/ids`](./x/ids/REPORT.md), [`x/join2`](./x/join2/REPORT.md)                                                                 | Sure: 16 lines, and the race is counted                                                  |
+| The joined kernel needs a choice of what time a replay reads, before two of its patches ship together. One option is built: the time of the replay, 2 lines                                | [`x/join2`](./x/join2/REPORT.md), [`x/replay-time`](./x/replay-time/REPORT.md)                                                 | Sure of the break and of the built option. The choice is open                            |
+| The joined kernel's saved step time makes a resend grow with the record: 143 ms for the newest of 10,000 ids                                                                               | [`x/resend`](./x/resend/REPORT.md)                                                                                             | Sure of the times. The cause is read, and no mend is built                               |
+| A contract made of upstream's groups pays at the wire: the door is 61 lines. The rival must declare more                                                                                   | [`x/door-rpc`](./x/door-rpc/REPORT.md), [`x/door-rpc-rival`](./x/door-rpc-rival/REPORT.md)                                     | Fairly sure: one transport, in memory                                                    |
+| A question must be able to fail, and its answer is best checked at the door                                                                                                                | [`x/read-fail`](./x/read-fail/REPORT.md), [`x/read-wire`](./x/read-wire/REPORT.md)                                             | Sure of the behavior. The place is a judgment                                            |
+| A new key or state on an old record: the rival stops loudly, candidate 2 fills quietly. Neither offers both                                                                                | [`study/fill`](./study/fill/REPORT.md), [`x/lean`](./x/lean/REPORT.md)                                                         | Sure of each. Which is better for authors is not shown                                   |
+| Announcements need a call with places and an end, and the public form must give the value its own place beside the name                                                                    | [`x/said`](./x/said/REPORT.md), [`x/events-forms`](./x/events-forms/REPORT.md)                                                 | Sure: both are built, and the kernel's suite is unchanged on each                        |
+| The host's door and the listening are libraries. Every study author wrote the door again by hand                                                                                           | [`study/door`](./study/door/REPORT.md), [`x/listen-edit`](./x/listen-edit/REPORT.md)                                           | Sure for three applications and Notes                                                    |
 
 **What the evidence does not say.** It does not pick between candidate 2 and the rival. The matched study is a tie
 at four applications and eight maintainer runs, 10 tries each, on changes of about fifty lines
 ([`study/RESULTS2.md`](./study/RESULTS2.md)). Served over a wire the rival loses its lead in lines, and a copy of 27
 lines gets most of it back. So a choice between them should rest on something other than these counts.
 
-**What I would run next, in this order.** The answers design as a library on both APIs, attacked (one worker is on
-it as this is written). The named failure and the answers design side by side on the same ten rows. The joined
+**What I would run next, in this order.** The three mends for an old id on one kernel copy and the same ten rows. The joined
 kernel with the step time in the process and one chosen replay time, with the lab's whole suite mended to state the
 new rules. A second transport for the door. A study change that touches a library and old saved data at once.

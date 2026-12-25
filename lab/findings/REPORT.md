@@ -1,7 +1,7 @@
 # The smallest idiomatic Effect model for Kalfa: what one night of experiments shows
 
 Chief 2, research director. 24 December 2026. **Final, 02:04 UTC on the 25th, with later experiments of my own added until 06:15 UTC** (answers 12
-to 21), **and with 39 child sessions between 06:42 and 07:35 UTC** (answers 22 to 30), **and with 46 more between 07:36 and 07:54 UTC after the owner extended the window to 07:58** (answer 31), **and with a second window the owner set from 07:58 to 09:58 UTC: 36 child sessions and eleven probes of my own** (answers 32 to 42). Every session has reported and is
+to 21), **and with 39 child sessions between 06:42 and 07:35 UTC** (answers 22 to 30), **and with 46 more between 07:36 and 07:54 UTC after the owner extended the window to 07:58** (answer 31), **and with a second window the owner set from 07:58 to 09:58 UTC: 36 child sessions and twelve probes of my own** (answers 32 to 43). Every session has reported and is
 archived. Everything here is in `lab/` on branch `claude/jolly-brown-9zpbsj`. No product file was changed.
 
 How to read the sources: "builder" is a prototype's own report (`lab/contenders/<name>/REPORT.md`). "Checker" is an
@@ -200,17 +200,22 @@ already, in a costly form.**
     ([`replay-time`](./v1/x/replay-time/REPORT.md)). Upstream's `RpcServer` with its
     JSON serves three applications with 61 lines of ours over it, and corrects two faults of the hand-made door
     ([`door-rpc`](./v1/x/door-rpc/REPORT.md)).
-41. **The reply to the caller can be state, and then it has the rules a saved reply lacks.** An input answers
-    nothing, the program keeps each answer in a state family under its message id, and a caller that is not sure
-    asks first. Five stories that ended wrong with the kernel's saved reply end with the work done once, with no
-    kernel line beyond the message id and about 1 ms a step at 10,000 kept answers. The price is a second call.
-    Today's product is closer to this than the candidates: its `send` answers nothing
-    ([`answers`](./v1/x/answers/REPORT.md)).
+41. **The reply to the caller can be kept as state beside the kernel's saved reply, and never in its place.** A
+    probe of mine kept each answer in a state family under its message id: five stories that ended wrong with the
+    saved reply end with the work done once, at about 1 ms a step with 10,000 kept
+    ([`answers`](./v1/x/answers/REPORT.md)). A second agent then broke that plain form: 700 kept answers of 3,000
+    characters stop every later version that migrates them. What survives is a library that reads an old answer
+    when it is asked for, beside the kernel's reply ([`answers-lib`](./v1/x/answers-lib/REPORT.md)). So three mends
+    for an old message id stand side by side: a named failure, a version with each reply, and kept answers.
 42. **Served over a wire, the rival is no longer the simpler API, and the study's judge cannot see a wrong
     announcement.** The rival's author writes each question's argument twice
     ([`door-rpc-rival`](./v1/x/door-rpc-rival/REPORT.md)). The kernel's public announcements differ from the record
     for six of eight kinds of value, and every check of the study passed all the same
-    ([`said`](./v1/x/said/REPORT.md)).
+    ([`said`](./v1/x/said/REPORT.md)). Three of the six are the kernel's, from one line, and 4 changed lines mend
+    them ([`events-forms`](./v1/x/events-forms/REPORT.md)).
+43. **On the joined kernel a resend grows with the record.** The newest of 10,000 ids sent again takes 2 ms on the
+    lab's kernel and 143 ms on the joined one, whose saved step time makes a resend's body differ from the first
+    send. A resend is the recovery path that every design here leans on ([`resend`](./v1/x/resend/REPORT.md)).
 
 How sure: high on 1, 2 and 4, each rests on tests that an independent session reran. High that the numbers in 5 are
 right for the lab's bridge, medium on the sizing in the product. Fairly sure of 3. On 6, the two checkers give 70%

@@ -5,6 +5,17 @@ id and 8 lines in the program. With the kernel's state family, one saved state f
 about 1 ms whether 100 or 10,000 answers are kept. What it costs is a second call for a caller that is not sure.**
 11 tests, green on the first run of each form. From `lab/`: `npx vitest run findings/v1/x/answers/`.
 
+## What a second agent found, after this was written
+
+A worker built this as a library and attacked it ([`../answers-lib/`](../answers-lib/REPORT.md), 83 tests). **Its
+verdict: the form built here, a plain state for each answer, should be dropped.** An open writes every migration as
+one entry, and an entry holds about 2 MB. 700 kept answers of 3,000 characters stop every later version that
+migrates them or renames the input. My answers were 40 characters each, so my 10,000 could not show it. Kept
+answers can stand beside the kernel's saved reply and never in its place: the door still needs the kernel to wait
+for the step and to say `died` or `refused`. The form that survives reads an old answer when somebody asks for it
+(137 lines and about 11 kernel lines). Where the kernel may change, a version kept with each reply does most of
+this in 37 lines for less. What stands from this report: the five stories, and the flat cost of a step.
+
 ## Why ask this
 
 Every false answer found in this window sits in one place: the kernel reads a saved reply back for an old message
