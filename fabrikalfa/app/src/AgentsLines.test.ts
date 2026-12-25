@@ -5,7 +5,7 @@ import { AgentsUnavailable, UnknownTurn } from "@kalfa/agents/ledger";
 import { Refused } from "@kalfa/container";
 import { Unreachable } from "@kalfa/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Cause, Effect, Redacted, Schema } from "effect";
+import { Arbitrary, Cause, Context, Effect, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { saying } from "./AgentsLines.ts";
@@ -111,30 +111,66 @@ it.effect(
 const SIGNED_OUT = "An agent is not signed in to Claude, and it did not answer.";
 const FAILED =
   "Something failed in the agents process. A prompt that waits is tried again by itself. If this line comes back, start the agents process again.";
+const CONTAINER =
+  "The container tool failed or took too long, or its answer was not understood. It is asked again by itself.";
 
-// Plants: say it of every signed-out answer; say it each time; let one signed-out answer explain a failure beside it.
+/**
+ * A signed-out answer to a prompt that was never sent, as the program's host tells it: the error with a note beside it. The note's
+ * name is all the two packages share, so a law writes it out.
+ */
+const unsent = Cause.annotate(
+  Cause.fail(new SignedOut()),
+  Context.make(
+    Context.Reference<boolean>("@kalfa/agents/Unsent", { defaultValue: () => false }),
+    true,
+  ),
+);
+/** The same answer with no note: the login ended in the middle of a turn. */
+const inTurn = Cause.fail(new SignedOut());
+
+// Plants: say it of every signed-out answer; say it each time; take no note of a failure that died.
 it.effect(
   "a harness signed out before a prompt has a line of its own, and one in a turn has not",
   () =>
     Effect.gen(function* () {
       const signedOut = heard();
-      const before = new SignedOut({ beforeTurn: true });
-      yield* signedOut.says.failure(Cause.fail(before));
+      yield* signedOut.says.failure(unsent);
       yield* TestClock.adjust("1 minute");
-      yield* signedOut.says.failure(Cause.die(before));
+      yield* signedOut.says.failure(
+        Cause.annotate(Cause.die(new SignedOut()), Cause.annotations(unsent)),
+      );
       expect(signedOut.said).toEqual([SIGNED_OUT]);
       yield* TestClock.adjust("3 minutes");
-      yield* signedOut.says.failure(Cause.fail(before));
+      yield* signedOut.says.failure(unsent);
       expect(signedOut.said).toEqual([SIGNED_OUT, SIGNED_OUT]);
-      // The login ended while the turn ran. That line is the one of any failure.
-      const inTurn = heard();
-      yield* inTurn.says.failure(Cause.fail(new SignedOut()));
-      expect(inTurn.said).toEqual([FAILED]);
-      // Another failure beside it is not explained by it.
-      const more = heard();
-      yield* more.says.failure(Cause.combine(Cause.fail(before), Cause.die(new Error(SECRET))));
-      expect(more.said).toEqual([FAILED]);
+      const ended = heard();
+      yield* ended.says.failure(inTurn);
+      expect(ended.said).toEqual([FAILED]);
     }),
+);
+
+// Plants: let one signed-out answer explain a failure beside it, or the first or the last failure decide the line.
+it.effect("a report of several failures says the line that is true of all of them", () =>
+  Effect.gen(function* () {
+    const said = function* (one: Cause.Cause<unknown>, other: Cause.Cause<unknown>) {
+      const lines: (readonly string[])[] = [];
+      for (const cause of [Cause.combine(one, other), Cause.combine(other, one)]) {
+        const now = heard();
+        yield* now.says.failure(cause);
+        expect(cause.reasons).toHaveLength(2);
+        lines.push(now.said);
+      }
+      return lines;
+    };
+    // Another failure is not explained by a signed-out agent, whichever came first.
+    for (const other of [Cause.die(new Error(SECRET)), Cause.fail(new NoSession()), inTurn])
+      expect(yield* said(unsent, other)).toEqual([[FAILED], [FAILED]]);
+    // An interrupt is no failure, so it takes nothing from the line.
+    expect(yield* said(unsent, Cause.interrupt(1))).toEqual([[SIGNED_OUT], [SIGNED_OUT]]);
+    // A refused container says its own line, as before.
+    const container = Cause.fail(new Refused({ reason: "failed", detail: SECRET }));
+    expect(yield* said(unsent, container)).toEqual([[CONTAINER], [CONTAINER]]);
+  }),
 );
 
 const Step = Schema.Struct({

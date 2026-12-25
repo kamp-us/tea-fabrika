@@ -6,14 +6,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { expect, it } from "@effect/vitest";
-import { NoSession } from "@kalfa/agents";
+import { NoSession, SignedOut } from "@kalfa/agents";
 import * as Mac from "@kalfa/agents/mac";
 import * as Agent from "@kalfa/agents/program";
 import { computer, image, peer } from "@kalfa/agents/test/peer";
 import { Refused } from "@kalfa/container";
 import { TurnAsk } from "@kalfa/os";
 import { dial, listen } from "@kalfa/os/socket";
-import { Arbitrary, Effect, Exit, Fiber, Option, Result, Schema, Scope } from "effect";
+import { Arbitrary, Cause, Effect, Exit, Fiber, Option, Result, Schema, Scope } from "effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { ChildProcessSpawner } from "effect/process";
 import { Socket, SocketServer } from "effect/socket";
@@ -178,25 +178,47 @@ const world = Effect.fnUntraced(function* ({ given, allowed, agent: drawn, handO
   ).pipe(Effect.provideServiceEffect(SocketServer.SocketServer, listen(folder, sockets.project)));
   const said: string[] = [];
   const says = saying((_state, { say }) => Effect.sync(() => void said.push(say)));
+  /** What the private log was handed, as the line writer gets it. */
+  const causes: Cause.Cause<unknown>[] = [];
+  const failure = (cause: Cause.Cause<unknown>) =>
+    Effect.andThen(
+      Effect.sync(() => void causes.push(cause)),
+      says.failure(cause),
+    );
+  const signedOuts = () =>
+    causes.flatMap(({ reasons }) =>
+      reasons.flatMap((reason) =>
+        reason._tag === "Fail" && Schema.is(SignedOut)(reason.error) ? [reason.error] : [],
+      ),
+    );
   const box = computer();
+  /** How often a container was asked for. */
+  let tries = 0;
+  const containers = (refused = false) =>
+    box.process((moment) =>
+      Effect.suspend(() => {
+        if (moment === "before make") tries++;
+        return refused ? Effect.fail(new Refused({ reason: "failed", detail: "" })) : Effect.void;
+      }),
+    );
   /** One run of the agents process, and how to stop it. */
   const life = Effect.fnUntraced(function* (
     harness: ReturnType<typeof peer>,
-    { containers = box.process(), spec = { image } } = {},
+    { runtime = containers(), spec = { image } } = {},
   ) {
     const scope = yield* Scope.make();
     yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
     yield* agentsProcess(
       folder,
       {
-        containers,
+        containers: runtime,
         spec,
         fill: () => () => Effect.void,
         unpublished: () => Effect.succeed("unread"),
         harnesses: { first: { harness: harness.row } },
       },
       {
-        failure: says.failure,
+        failure,
         other: says.other,
         away: says.away,
         stuck: says.stuck,
@@ -232,21 +254,29 @@ const world = Effect.fnUntraced(function* ({ given, allowed, agent: drawn, handO
   });
   /**
    * Waits until the project has heard `what` this many times and the terminal holds this many lines. The line of a turn is said before
-   * its end is sent and after the project is told why, so by then every line of the turn is there.
+   * its end is sent, so by the end every line of the turn is there.
    */
   const reads = (what: string, { times = 1, lines = 1 } = {}) =>
     there(
       `${lines} of the terminal's lines, and the project hearing "${what}" ${times} times`,
       () => project.heard.filter((one) => one === what).length >= times && said.length >= lines,
     );
-  return { project, said, box, life, mention, setting, reads };
+  /**
+   * A turn that is held has no end to wait for. It is tried again a minute later, and that try cannot start before the one before it
+   * has let go of the job, so by then every line of the first try is there.
+   */
+  const triedAgain = Effect.gen(function* () {
+    yield* pass(60);
+    yield* there("a second try for a container", () => tries > 1);
+  });
+  return { project, said, signedOuts, containers, life, mention, setting, reads, triedAgain };
 });
 const scripted = Effect.provideService(
   ChildProcessSpawner.ChildProcessSpawner,
   ChildProcessSpawner.make(() => Effect.die("no program runs here")),
 );
-// No shrinking: the draws do not decide what is said, and each try of a line that never comes would wait its ten seconds again.
-const slow = { arbitrary: { runs: 2, maxShrinks: 0 }, timeout: 60_000 };
+// One try to shrink, and no more: with none a failure prints neither line, and each try of a line that never comes waits ten seconds.
+const slow = { arbitrary: { runs: 2, maxShrinks: 1 }, timeout: 60_000 };
 
 // Plants: mark no error as before the prompt; say the line each time; tell the project a sentence.
 it.effect.prop(
@@ -269,6 +299,8 @@ it.effect.prop(
       yield* w.reads("send: refused", { times: 3, lines: 2 });
       expect(w.said).toEqual([SIGNED_OUT, SIGNED_OUT]);
       expect(w.project.heard).toEqual(["send: refused", "send: refused", "send: refused"]);
+      // The exported error says what it said before: what was never sent is a note beside it, and none of its fields.
+      expect(w.signedOuts()).toEqual([new SignedOut(), new SignedOut(), new SignedOut()]);
     }).pipe(Effect.scoped, scripted),
   slow,
 );
@@ -298,40 +330,68 @@ it.effect.prop(
   slow,
 );
 
-/** Every other trouble: the line as main says it, and what the project hears once its turn is over or held. */
+type World = Effect.Success<ReturnType<typeof world>>;
+const ends = (what: string) => (w: World) => w.reads(what);
+const held = (why: keyof typeof Mac.words) => (w: World) =>
+  Effect.andThen(w.reads("refuse: " + Mac.words[why]), w.triedAgain);
+/** A harness that answers its first prompts and then loses its login, with the prompt it was just sent. */
+const losesLogin = (n: number, after: number) => {
+  let prompts = 0;
+  return harnessOf(n, {
+    "session/prompt": (link) =>
+      ++prompts > after ? link.reject(-32000) : link.respond({ stopReason: "end_turn" }),
+  });
+};
+
+/** Every other trouble: the line as main says it, what proves that its work is over, and how it happens. */
 const others = {
   "a login that ends in the middle of a turn": [
     FAILED,
-    "send: stuck",
-    (w: Effect.Success<ReturnType<typeof world>>, n: number) =>
-      Effect.andThen(
-        w.life(harnessOf(n, { "session/prompt": (link) => link.reject(-32000) })),
-        w.mention(),
-      ),
+    ends("send: stuck"),
+    (w: World, n: number) => Effect.andThen(w.life(losesLogin(n, 0)), w.mention()),
+  ],
+  "a login that ends a while after its prompt was sent": [
+    FAILED,
+    ends("send: stuck"),
+    (w: World, n: number) =>
+      Effect.gen(function* () {
+        const sent: Link[] = [];
+        yield* w.life(harnessOf(n, { "session/prompt": (link) => void sent.push(link) }));
+        yield* w.mention();
+        yield* there("the prompt at the harness", () => sent.length > 0);
+        yield* pass(60);
+        expect(w.said).toEqual([]);
+        sent[0]!.reject(-32000);
+      }),
+  ],
+  "a login that ends before a later turn of an open session": [
+    FAILED,
+    ends("send: stuck"),
+    (w: World, n: number) =>
+      Effect.gen(function* () {
+        yield* w.life(losesLogin(n, 1));
+        yield* w.mention();
+        yield* w.reads("send: ended", { lines: 0 });
+        expect(w.said).toEqual([]);
+        yield* w.mention();
+      }),
   ],
   "a change of the settings on a signed-out harness, which is no question": [
     FAILED,
-    "send: refused",
-    (w: Effect.Success<ReturnType<typeof world>>, n: number) =>
+    ends("send: refused"),
+    (w: World, n: number) =>
       Effect.andThen(w.life(harnessOf(n, signedOut["when asked"])), w.setting),
   ],
   "a refused container": [
     CONTAINER,
-    "refuse: " + Mac.words.failed,
-    (w: Effect.Success<ReturnType<typeof world>>, n: number) =>
-      Effect.andThen(
-        w.life(harnessOf(n), {
-          containers: w.box.process(() =>
-            Effect.fail(new Refused({ reason: "failed", detail: "" })),
-          ),
-        }),
-        w.mention(),
-      ),
+    held("failed"),
+    (w: World, n: number) =>
+      Effect.andThen(w.life(harnessOf(n), { runtime: w.containers(true) }), w.mention()),
   ],
   "an image that is not the approved one": [
     IMAGE,
-    "refuse: " + Mac.words.image,
-    (w: Effect.Success<ReturnType<typeof world>>, n: number) =>
+    held("image"),
+    (w: World, n: number) =>
       Effect.andThen(
         w.life(harnessOf(n), { spec: { image: "kalfa-test:2@sha256:" + "b".repeat(64) } }),
         w.mention(),
@@ -339,8 +399,8 @@ const others = {
   ],
   "a harness that ends at its start": [
     FAILED,
-    "send: refused",
-    (w: Effect.Success<ReturnType<typeof world>>, n: number) =>
+    ends("send: refused"),
+    (w: World, n: number) =>
       Effect.andThen(
         w.life(harnessOf(n, { initialize: (link) => link.respond("eof") })),
         w.mention(),
@@ -348,8 +408,8 @@ const others = {
   ],
   "access that is gone": [
     FAILED,
-    "send: refused",
-    (w: Effect.Success<ReturnType<typeof world>>, n: number) =>
+    ends("send: refused"),
+    (w: World, n: number) =>
       Effect.andThen(
         w.life(harnessOf(n)),
         w.mention(() => void (w.project.gone = true)),
@@ -358,7 +418,7 @@ const others = {
 } as const;
 
 // Plants: say the new line for every signed-out answer; mark a change of the settings too.
-for (const [what, [line, end, happens]] of Object.entries(others))
+for (const [what, [line, over, happens]] of Object.entries(others))
   it.effect.prop(
     `${what} keeps the line it had`,
     draws,
@@ -366,7 +426,7 @@ for (const [what, [line, end, happens]] of Object.entries(others))
       Effect.gen(function* () {
         const w = yield* world(draw);
         yield* happens(w, draw.n);
-        yield* w.reads(end);
+        yield* over(w);
         expect(w.said).toEqual([line]);
       }).pipe(Effect.scoped, scripted),
     slow,
