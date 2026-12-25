@@ -969,3 +969,8 @@ layer is the same as on the rival's layer as it is. What would prove me wrong: a
 
 **The last whole run, 09:56 UTC by the real clock.** After every addition: 115 files pass and 1 is skipped, 4,043
 tests pass, 27 are expected to fail and 1 is skipped, no error, exit 0. The flaky test passed this time.
+
+**After the window, 09:59 UTC by the real clock.** 57 queued hand-in notes from sessions of both windows reached me
+at 09:58. All are from sessions already merged and archived, and none asks for anything new. Two of them (07:02 and
+08:05 UTC) had named the unhandled error in the older `findings/edits/` suite. The line I mended is a copy of
+`findings/edits/test/types.ts` line 77, which still has it. Left as it is: the window is over.
