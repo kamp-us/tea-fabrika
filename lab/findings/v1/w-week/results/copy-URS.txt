@@ -2,7 +2,7 @@ way copy, order U R S
  1 ok    A: client 1 saves milk
          expected: "id":1
          came:     {"_id":"Exit","_tag":"Success","value":{"id":1,"text":"milk a.ts","archived":false}}
-   note  client 1 keeps the Undo button {"_tag":"Ready","of":"save","edit":"4bd69012.1.3726698910"}
+   note  client 1 keeps the Undo button {"_tag":"Ready","of":"save","edit":"e35aa495.1.3726698910"}
  2 ok    B: saves bread, also local id 1
          expected: "id":1
          came:     {"_id":"Exit","_tag":"Success","value":{"id":1,"text":"bread a.ts","archived":false}}
