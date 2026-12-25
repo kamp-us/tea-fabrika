@@ -1,0 +1,69 @@
+diff -u join2/kernel/Process.ts answers-lib/kernel/Process.ts
+--- join2/kernel/Process.ts	2026-12-25 09:02:47.334621624 +0000
++++ answers-lib/kernel/Process.ts	2026-12-25 09:07:45.909757445 +0000
+@@ -262,6 +262,7 @@
+       const draft = new Map<string, Json | undefined>()
+       /** First values that this step was the first to read. They are saved with it, so that they stand from then on. */
+       const fresh = new Map<string, Json>()
++      const failedToo = new Map<string, Json>()
+       const events: Array<{ readonly tag: string; readonly event: Json }> = []
+       const asked: Array<{ readonly command: string; readonly payload: Json }> = []
+       let phase: "handler" | "watchers" | "over" = "handler"
+@@ -316,6 +317,7 @@
+               for (const [name, value] of next) draft.set(name, value)
+             })
+           }),
++        keepIfFailed: (state, value) => Effect.andThen(owned(state, () => undefined), writing(state.definition, () => void failedToo.set(state.name, toSaved(state.definition.schema, value)))),
+         emit: (tag, event) => writing(undefined, () => void events.push({ tag, event })),
+         request: (command, payload) =>
+           writing(undefined, () => {
+@@ -333,7 +335,7 @@
+         phase = "over"
+         const error = Cause.findErrorOption(exit.cause)
+         if (error._tag === "None" || Cause.hasDies(exit.cause)) return died(exit.cause)
+-        return Effect.map(encode(program.error, error.value), (error) => ({ _tag: "failed", cursor, error }))
++        return Effect.map(encode(program.error, error.value), (error) => ({ _tag: "failed", cursor, error, ...spread(failedToo.size > 0, { changes: [...failedToo].map(([state, set]) => ({ state, patch: { set } })) }) }))
+       }
+       const whole: Step.Whole = {
+         kind: about.kind,
+diff -u join2/kernel/Step.ts answers-lib/kernel/Step.ts
+--- join2/kernel/Step.ts	2026-12-25 09:02:47.334621624 +0000
++++ answers-lib/kernel/Step.ts	2026-12-25 09:07:45.909499829 +0000
+@@ -69,6 +69,8 @@
+   readonly remove: (state: State.Any) => Effect.Effect<void>
+   /** @internal */
+   readonly apply: (changes: ReadonlyArray<Change>) => Effect.Effect<void, CannotApply>
++  /** @internal Keeps a value if the step ends in its declared failure, when nothing else of it is kept. */
++  readonly keepIfFailed: <A>(state: State.State<A>, value: A) => Effect.Effect<void>
+   /** @internal */
+   readonly emit: (tag: string, event: Json) => Effect.Effect<void>
+   /** @internal */
+diff -u join2/kernel/Store.ts answers-lib/kernel/Store.ts
+--- join2/kernel/Store.ts	2026-12-25 09:02:47.334621624 +0000
++++ answers-lib/kernel/Store.ts	2026-12-25 09:07:45.909344979 +0000
+@@ -42,7 +42,7 @@
+   /** One message, handled. */
+   Schema.TaggedStruct("step", { ...always, changes: Changes, events: Schema.optionalKey(Schema.Array(Said)), reply: Schema.optionalKey(Schema.Json) }),
+   /** A message whose handler failed with a typed error. */
+-  Schema.TaggedStruct("failed", { ...always, error: Schema.Json }),
++  Schema.TaggedStruct("failed", { ...always, error: Schema.Json, changes: Schema.optionalKey(Changes) }),
+   /** A message whose step was refused, not by its own code. A refused answer is kept with its request. */
+   Schema.TaggedStruct("refused", { ...always, reason: Schema.String, changes: Schema.optionalKey(Changes) })
+ ])
+@@ -159,12 +159,10 @@
+           owner = record.owner
+           about = { renamed: record.renamed, versions: record.versions, libraries: record.libraries }
+         }
+-        if (record._tag !== "failed") {
+-          for (const { patch, state } of record.changes ?? []) {
+-            const value = Patch.apply(patch, states.get(state))
+-            if (value === undefined) states.delete(state)
+-            else states.set(state, value)
+-          }
++        for (const { patch, state } of record.changes ?? []) {
++          const value = Patch.apply(patch, states.get(state))
++          if (value === undefined) states.delete(state)
++          else states.set(state, value)
+         }
+         onKept(record)
+       }

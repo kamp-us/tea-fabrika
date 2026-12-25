@@ -5,14 +5,18 @@ import { join } from "node:path";
 import { Effect, Exit, Layer, ManagedRuntime, Schema, Scope } from "effect";
 
 import * as Disk from "../../../../candidates/joined/test/disk.ts";
-import { Process, Program, State, Step } from "../join2/kernel/index.ts";
+import * as Joined from "../join2/kernel/index.ts";
 import { clean as cleanFolders, fresh, Hold, told, type Version } from "../reply-ways/kit.ts";
 import * as Answers from "./Answers.ts";
+import * as Patched from "./kernel/index.ts";
+import * as Late from "./Late.ts";
 
 export { fresh, Hold, told };
 export type { Version };
 
 export interface Setting {
+  /** `late`: the second form of the library, on the kernel with `kernel.patch`. */
+  readonly late?: boolean;
   /** `false`: the program without the library. */
   readonly library?: boolean;
   /** `false`: the shape changes and no migration is written. */
@@ -35,6 +39,9 @@ export const copyOf = (dir: string) => {
 };
 
 export const open = async (dir: string, version: Version, setting: Setting = {}) => {
+  const { Process, Program, State, Step } = setting.late
+    ? (Patched as unknown as typeof Joined)
+    : Joined;
   const claim = setting.renamed ?? "claim";
   const Desk = Program.make("desk", {
     renamed: claim === "claim" ? {} : { claim },
@@ -43,7 +50,8 @@ export const open = async (dir: string, version: Version, setting: Setting = {})
     error: version.error as never,
     views: { holds: Schema.Array(Hold) },
   } as never) as any;
-  const claims = (version.outcomes?.({ State } as never) as any)?.claim;
+  const outcomes = version.outcomes?.({ State } as never) as any;
+  const claims = outcomes?.claim;
   const migrations =
     typeof setting.migrations === "object"
       ? setting.migrations
@@ -88,9 +96,16 @@ export const open = async (dir: string, version: Version, setting: Setting = {})
         }),
       };
       if (setting.library === false) return handlers;
+      const { last } = setting;
+      if (setting.late)
+        return yield* Late.keep(Desk, handlers, {
+          replies: migrations as never,
+          failure: setting.migrations === false ? undefined : outcomes?.Taken,
+          last,
+        });
       return yield* Answers.keep(Desk, handlers, {
         migrations: migrations as never,
-        last: setting.last,
+        last,
       });
     }) as never,
   );
@@ -118,7 +133,7 @@ export const open = async (dir: string, version: Version, setting: Setting = {})
   copies.push(stop);
   const run = <A>(effect: Effect.Effect<A, any, any>): Promise<A> =>
     runtime.runPromise(effect as Effect.Effect<A>);
-  const door = Answers.door(process as Process.Process<any>);
+  const door = setting.late ? Late.door(process) : Answers.door(process);
   const by =
     (send: any) =>
     async (id: string, payload: unknown, input = "claim") =>
@@ -134,7 +149,7 @@ export const open = async (dir: string, version: Version, setting: Setting = {})
     kernel: by(process.send),
     holds: (): Promise<ReadonlyArray<Hold>> => run(process.view("holds")),
     kept: (id: string, input = "claim") =>
-      run<unknown>(process.saved(`answers/${input}`, `in:${id}`)),
+      run<any>(process.saved(setting.late ? "answers" : `answers/${input}`, `in:${id}`)),
   };
 };
 export type Desk = Awaited<ReturnType<typeof open>>;

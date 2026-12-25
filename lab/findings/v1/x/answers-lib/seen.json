@@ -20,6 +20,20 @@
         "hour": 9,
         "who": "ada"
       }
+    },
+    "late, no migration": {
+      "ok": {
+        "room": "a",
+        "hour": 9,
+        "who": "ada"
+      }
+    },
+    "late, a migration": {
+      "ok": {
+        "room": "a",
+        "hour": 9,
+        "who": "ada"
+      }
     }
   },
   "a new required field": {
@@ -29,6 +43,19 @@
     },
     "door, no migration": "not opened",
     "door, a migration": {
+      "ok": {
+        "room": "a",
+        "hour": 9,
+        "who": "ada",
+        "held": -1
+      }
+    },
+    "late, no migration": {
+      "fails": "AnswerLost",
+      "id": "m1",
+      "ran": "yes"
+    },
+    "late, a migration": {
       "ok": {
         "room": "a",
         "hour": 9,
@@ -50,6 +77,17 @@
         "room": "a",
         "hour": 9
       }
+    },
+    "late, no migration": {
+      "fails": "AnswerLost",
+      "id": "m1",
+      "ran": "yes"
+    },
+    "late, a migration": {
+      "ok": {
+        "room": "a",
+        "hour": 9
+      }
     }
   },
   "a changed type": {
@@ -59,6 +97,18 @@
     },
     "door, no migration": "not opened",
     "door, a migration": {
+      "ok": {
+        "room": "a",
+        "hour": "9:00",
+        "who": "ada"
+      }
+    },
+    "late, no migration": {
+      "fails": "AnswerLost",
+      "id": "m1",
+      "ran": "yes"
+    },
+    "late, a migration": {
       "ok": {
         "room": "a",
         "hour": "9:00",
@@ -80,6 +130,16 @@
       "fails": "AnswerLost",
       "id": "m2",
       "ran": "maybe"
+    },
+    "late, no migration": {
+      "fails": "AnswerLost",
+      "id": "m2",
+      "ran": "no"
+    },
+    "late, a migration": {
+      "fails": "Taken",
+      "by": "ada",
+      "since": 0
     }
   },
   "a default for the new field": {
@@ -100,6 +160,22 @@
       }
     },
     "door, a migration": {
+      "ok": {
+        "room": "a",
+        "hour": 9,
+        "who": "ada",
+        "held": 0
+      }
+    },
+    "late, no migration": {
+      "ok": {
+        "room": "a",
+        "hour": 9,
+        "who": "ada",
+        "held": 0
+      }
+    },
+    "late, a migration": {
       "ok": {
         "room": "a",
         "hour": 9,
@@ -129,6 +205,20 @@
         "hour": 540,
         "who": "ada"
       }
+    },
+    "late, no migration": {
+      "ok": {
+        "room": "a",
+        "hour": 9,
+        "who": "ada"
+      }
+    },
+    "late, a migration": {
+      "ok": {
+        "room": "a",
+        "hour": 540,
+        "who": "ada"
+      }
     }
   },
   "no reply any more": {
@@ -137,17 +227,23 @@
       "reason": "outdated"
     },
     "door, no migration": "not opened",
-    "door, a migration": {}
+    "door, a migration": {},
+    "late, no migration": {},
+    "late, a migration": {}
   },
   "a reply where there was none": {
     "kernel": "{}",
     "door, no migration": "\"not opened\"",
-    "door, a migration": "{\"ok\":{\"room\":\"?\",\"hour\":-1,\"who\":\"?\"}}"
+    "door, a migration": "{\"ok\":{\"room\":\"?\",\"hour\":-1,\"who\":\"?\"}}",
+    "late, no migration": "{\"fails\":\"AnswerLost\",\"id\":\"m1\",\"ran\":\"yes\"}",
+    "late, a migration": "{\"ok\":{\"room\":\"?\",\"hour\":-1,\"who\":\"?\"}}"
   },
   "no change, a reply with a date": {
     "kernel": "a date",
     "door, no migration": "a date",
-    "door, a migration": "a date"
+    "door, a migration": "a date",
+    "late, no migration": "a date",
+    "late, a migration": "a date"
   },
   "taken over while the caller waits": {
     "kernel": {
@@ -159,6 +255,14 @@
       "process": "p"
     },
     "door, a migration": {
+      "fails": "TakenOver",
+      "process": "p"
+    },
+    "late, no migration": {
+      "fails": "TakenOver",
+      "process": "p"
+    },
+    "late, a migration": {
       "fails": "TakenOver",
       "process": "p"
     }
