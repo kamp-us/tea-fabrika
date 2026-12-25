@@ -3,7 +3,7 @@
 **Sharper than I guessed, for faults in what a program does. Of 12 single faults planted in candidate 2's
 reservations program, the 13 hidden start checks catch all 12, and the client's script catches 10. None gets past
 both. Of 8 faults planted in a changed version, the hidden change checks catch all 8 and the unchanged client
-catches none. The judge's known blind spot is elsewhere: values in a form that no study program uses.** 38 tests, and five kernel copies under 258 more.
+catches none. The judge's known blind spot is elsewhere: values in a form that no study program uses.** 52 tests, and five kernel copies under 258 more.
 From `lab/`: `npx vitest run findings/v1/study/mutants/` (about a minute).
 
 The study's answer rests on "every changed version passes". The `said` worker showed that a door which hands out
@@ -40,6 +40,14 @@ through the rival's one door. **Fault by fault the judge says the same on both A
 checks fail (1 to 12 of 13), the same 10 are caught by the client's script, and the same two get past it
 ([`seen-rival.json`](./seen-rival.json)). So on these faults the judge is not sharper for one API than for the
 other. I guessed that, and it held.
+
+## The build inbox, whose tester was another session
+
+Reservations' tester might be the sharp one. [`inbox.test.ts`](./inbox.test.ts) plants 12 single faults in candidate
+2's build inbox, an application that other sessions specified, tested and built in this window. Its tester has 56
+hidden start checks. **They catch 12 of 12, by 2 to 16 checks each, and the client's script catches 11.** The one
+that passes the client's script is an inbox that also lists taken builds ([`seen-inbox.json`](./seen-inbox.json)).
+I guessed 11 or 12 for the checks and 8 to 10 for the client.
 
 ## Faults in the kernel under both APIs
 
@@ -95,7 +103,8 @@ are sharp here. A tie on the primary measure says that neither API made a mainta
 
 **What this cannot tell us.**
 
-- One application of four. The other three testers were not mutated, and the rival's changed version was not.
+- Two applications of four, and the starting behavior of the second alone. Notes and the outline were not
+  mutated, and the rival's changed version was not.
 - The 12 faults are mine, written while I could read the checks' names. A fault I did not think of is not counted.
 - The five kernel faults are crude. The one known miss is a subtle one of that kind: the form of an announcement's
   value, which no study program uses. A fault in the wiring or in the door was not planted.

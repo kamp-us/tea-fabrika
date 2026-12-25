@@ -1,0 +1,88 @@
+{
+  "summary": {
+    "mutants": 12,
+    "caught by the hidden checks": 12,
+    "caught by the client's script": 11,
+    "caught by neither": []
+  },
+  "seen": {
+    "control": {
+      "checks": 0,
+      "of": 56,
+      "firstCheck": null,
+      "client": "passes"
+    },
+    "a build may be asked twice": {
+      "checks": 3,
+      "of": 56,
+      "firstCheck": "ask: Known with the state, in every state, and it changes nothing",
+      "client": "caught"
+    },
+    "an ask is not announced": {
+      "checks": 16,
+      "of": 56,
+      "firstCheck": "ask: a new build is waiting and announced once",
+      "client": "caught"
+    },
+    "a second, other result wins": {
+      "checks": 3,
+      "of": 56,
+      "firstCheck": "result: Unknown, Closed and Settled, and they change nothing",
+      "client": "caught"
+    },
+    "a repeated result is announced again": {
+      "checks": 3,
+      "of": 56,
+      "firstCheck": "result: the runner answers twice under two ids: both ok, one finished",
+      "client": "caught"
+    },
+    "a waiting build may be taken": {
+      "checks": 16,
+      "of": 56,
+      "firstCheck": "ask: Known with the state, in every state, and it changes nothing",
+      "client": "caught"
+    },
+    "a taken build may be taken by another": {
+      "checks": 7,
+      "of": 56,
+      "firstCheck": "take: Unknown, Closed, Waiting and Taken, and they change nothing",
+      "client": "caught"
+    },
+    "a negative snooze time is fine": {
+      "checks": 2,
+      "of": 56,
+      "firstCheck": "snooze: Unknown, Closed, Waiting, NotYours and BadTime, in that order, and they change nothing",
+      "client": "caught"
+    },
+    "a snooze ends one tick late": {
+      "checks": 16,
+      "of": 56,
+      "firstCheck": "ask: Known with the state, in every state, and it changes nothing",
+      "client": "caught"
+    },
+    "the inbox shows taken builds too": {
+      "checks": 4,
+      "of": 56,
+      "firstCheck": "take: the build is taken, leaves the inbox, enters mine, one taken",
+      "client": "passes"
+    },
+    "a close keeps the snooze": {
+      "checks": 4,
+      "of": 56,
+      "firstCheck": "close: anyone closes a ready build, the snooze is cleared, one closed",
+      "client": "caught"
+    },
+    "anybody may close a taken build": {
+      "checks": 2,
+      "of": 56,
+      "firstCheck": "close: Unknown and NotYours, and they change nothing",
+      "client": "caught"
+    },
+    "the waiting list is not sorted": {
+      "checks": 2,
+      "of": 56,
+      "firstCheck": "questions: build is null for a name never asked, lists sort by code unit",
+      "client": "caught"
+    }
+  }
+}

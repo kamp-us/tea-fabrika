@@ -840,3 +840,14 @@ the first two that no test sees.
 number of tests on each API: 212, 140, 158 and 252 of 258, and 46 for a fault that strikes only when an id is sent
 again. My first two mutants broke every reply and not only a repeated one, since the kernel reads both through one
 line. And the judge does send a failed message's id again. [`study/mutants/`](./study/mutants/REPORT.md).
+
+## 09:43. The planted faults on the build inbox, whose tester was another session
+
+Reservations' tester may be the sharp one. The build inbox was specified, tested and built in this window by other
+sessions.
+
+**Guess, before I write it.** Of 12 single faults planted in candidate 2's inbox program, the hidden start checks
+catch 11 or 12 and the client's script 8 to 10. What would prove me wrong: fewer than 10 caught by the checks.
+
+**Found, 09:46.** Right for the checks: 12 of 12, by 2 to 16 of the 56 checks each. The client's script catches 11,
+one more than I said. [`study/mutants/`](./study/mutants/REPORT.md).
