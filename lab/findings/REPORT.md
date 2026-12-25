@@ -1,7 +1,7 @@
 # The smallest idiomatic Effect model for Kalfa: what one night of experiments shows
 
 Chief 2, research director. 24 December 2026. **Final, 02:04 UTC on the 25th, with later experiments of my own added until 06:15 UTC** (answers 12
-to 21), **and with 39 child sessions between 06:42 and 07:35 UTC** (answers 22 to 30), **and with 46 more between 07:36 and 07:54 UTC after the owner extended the window to 07:58** (answer 31), **and with a second window the owner set from 07:58 to 09:58 UTC: 36 child sessions and twelve probes of my own** (answers 32 to 43). Every session has reported and is
+to 21), **and with 39 child sessions between 06:42 and 07:35 UTC** (answers 22 to 30), **and with 46 more between 07:36 and 07:54 UTC after the owner extended the window to 07:58** (answer 31), **and with a second window the owner set from 07:58 to 09:58 UTC: 36 child sessions and thirteen probes of my own** (answers 32 to 44). Every session has reported and is
 archived. Everything here is in `lab/` on branch `claude/jolly-brown-9zpbsj`. No product file was changed.
 
 How to read the sources: "builder" is a prototype's own report (`lab/contenders/<name>/REPORT.md`). "Checker" is an
@@ -216,6 +216,11 @@ already, in a costly form.**
 43. **On the joined kernel a resend grows with the record.** The newest of 10,000 ids sent again takes 2 ms on the
     lab's kernel and 143 ms on the joined one, whose saved step time makes a resend's body differ from the first
     send. A resend is the recovery path that every design here leans on ([`resend`](./v1/x/resend/REPORT.md)).
+44. **The study's hidden checks are sharp, and its primary measure is blind to the new behavior.** Of 12 single
+    faults planted in one study build the hidden checks catch 12 and the client's script 10. Of 8 planted in its
+    changed version the change checks catch 8 and the unchanged client none. So the tie on the unchanged client
+    says that neither API made a maintainer break old behavior, and no more
+    ([`mutants`](./v1/study/mutants/REPORT.md)).
 
 How sure: high on 1, 2 and 4, each rests on tests that an independent session reran. High that the numbers in 5 are
 right for the lab's bridge, medium on the sizing in the product. Fairly sure of 3. On 6, the two checkers give 70%

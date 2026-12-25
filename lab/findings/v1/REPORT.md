@@ -837,6 +837,12 @@ where it was run and how sure I am. None is a product decision.
 | Announcements need a call with places and an end, and the public form must give the value its own place beside the name                                                                    | [`x/said`](./x/said/REPORT.md), [`x/events-forms`](./x/events-forms/REPORT.md)                                                 | Sure: both are built, and the kernel's suite is unchanged on each                        |
 | The host's door and the listening are libraries. Every study author wrote the door again by hand                                                                                           | [`study/door`](./study/door/REPORT.md), [`x/listen-edit`](./x/listen-edit/REPORT.md)                                           | Sure for three applications and Notes                                                    |
 
+**How much "all pass" is worth.** I planted 12 single faults in one study build and 8 in its changed version. The
+hidden checks catch all 20. The client's script catches 10 of the 12, and the unchanged client none of the 8, since
+it knows nothing of the new behavior ([`study/mutants`](./study/mutants/REPORT.md)). So a tie on the primary
+measure says that neither API made a maintainer break old behavior. That the new behavior is right rests on the
+hidden change checks.
+
 **What the evidence does not say.** It does not pick between candidate 2 and the rival. The matched study is a tie
 at four applications and eight maintainer runs, 10 tries each, on changes of about fifty lines
 ([`study/RESULTS2.md`](./study/RESULTS2.md)). Served over a wire the rival loses its lead in lines, and a copy of 27
