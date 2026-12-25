@@ -358,5 +358,7 @@ for (const [what, stops] of [
         pack,
         2,
       ),
-    60_000,
+    // The first case took 32 to 56 seconds on CI's usual machines and ran out of 60 on slower ones, with no fault in
+    // the product (runs 51700282482 and 51768446670). Twice the time leaves room for a machine twice as slow.
+    120_000,
   );
