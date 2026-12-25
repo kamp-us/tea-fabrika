@@ -1,11 +1,11 @@
-diff -u join2/kernel/Process.ts answers-lib/kernel/Process.ts
---- join2/kernel/Process.ts	2026-12-25 09:02:47.334621624 +0000
-+++ answers-lib/kernel/Process.ts	2026-12-25 09:07:45.909757445 +0000
+diff -u findings/v1/x/join2/kernel/Process.ts findings/v1/x/answers-lib/kernel/Process.ts
+--- join2/kernel/Process.ts
++++ answers-lib/kernel/Process.ts
 @@ -262,6 +262,7 @@
        const draft = new Map<string, Json | undefined>()
        /** First values that this step was the first to read. They are saved with it, so that they stand from then on. */
        const fresh = new Map<string, Json>()
-+      const failedToo = new Map<string, Json>()
++      const failedToo = new Map<string, Patch.Patch>()
        const events: Array<{ readonly tag: string; readonly event: Json }> = []
        const asked: Array<{ readonly command: string; readonly payload: Json }> = []
        let phase: "handler" | "watchers" | "over" = "handler"
@@ -13,7 +13,7 @@ diff -u join2/kernel/Process.ts answers-lib/kernel/Process.ts
                for (const [name, value] of next) draft.set(name, value)
              })
            }),
-+        keepIfFailed: (state, value) => Effect.andThen(owned(state, () => undefined), writing(state.definition, () => void failedToo.set(state.name, toSaved(state.definition.schema, value)))),
++        keepIfFailed: (state, value) => Effect.andThen(owned(state, () => undefined), writing(state.definition, () => void failedToo.set(state.name, value === undefined ? { unset: true } : { set: toSaved(state.definition.schema, value) }))),
          emit: (tag, event) => writing(undefined, () => void events.push({ tag, event })),
          request: (command, payload) =>
            writing(undefined, () => {
@@ -22,25 +22,25 @@ diff -u join2/kernel/Process.ts answers-lib/kernel/Process.ts
          const error = Cause.findErrorOption(exit.cause)
          if (error._tag === "None" || Cause.hasDies(exit.cause)) return died(exit.cause)
 -        return Effect.map(encode(program.error, error.value), (error) => ({ _tag: "failed", cursor, error }))
-+        return Effect.map(encode(program.error, error.value), (error) => ({ _tag: "failed", cursor, error, ...spread(failedToo.size > 0, { changes: [...failedToo].map(([state, set]) => ({ state, patch: { set } })) }) }))
++        return Effect.map(encode(program.error, error.value), (error) => ({ _tag: "failed", cursor, error, ...spread(failedToo.size > 0, { changes: [...failedToo].map(([state, patch]) => ({ state, patch })) }) }))
        }
        const whole: Step.Whole = {
          kind: about.kind,
-diff -u join2/kernel/Step.ts answers-lib/kernel/Step.ts
---- join2/kernel/Step.ts	2026-12-25 09:02:47.334621624 +0000
-+++ answers-lib/kernel/Step.ts	2026-12-25 09:07:45.909499829 +0000
+diff -u findings/v1/x/join2/kernel/Step.ts findings/v1/x/answers-lib/kernel/Step.ts
+--- join2/kernel/Step.ts
++++ answers-lib/kernel/Step.ts
 @@ -69,6 +69,8 @@
    readonly remove: (state: State.Any) => Effect.Effect<void>
    /** @internal */
    readonly apply: (changes: ReadonlyArray<Change>) => Effect.Effect<void, CannotApply>
-+  /** @internal Keeps a value if the step ends in its declared failure, when nothing else of it is kept. */
-+  readonly keepIfFailed: <A>(state: State.State<A>, value: A) => Effect.Effect<void>
++  /** @internal Keeps a value, or removes it with `undefined`, if the step ends in its declared failure, when nothing else of it is kept. */
++  readonly keepIfFailed: <A>(state: State.State<A>, value: A | undefined) => Effect.Effect<void>
    /** @internal */
    readonly emit: (tag: string, event: Json) => Effect.Effect<void>
    /** @internal */
-diff -u join2/kernel/Store.ts answers-lib/kernel/Store.ts
---- join2/kernel/Store.ts	2026-12-25 09:02:47.334621624 +0000
-+++ answers-lib/kernel/Store.ts	2026-12-25 09:07:45.909344979 +0000
+diff -u findings/v1/x/join2/kernel/Store.ts findings/v1/x/answers-lib/kernel/Store.ts
+--- join2/kernel/Store.ts
++++ answers-lib/kernel/Store.ts
 @@ -42,7 +42,7 @@
    /** One message, handled. */
    Schema.TaggedStruct("step", { ...always, changes: Changes, events: Schema.optionalKey(Schema.Array(Said)), reply: Schema.optionalKey(Schema.Json) }),

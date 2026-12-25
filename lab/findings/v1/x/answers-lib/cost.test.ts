@@ -15,9 +15,11 @@ const mean = async (times: number, work: (n: number) => Promise<unknown>) => {
   for (let n = 0; n < times; n++) await work(n);
   return round((performance.now() - from) / times);
 };
+// Two settings at a time would share the box and spoil the times, so they run one after another.
 const settings: Record<string, Setting> = {
   "no library": { library: false },
   "the library": {},
+  "the second form": { late: true },
   "the library, the last 1,000": { last: 1000 },
 };
 const sizes = [100, 1000, 10_000];

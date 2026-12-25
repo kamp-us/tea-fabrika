@@ -1,30 +1,40 @@
 {
   "no library": {
-    "a step, 100 kept (ms)": 1.95,
-    "a step, 1000 kept (ms)": 1.49,
-    "a step, 10000 kept (ms)": 1.15,
-    "the newest id again, 10,000 kept (ms)": 169.61,
+    "a step, 100 kept (ms)": 2.1,
+    "a step, 1000 kept (ms)": 1.69,
+    "a step, 10000 kept (ms)": 1.21,
+    "the newest id again, 10,000 kept (ms)": 186.08,
     "the ledger file (MB)": 3.79,
-    "a reopen, median of 5 (ms)": 4.68,
-    "a reopen that migrates every answer": "5.2 ms"
+    "a reopen, median of 5 (ms)": 4.53,
+    "a reopen that migrates every answer": "6.04 ms"
   },
   "the library": {
-    "a step, 100 kept (ms)": 1.73,
-    "a step, 1000 kept (ms)": 1.58,
-    "a step, 10000 kept (ms)": 1.55,
-    "the newest id again, 10,000 kept (ms)": 167.39,
-    "the oldest id again (ms)": 2.38,
+    "a step, 100 kept (ms)": 2.1,
+    "a step, 1000 kept (ms)": 1.78,
+    "a step, 10000 kept (ms)": 1.38,
+    "the newest id again, 10,000 kept (ms)": 197.05,
+    "the oldest id again (ms)": 2.8,
     "the ledger file (MB)": 7.34,
-    "a reopen, median of 5 (ms)": 106.98,
-    "a reopen that migrates every answer": "162.76 ms"
+    "a reopen, median of 5 (ms)": 122.39,
+    "a reopen that migrates every answer": "175.78 ms"
+  },
+  "the second form": {
+    "a step, 100 kept (ms)": 1.59,
+    "a step, 1000 kept (ms)": 1.55,
+    "a step, 10000 kept (ms)": 1.37,
+    "the newest id again, 10,000 kept (ms)": 185.02,
+    "the oldest id again (ms)": 2.6,
+    "the ledger file (MB)": 7.7,
+    "a reopen, median of 5 (ms)": 139.54,
+    "a reopen that migrates every answer": "121.28 ms"
   },
   "the library, the last 1,000": {
-    "a step, 100 kept (ms)": 1.71,
-    "a step, 1000 kept (ms)": 1.44,
-    "a step, 10000 kept (ms)": 1.49,
-    "the newest id again, 10,000 kept (ms)": 171.82,
+    "a step, 100 kept (ms)": 1.63,
+    "a step, 1000 kept (ms)": 1.79,
+    "a step, 10000 kept (ms)": 1.91,
+    "the newest id again, 10,000 kept (ms)": 207.72,
     "the ledger file (MB)": 11.41,
-    "a reopen, median of 5 (ms)": 27.99,
-    "a reopen that migrates every answer": "34.28 ms"
+    "a reopen, median of 5 (ms)": 32.14,
+    "a reopen that migrates every answer": "38.72 ms"
   }
 }
