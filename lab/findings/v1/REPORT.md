@@ -22,6 +22,7 @@ run. Everything here runs: `node findings/v1/setup.mjs`, then `npx vitest run fi
 | 8. The rival's parts in the candidate's shape | [`candidate2/`](./candidate2/)                     | [`candidate2.test.ts`](./test/candidate2.test.ts), 11 |
 | 9. What a step costs as the list grows        | [`cost/`](./cost/)                                 | [`cost.test.ts`](./test/cost.test.ts), 1              |
 | 10. A library that must refuse                | [`candidate2/guards.ts`](./candidate2/guards.ts)   | [`guards.test.ts`](./test/guards.test.ts), 7          |
+| 11. What the workers found                    | [`w-*/`](#11-what-the-workers-found)               | each folder's own                                     |
 
 ## 1. One complete Notes program
 
@@ -549,3 +550,36 @@ of outside work, a step a watcher makes and a start step are outside it, so a ru
 needs the kernel. A check runs inside the step, so it can write state before it refuses; under `refuse` that write is
 not kept, and I did not test the other strategies. A worker ports the six older libraries through these doors to find
 the one that does not fit ([`w-libs/`](./w-libs/)).
+
+## 11. What the workers found
+
+After 06:42 UTC the owner allowed child cloud sessions. Each worker has its own folder `w-*/` here, with its own
+`LOG.md` (predictions first), `REPORT.md` and tests, and wrote nowhere else. I read each report's top and ran each
+folder's tests after the merge. A worker's finding is its own: where I checked it myself, the row says so.
+
+**First wave: the weakest assumptions left, and the engineering chief's five.**
+
+| Folder                                          | The question                                     | The answer, in one line                                                                                                                                                                                                                                      | Tests              |
+| ----------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------ |
+| [`w-week/`](./w-week/REPORT.md)                 | One command that replays a bad week              | **The first wrong answer: after a copy, the retry of a lost `archive` archives the wrong note.** In place is right in 6 orders. A copy filled with the old inputs under their own ids is right, and the contract cannot do it                                | 25                 |
+| [`w-attack/`](./w-attack/REPORT.md)             | Break candidate 2                                | **My fold broke four ways, and one stopped the page.** A middleware can run a handler twice or swallow a declared failure. Two libraries that give `undo` merge in silence. Undo over a family, the refusal's record and the read that cannot write all held | 33                 |
+| [`w-outside/`](./w-outside/REPORT.md)           | A job that starts work outside                   | The API can say "asked, not known", by a workaround on the page. 17 moves, two kinds of worker, executions counted. A cancel can say `canceled` for work that ran                                                                                            | 9                  |
+| [`w-delete/`](./w-delete/REPORT.md)             | Delete one concept at a time                     | The smallest version: two `RpcGroup`s (`inputs`, `reads`) and events. `outputs`, `State.family`, the Search watcher and `restores` go. **Without `reads`, a `find` runs every watcher and Audit loses its `away`**                                           | 11 on the smallest |
+| [`w-doors/`](./w-doors/REPORT.md)               | Every door to a stopped process                  | Ten doors, one place. **13 kernel lines**: a step that cannot be kept is one `refused` record, and the next message runs                                                                                                                                     | 12                 |
+| [`w-author-c2/`](./w-author-c2/REPORT.md)       | Three programs on candidate 2, by another author | Would choose it. Worst: **nobody knows who sent a message**; Undo by whole state decides the shape of state; a read cannot fail and a rule does not reach a timer's step                                                                                     | 15                 |
+| [`w-author-rival/`](./w-author-rival/REPORT.md) | The same three on the rival                      | Would choose it for one author and no timers. Worst: the sender again; a rule is a wrapper that Undo goes around (a free count of -5); outside work of one name is a queue                                                                                   | 18                 |
+| [`w-rpc/`](./w-rpc/REPORT.md)                   | How much can upstream `effect/rpc` own           | The caller's typed client whole (`RpcClient.makeNoSerialization`), and the author's types. Not the step, not the durable id (upstream's request id starts at 0 in each process), not the refusal of an undeclared handler                                    | 19                 |
+| [`w-libs/`](./w-libs/REPORT.md)                 | The six older libraries through the four doors   | All six go through. The right to refuse can leave the kernel, but a host then cannot put a rule on an answer of outside work or on a start step                                                                                                              | 13                 |
+| [`w-replace/`](./w-replace/REPORT.md)           | Replace a program whose contract holds a library | Yes for the code. The held button dies safely (`changed`). **The contract is not guarded: nine changes, none refused, five replay as a defect.** A fold added to a record with data says it is fresh                                                         | 38                 |
+| [`w-third/`](./w-third/REPORT.md)               | A third design to beat both                      | `Pact`: a contract value, pure handlers, and a model typed from the libraries' slices. Wins on types, ties on recovery (it runs on the rival's step), loses a place for each library, and has no outside work                                                | 16                 |
+
+**What I did with it.** [`candidate2/Fold2.ts`](./candidate2/Fold2.ts) takes the attack's mends with typed values on
+both sides: the undo patch is put on the saved form and the result is decoded, a mark is made from the saved form with
+its keys in order, a fold that throws keeps its old marks, and the whole watcher is guarded.
+[`fold2.test.ts`](./test/fold2.test.ts) runs candidate 2's own 18 tests and the four breaks on it by swapping the
+module, so no page was changed to pass: 22 tests. The first fold is kept as it was, so the attack still reproduces.
+
+**Where my predictions were wrong.** I expected the bad week to break at the old Undo click after a layout change: it
+answered `changed` every time, which is safe, and the break was the message id across a copy. I expected two
+executions for the job outside: the page refuses the second ask, so it is one. I expected the watcher hook to be the
+part that cannot be deleted: Notes works without it, and it is needed only for what a wrap cannot see.
