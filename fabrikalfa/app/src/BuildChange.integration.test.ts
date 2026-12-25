@@ -358,7 +358,9 @@ for (const [what, stops] of [
         pack,
         2,
       ),
-    // The first case took 32 to 56 seconds on CI's usual machines and ran out of 60 on slower ones, with no fault in
-    // the product (runs 51700282482 and 51768446670). Twice the time leaves room for a machine twice as slow.
+    // The first case took 32 to 56 seconds on CI's usual machines and ran out of 60 on slower ones, with no fault found
+    // in the product (run 51768446670, and run 51700282482 on a change that was taken back with its cause not proven).
+    // Twice the time leaves room for a machine twice as slow. @kalfa/quality's README says that a law never sets its
+    // own time limit; this one had the base's 60 seconds written out, as its neighbors here have theirs.
     120_000,
   );
