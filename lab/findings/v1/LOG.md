@@ -573,3 +573,24 @@ and the old data is dropped with no word).
 fault it hides is a key whose right value depends on the old data: the next number opens as 1 on a record with two
 holds. Candidate 2 has that same quiet default today, and the rival has the loud stop.
 [`study/fill/`](./study/fill/REPORT.md).
+
+## 08:39. Two Opus workers back: the ways out for a saved reply, and listening with "edit a note"
+
+Both pushed before their time, and I ran their tests after the merge: 216 pass in 6 files. Both sessions are
+archived: 2.81 and 3.79.
+
+**`reply-ways`, against my guess.** The named failure tells the caller its message ran: right. It is the smallest:
+wrong, it is 17 lines and "as saved" is 2. Refusing at open costs a read of each reply: right, 412 ms on 10,000.
+"As saved" breaks types: right, and more than I said, since it breaks two kernel tests with no change of version.
+The worker prefers a version with a migration: half, it takes the named failure as the floor and puts the migration
+on top later (37 lines). Three things I had not thought of. A look that lists unreadable replies before a ship
+gives the author what refusing gives, and nobody pays for it at open. Refusing at open does not close the hole: a
+caller on an old copy that is taken over gets the newer reply, and no look at open sees it. And the `outdated`
+patch that is in the joined kernel says "nothing of it is kept" about a step that was kept, so a caller who believes
+it sends again under a new id.
+
+**`listen-edit`, against my guess.** The host's hard part shrinks by more than half on candidate 2: wrong. With
+the listening library as it was, the host needed more new lines than before (41 against 23). Order stays a host
+matter: wrong, the worker moved it into the library (45 lines), because the place Brief saves is the fact the order
+needs. A forged place is stopped by a host rule: wrong, 22 lines in the library stop it, and the rival's author
+must still write one check that candidate 2's author gets for nothing. I had one of three half right at best.
