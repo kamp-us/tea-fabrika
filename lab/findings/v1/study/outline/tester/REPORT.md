@@ -102,3 +102,4 @@ one, and all of it after `reopen`. Two restores of one branch at the same moment
 - Branch: `claude/study-outline-tester`
 - Checks: 56 (37 start, 19 change)
 - Faults planted: 10. Caught: 10. Not caught: 0.
+- Commit of the checks: `639d32e7c6b98e80a40a1923cbd8fb173fa157a4` (this line was added in the commit after it)
