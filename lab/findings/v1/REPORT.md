@@ -786,5 +786,19 @@ and candidate 2 fills a new state quietly, wrong when the value depends on old d
 ([`study/fill/`](./study/fill/REPORT.md)). A question's answer is checked on neither
 ([`study/reads/`](./study/reads/REPORT.md)).
 
+**A competing design for the reply to the caller.** Every false answer above sits where the kernel reads a saved
+reply back. Today's product has no such place: its `send` answers nothing. If an input answers nothing, the program
+keeps each answer in a state family under its message id, and a caller that is not sure asks a question first, the
+five stories end with the work done once ([`x/answers/`](./x/answers/REPORT.md), 11 tests). The open refuses a
+changed answer shape by the state's name, a default fills it, and a step costs about 1 ms with 10,000 answers kept.
+No kernel line beyond the message id. The price is a second call.
+
+**The wire.** The rival's door over upstream's server is 65 lines against candidate 2's 61, but the rival's author
+must write each question's argument twice ([`x/door-rpc-rival/`](./x/door-rpc-rival/REPORT.md)). Behind that door
+upstream checks each answer, so the door is the place for the check
+([`x/read-wire/`](./x/read-wire/REPORT.md)). A kernel call for the announcements so far is 34 lines, and its worker
+found that the kernel's public announcements differ from the record for six of eight kinds of value
+([`x/said/`](./x/said/REPORT.md)).
+
 **What this cannot tell us.** The careful caller is one I wrote. Every mend is a patch on a kernel copy, run on one
 small program, on candidate 2's side. The times are one busy box.

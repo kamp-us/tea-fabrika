@@ -1,7 +1,7 @@
 # The smallest idiomatic Effect model for Kalfa: what one night of experiments shows
 
 Chief 2, research director. 24 December 2026. **Final, 02:04 UTC on the 25th, with later experiments of my own added until 06:15 UTC** (answers 12
-to 21), **and with 39 child sessions between 06:42 and 07:35 UTC** (answers 22 to 30), **and with 46 more between 07:36 and 07:54 UTC after the owner extended the window to 07:58** (answer 31), **and with a second window the owner set from 07:58 to 09:58 UTC: 35 child sessions and eight probes of my own** (answers 32 to 40). Every session has reported and is
+to 21), **and with 39 child sessions between 06:42 and 07:35 UTC** (answers 22 to 30), **and with 46 more between 07:36 and 07:54 UTC after the owner extended the window to 07:58** (answer 31), **and with a second window the owner set from 07:58 to 09:58 UTC: 36 child sessions and ten probes of my own** (answers 32 to 42). Every session has reported and is
 archived. Everything here is in `lab/` on branch `claude/jolly-brown-9zpbsj`. No product file was changed.
 
 How to read the sources: "builder" is a prototype's own report (`lab/contenders/<name>/REPORT.md`). "Checker" is an
@@ -198,6 +198,17 @@ already, in a costly form.**
     patches break together and neither alone ([`join2`](./v1/x/join2/REPORT.md)). Upstream's `RpcServer` with its
     JSON serves three applications with 61 lines of ours over it, and corrects two faults of the hand-made door
     ([`door-rpc`](./v1/x/door-rpc/REPORT.md)).
+41. **The reply to the caller can be state, and then it has the rules a saved reply lacks.** An input answers
+    nothing, the program keeps each answer in a state family under its message id, and a caller that is not sure
+    asks first. Five stories that ended wrong with the kernel's saved reply end with the work done once, with no
+    kernel line beyond the message id and about 1 ms a step at 10,000 kept answers. The price is a second call.
+    Today's product is closer to this than the candidates: its `send` answers nothing
+    ([`answers`](./v1/x/answers/REPORT.md)).
+42. **Served over a wire, the rival is no longer the simpler API, and the study's judge cannot see a wrong
+    announcement.** The rival's author writes each question's argument twice
+    ([`door-rpc-rival`](./v1/x/door-rpc-rival/REPORT.md)). The kernel's public announcements differ from the record
+    for six of eight kinds of value, and every check of the study passed all the same
+    ([`said`](./v1/x/said/REPORT.md)).
 
 How sure: high on 1, 2 and 4, each rests on tests that an independent session reran. High that the numbers in 5 are
 right for the lab's bridge, medium on the sizing in the product. Fairly sure of 3. On 6, the two checkers give 70%

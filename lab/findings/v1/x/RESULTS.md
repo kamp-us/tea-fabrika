@@ -47,6 +47,22 @@ my own. Each guess is in [`../LOG.md`](../LOG.md) before its run. I ran every wo
 My guesses for the four workers, counted by the points in the log: 9 right, 3 half right, 4 wrong. The three on
 `listen-edit` were all wrong.
 
+## The third and fourth waves
+
+Three Opus workers took what the second wave's reports said they had not built ([brief](./BRIEF3.md)), and two more
+took what those found ([brief](./BRIEF4.md)). Two more probes are mine.
+
+| Question                                               | Folder                                          | What was found                                                                                                                                                                                               |
+| ------------------------------------------------------ | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A kernel call for every announcement so far            | [`said/`](./said/REPORT.md)                     | **34 lines in, 10 out, and the judge passes a wrong door.** The call works and the kernel's suite is unchanged. The kernel's public announcements differ from the record for six of eight kinds of value     |
+| The rival's door over upstream's server                | [`door-rpc-rival/`](./door-rpc-rival/REPORT.md) | **65 lines against 61, 129 of 129.** But the rival's author writes each question's argument twice, unchecked, and a typed caller writes the contract again. 27 lines in a copy of the rival close most of it |
+| A question's failure and answer across upstream's wire | [`read-wire/`](./read-wire/REPORT.md)           | **The door is the right place for the check.** Upstream writes each answer through its schema. A bug's text still leaks (20 lines mend it)                                                                   |
+| Mine: answers kept as state, asked for by a question   | [`answers/`](./answers/REPORT.md)               | **The truth in five stories, no kernel line beyond the message id.** With the kernel's state family a step is about 1 ms at 100 and at 10,000 kept answers. The price is a second call                       |
+| Mine: an undeclared failure of an input                | [`undeclared/`](./undeclared/REPORT.md)         | **The lab's kernel stops for every caller. The joined kernel refuses one message** and serves the next caller                                                                                                |
+| FOURTH_ROWS                                            |
+
+My guesses for the third wave, counted by the points in the log: 7 right, 1 half right, 4 wrong.
+
 ## What it changes
 
 - **The list of what the kernel lacks gets shorter and sharper.** A read that can fail needs a type line. A step's
