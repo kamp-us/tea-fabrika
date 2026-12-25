@@ -114,3 +114,29 @@ it.effect("holds: a limited save is one step, and an interrupted sender's step i
   }))
 }))
 
+
+const waitingOn = (tag: "go" | "start", update: "asks" | "throws") => {
+  const W = tag === "go" ? UiSchema.TaggedEnum({ go: {}, got: {} }) : UiSchema.TaggedEnum({ start: {}, got: {} })
+  const Ask = Command.make("Ask", {}, () => Effect.never as Effect.Effect<{ readonly _tag: "got" }>)
+  return Component.define({ name: "P", model: Schema.Array(Schema.String), message: W as unknown as Schema.Codec<{ readonly _tag: string }, any> }).logic({
+    init: () => ["precious"],
+    update: ($, message) => {
+      if (message._tag === "got") return $.model
+      if (update === "throws") throw new Error("this version checks more")
+      return $.run(Ask.make() as never)
+    }
+  })
+}
+for (const [what, next, how] of [["the message was renamed", waitingOn("start", "asks"), "Unreadable"], ["`update` is stricter now and throws", waitingOn("go", "throws"), "a defect"]] as const)
+  it.effect(`BREAKS C9: one Command waits over an upgrade, and ${what}. The whole process never opens again (${how})`, () => Effect.gen(function*() {
+    const store: Journal.MemoryStore = new Map()
+    yield* life(store, Effect.flatMap(Process.make(waitingOn("go", "asks"), { id: "p" }), (p) => p.send({ _tag: "go" })))
+    for (let n = 0; n < 2; n++) {
+      const exit = yield* Effect.exit(life(store, Process.make(next, { id: "p" })))
+      expect(String(exit)).toContain(how === "Unreadable" ? "the message of step 2" : "this version checks more")
+    }
+    // With nothing waiting the same upgrade is fine, so tests of the upgrade will not show it.
+    const quiet: Journal.MemoryStore = new Map()
+    yield* life(quiet, Process.make(waitingOn("go", "asks"), { id: "p" }))
+    expect(yield* (yield* life(quiet, Process.make(next, { id: "p" }))).model).toEqual(["precious"])
+  }))

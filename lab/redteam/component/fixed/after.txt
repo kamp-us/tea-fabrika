@@ -1,0 +1,30 @@
+/** Only for the mended copy: what a wrapper can do once `After` carries the step's Commands. */
+import { it } from "@effect/vitest"
+import { Effect, Schema } from "effect"
+import { Command, Component, UiSchema } from "effect/ui"
+import { expect } from "vitest"
+import { Process } from "../../../candidates/component/kalfa/index.ts"
+import { extend } from "../../../candidates/component/kalfa/Library.ts"
+import { life } from "../kit.ts"
+
+const M = UiSchema.TaggedEnum({ ring: {}, rang: {} })
+it.effect("mended: a wrapper takes two messages as one step, and asks for outside work of its own", () => Effect.gen(function*() {
+  let ran = 0, told = 0
+  const Ring = Command.make("Ring", {}, () => Effect.sync(() => { ran++; return M.rang() }))
+  const Own = UiSchema.TaggedEnum({ both: {}, told: {} })
+  const Tell = Command.make("Tell", {}, () => Effect.sync(() => { told++; return Own.told() }))
+  const Bell = Component.define({ name: "Bell", model: Schema.Struct({ rings: Schema.Int }), message: M }).logic({
+    init: () => ({ rings: 0 }), update: { ring: ($) => $.evolve({ rings: (n) => n + 1 }).run(Ring.make()), rang: ($) => $.model }
+  })
+  const Twice = extend(Bell, { model: {}, init: {}, message: Own, update: (message, { inner, model }) => {
+    if (message._tag === "told") return { model, events: [] }
+    if (message._tag !== "both") return inner(message)
+    const one = inner(M.ring()), two = inner(M.ring(), one.model)
+    return { ...two, commands: [...one.commands ?? [], ...two.commands ?? [], Tell.make()] }
+  } })
+  yield* life(new Map(), Effect.gen(function*() {
+    const bell = yield* Process.make(Twice, { id: "b" })
+    yield* bell.ask({ _tag: "both" })
+    expect([(yield* bell.model).rings, ran, told]).toEqual([2, 2, 1])
+  }))
+}))
