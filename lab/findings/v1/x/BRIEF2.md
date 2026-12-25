@@ -64,3 +64,31 @@ shrink or only move? Then attack it: an edit while Brief is down, two edits of o
 an edit of a removed note if the build has remove, and the forged far place that the listen report names. Say what
 it would take to stop the forged place (an input that only the feed may send) and build the smallest form of it if
 you can.
+
+## `door-rpc`: the host's door as upstream's own server and wire
+
+Your clock is later than the one above: **push by 09:22 UTC, hard stop 09:25 UTC.**
+
+[`../study/door/REPORT.md`](../study/door/REPORT.md) shows that the host file every study author wrote is one
+function: [`../study/door/c2.ts`](../study/door/c2.ts), 56 lines for candidate 2, which passes the hidden checks
+of three applications. It is hand-made: it casts `send` and `view`, reaches a question as the string
+`"read:" + name`, and maps a failure to a name and fields itself. Candidate 2's contract is two upstream
+`RpcGroup`s, and [`../w-rpc/REPORT.md`](../w-rpc/REPORT.md) showed that upstream `effect/rpc` can own the typed
+client. Nobody has asked the plain question: **can upstream's server and its serialization be the whole door**, so
+that a name and a payload come off a wire as JSON and the answer goes back as JSON, with no cast and no failure
+mapping of ours?
+
+Build `door(program, live): Open` (the `Open` of [`../study/port.ts`](../study/port.ts)) for candidate 2 where the
+`send` and `read` of the port go through upstream pieces (`RpcServer`, `RpcSerialization`, `RpcClient` or the
+protocol under it, whatever fits best), over an in-memory wire that carries only JSON text. The message id must
+reach the step (w-rpc carried it in a header). A declared failure must come back by its declared schema. Then run
+the same judge as `../study/door/door.test.ts`: the hidden start checks and the client scripts of reservations,
+inbox and outline, and the reservations maintainers' change checks. Copy that test file and swap the door.
+
+Report: does it pass, how many lines are ours and what each one is for, how many casts, what upstream gives that
+the hand-made door lacks (a refusal for a wrong name or a bad payload with a reason, spans, interruption) and what
+it lacks that the hand-made door has (questions, the message id, the announcements). Then the controls and
+attacks: a name that is not declared, a payload that does not fit, the same message id twice with another
+payload, a reopen between a send and its resend, and a failure whose field is called `message`. Say plainly
+whether the door should be upstream's, ours, or a thin piece of ours over upstream's, why, at what cost and how
+sure you are. The rival has no `RpcGroup`: say in one paragraph what its door would need, and do not build it.

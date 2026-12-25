@@ -513,3 +513,10 @@ outline: every hidden start check, each client's script, and both reservations m
 tests, green on the first run (one type error in candidate 2's door, mended with a cast). 56 and 40 lines against
 286 in the authors' six host files. All of candidate 2's authors cast the call of a question, and none of the
 rival's did. [`study/door/`](./study/door/REPORT.md).
+
+## 08:30. One more Opus worker: the door as upstream's own server
+
+**Guess.** It passes for inputs with under 60 lines of ours and at most one cast. Questions need a second group
+served the same way and work. The message id rides in a header. Upstream refuses a wrong name and a bad payload
+with a reason, which the hand-made door does not. The announcements still come from the kit. So the door is a thin
+piece of ours over upstream's.
