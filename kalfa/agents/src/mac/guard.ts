@@ -132,7 +132,15 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
   ask: Authority<E>,
 ) {
   const harnesses = new Map(Object.entries(local.harnesses));
-  const homes = yield* makeHomes(book, local);
+  const no = yield* check(local.spec.image).pipe(
+    Effect.as(undefined),
+    Effect.catchTag("NotForChat", Effect.succeed),
+  );
+  /** A name that is no row now may have been a chat's. */
+  const homes = yield* makeHomes(book, local, (name) => {
+    const row = name === undefined ? undefined : harnesses.get(name);
+    return row && !row.chat ? undefined : no;
+  });
   const ready = new Map<string, ReturnType<Turns<D, S>["open"]>>();
   const launches = new Map<
     string,
@@ -257,7 +265,13 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
   const callbacks: Turns<D, S> = {
     ...host,
     // A failure here is no answer, so the turn stays unknown and the private log says why.
-    exited: (session) => homes.exited(session).pipe(Effect.orDie, hidden),
+    exited: (session) =>
+      homes.exited(session).pipe(
+        // Said here, at each look: whoever asks for the look says a failure once, and another may have been said already.
+        Effect.tapErrorTag("NotStopped", (error) => host.failure(Cause.fail(error))),
+        Effect.orDie,
+        hidden,
+      ),
     contributors: (origin) =>
       verify(origin, "state").pipe(
         Effect.map((auth) => auth.senders),
@@ -306,6 +320,7 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
   type Begin = (folder: string) => Effect.Effect<Streams, HarnessFailed, Scope.Scope>;
   /** A chat has no other way in than its check: only that gives something to start. */
   const chat: Start<Begin> = {
+    chat: true,
     admit: Effect.map(
       check(local.spec.image),
       (look) => (guest) => Effect.map(look(guest), (ready) => () => ready.start),
@@ -326,6 +341,7 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
       if (summoned !== name) return yield* deny();
       const who = plain(origin);
       const given = (one: Harness): Start<Begin> => ({
+        chat: false,
         admit: Effect.succeed(({ spawner }) =>
           Effect.succeed((folder) =>
             one
@@ -353,10 +369,14 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
         Effect.tapErrorTag("ContainerRefused", ({ reason }) =>
           tell(origin, refuse, { _tag: "separation", why: words[reason] }, prompt),
         ),
-        // Both are a no by the image. Which of the two it was is for the computer's person alone.
-        Effect.tapErrorTag(["NotForChat", "NotStopped"], () =>
+        Effect.tapErrorTag("NotForChat", () =>
           tell(origin, refuse, { _tag: "separation", why: words.chat }, prompt),
         ),
+        // The person hears the first no. That nobody saw the stop is for the computer's person alone.
+        Effect.tapErrorTag("NotStopped", ({ first }) => {
+          const why = words[first._tag === "NotForChat" ? "chat" : first.reason];
+          return tell(origin, refuse, { _tag: "separation", why }, prompt);
+        }),
         Effect.tapErrorTag("NoSession", () => tell(origin, refuse, { _tag: "access" }, prompt)),
         // No harness ran, so a change of the settings that came first costs the job nothing.
         Effect.catchTag("NoSession", (error) =>
@@ -376,11 +396,20 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
           launches.delete(folder);
           if (!entry) return yield* deny();
           const begin = yield* enter(entry).pipe(
+            // A request that waits is tried again quietly, and a quiet try reports only where the kind of its wait changes.
+            // A no by the image is of the same kind as "the agent is not up yet", so it is reported here, before the wait.
+            Effect.tapErrorTag(["NotForChat", "NotStopped"], (error) =>
+              host.failure(Cause.fail(error)),
+            ),
             // One for a request that waits goes to the provider with its cause. A `reopen` answers its caller, so the cause
             // stays here.
             later(entry.action === "open" || entry.prompt),
             Effect.tapError((error) =>
-              error._tag === "NoSession" ? Effect.void : host.failure(Cause.fail(error)),
+              error._tag === "NoSession" ||
+              error._tag === "NotForChat" ||
+              error._tag === "NotStopped"
+                ? Effect.void
+                : host.failure(Cause.fail(error)),
             ),
           );
           return yield* begin(folder);

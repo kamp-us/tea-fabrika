@@ -65,6 +65,17 @@ export const bind = Effect.fnUntraced(function* (
   if (!ok) return yield* new NoSession();
 }, Effect.withTracerEnabled(false));
 
+/** The harness that this home's sessions run in. */
+export const harnessOf = Effect.fnUntraced(function* (book: Ledger["Service"], digest: string) {
+  const saved = yield* write(book.transaction((tx) => tx.get(stream, EntryId.make(digest))));
+  return Option.getOrUndefined(
+    Option.map(
+      Option.flatMap(saved, ({ body }) => decode(body)),
+      ({ harness }) => harness,
+    ),
+  );
+}, Effect.withTracerEnabled(false));
+
 /** Whose home this is. */
 export const originOf = (tx: Transaction, id: EntryId): Option.Option<Origin> =>
   Option.map(

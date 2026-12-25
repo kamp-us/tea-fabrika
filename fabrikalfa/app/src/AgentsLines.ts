@@ -11,6 +11,10 @@ const serveAgents = "kalfa project serve agents";
 const folders = Worktree.PATH.replaceAll(":", ", ");
 const again = `Then run: ${serveAgents}`;
 
+/** The container tool is not asked to start its service for a stop, so a person has to see to that. */
+const still =
+  "Nobody saw the older program of that agent stop, so it may still run. A question that waits tries the stop again by itself about once a minute, and the stop works only while the container service runs.";
+
 export const lines = {
   gitTooOld: (found: string, needs: string) =>
     `The agents process needs Git ${needs} or newer, and found Git ${found}. It looks for Git in these folders, in this order: ${folders}. Install a newer Git there. ${again}`,
@@ -24,8 +28,8 @@ export const lines = {
   claude:
     "agents.harnesses names Claude Code in a way that this kalfa does not start. Write its command exactly as the README does.",
   chat: "The image in agents.image is not the one that this kalfa was reviewed with, so Claude does not start in it. Another build of the same files is another image. Agents with other harnesses are not affected.",
-  unstopped:
-    "Claude does not start, since the image in agents.image is not the one that this kalfa was reviewed with. Nobody saw the older program of that agent stop, so it may still run. The stop is tried again when that agent is asked again, and works only while the container service runs.",
+  still,
+  unstopped: `Claude does not start, since the image in agents.image is not the one that this kalfa was reviewed with. ${still}`,
   failed:
     "Something failed in the agents process. A prompt that waits is tried again by itself. If this line comes back, start the agents process again.",
 } as const;
@@ -77,15 +81,22 @@ export const saying = (line: Line) => {
       if (loud.length === 0) return Effect.void;
       const refused = loud.find(isRefused);
       if (refused) return trouble(refused);
-      if (loud.some(isNotStopped)) return once(lines.unstopped);
+      const unseen = loud.find(isNotStopped);
+      // Where the container package said no first, its own line says why, and nothing of the reviewed image is claimed.
+      if (unseen)
+        return isRefused(unseen.first)
+          ? Effect.andThen(trouble(unseen.first), once(lines.still))
+          : once(lines.unstopped);
       return once(loud.some(isNotForChat) ? lines.chat : lines.failed);
     },
   };
 };
 /** The start check of a chat said no. */
 const isNotForChat = Schema.is(Schema.Struct({ _tag: Schema.Literal("NotForChat") }));
-/** It said no by the image, and nobody saw what an earlier process left running there stop. */
-const isNotStopped = Schema.is(Schema.Struct({ _tag: Schema.Literal("NotStopped") }));
+/** A chat's no by the image, and nobody saw what an earlier process left running there stop. `first` is that no. */
+const isNotStopped = Schema.is(
+  Schema.Struct({ _tag: Schema.Literal("NotStopped"), first: Schema.optionalKey(Schema.Unknown) }),
+);
 /** The project did not answer, or an agent of it is not up yet. `away`, `other` and `stuck` say it when that is news: only the socket knows. */
 const isUnreachable = Schema.is(
   Schema.Struct({
