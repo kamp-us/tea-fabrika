@@ -634,7 +634,9 @@ and the limits, is in [`study/RESULTS.md`](./study/RESULTS.md). The controls wer
 - A read that fails is missing on both, and candidate 2 hides it: its contract accepts `error:` on a read and the
   compiler then refuses the code. That cost the one failed try of the study.
 - Candidate 2's kernel can move a saved state to a new layout (`renamedFrom`, `migrations`), and a stranger with the
-  examples open did not find it. On the rival, a required new key refuses to open an old record and says how to mend
+  examples open did not find it. I made the same change with it: 36 of 36 of the same checks, one state in place of
+  two, the same length ([the probe](./study/notes/maintainer/probe/notebook.ts)). The rival passes no migration
+  through, so there the hand fallback is the only way. On the rival, a required new key refuses to open an old record and says how to mend
   it ([the probe](./study/reservations/probe/required.test.ts)).
 
 **The three futures.** By each skeptic's test, fixed first: a pointer to the moment of a decision does not beat a

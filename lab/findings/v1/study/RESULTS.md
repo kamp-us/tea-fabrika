@@ -72,6 +72,15 @@ field? Give it a default with Schema.withDecodingDefault". Nothing is written, a
 folder. So the caution was needed and the kernel says so loudly
 ([`reservations/probe/`](./reservations/probe/required.test.ts), 3 tests).
 
+**The feature the maintainer did not find, tried by the director.** The same Notes change on candidate 2 with one
+state and the kernel's own migration, `migrations: { 1: State.migration(List, to) }`, passes the same 36 checks on
+the first run. A migration that drops the old notes fails 11 of the 36, so the checks see it. It is not shorter, 82
+lines against 81. It buys one state in place of two, no `null` case and no old list left in the record. **The rival
+has no door to it:** its `Machine.make` keeps the model in one kernel state and passes no migration through. So here
+is one difference between the two APIs that the tie hides, and it is in candidate 2's favor only for an author who
+finds it ([`notes/maintainer/probe/`](./notes/maintainer/probe/notebook.ts)). Not tried: opening the moved folder
+with the old version.
+
 **What would prove the tie wrong:** a change that must rewrite or drop old saved data, a change to a library the
 program uses, or the same two changes by a second maintainer in the other order with a different result.
 

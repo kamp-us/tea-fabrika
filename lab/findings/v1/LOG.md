@@ -235,3 +235,20 @@ Missing key at [\"waits\"]. A new field? Give it a default with Schema.withDecod
 the old version still opens the same folder. So the maintainer's caution was needed, and the kernel would have told
 it so in one line. What this cannot show: whether an author reads that line. 3 tests in
 `study/reservations/probe/`.
+
+## 07:25. A second probe, written before the run: the storage swap by the kernel's own migration
+
+The Notes maintainer kept two states and a fallback by hand, and wrote that the API cannot move a saved state. The
+kernel has `migrations`. My guess: with one state `notes`, a new schema and `migrations: { 1: State.migration(old,
+to) }`, the same 16 change checks and 12 start checks pass, the client plays across all 8 swap points, and the
+notebook is shorter than the maintainer's. What would prove it wrong: the lost reply before the swap. The migration
+runs at open, before the retry is answered. Control: the maintainer's own version, 36 of 36.
+
+**Found, 07:26.** Half right. With one state and `migrations: { 1: State.migration(List, to) }`, the same checks
+pass on the first run: 36 of 36 (8 swap points for the client, 16 change checks, 12 start checks). Control: the same
+file with a migration that drops the old notes fails 11 of 36, so the checks do see the migration. Where I was
+wrong: it is not shorter. 82 lines against the maintainer's 81. What it buys is one state in place of two, no `null`
+case, and no old list left in the saved record. The rival's `Machine.make` keeps its model in one kernel state and
+passes no `migrations` option through, so on the rival the hand fallback is the only way today. What this cannot
+show: going back. I did not open the migrated folder with the old version. 36 tests in
+`study/notes/maintainer/probe/`.
