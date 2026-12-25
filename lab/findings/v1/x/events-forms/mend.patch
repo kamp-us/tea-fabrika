@@ -1,0 +1,36 @@
+--- a/Connection.ts
++++ b/Connection.ts
+@@ -33,7 +33,7 @@
+     readonly from: Process.Process<From>
+     readonly event: Tag
+     readonly to: Process.Process<To>
+-    readonly input: NoInfer<InputFor<To, Program.Event<From, Tag>>>
++    readonly input: NoInfer<InputFor<To, From["events"][Tag]["Type"]>>
+     readonly since?: "now" | "first" | undefined
+   }
+ ): Effect.Effect<void, never, Scope.Scope | RemoteLedger> =>
+--- a/Process.ts
++++ b/Process.ts
+@@ -634,7 +634,7 @@
+       events: store.said(0).pipe(Stream.flatMap(({ events }) => Stream.fromIterable(events)), Stream.map(({ event, tag }) => {
+         const schema = program.events[nameOf(tag)]
+         const read = schema === undefined ? undefined : Schema.decodeUnknownExit(codec(schema))(event)
+-        return read !== undefined && Exit.isSuccess(read) ? ({ _tag: nameOf(tag), ...(read.value as object) }) as Program.Event<P> : new Unreadable({ tag, event })
++        return read !== undefined && Exit.isSuccess(read) ? ({ _tag: nameOf(tag), event: read.value }) as Program.Event<P> : new Unreadable({ tag, event })
+       })),
+       requests: Effect.sync(() => [...pending()].map(([id, { command, payload, stuck }]) => ({ id, command, payload, stuck }))),
+       retry: (request) => Effect.asVoid(Effect.catchTag(store.accept(`retry:${crypto.randomUUID()}`, "retry", { request }, () => false), "TooBig", Effect.die)),
+--- a/Program.ts
++++ b/Program.ts
+@@ -127,9 +127,9 @@
+ export type Payloads<P extends Any> = { readonly [K in keyof P["inputs"] & string]: P["inputs"][K]["~type.make.in"] }
+ /** What a sender gets back. */
+ export type Reply<P extends Any, Tag> = Tag extends keyof P["replies"] ? P["replies"][Tag]["Type"] : void
+-/** An event of a program: its fields and a `_tag`. */
++/** An event of a program: its name as `_tag`, and what was said in a place of its own. */
+ export type Event<P extends Any, Tag extends keyof P["events"] = keyof P["events"]> = {
+-  readonly [K in Tag & string]: { readonly _tag: K } & P["events"][K]["Type"]
++  readonly [K in Tag & string]: { readonly _tag: K; readonly event: P["events"][K]["Type"] }
+ }[Tag & string]
+ 
+ /** @internal What `toLayer` puts in the context. */

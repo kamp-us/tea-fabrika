@@ -110,3 +110,19 @@ it("a connection to an input that asks for the event's name: it compiles on the 
     ended: "misfit",
   });
 });
+
+it("two members of a union with one saved form: one comes back as the other, with no kernel at all", () => {
+  const through = (members: ReadonlyArray<Schema.Codec<any, any>>, value: unknown) => {
+    const form: any = Schema.toCodecJson(Schema.Union(members));
+    return Schema.decodeUnknownSync(form)(Schema.encodeUnknownSync(form)(value));
+  };
+  const day = "1970-01-01T00:00:00.000Z";
+  expect(through([Schema.String, Schema.BigInt], "tea")).toBe("tea");
+  // A bigint wins in either order. For the others the first member wins.
+  expect(through([Schema.String, Schema.BigInt], "5")).toBe(5n);
+  expect(through([Schema.BigInt, Schema.String], "5")).toBe(5n);
+  expect(through([Schema.String, Schema.Number], Number.NaN)).toBe("NaN");
+  expect(through([Schema.Number, Schema.String], "NaN")).toBeNaN();
+  expect(through([Schema.String, Schema.Date], new Date(0))).toBe(day);
+  expect(through([Schema.Date, Schema.String], day)).toEqual(new Date(0));
+});
