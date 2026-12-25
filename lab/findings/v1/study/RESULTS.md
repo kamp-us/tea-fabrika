@@ -99,8 +99,8 @@ Exploratory, and apart from the pairs above. Each skeptic committed its test alo
 
 **By each skeptic's published rule, none of the three beat its plain control.** My first reading called the second
 one "beaten in part". The engineering chief checked all three against the rules and the scorers, and corrected
-that reading. The table is the corrected one. The engineering chief's own runs are marked as such: I did not repeat
-them.
+that reading. The table is the corrected one. I repeated the engineering chief's scorer run for teaching and got the same five numbers
+([`director.test.ts`](./futures/teach/director.test.ts)). I did not repeat the run for the moment.
 
 | Future                                                                                                                                     | The builder's demonstration                                                                                                                                        | The plain control                                                                                                                            | By the skeptic's test                                                                                                                                                                                                                                       |
 | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

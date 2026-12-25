@@ -293,3 +293,14 @@ unmeasured.
 By each skeptic's published rule none of the three futures beat its control. I had called the second "beaten in
 part": its rule says one real request from a preview means no better, and there was one. The other two are ties by
 the engineering chief's own runs with the skeptics' scorers, which I did not repeat. `study/RESULTS.md` now says so.
+
+## 07:31. A replay of the engineering chief's scorer run, written before the run
+
+The engineering chief ran the builder's four ways to replay through the skeptic's scorer and got penalties 15, 19, 6
+and 3, against 3 for the text command. My guess: I get the same five numbers with the same mapping (section ids kept
+in order, the three reply words mapped). If not, the mapping is where we differ.
+
+**Found, 07:32.** The same five numbers: 15, 19, 6 and 3 for the four ways to replay, 3 for the text command. So the
+best way to replay ties the command by the skeptic's scorer, as the engineering chief said. 1 test,
+`study/futures/teach/director.test.ts`. What this cannot show: the tie on the moment's four places, which I did
+not replay.
