@@ -2,23 +2,23 @@
 
 Open while writing: the five files of `../w-delete/d5-smallest/` and `../test/kit.ts`. Nothing else.
 
-## Before Calendar (07:03 UTC)
+## Before Calendar (07:01 UTC)
 
 Easy, I expect: the contract (copy the Bank shape), `on(day)` as a read with a payload, Undo of a move (two merges,
 two spreads). Hard, I expect: nothing in the API. The overlap rule with a weekly repeat is plain code.
 
-## Before Inventory (07:03 UTC)
+## Before Inventory (07:01 UTC)
 
 Easy: `stock(item)` as a read, `Short` as a typed failure, the rule as a check at the end of the handler (Bank shows
 it). Hard: the timer. Jobs on the page shows `Command`, so I expect to copy it. I do not know if `onSuccess` may read
 state or fail. Undo: Jobs shows it is `Blocked` after outside work, so I leave Undo off this program.
 
-## Before Room (07:03 UTC)
+## Before Room (07:01 UTC)
 
 Easy: `last(n)` and search as reads (Notes shows `find`). Hard: "your own last message only". The Undo button is one
 for the whole program and knows no sender. I expect to write that by hand with `who` in the payload.
 
-## After all three (07:04 UTC)
+## After all three (07:02 UTC)
 
 The page compiled the first time and all 12 tests passed on the first run. So there is no compile error to report,
 readable or not. I wrote all three in one pass, so the "after" notes are one block.
@@ -65,3 +65,10 @@ Helper arguments typed by hand (not payloads): `end(id: number, status, take)`, 
    contract and two calls for the caller.
 
 I did not want `outputs`, a family, a watcher or a fold, or middleware in any of the three.
+
+## After reading the two other reports (07:03 UTC)
+
+One probe, made on purpose and then removed: a read `stock` with `error: NoItem` in the contract and
+`Effect.fail(new NoItem(...))` in the code. The contract compiles. The code is refused: "Type 'NoItem' is not
+assignable to type 'never'", six lines down an error that points at `toLayer(`. So the smallest version has the same
+gap candidate 2's author found: a contract can promise a read's failure that no code can give.
