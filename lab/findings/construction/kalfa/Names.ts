@@ -23,6 +23,8 @@ export class Names {
   readonly states = new Map<string, Base.Any>()
   readonly families = new Map<string, { readonly schema: Schema.Codec<any, any>; readonly made: WeakSet<Base.Any>; readonly annotations: Context.Context<never> }>()
   readonly retired = new Set<string>()
+  /** What can be read from outside, by name: read-only work on the states as the last step left them. */
+  readonly outputs = new Map<string, Effect.Effect<Json, never, Base.CurrentProcess>>()
   readonly #clashes: Array<string> = []
   #closed = false
 
@@ -111,6 +113,9 @@ export class Names {
     return { problems: undefined, renamed: Object.fromEntries(kept), born }
   }
 }
+
+/** @internal Where a step puts its answer. The answer is kept with the step, or not at all. */
+export const Reply = Context.Reference<((reply: Json) => Effect.Effect<void>) | undefined>("@kalfa/lab/construction/Reply", { defaultValue: () => undefined })
 
 /** @internal The set that the construction going on now fills. */
 export const Current = Context.Reference<Names | undefined>("@kalfa/lab/construction/Names", { defaultValue: () => undefined })
