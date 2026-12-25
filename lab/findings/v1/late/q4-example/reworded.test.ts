@@ -22,8 +22,12 @@ const OLD = "Storage: keep one file for each note.";
 const NEW = "Storage: each note gets a file of its own.";
 
 const eight = laterRevisions(input).find((revision) => revision.rev === 8)!;
-const line = eight.paragraphs.findIndex((p, i) => p === OLD && eight.paragraphs[i - 1] !== "Appendix");
-const copy = eight.paragraphs.findIndex((p, i) => p === OLD && eight.paragraphs[i - 1] === "Appendix");
+const line = eight.paragraphs.findIndex(
+  (p, i) => p === OLD && eight.paragraphs[i - 1] !== "Appendix",
+);
+const copy = eight.paragraphs.findIndex(
+  (p, i) => p === OLD && eight.paragraphs[i - 1] === "Appendix",
+);
 const reworded: Revision = {
   rev: 10,
   paragraphs: eight.paragraphs.map((p, i) => (i === line ? NEW : p)),

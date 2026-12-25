@@ -17,11 +17,11 @@ The input is the builder's revision 8 (decision line at place 3, "Appendix" at 4
 place 3 reworded to "Storage: each note gets a file of its own." The handle is the one for the accepted storage
 decision, from `study/futures/moment/builder/moment.ts`.
 
-| Strategy        | Answer              | Picks the copy? |
-| --------------- | ------------------- | --------------- |
-| `position`      | `here` at place 1   | no              |
-| `quote`         | `here` at place 5   | yes, test fails |
-| `quote+context` | `here` at place 5   | yes, test fails |
+| Strategy        | Answer            | Picks the copy? |
+| --------------- | ----------------- | --------------- |
+| `position`      | `here` at place 1 | no              |
+| `quote`         | `here` at place 5 | yes, test fails |
+| `quote+context` | `here` at place 5 | yes, test fails |
 
 Why: once the line is reworded, the old words match one paragraph only, the copy. `resolve` returns a single match
 as `here` and never checks the neighbors, so `quote+context` gives the same answer as `quote`. The `position`
