@@ -11,6 +11,7 @@ import {
   flowAnswers,
   flowReads,
   flowSaves,
+  hears,
   programs,
   track,
   world,
@@ -27,30 +28,56 @@ import { commands } from "./Send.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 import { rules } from "./Writers.ts";
 
+/** Each host opens the file anew, and closes it when it stops. */
+const onFile = (file: string): NonNullable<Parameters<typeof world>[1]> => {
+  let seeded = false;
+  return (source, executable) =>
+    Effect.gen(function* () {
+      if (!seeded) yield* seed(file, source);
+      seeded = true;
+      const db = yield* acquire(file);
+      const admitted = rules([], undefined, executable);
+      return Context.get(
+        yield* Layer.build(
+          Sqlite.layer(Sqlite.fromNodeSqlite(db), defaults, admitted.list).pipe(
+            Layer.provide(admitted.layer),
+          ),
+        ),
+        Ledger,
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.orDie);
+};
+
+// Memory cannot show that the file's own ledger wakes the room. Plant: sleep the whole recheck between two looks.
+it.effect.prop(
+  "L36 on a real file a word crosses two connections in under two seconds, before and after the host opens it again",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, onFile(yield* fileOf), 1);
+      yield* f.step("box", "a");
+      yield* f.step("box", "b");
+      const c = yield* f.step("box", "c");
+      yield* f.wire("ada", "@a: said -> @b.pass");
+      yield* f.wire("ada", "@b: said -> @c.check");
+      for (const words of [["w1"], ["w1", "w2"], ["w1", "w2", "w3"]]) {
+        if (words.length === 3) yield* f.reopen;
+        yield* f.type("noor", "@a say --commit " + words.at(-1));
+        yield* hears(f, c, words, 2000);
+      }
+      yield* f.rest(3);
+      expect(yield* f.sends).toHaveLength(6);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  { ...depth, timeout: 60_000 },
+);
+
 it.effect.prop(
   "L4 a connection on a real file keeps its start and its sends, wherever the host stops",
   draws,
   (draw) =>
     Effect.gen(function* () {
       const file = yield* fileOf;
-      let seeded = false;
-      // Each host opens the file anew, and closes it when it stops.
-      const f = yield* world(draw, (source, executable) =>
-        Effect.gen(function* () {
-          if (!seeded) yield* seed(file, source);
-          seeded = true;
-          const db = yield* acquire(file);
-          const admitted = rules([], undefined, executable);
-          return Context.get(
-            yield* Layer.build(
-              Sqlite.layer(Sqlite.fromNodeSqlite(db), defaults, admitted.list).pipe(
-                Layer.provide(admitted.layer),
-              ),
-            ),
-            Ledger,
-          );
-        }).pipe(Effect.provide(NodeServices.layer), Effect.orDie),
-      );
+      const f = yield* world(draw, onFile(file));
       const t = track(f);
       /** Open the host again and stop it at one place. It runs a cut step before it is up, so it may never be. */
       const stopAt = Effect.fnUntraced(function* (match: Parameters<typeof f.pause>[0]) {
