@@ -1080,44 +1080,46 @@ it.effect.prop(
 
 // Plants: read the row of today in place of the mark; refuse the script only where the image is another one; let the mark end with
 // a restart; take a name that is no row for a script though the home is marked.
-it.effect.prop(
-  "P6 a home that a chat opened stays one: no other program starts there, and no other image opens it",
-  {
-    ...inputs,
-    row: Schema.Literals(["a script", "a script of another name", "claude of another name"]),
-    another: Schema.Boolean,
-    cut: Schema.Boolean,
-  },
-  ({ row, another, cut: open, ...draw }) =>
-    Effect.gen(function* () {
-      const f = yield* cut(draw, open ? "open" : "answered");
-      f.settings.script = row !== "claude of another name";
-      if (row !== "a script") f.settings.row = "second";
-      if (another) select(f, newer);
-      // Two restarts: the mark is not a thing of one process.
-      (yield* f.life()).end();
-      const before = f.box.calls.length;
-      const now = yield* f.life();
-      yield* look;
-      yield* look;
-      yield* now.moved;
-      yield* minute;
-      if (open) expect(f.outcomes(f.reference)).toEqual(CUT);
-      if (another) expect(touched(f, before)).toEqual([]);
-      const home = yield* now.host.home(f.origin);
-      expect((yield* Effect.exit(said(home, "names")))._tag).toBe(another ? "Failure" : "Success");
-      f.refusals.length = 0;
-      expect((yield* Effect.exit(now.host.reopen(f.origin, f.reference)))._tag).toBe("Failure");
-      // A name that is no row now is refused as before, for who may.
-      expect(f.refusals).toEqual([row === "a script" ? Mac.words.taken : "access"]);
-      expect(f.entered).toEqual([]);
-      expect(yield* now.host.finish(f.origin)).toEqual(
-        another ? { _tag: "kept", why: "unread" } : { _tag: "removed" },
-      );
-      if (another) expect(touched(f, before)).toEqual([]);
-    }).pipe(Effect.provide(services)),
-  { arbitrary: { runs: 24 } },
-);
+for (const row of ["a script", "a script of another name", "claude of another name"] as const)
+  for (const another of [false, true])
+    it.effect.prop(
+      `P6 a home that a chat opened stays one under ${row}, over ${another ? "another" : "the reviewed"} image: no other program starts there, and no other image opens it`,
+      { ...inputs, cut: Schema.Boolean },
+      ({ cut: open, ...draw }) =>
+        Effect.gen(function* () {
+          const f = yield* cut(draw, open ? "open" : "answered");
+          f.settings.script = row !== "claude of another name";
+          if (row !== "a script") f.settings.row = "second";
+          if (another) select(f, newer);
+          // Two restarts: the mark is not a thing of one process.
+          (yield* f.life()).end();
+          const before = f.box.calls.length;
+          const now = yield* f.life();
+          yield* look;
+          yield* look;
+          yield* now.moved;
+          yield* minute;
+          if (open) expect(f.outcomes(f.reference)).toEqual(CUT);
+          if (another) expect(touched(f, before)).toEqual([]);
+          const home = yield* now.host.home(f.origin);
+          expect((yield* Effect.exit(said(home, "names")))._tag).toBe(
+            another ? "Failure" : "Success",
+          );
+          // Long after the turn, so that an end of the job does not wait for a late cost.
+          yield* minute;
+          yield* minute;
+          f.refusals.length = 0;
+          expect((yield* Effect.exit(now.host.reopen(f.origin, f.reference)))._tag).toBe("Failure");
+          // A name that is no row now is refused as before, for who may.
+          expect(f.refusals).toEqual([row === "a script" ? Mac.words.taken : "access"]);
+          expect(f.entered).toEqual([]);
+          expect(yield* now.host.finish(f.origin)).toEqual(
+            another ? { _tag: "kept", why: "unread" } : { _tag: "removed" },
+          );
+          if (another) expect(touched(f, before)).toEqual([]);
+        }).pipe(Effect.provide(services)),
+      runs,
+    );
 
 // Plants: keep the rule for a name that is no row; mark a script's home.
 it.effect.prop(
@@ -1181,61 +1183,58 @@ it.effect.prop(
 );
 
 // Plants: take a chat row without the mark for a script's; do not mark it when the chat is let in.
-it.effect.prop(
-  "P6 a chat's home from before the mark is closed in another image, and is marked when its chat opens it",
-  {
-    ...inputs,
-    by: Schema.Literals(["a reopening", "a look", "a read", "an end of the job"]),
-    renamed: Schema.Boolean,
-  },
-  ({ by, renamed, ...draw }) =>
-    Effect.gen(function* () {
-      const f = yield* chat(draw);
-      const old = yield* f.life(undefined, {}, unmarked(f.local));
-      yield* old.moved;
-      if (by === "a look") f.answers.prompt = () => {};
-      const reference = yield* f.send();
-      if (by === "a look") yield* reach("the prompt on the wire", () => f.job.wires.length > 0);
-      else yield* answered(f, reference);
-      const open = Effect.fnUntraced(function* (life: Effect.Success<ReturnType<World["life"]>>) {
-        if (by === "a look") return yield* Effect.andThen(look, look);
-        if (by === "a reopening")
-          return void (yield* Effect.exit(life.host.reopen(f.origin, reference)));
-        if (by === "a read")
-          return void (yield* Effect.exit(said(yield* life.host.home(f.origin), "names")));
-        f.parts.unpublished = () => Effect.succeed("changes");
-        yield* life.host.finish(f.origin);
-      });
-      select(f, newer);
-      // A look whose stop nobody sees leaves the turn open, so there is a look again in the reviewed image.
-      f.box.cli.up = by !== "a look";
-      const shut = yield* f.life();
-      yield* shut.moved;
-      let before = f.box.calls.length;
-      yield* open(shut);
-      expect(touched(f, before), "closed, though no mark says so").toEqual([]);
-      // The reviewed image opens it, and from then on it is marked.
-      f.box.cli.up = true;
-      select(f, REVIEW);
-      const reviewed = yield* f.life();
-      yield* reviewed.moved;
-      yield* minute;
-      yield* open(reviewed);
-      yield* reviewed.moved;
-      // The row becomes a script's, under the same name or another one, over another image.
-      f.settings.script = true;
-      if (renamed) f.settings.row = "second";
-      select(f, newer);
-      const later = yield* f.life();
-      yield* later.moved;
-      before = f.box.calls.length;
-      expect((yield* Effect.exit(said(yield* later.host.home(f.origin), "names")))._tag).toBe(
-        "Failure",
-      );
-      expect(touched(f, before)).toEqual([]);
-    }).pipe(Effect.provide(services)),
-  { arbitrary: { runs: 16 } },
-);
+for (const by of ["a reopening", "a look", "a read", "an end of the job"] as const)
+  it.effect.prop(
+    `P6 a chat's home from before the mark is closed in another image, and ${by} in the reviewed one marks it`,
+    { ...inputs, renamed: Schema.Boolean },
+    ({ renamed, ...draw }) =>
+      Effect.gen(function* () {
+        const f = yield* chat(draw);
+        const old = yield* f.life(undefined, {}, unmarked(f.local));
+        yield* old.moved;
+        if (by === "a look") f.answers.prompt = () => {};
+        const reference = yield* f.send();
+        if (by === "a look") yield* reach("the prompt on the wire", () => f.job.wires.length > 0);
+        else yield* answered(f, reference);
+        const open = Effect.fnUntraced(function* (life: Effect.Success<ReturnType<World["life"]>>) {
+          if (by === "a look") return yield* Effect.andThen(look, look);
+          if (by === "a reopening")
+            return void (yield* Effect.exit(life.host.reopen(f.origin, reference)));
+          if (by === "a read")
+            return void (yield* Effect.exit(said(yield* life.host.home(f.origin), "names")));
+          f.parts.unpublished = () => Effect.succeed("changes");
+          yield* life.host.finish(f.origin);
+        });
+        select(f, newer);
+        // A look whose stop nobody sees leaves the turn open, so there is a look again in the reviewed image.
+        f.box.cli.up = by !== "a look";
+        const shut = yield* f.life();
+        yield* shut.moved;
+        let before = f.box.calls.length;
+        yield* open(shut);
+        expect(touched(f, before), "closed, though no mark says so").toEqual([]);
+        // The reviewed image opens it, and from then on it is marked.
+        f.box.cli.up = true;
+        select(f, REVIEW);
+        const reviewed = yield* f.life();
+        yield* reviewed.moved;
+        yield* minute;
+        yield* open(reviewed);
+        yield* reviewed.moved;
+        // The row becomes a script's, under the same name or another one, over another image.
+        f.settings.script = true;
+        if (renamed) f.settings.row = "second";
+        select(f, newer);
+        const later = yield* f.life();
+        yield* later.moved;
+        before = f.box.calls.length;
+        expect((yield* Effect.exit(said(yield* later.host.home(f.origin), "names")))._tag).toBe(
+          "Failure",
+        );
+        expect(touched(f, before)).toEqual([]);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
 
 // Plants: take a mark that cannot be read for none.
 it.effect.prop(
