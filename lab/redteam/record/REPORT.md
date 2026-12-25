@@ -52,6 +52,55 @@ All stand at `e330e90`. The code is the test's name.
 7. **One bad request stops its queue for good** (`C1`). A command whose work dies on one payload is tried again for ever, and every later request of that command
    waits behind it, over restarts. The README warns of a request that hangs, and not of this. `ask` never returns.
 
+## What still stands: a small mend, or the shape?
+
+Each break was run again at `e330e90`. "Built" means the mend is in my patch and turns that test over with the builder's tests green. Other line
+counts are my estimates, not tried.
+
+| | Failures | Size of the mend |
+| --- | --- | --- |
+| **Small, built** | `S4`, `C2`, `V5b` | 26 lines in all |
+| **Small, not built** | `V10`, `S6` | 1 to 3 lines each |
+| | `S3`, `S5`, `G1` | about 5 each |
+| | `V9b`, `C5`, `C1` (a last try, and a place for dead requests) | 10 to 15 each |
+| **A missing part, and the shape has room for it** | `V4` and `V4b`: a step from one version to the next, run once | about 20, and one new word to learn |
+| | `U1` and `C3`: another rule for late answers | 15 to 30 in `lib/Undo.ts`, none in the kernel |
+| **Sits on the shape** | `S1`, `S2`: a handler is an ordinary Effect, run at once. Effect does not say which effects touch the world | No mend closes `S1`. A lint rule narrows it |
+| | `C6`: outside work is a request and an answer, each a kept step | An idle poll costs two records. Less would mean a kind of request that is not kept, for reads that may be forgotten |
+
+Nothing I found sits on named states, on `uses`, or on Commands by name. **No closed failure was closed in a way I do not believe,** with one remark:
+`V5` was closed for reading only, and `V5b` is the half that was left.
+
+**Two faults of the rival that sit on its shape are not here.** The checker of `component` said so from reading. It is right on both:
+
+- **A waiting Command and changed code** (`crosschecks`, `K1` to `K3`). The request is saved as data. After a restart with a handler that would now ask
+  for something else, the old request runs, with its old arguments and its old id. What `run` closes over (a folder, a currency in a closure) is
+  the new code's, so what must not change belongs in the payload. A payload that new code cannot read stops the start, loudly.
+- **Undo and answers** (`K4`). Undo groups a step with the answers it caused, and takes back the person's last act, not the world's last answer. The price of the
+  same rule is `U1` and `C3`.
+
+## Cross-checks
+
+**Brief's view after an undo** (`B1` to `B3`).
+- A filtered `find` leaves Brief's view as it was.
+- **Brief does not learn of a save, an archive or an undo.** After an archive, and again after its undo, it answers from the old list until the
+  caller sends `find` with empty text. The benchmark's Notes works so by design, and `B2` shows that refresh in the caller.
+- The cure is in the program, not the model: say the whole active set (`kept`) after each change. The `undo` and `redo` handlers can be
+  wrapped to say it too, and then no refresh is needed (`B3`).
+
+**A transport's retry, and a person who tries again** (`R1`, `R2`).
+- **A repeat of an accepted id is a second run, and never a second result.** I tried it at once, late, over a restart and from another copy, with a handler that
+  answers differently each time. There is no new record, event, state or request, and the first answer comes back.
+- **What a repeat can change** is only what the handler does past the kernel: `S1` to `S3`. For those, a second effect is real.
+- **A person who tries again** sends another id, or none, and gets a second result. The same id with another payload is `IdReused`.
+- **One gap between the two:** an id whose first try was refused with a typed error is not spent. A late copy from the network may be accepted after the
+  sender was told no (`R2`). The builder says so, and its cure is to make a final refusal an event.
+
+**Was `V2` an edit to the store, or an ordinary event?** The second, and so the serious kind: a rename and a due snapshot, with no edit and no crash. To be exact, the
+two copies on disk did not disagree. Records and snapshot were each right, and the code that builds undo's history from both left the old name in it. The
+wrong undo was then kept as a real step. It is closed at `e330e90`, and `V2` guards it. Beyond that I found nothing ordinary that parts them: 30 real kills, torn
+snapshots and 150 drawn histories agree. An edit by hand to a snapshot's values is still believed, which is the first kind.
+
 ## The twelve questions
 
 | | Builder | Mine | Why |
@@ -140,7 +189,7 @@ pass (`real/builders-kills.test.ts`). Everything else of the builder's passes he
 
 ## The questions in my mission
 
-- **Is the snapshot a second place that decides?** At `9b7d553` yes, and at `a33787f` still yes for the history (`V2`), though the report said "the record,
+- **Is the snapshot a second place that decides?** At `9b7d553` yes, and at `a33787f` still yes for the history (`V2`, see **Cross-checks** for what kind of fault it was), though the report said "the record,
   and nothing else". At `e330e90` I found no way left, short of a snapshot changed by hand.
 - **Is "the world may act twice if it ignores the id" acceptable?** Yes. No system can do better, and every path carries one id. But the id is an
   optional second argument that nothing asks about. The newcomer left it out, and noticed only later.
@@ -225,7 +274,7 @@ The kernel is **1,373** lines at `e330e90`, by the builder's own counter. `bench
 
 ## Would I build Kalfa's programs on this?
 
-**Yes, on this one, with two things from the rival. I am about 70% sure.** I would take record's step, its store, its named states and its commands. A library
+**Yes, on this one, with two things from the rival. I am about 70% sure.** The rival's own checker reached the same choice from the other side, without attacking `record`. I would take record's step, its store, its named states and its commands. A library
 here can hand a value back to a handler and can bring outside work, and the rival's cannot do the second at all. It also stands on stable modules, where
 the rival stands on one that is 24 days old and experimental. From the rival I would take a wrapper that sees every step whole, answers of commands included,
 and an undo that goes back one step at a time. What I would give up with open eyes is purity: the rival's `update` does not take an Effect, so `S1` to `S3`
@@ -237,6 +286,6 @@ them wrap a program and few are called from a handler. Or a next attack that fin
 
 - Whether the faults are near their end. Each attacker found new ones.
 - Anything about a power cut, a network disk, more than one machine or gigabytes of records.
-- How the rival stands up to the same attack. I ran two small files against it, not a second opinion, so the comparison leans on its own report.
+- How the rival compares under one and the same attack. I ran two small files against it. Its own checker (`claude/lab-s-component`) found 25 faults, with other tests than mine.
 - How `Store` laws hold for a store I did not write. My log file has no fence between operating system processes, and says so.
 - The guards I took out, and 2,880 as the count of kills, are from commits just before the last one. The suite itself was run again on the last.
