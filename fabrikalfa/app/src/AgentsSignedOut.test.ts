@@ -13,7 +13,7 @@ import { computer, image, peer } from "@kalfa/agents/test/peer";
 import { Refused } from "@kalfa/container";
 import { TurnAsk } from "@kalfa/os";
 import { dial, listen } from "@kalfa/os/socket";
-import { Arbitrary, Effect, Exit, Option, Schema, Scope } from "effect";
+import { Arbitrary, Effect, Exit, Fiber, Option, Result, Schema, Scope } from "effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { ChildProcessSpawner } from "effect/process";
 import { Socket, SocketServer } from "effect/socket";
@@ -22,7 +22,7 @@ import { vi } from "vitest";
 import { sockets } from "./AgentsCalls.ts";
 import { saying } from "./AgentsLines.ts";
 import { agentsProcess } from "./AgentsProcess.ts";
-import { every, pass, until, wire } from "./AgentsSocket.test-support.ts";
+import { every, pass, settle, wire } from "./AgentsSocket.test-support.ts";
 import { askAgents, serveProject } from "./AgentsSocket.ts";
 
 const wires = vi.hoisted(() => new Map<string, { client: unknown; server: unknown }>());
@@ -85,6 +85,35 @@ const signedOut = {
     "session/resume": (link) => link.reject(-32000),
   },
 } as const satisfies Record<string, Answers>;
+
+/**
+ * Waits for what a law is about. The process does real work beside the test clock, a file or a digest, and a slow computer takes its
+ * time over it. So this waits in real time, and moves the test clock only for the turn's own waits: a little at once, and then a
+ * second for each hundred rounds. In the ten seconds that is 25 of the clock at most, so the four waits of one turn and the next
+ * stay under the two minutes after which a line is said again.
+ */
+const there = (what: string, done: () => boolean) =>
+  Effect.gen(function* () {
+    const limit = performance.now() + 10_000;
+    for (let round = 1; !done(); round++) {
+      if (performance.now() > limit) return yield* Effect.die("never came: " + what);
+      yield* Effect.promise(() => new Promise((go) => setTimeout(go, 5)));
+      yield* round <= 5 || round % 100 === 0 ? pass(1) : settle;
+    }
+  });
+
+/** A call to the agents process, asked again while it is not there yet, with the same patience. */
+const answered = <A, E extends { readonly _tag: string }>(call: Effect.Effect<A, E>) =>
+  Effect.gen(function* () {
+    for (;;) {
+      const open = yield* Effect.forkChild(Effect.result(call));
+      yield* there("an answer to a call", () => open.pollUnsafe() !== undefined);
+      const got = yield* Fiber.join(open);
+      if (Result.isSuccess(got)) return got.success;
+      if (got.failure._tag !== "AgentsUnavailable") return yield* Effect.fail(got.failure);
+      yield* pass(1);
+    }
+  });
 
 const { token } = Agent.Reply.fields;
 const { turn } = TurnAsk.fields;
@@ -187,28 +216,37 @@ const world = Effect.fnUntraced(function* ({ given, allowed, agent: drawn, handO
     turn: SecureRandom.uuidV4Unsafe() as Agent.Reply["turn"],
     delivery: reference as Agent.Reply["delivery"],
   });
-  /** The project asks for one mention's turn, and waits a while. `before` runs between the mention and the turn. */
+  /** The project asks for one mention's turn. `before` runs between the mention and the turn. */
   const mention = Effect.fnUntraced(function* (before: () => void = () => {}) {
     const reference = SecureRandom.uuidV4Unsafe();
-    yield* until(ask.mention({ reference, origin, text: "You were mentioned." }));
+    yield* answered(ask.mention({ reference, origin, text: "You were mentioned." }));
     before();
-    yield* until(ask.call(call("prompt", reference)));
-    yield* pass(10);
+    yield* answered(ask.call(call("prompt", reference)));
   });
   /** The project asks for one change of the settings. */
   const setting = Effect.gen(function* () {
-    const issued = yield* until(ask.issue({ origin, request: { _tag: "config", model: "any" } }));
-    const { reference } = (issued as { readonly success: { readonly reference: string } }).success;
-    yield* until(ask.call(call("config", reference)));
-    yield* pass(10);
+    const { reference } = yield* answered(
+      ask.issue({ origin, request: { _tag: "config", model: "any" } }),
+    );
+    yield* answered(ask.call(call("config", reference)));
   });
-  return { project, said, box, life, mention, setting };
+  /**
+   * Waits until the project has heard `what` this many times and the terminal holds this many lines. The line of a turn is said before
+   * its end is sent and after the project is told why, so by then every line of the turn is there.
+   */
+  const reads = (what: string, { times = 1, lines = 1 } = {}) =>
+    there(
+      `${lines} of the terminal's lines, and the project hearing "${what}" ${times} times`,
+      () => project.heard.filter((one) => one === what).length >= times && said.length >= lines,
+    );
+  return { project, said, box, life, mention, setting, reads };
 });
 const scripted = Effect.provideService(
   ChildProcessSpawner.ChildProcessSpawner,
   ChildProcessSpawner.make(() => Effect.die("no program runs here")),
 );
-const slow = { arbitrary: { runs: 2 }, timeout: 60_000 };
+// No shrinking: the draws do not decide what is said, and each try of a line that never comes would wait its ten seconds again.
+const slow = { arbitrary: { runs: 2, maxShrinks: 0 }, timeout: 60_000 };
 
 // Plants: mark no error as before the prompt; say the line each time; tell the project a sentence.
 it.effect.prop(
@@ -219,13 +257,16 @@ it.effect.prop(
       const w = yield* world(draw);
       yield* w.life(harnessOf(draw.n, signedOut[draw.how]));
       yield* w.mention();
+      yield* w.reads("send: refused");
       expect(w.said).toEqual([SIGNED_OUT]);
       // The line under the post is written from these: a turn that was refused before any yes reads "could not start".
       expect(w.project.heard).toEqual(["send: refused"]);
       yield* w.mention();
+      yield* w.reads("send: refused", { times: 2 });
       expect(w.said).toEqual([SIGNED_OUT]);
       yield* pass(180);
       yield* w.mention();
+      yield* w.reads("send: refused", { times: 3, lines: 2 });
       expect(w.said).toEqual([SIGNED_OUT, SIGNED_OUT]);
       expect(w.project.heard).toEqual(["send: refused", "send: refused", "send: refused"]);
     }).pipe(Effect.scoped, scripted),
@@ -240,12 +281,14 @@ it.effect.prop(
       const w = yield* world(draw);
       const stop = yield* w.life(harnessOf(draw.n));
       yield* w.mention();
+      yield* w.reads("send: ended", { lines: 0 });
       expect(w.said).toEqual([]);
       yield* stop();
       w.project.heard.length = 0;
       const again = harnessOf(draw.n, signedOut[draw.how]);
       yield* w.life(again);
       yield* w.mention();
+      yield* w.reads("send: refused");
       expect(again.calls.map(({ method }) => method)).toContain("session/resume");
       expect(again.calls.map(({ method }) => method)).not.toContain("session/new");
       expect(w.said).toEqual([SIGNED_OUT]);
@@ -255,10 +298,11 @@ it.effect.prop(
   slow,
 );
 
-/** Every other trouble, as main says it. */
+/** Every other trouble: the line as main says it, and what the project hears once its turn is over or held. */
 const others = {
   "a login that ends in the middle of a turn": [
     FAILED,
+    "send: stuck",
     (w: Effect.Success<ReturnType<typeof world>>, n: number) =>
       Effect.andThen(
         w.life(harnessOf(n, { "session/prompt": (link) => link.reject(-32000) })),
@@ -267,11 +311,13 @@ const others = {
   ],
   "a change of the settings on a signed-out harness, which is no question": [
     FAILED,
+    "send: refused",
     (w: Effect.Success<ReturnType<typeof world>>, n: number) =>
       Effect.andThen(w.life(harnessOf(n, signedOut["when asked"])), w.setting),
   ],
   "a refused container": [
     CONTAINER,
+    "refuse: " + Mac.words.failed,
     (w: Effect.Success<ReturnType<typeof world>>, n: number) =>
       Effect.andThen(
         w.life(harnessOf(n), {
@@ -284,6 +330,7 @@ const others = {
   ],
   "an image that is not the approved one": [
     IMAGE,
+    "refuse: " + Mac.words.image,
     (w: Effect.Success<ReturnType<typeof world>>, n: number) =>
       Effect.andThen(
         w.life(harnessOf(n), { spec: { image: "kalfa-test:2@sha256:" + "b".repeat(64) } }),
@@ -292,6 +339,7 @@ const others = {
   ],
   "a harness that ends at its start": [
     FAILED,
+    "send: refused",
     (w: Effect.Success<ReturnType<typeof world>>, n: number) =>
       Effect.andThen(
         w.life(harnessOf(n, { initialize: (link) => link.respond("eof") })),
@@ -300,6 +348,7 @@ const others = {
   ],
   "access that is gone": [
     FAILED,
+    "send: refused",
     (w: Effect.Success<ReturnType<typeof world>>, n: number) =>
       Effect.andThen(
         w.life(harnessOf(n)),
@@ -309,7 +358,7 @@ const others = {
 } as const;
 
 // Plants: say the new line for every signed-out answer; mark a change of the settings too.
-for (const [what, [line, happens]] of Object.entries(others))
+for (const [what, [line, end, happens]] of Object.entries(others))
   it.effect.prop(
     `${what} keeps the line it had`,
     draws,
@@ -317,6 +366,7 @@ for (const [what, [line, happens]] of Object.entries(others))
       Effect.gen(function* () {
         const w = yield* world(draw);
         yield* happens(w, draw.n);
+        yield* w.reads(end);
         expect(w.said).toEqual([line]);
       }).pipe(Effect.scoped, scripted),
     slow,
