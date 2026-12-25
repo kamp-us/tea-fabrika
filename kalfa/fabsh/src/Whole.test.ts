@@ -72,6 +72,17 @@ it.effect.prop(
   depth,
 );
 
+// Plant: count the sign and what joins to it as one.
+it.effect("WM1 vector: a message that begins with an accent keeps it", () =>
+  Effect.gen(function* () {
+    const text = "\u0301a program";
+    const s = yield* session({ columns: 80, rows: 24 });
+    yield* s.show(talk(text));
+    yield* s.press(back, type("w"), type("c"));
+    expect(s.copied()).toEqual([text]);
+  }).pipe(Effect.scoped),
+);
+
 // Plant: take the first sign off every row.
 it.effect.prop(
   "WM2 a row that is no message is marked from its first sign: a command, a mention's state, a request",
