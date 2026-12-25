@@ -26,3 +26,12 @@ What would prove me wrong:
 - If replay sees a different sender than the first run did.
 - If `w-talk`'s send from A to B has no place to hang a host-set field, so that the list cannot be built without
   changing the kernel by more than a few lines.
+
+## What happened
+
+- Setup ran clean. Built `kalfa.ts` (list), `Peer.ts` (carries the list), `host.ts`, `programs.ts`. Decided: one
+  build serves all three designs, since one name is the last entry of the list.
+- First run: 15 pass, 1 expected fail. Checked that the passes were real by printing both records in the forged
+  reopen case: Front's request holds `["ada"]`, Desk's input holds `["ada","front"]`, and Front logs a dead command.
+- Made the `Chain` lie a real forward (it was a toy check at first). It lands: Desk files `["root","front"]`.
+- Three runs green, `tsc` clean. Wrong guesses are in `REPORT.md`.
