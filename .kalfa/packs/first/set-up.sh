@@ -26,7 +26,9 @@ $said" ;; esac
 give() { cp "$root/$1/$2" "$root/$3/$2"; }
 
 name=$(/usr/sbin/scutil --get LocalHostName).local
-address=$(/usr/sbin/ipconfig getifaddr en0 || /usr/sbin/ipconfig getifaddr en1) || fail "This Mac has no network address. Join a network first."
+# The network that this Mac uses now, also over a cable or a dock.
+port_of_net=$(/sbin/route -n get default 2>/dev/null | sed -n 's/^ *interface: //p')
+address=$(/usr/sbin/ipconfig getifaddr "${port_of_net:-en0}") || fail "This Mac has no network address. Join a network first."
 port=$((42000 + $(od -An -N2 -tu2 /dev/urandom) % 4000))
 
 echo "Making the project in $root"
