@@ -49,9 +49,9 @@ env:
 jobs:
   # The plain and integration tests, in one matrix of six legs, a machine each. On two machines the longest job took 68 to 90
   # minutes: 142 minutes of plain test tasks on one and 133 of integration tasks on the other, two tasks at a time
-  # (runs 51601186707 and 51725585548). Four tasks are most of it, so each has a machine and all 4 cores: the two
-  # halves of @kalfa/os's plain tests (53 minutes each when they shared one) and the two halves of the app's
-  # integration tests (30 and 44). The other two legs take every package the filters leave, so a new package lands in
+  # (runs 51601186707 and 51725585548). Four tasks are most of it, so each has a machine of its own: the two halves
+  # of @kalfa/os's plain tests (53 minutes each when they shared one) and the two halves of the app's integration
+  # tests (30 and 44). The other two legs take every package the filters leave, so a new package lands in
   # one the day it appears. Together the legs run each task of `turbo run test test:integration` once, with the hash
   # it has there: the law in .github/ci/legs.turbo.test.ts holds that. `fail-fast` is off, so a red leg never cancels another
   # and one run shows every leg's failures (https://github.com/kamp-us/tea-fabrika/issues/4115). Turbo selects each
@@ -70,9 +70,11 @@ jobs:
       # each, and their product stays at most the runner's 4 cores. A leg of many tasks runs two tasks of two workers,
       # which #3370 measured fastest (https://github.com/kamp-us/tea-fabrika/issues/3370#issuecomment-7445157077):
       # median job time, tasks x workers, 2x2 821 s, 1x4 880 s, 4x1 1383 s, and 2x2 swung least run to run. A leg of
-      # one task gives it all 4 workers, as check.yaml's test jobs do. Without these counts turbo runs 10 tasks at
-      # once and Vitest starts a worker per core but one, which put about 20 workers on 4 cores and 38 tests of
-      # unrelated laws ran into their 60 s limit (run 46408431732, ticket 2389).
+      # one task keeps its two workers and leaves two cores free. With all 4 workers (run 51749762968) the legs `os
+      # two` and `app integration two` went red on time limits alone: a law that took 38 s in run 51601186707 ran out of its
+      # 60 s, and six of the app's files ran out of theirs. Without these counts turbo runs 10 tasks at once and
+      # Vitest starts a worker per core but one, which put about 20 workers on 4 cores and 38 tests of unrelated laws
+      # ran into their 60 s limit (run 46408431732, ticket 2389).
       matrix:
         include:
           - leg: plain
@@ -82,11 +84,11 @@ jobs:
           - leg: os one
             tasks: "@kalfa/os#test:one"
             concurrency: 1
-            workers: 4
+            workers: 2
           - leg: os two
             tasks: "@kalfa/os#test:two"
             concurrency: 1
-            workers: 4
+            workers: 2
           - leg: integration
             tasks: test:integration --filter=!@kampus/fabrikalfa
             concurrency: 2
@@ -94,11 +96,11 @@ jobs:
           - leg: app integration one
             tasks: "@kampus/fabrikalfa#test:integration:one"
             concurrency: 1
-            workers: 4
+            workers: 2
           - leg: app integration two
             tasks: "@kampus/fabrikalfa#test:integration:two"
             concurrency: 1
-            workers: 4
+            workers: 2
     env:
       KALFA_QUALITY_VITEST_DEPTH: full
       TURBO_TELEMETRY_DISABLED: "1"
