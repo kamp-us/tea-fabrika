@@ -48,3 +48,25 @@ Started 06:42 UTC. Hard stop 07:10 UTC. The test file is `attack.test.ts`, the p
 - **U1 keys with `/` and `%`.** Accounts `a/b` and `a%2Fb`, a transfer between them, a kill, a reopen, the button.
   Hypothesis: holds if the key is escaped both ways. A plain `_` key is tried too, since the prefix is found with `_`.
 - **U2 redo after reopen.** Transfer, undo, kill, reopen, redo. Expect: holds.
+
+## Round 2, written at 06:46 UTC before the runs
+
+- **F9 a state whose type is not JSON at all.** A `ReadonlySet` state is saved as a list. `Fold.ts` puts the undo
+  patch, made for the list, on the `Set` that `State.get` gives, outside its `try`. Hypothesis: the patch throws in
+  the watcher, so the step itself fails or the process stops: "the stop is gone" does not hold. Second guess if it does
+  not throw: `JSON.stringify` of a `Set` is `{}`, so the mark never moves and `fresh` is always true.
+- **R1 a read that writes.** The type forbids it. With a cast, hypothesis: the read dies, nothing is kept, the process
+  goes on. Expect: holds.
+- **R2 a read never sees a half step.** Not tested: read from `Process.ts` only (`view` reads "as the last step left
+  it"). Said in the report as not proven.
+- **F9b a `BigIntFromString` state** (added before the run). `mark` calls `JSON.stringify`, which throws on a
+  `bigint`, outside the fold's `try`. Hypothesis: every step of a program with a fold over such a state fails.
+
+## Round 3, written at 06:47 UTC before the runs
+
+- **F9 recovery.** After the fold stopped the process, a kill and a reopen with the same code. Hypothesis: the process
+  opens (the bad step was not kept) and stops again on the next step: it cannot be used until the fold is taken out.
+- **Mend.** `FoldFixed.ts` is a copy of `Fold.ts` with three small changes (saved form on both sides, a mark that does
+  not depend on key order, old marks kept when the fold throws). Hypothesis: F1, F2 and F9 no longer break, and in F4
+  `fresh` is false while behind and the first good step is told `away`. What it will not cure: the fold's value is
+  still wrong after a throw unless the fold itself rebuilds on `away`.

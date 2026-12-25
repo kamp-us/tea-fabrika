@@ -2,9 +2,10 @@
 import { Context, Effect, Schema } from "effect";
 import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 
-import * as Fold from "../candidate2/Fold.ts";
+import * as Candidate from "../candidate2/Fold.ts";
 import { Program, State } from "../candidate2/kalfa.ts";
 import * as UndoContract from "../candidate2/UndoContract.ts";
+import * as Fixed from "./FoldFixed.ts";
 
 // ---- Probe: what a fold is told ----
 const Told = Schema.Struct({
@@ -35,82 +36,86 @@ export const Probe = Program.make("probe", {
     list: Schema.Array(Schema.Int),
   },
 });
-export const probeLayer = Probe.toLayer(
-  Effect.gen(function* () {
-    const obj = yield* State.make("obj", {
-      schema: Schema.Record(Schema.String, Schema.Int),
-      defaultValue: () => ({}),
-    });
-    const when = yield* State.make("when", {
-      schema: Schema.NumberFromString,
-      defaultValue: () => 0,
-    });
-    const list = yield* State.make("list", {
-      schema: Schema.Array(Schema.Int),
-      defaultValue: () => [],
-    });
-    const teller = (name: string) =>
-      Fold.make(name, {
-        schema: Schema.Array(Told),
-        init: () => [],
-        over: [obj, when, list],
-        fold: (all, step) => [
-          ...all,
-          {
-            name: step.name,
-            away: step.away,
-            changed: [...step.changed],
-            before: text(step.before), after: text(step.after),
-          },
-        ],
+const probeWith = (Fold: typeof Candidate) =>
+  Probe.toLayer(
+    Effect.gen(function* () {
+      const obj = yield* State.make("obj", {
+        schema: Schema.Record(Schema.String, Schema.Int),
+        defaultValue: () => ({}),
       });
-    const told = yield* teller("told");
-    const told2 = yield* teller("told2");
-    /** The sum of the list, kept by a fold from what each step added. It throws when the test says so. */
-    const sum = yield* Fold.make("sum", {
-      schema: Schema.Int,
-      init: () => 0,
-      over: [list],
-      fold: (total, step) => {
-        if (fault.die) throw new Error("sum: a bug");
-        const [was, now] = [step.before.list, step.after.list] as [Array<number>, Array<number>];
-        return total + now.slice(was.length).reduce((a, b) => a + b, 0);
-      },
-    });
-    return {
-      outputs: {
-        told: told.value,
-        told2: told2.value,
-        sum: sum.value,
-        sumFresh: sum.fresh,
-        sumBehind: sum.behind,
-        list: State.get(list),
-      },
-      reads: {},
-      inputs: {
-        put: ({ key, value }: { readonly key: string; readonly value: number }) =>
-          Effect.as(
-            State.update(obj, (all) => ({ ...all, [key]: value })),
-            value,
-          ),
-        drop: ({ key }: { readonly key: string }) =>
-          Effect.as(
-            State.update(obj, ({ [key]: _, ...rest }) => rest),
-            0,
-          ),
-        tick: ({ n }: { readonly n: number }) => Effect.as(State.set(when, n), n),
-        add: ({ n }: { readonly n: number }) =>
-          Effect.as(
-            State.update(list, (all) => [...all, n]),
-            n,
-          ),
-        noop: () => Effect.succeed(0),
-        /** It reads the list and writes nothing. */
-        peek: () => Effect.map(State.get(list), (all) => all.length),
-      },
-    };
-  }) as never,
-);
+      const when = yield* State.make("when", {
+        schema: Schema.NumberFromString,
+        defaultValue: () => 0,
+      });
+      const list = yield* State.make("list", {
+        schema: Schema.Array(Schema.Int),
+        defaultValue: () => [],
+      });
+      const teller = (name: string) =>
+        Fold.make(name, {
+          schema: Schema.Array(Told),
+          init: () => [],
+          over: [obj, when, list],
+          fold: (all, step) => [
+            ...all,
+            {
+              name: step.name,
+              away: step.away,
+              changed: [...step.changed],
+              before: text(step.before),
+              after: text(step.after),
+            },
+          ],
+        });
+      const told = yield* teller("told");
+      const told2 = yield* teller("told2");
+      /** The sum of the list, kept by a fold from what each step added. It throws when the test says so. */
+      const sum = yield* Fold.make("sum", {
+        schema: Schema.Int,
+        init: () => 0,
+        over: [list],
+        fold: (total, step) => {
+          if (fault.die) throw new Error("sum: a bug");
+          const [was, now] = [step.before.list, step.after.list] as [Array<number>, Array<number>];
+          return total + now.slice(was.length).reduce((a, b) => a + b, 0);
+        },
+      });
+      return {
+        outputs: {
+          told: told.value,
+          told2: told2.value,
+          sum: sum.value,
+          sumFresh: sum.fresh,
+          sumBehind: sum.behind,
+          list: State.get(list),
+        },
+        reads: {},
+        inputs: {
+          put: ({ key, value }: { readonly key: string; readonly value: number }) =>
+            Effect.as(
+              State.update(obj, (all) => ({ ...all, [key]: value })),
+              value,
+            ),
+          drop: ({ key }: { readonly key: string }) =>
+            Effect.as(
+              State.update(obj, ({ [key]: _, ...rest }) => rest),
+              0,
+            ),
+          tick: ({ n }: { readonly n: number }) => Effect.as(State.set(when, n), n),
+          add: ({ n }: { readonly n: number }) =>
+            Effect.as(
+              State.update(list, (all) => [...all, n]),
+              n,
+            ),
+          noop: () => Effect.succeed(0),
+          /** It reads the list and writes nothing. */
+          peek: () => Effect.map(State.get(list), (all) => all.length),
+        },
+      };
+    }) as never,
+  );
+export const probeLayer = probeWith(Candidate);
+export const probeFixed = probeWith(Fixed as never);
 
 // ---- Gate: what a middleware may do ----
 export class Denied extends Schema.TaggedError<Denied>()("Denied", { input: Schema.String }) {}
