@@ -9,11 +9,11 @@ The question is how much of their programming model can live in ordinary librari
 
 ## Three views of one notebook
 
-| Who asks | What must be available | Failing shortcut |
-| --- | --- | --- |
-| A process reopens | Notes, pins, next ID, draft, history and whatever else determines future behavior | Two empty [private collections](./probes/private-history.mts) can yield different answers to Undo. |
-| A person reverses Save | The previous notes and pins, and the draft if Save cleared it | Restoring the entire notebook can reuse an ID. |
-| Brief reads active notes | A filtered, read-only view, at a particular revision | The last search answer can be filtered or obsolete. |
+| Who asks                 | What must be available                                                            | Failing shortcut                                                                                   |
+| ------------------------ | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| A process reopens        | Notes, pins, next ID, draft, history and whatever else determines future behavior | Two empty [private collections](./probes/private-history.mts) can yield different answers to Undo. |
+| A person reverses Save   | The previous notes and pins, and the draft if Save cleared it                     | Restoring the entire notebook can reuse an ID.                                                     |
+| Brief reads active notes | A filtered, read-only view, at a particular revision                              | The last search answer can be filtered or obsolete.                                                |
 
 A program has startup arguments, operations, events and outputs in this proposal. The existing
 [declaration](../../../.kalfa/decisions/3654-a-programs-declaration-is-four-maps-from-a-name-to-a-plain-schema.md)
@@ -36,76 +36,71 @@ uses `inputs`, `replies`, `events` and `views`. Its `find` also emits an event. 
 A tool can read the contract without constructing the implementation. Each operation owns its input, success and expected error. An omitted error means `never`. For a configured program, startup arguments belong to the instance.
 
 ```ts
-import { Effect, Schema } from "effect"
+import { Effect, Schema } from "effect";
 // Program, State, Sequence and Undo stand for the proposed modules.
 
 const Note = Schema.Struct({
   id: Schema.Int,
   text: Schema.NonEmptyString,
-  archived: Schema.Boolean
-})
-const List = Schema.Array(Note)
-const Text = Schema.Struct({ text: Schema.String })
-const Id = Schema.Struct({ id: Schema.Int })
+  archived: Schema.Boolean,
+});
+const List = Schema.Array(Note);
+const Text = Schema.Struct({ text: Schema.String });
+const Id = Schema.Struct({ id: Schema.Int });
 
 class EmptyNote extends Schema.TaggedError<EmptyNote>()("EmptyNote", {}) {}
 class Missing extends Schema.TaggedError<Missing>()("Missing", { id: Schema.Int }) {}
 
 export const Notes = Program.make("notes", {
   operations: {
-    save:    { payload: Text, success: Note, error: EmptyNote },
-    find:    { payload: Text, success: List },
-    archive: { payload: Id,   success: Schema.Void, error: Missing }
+    save: { payload: Text, success: Note, error: EmptyNote },
+    find: { payload: Text, success: List },
+    archive: { payload: Id, success: Schema.Void, error: Missing },
   },
   events: { saved: Id, archived: Id },
-  outputs: { active: List }
-})
+  outputs: { active: List },
+});
 ```
 
 The outer Effect acquires handles for this process. Each inner Effect handles one request. The same private read supplies search and the output.
 
 ```ts
-const EmptyList = List.pipe(
-  Schema.withConstructorDefault(Effect.sync(() => []))
-)
+const EmptyList = List.pipe(Schema.withConstructorDefault(Effect.sync(() => [])));
 
 export const NotesLive = Notes.toLayer(
   Effect.gen(function* () {
-    const notes = yield* State.make("notes", EmptyList)
-    const ids = yield* Sequence.make("note-ids")
+    const notes = yield* State.make("notes", EmptyList);
+    const ids = yield* Sequence.make("note-ids");
 
-    const active = Effect.map(State.get(notes), all =>
-      all.filter(note => !note.archived)
-    )
+    const active = Effect.map(State.get(notes), (all) => all.filter((note) => !note.archived));
 
     const save = Effect.fn(function* ({ text }: typeof Text.Type) {
-      if (!text.trim()) return yield* new EmptyNote({})
-      const note = { id: yield* ids.next, text, archived: false }
-      yield* State.update(notes, all => [...all, note])
-      yield* Notes.emit("saved", { id: note.id })
-      return note
-    })
+      if (!text.trim()) return yield* new EmptyNote({});
+      const note = { id: yield* ids.next, text, archived: false };
+      yield* State.update(notes, (all) => [...all, note]);
+      yield* Notes.emit("saved", { id: note.id });
+      return note;
+    });
 
     const find = Effect.fn(function* ({ text }: typeof Text.Type) {
-      const query = text.toLowerCase()
-      return (yield* active).filter(note =>
-        note.text.toLowerCase().includes(query)
-      )
-    })
+      const query = text.toLowerCase();
+      return (yield* active).filter((note) => note.text.toLowerCase().includes(query));
+    });
 
     const archive = Effect.fn(function* ({ id }: typeof Id.Type) {
-      const all = yield* State.get(notes)
-      const note = all.find(n => n.id === id && !n.archived)
-      if (!note) return yield* new Missing({ id })
-      yield* State.set(notes, all.map(n =>
-        n.id === id ? { ...n, archived: true } : n
-      ))
-      yield* Notes.emit("archived", { id })
-    })
+      const all = yield* State.get(notes);
+      const note = all.find((n) => n.id === id && !n.archived);
+      if (!note) return yield* new Missing({ id });
+      yield* State.set(
+        notes,
+        all.map((n) => (n.id === id ? { ...n, archived: true } : n)),
+      );
+      yield* Notes.emit("archived", { id });
+    });
 
-    return { operations: { save, find, archive }, outputs: { active } }
-  })
-)
+    return { operations: { save, find, archive }, outputs: { active } };
+  }),
+);
 ```
 
 A successful `save` allocates an ID. If the transaction fails, a new note can use that ID. The caller gets a note and listeners get an id. Remove the announcement and its declaration and the caller still gets the same note. `find` returns an answer without broadcasting it. The caller can still choose a shared room as its destination.
@@ -176,6 +171,76 @@ A service used to authorize a write during one call has a different lifetime fro
 [service key](https://github.com/Effect-TS/effect/blob/41ae3ce37fa43400c9ec758dfaaaa07ee7708e82/packages/effect/src/Context.ts)
 selects a slot in a context. A field name alone cannot identify a particular open notebook across contexts.
 Whether library authors can avoid explicit writer tags without losing useful diagnostics is open.
+
+## Which edit did the person see?
+
+**Proposed behavior, 25 December 2026.** Either pane can show **Undo Save**. Both send the same Notes command.
+Ordinary scratchpad Undo stays local. A person asking to reverse typing should never lose a saved note.
+
+In [the running comparison](https://github.com/kamp-us/tea-fabrika/blob/ce505716d7b3f81aa591cf95ebd38f39a6a8fcdd/lab/findings/edits/test/edits.test.ts#L249-L267),
+the default scratchpad Undo removed the pinned note and restored the text. With `shared: "refuse"` it left both
+alone. Notes Undo then reversed the whole Save. The [caller](https://github.com/kamp-us/tea-fabrika/blob/ce505716d7b3f81aa591cf95ebd38f39a6a8fcdd/lab/findings/edits/after/stepwide.ts)
+left Save and Copy untouched.
+
+There is a catch. [The library](https://github.com/kamp-us/tea-fabrika/blob/ce505716d7b3f81aa591cf95ebd38f39a6a8fcdd/lab/findings/edits/lib/Scoped.ts#L116-L127)
+checks what other commands registered. Removing Notes Undo could let scratchpad Undo reverse Save again.
+That is a [prediction to check](https://github.com/kamp-us/tea-fabrika/issues/4078#issuecomment-8052989641).
+Give each command its own limit instead. Notes can select a change to notes or pins and also restore the draft.
+Scratchpad can select and restore only the draft. Refuse the whole edit if any reversible change exceeds that limit
+or conflicts with later work. Never skip the blocked edit to find an older one. An issued ID stays issued.
+
+```ts
+// Proposed userland rule. The two calls work independently, in either order.
+const inNotes = edits.over([notes, pins], { mayAlsoRestore: [draft] });
+const inDraft = edits.over([draft]);
+```
+
+**A second prediction.** One person sees Undo Save for edit 41. Someone else archives that note at 42.
+The old button sends `undoNotes({})`. [The handler](https://github.com/kamp-us/tea-fabrika/blob/ce505716d7b3f81aa591cf95ebd38f39a6a8fcdd/lab/findings/edits/lib/Scoped.ts#L143-L164)
+selects the latest matching edit. It would undo the archive. Both changes are valid on their own.
+The message lost which one the person meant.
+
+**Caller sketch, untested.** Use the joined lab's existing [views, inputs and replies](https://github.com/kamp-us/tea-fabrika/blob/ce505716d7b3f81aa591cf95ebd38f39a6a8fcdd/lab/candidates/joined/kalfa/Program.ts#L152-L158).
+Replace the empty Undo inputs in [Desk](https://github.com/kamp-us/tea-fabrika/blob/ce505716d7b3f81aa591cf95ebd38f39a6a8fcdd/lab/findings/edits/Desk.ts#L51-L64).
+These are the Undo fields only. Redo would use the same rule.
+
+```ts
+const Choice = Schema.NullOr(Schema.Struct({ edit: Schema.Int, of: Schema.String }));
+const Target = Schema.Struct({ edit: Schema.Int });
+const Result = Schema.Literals(["undone", "changed", "blocked"]);
+
+const undo = {
+  views: { nextInNotes: Choice, nextInDraft: Choice },
+  inputs: { undoNotes: Target, undoDraft: Target },
+  replies: { undoNotes: Result, undoDraft: Result },
+};
+
+type ReadChoice = Effect.Effect<typeof Choice.Type, never, State.CurrentProcess>;
+type Reverse = (
+  target: typeof Target.Type,
+) => Effect.Effect<typeof Result.Type, never, Program.InStep<"desk">>;
+```
+
+The Notes view can offer `{ edit: 41, of: "save" }`. Either pane's **Undo Save** button sends
+`undoNotes({ edit: 41 })` to the same process. A plain scratchpad Undo never sends this command.
+In one step, compare the edit with the current choice and check the changes before applying any of them.
+
+| What happened after Save  | Reply     | Effect                                                                   |
+| ------------------------- | --------- | ------------------------------------------------------------------------ |
+| Someone archived the note | `changed` | Leave the archive alone. Show the new choice.                            |
+| Someone typed bread       | `blocked` | Save is still next in Notes. Keep the new draft.                         |
+| Someone ran a search      | `undone`  | Remove the note and its pin, restore the old draft and keep the next ID. |
+
+Both refusals leave history and content alone. A successful reversal and its history change commit together.
+
+The [step position](https://github.com/kamp-us/tea-fabrika/blob/ce505716d7b3f81aa591cf95ebd38f39a6a8fcdd/lab/candidates/joined/kalfa/Step.ts#L25-L40)
+already identifies an occurrence in one process. The [history entry](https://github.com/kamp-us/tea-fabrika/blob/ce505716d7b3f81aa591cf95ebd38f39a6a8fcdd/lab/findings/edits/lib/Scoped.ts#L98-L107)
+would need to keep that number. Two saves can have the same label. A later unrelated read can change the process
+revision without changing the choice. An edit number by itself grants no access.
+
+Test a second Save with the same text, a read, a later draft edit, and the original command after reopening.
+On Redo, try the Redo step's position as the new occurrence so an old Undo request cannot reverse it.
+The lab has yet to establish that behavior or how to migrate history saved without positions.
 
 ## Three kinds of history
 
