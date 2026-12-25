@@ -1196,6 +1196,7 @@ export function commands(
     // where they end.
     let last: Effect.Success<typeof look> | undefined;
     return watches.set(room, {
+      wakes: true,
       streams: Effect.sync(() => last?.streams ?? []),
       look: Effect.map(look, (found) => {
         last = found;

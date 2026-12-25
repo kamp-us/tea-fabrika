@@ -24,7 +24,11 @@ const watched = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0]) {
   const faults = { streams: 0, heads: 0, look: 0, tell: 0, die: false };
   const during: Array<Effect.Effect<unknown, unknown>> = [];
   const told: string[] = [];
+  /** What the ledger's own signal does when somebody waits for it. */
+  const signal: { is: "heard" | "never" | "fails" | "dies" } = { is: "heard" };
   let looks = 0;
+  /** The waits for a stream to grow that nobody has ended yet. */
+  let open = 0;
   let saved = 0;
   const save = Effect.suspend(() =>
     f.runner.append(source, EntryId.make("event-" + ++saved), { type: "event", body: {} }),
@@ -44,6 +48,17 @@ const watched = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0]) {
     Ledger.of({
       ...f.runner,
       transaction: (step) => Effect.andThen(strike("heads"), f.runner.transaction(step)),
+      wait: (stream, after) =>
+        Effect.acquireUseRelease(
+          Effect.sync(() => open++),
+          () => {
+            if (signal.is === "never") return Effect.never;
+            if (signal.is === "fails") return new Unreachable(away);
+            if (signal.is === "dies") return Effect.die(new Error("a broken wait"));
+            return f.runner.wait(stream, after);
+          },
+          () => Effect.sync(() => open--),
+        ),
     }),
   );
   const wait: Wait = {
@@ -65,7 +80,20 @@ const watched = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0]) {
         "told",
       ),
   };
-  return { ...f, to, faults, during, told, save, stir, watches, wait, looks: () => looks };
+  return {
+    ...f,
+    to,
+    faults,
+    signal,
+    during,
+    told,
+    save,
+    stir,
+    watches,
+    wait,
+    looks: () => looks,
+    open: () => open,
+  };
 });
 const names = (count: number) => Array.from({ length: count }, (_, i) => "event-" + (i + 1));
 
@@ -259,5 +287,143 @@ it.effect.prop(
       yield* settle;
       expect(f.told).toEqual(names(1));
     }).pipe(Effect.scoped),
+  depth,
+);
+
+const step = Effect.andThen(TestClock.adjust("100 millis"), settle);
+const soon = Effect.andThen(step, step);
+
+// W7. Plants: read the heads after the look; wait for one stream only; wake a wait that did not ask for it.
+it.effect.prop(
+  "W7 a wait that wakes finds an event right after it is saved, also one saved during a look, and any other wait finds it at the recheck",
+  {
+    ...draws,
+    when: Arbitrary.schema(
+      Schema.Array(Schema.Literals(["alone", "during"])).check(Schema.isMaxLength(4)),
+    ),
+  },
+  ({ when, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* watched(draw);
+      yield* f.watches.set(f.to, { ...f.wait, wakes: true });
+      yield* settle;
+      let count = 0;
+      for (const at of [...when, "alone", "during", "alone"]) {
+        count++;
+        if (at === "alone") yield* f.save;
+        else {
+          f.during.push(f.save);
+          yield* f.stir;
+        }
+        yield* soon;
+        yield* soon;
+        expect(f.told, at).toEqual(names(count));
+      }
+      yield* f.watches.set(f.to, f.wait);
+      yield* round;
+      yield* f.save;
+      yield* soon;
+      yield* soon;
+      expect(f.told).toEqual(names(count));
+      yield* round;
+      expect(f.told).toEqual(names(count + 1));
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// W8. Plants: wait for the wake alone; let a wait that fails end the pause between two looks, or the watch.
+it.effect.prop(
+  "W8 a wake that never comes, fails or breaks costs one recheck and no look before it",
+  { ...draws, is: Arbitrary.schema(Schema.Literals(["never", "fails", "dies"])) },
+  ({ is, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* watched(draw);
+      f.signal.is = is;
+      yield* f.watches.set(f.to, { ...f.wait, wakes: true });
+      yield* settle;
+      const before = f.looks();
+      yield* f.save;
+      for (let i = 0; i < 90; i++) yield* step;
+      expect(f.looks()).toBe(before);
+      yield* round;
+      expect(f.told).toEqual(names(1));
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// W9. Plants: look at once at each row; keep the old heads after a read that failed.
+it.effect.prop(
+  "W9 rows saved together bring one more look, and a read that fails is not tried again before the recheck",
+  {
+    ...draws,
+    rows: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 30 }))),
+  },
+  ({ rows, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* watched(draw);
+      yield* f.watches.set(f.to, { ...f.wait, wakes: true });
+      yield* settle;
+      yield* round;
+      const before = f.looks();
+      for (let i = 0; i < rows; i++) {
+        yield* f.stir;
+        yield* settle;
+      }
+      yield* soon;
+      yield* soon;
+      expect(f.looks() - before).toBe(1);
+      f.faults.look = 1;
+      yield* f.save;
+      yield* soon;
+      expect(f.faults.look).toBe(0);
+      const failed = f.looks();
+      for (let i = 0; i < 50; i++) {
+        yield* f.stir;
+        yield* step;
+      }
+      expect(f.looks()).toBe(failed);
+      yield* round;
+      expect(f.told).toEqual(names(1));
+      yield* f.watches.end(f.to.id);
+      const over = f.looks();
+      yield* f.save;
+      yield* round;
+      expect(f.looks()).toBe(over);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// W10. Plants: run each wait in a fiber of its own; keep the old waits when a watch is replaced.
+it.effect.prop(
+  "W10 a watch holds one wait for each stream however often it looked, and none once it is over",
+  {
+    ...draws,
+    rounds: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 30 }))),
+    over: Arbitrary.schema(Schema.Literals(["turn", "end", "host"])),
+  },
+  ({ rounds, over, ...draw }) =>
+    Effect.gen(function* () {
+      const open = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const f = yield* watched(draw);
+          const wait = { ...f.wait, wakes: true };
+          for (let i = 0; i < rounds; i++) {
+            // A new wait takes the place of the old one, and a row that wakes it brings another.
+            if (i % 3 === 0) yield* f.watches.set(f.to, wait);
+            if (i % 2 === 0) yield* f.stir;
+            yield* round;
+            expect(f.open()).toBe(2);
+          }
+          if (over === "turn") yield* f.watches.set(f.to);
+          if (over === "end") yield* f.watches.end(f.to.id);
+          if (over !== "host") {
+            yield* settle;
+            expect(f.open()).toBe(0);
+          }
+          return f.open;
+        }),
+      );
+      expect(open()).toBe(0);
+    }),
   depth,
 );
