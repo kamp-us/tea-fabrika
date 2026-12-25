@@ -1,0 +1,25 @@
+--- a/lab/candidates/joined/kalfa/Process.ts	2026-12-25 06:59:22.595799512 +0000
++++ b/lab/candidates/joined/kalfa/Process.ts	2026-12-25 06:59:22.597783552 +0000
+@@ -583,9 +583,9 @@
+     const replyOf = (tag: string, record: Store.Record): Effect.Effect<any, any> => {
+       switch (record._tag) {
+         case "step":
+-          return record.reply === undefined ? Effect.void : decode(program.replies[tag]!, record.reply)
++          return record.reply === undefined ? Effect.void : saved(program.replies[tag], record.reply)
+         case "failed":
+-          return Effect.flatMap(decode(program.error, record.error), Effect.fail)
++          return Effect.flatMap(saved(program.error, record.error), Effect.fail)
+         case "refused":
+           return Effect.fail(new Step.StepRefused({ reason: record.reason }))
+         default:
+@@ -645,5 +645,10 @@
+ 
+ const encode = (schema: Schema.Top, value: unknown): Effect.Effect<Json> =>
+   Effect.sync(() => toSaved(schema, value))
++/** A saved answer that today's contract cannot read is a refusal a caller can match, and never a defect. */
++const saved = (schema: Schema.Top | undefined, value: Json): Effect.Effect<any, Step.StepRefused> =>
++  schema === undefined
++    ? Effect.fail(new Step.StepRefused({ reason: "outdated" }))
++    : Effect.mapError(Schema.decodeUnknownEffect(codec(schema))(value) as Effect.Effect<any, unknown>, () => new Step.StepRefused({ reason: "outdated" }))
+ const decode = (schema: Schema.Top, value: Json): Effect.Effect<any> =>
+   Effect.orDie(Schema.decodeUnknownEffect(codec(schema))(value)) as Effect.Effect<any>

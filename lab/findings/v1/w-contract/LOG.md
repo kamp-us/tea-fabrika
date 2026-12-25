@@ -30,3 +30,28 @@ H3. Guard (c): a replay that does not fit becomes a declared `Outdated`. Smalles
 fault shows only when a caller asks again.
 H4. On a downgrade (a) still works, since it reads values, not versions. (b) refuses.
 H5. `RpcGroup.prefix` gives two Undo contracts on one page with no owned code.
+
+## Results of the first run (06:58 UTC)
+
+- H1 held for answers, failures, payloads and removed inputs. See `guard.test.ts` and its snapshot.
+- H2 held: the fingerprint moves on (a), (c) and (d), where every saved line still fits.
+- H3 held in part. `declared` turns an answer or a failure that no longer reads into `Outdated`. It does NOT cover a
+  payload move (a2) or a removed input (e): there the old caller's own line no longer fits the input, and the kernel
+  dies before it looks at the record. That is a fault of the caller's line, not of the record.
+- H4 held: a downgrade of (b) opens (a struct reads past a key it does not know), a downgrade of (d) is refused by name.
+- H5 held for inputs. Outputs and handlers are plain records and need one owned helper of 4 lines, `prefixed`.
+
+## Experiment 5, events and outputs. Hypothesis, before the run
+
+The kernel already reads a saved event with today's schema and gives `Unreadable` for one that does not fit
+(`Process.ts`, the `events` stream). So I expect: an event that gets a required field leaves old events `Unreadable`,
+with no refusal at open and no defect. A removed output: the read fails, nothing is saved, the open is fine.
+
+## Results of the later runs (07:00 UTC)
+
+- Experiment 5: both guesses held (`events.test.ts`).
+- Guard (c) as a kernel patch. Hypothesis before the run: two lines in `replyOf` turn the defect into `StepRefused`
+  with the reason `outdated`, and nothing else in candidate 2's suite moves. Held: 12 pass in the patched copy.
+  A failure on the way, told whole: my first copy used `tar`, which on this machine saves a link that points
+  outside as a plain file, so every import of `effect` failed to parse. `cp -a` keeps the links.
+- Two Undo libraries on one page: held on the first run.
