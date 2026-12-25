@@ -20,3 +20,12 @@ Three wirings (plain, `read-fail`, the mended one of `study/reads`) behind a cop
 
 What would prove me wrong: an extra field or a wrong value that gets out through the door on the plain wiring; a
 declared failure that comes as a defect; a mend of the leak that also hides a declared failure or `StepRefused`.
+
+## What came of it
+
+1. Right. 2. Right. 3. Half wrong: refused on all three, but the text holds the place and not the value. A key that is
+   data does leak. 4. Half wrong: the text goes out on all three, but the mend is 20 lines. 5. Wrong: 7.6 ms at the door, and
+   the check adds 75 to 90 percent there. 6. Stands, with three cases that the door cannot see. The rest is in
+   [`REPORT.md`](./REPORT.md).
+
+One test failed on its first run by its own fault: my test logger dropped the fields of the error.

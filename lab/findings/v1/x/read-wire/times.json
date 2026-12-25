@@ -1,0 +1,36 @@
+{
+  "100": {
+    "view": {
+      "plain": 0.301,
+      "failing": 0.295,
+      "checked": 0.354
+    },
+    "door": {
+      "plain": 0.829,
+      "failing": 0.842,
+      "checked": 0.897
+    },
+    "client": {
+      "plain": 1.842,
+      "failing": 1.842,
+      "checked": 1.853
+    }
+  },
+  "10000": {
+    "view": {
+      "plain": 0.457,
+      "failing": 0.449,
+      "checked": 4.31
+    },
+    "door": {
+      "plain": 7.636,
+      "failing": 7.306,
+      "checked": 13.363
+    },
+    "client": {
+      "plain": 19.663,
+      "failing": 19.404,
+      "checked": 24.252
+    }
+  }
+}
