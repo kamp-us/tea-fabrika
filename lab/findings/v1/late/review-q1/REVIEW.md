@@ -36,9 +36,11 @@ not run.**
 
 ## What I ran
 
-Not run. `lab/study/` is not in the checkout before the setup scripts, so I also could not read
-`study/notes/rival/open.ts` or `study/notes/SPEC.md`. The claim that the real host names `hear` by the count rests
-on the two workers' notes, which agree.
+No test run. I read the code the probes name. `study/notes/rival/open.ts:42-45` does name the `hear` message
+`hear:${notes.length}`, with the comment that notes are only added, so the hand copy at `counter.test.ts:58`
+matches the real rule. `study/notes/SPEC.md` has no edit input, as all three notes say. Candidate 2's host writes
+the handed notes to a file (`study/notes/c2/open.ts:44`); I did not trace it far enough to confirm it survives an
+edit.
 
-This review cannot show that the real rival host refuses the resend, or that any of the three tests gives the
-result its note reports.
+This review cannot show that the real rival host refuses the resend when run, that candidate 2 survives a real
+edit, or that any of the three tests gives the result its note reports.
