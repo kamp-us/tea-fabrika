@@ -30,6 +30,9 @@ export const make = <R>(name: string, interval: Duration.Input, step: Effect.Eff
 /**
  * Looks at something outside every so often, and takes a step only when the answer is another one than last time. A look
  * that finds nothing new leaves nothing on record. A look that fails is made again next time.
+ *
+ * The first look is made at once. The others fall at fixed times after the last answer that was new, so a restart neither
+ * looks early nor puts a look off. One that was missed while the process was down is not made up.
  */
 export const look = <S extends Schema.Codec<any, any>, E, Needs, R>(name: string, options: {
   readonly every: Duration.Input
@@ -47,7 +50,9 @@ export const look = <S extends Schema.Codec<any, any>, E, Needs, R>(name: string
       start: { at: 0, last: null },
       run: Effect.fnUntraced(function*({ at, last }) {
         const before = last === null ? undefined : Schema.decodeUnknownOption(saved)(last)
-        for (let next = at;; next = (yield* Clock.currentTimeMillis) + every) {
+        for (let next = at;; next += every) {
+          const late = (yield* Clock.currentTimeMillis) - next
+          if (before !== undefined && late > 0) next += Math.ceil(late / every) * every
           yield* sleepUntil(next, every)
           const found = yield* Effect.option(Effect.tapError(options.run, (error) => Effect.logWarning(`"${name}" failed, and looks again next time`, error)))
           if (found._tag === "Some" && !(before?._tag === "Some" && same(before.value, found.value))) return found.value

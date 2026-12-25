@@ -5,7 +5,7 @@
  * place. So a receiver that is down loses nothing, and an event carried twice is handled once.
  */
 import { EntryId, RemoteLedger, Revision } from "@kalfa/ledger"
-import { Effect, Exit, Schedule, Schema, type Scope, Stream } from "effect"
+import { Cause, Effect, Exit, Schedule, Schema, type Scope, Stream } from "effect"
 import { codec } from "./Construction.ts"
 import type * as Process from "./Process.ts"
 import type * as Program from "./Program.ts"
@@ -22,7 +22,7 @@ const NOTE = 64
 const isNote = Schema.is(Schema.Struct({ from: Schema.String, at: Schema.Int }))
 
 /**
- * Connects an event to an input, until the scope closes. `name` is its identity: under the same name it goes on where it was,
+ * Connects an event to an input, until the scope closes. `name` is its identity, in letters, digits, `-`, `_` and `.`: under the same name it goes on where it was,
  * also when the event or the input got another name since. A new one starts with the next event, or with the first if asked.
  *
  * An event that the receiver cannot take is refused on the receiver's record, and the next one goes on.
@@ -40,6 +40,7 @@ export const make = <From extends Program.Any, const Tag extends keyof From["eve
   Effect.gen(function*() {
     const { event, from, input, to } = options
     const ledger = yield* RemoteLedger
+    if (!/^[\w.-]+$/.test(name)) return yield* Effect.die(new Error(`a connection cannot be named "${name}": use letters, digits, "-", "_" and "."`))
     const stream = `connections/${to.id}/${name}`
     const out = codec(from.program.events[event]!)
     const into = codec((to.program.inputs as Program.Any["inputs"])[input]!)
@@ -85,7 +86,7 @@ export const make = <From extends Program.Any, const Tag extends keyof From["eve
     yield* carry.pipe(
       Effect.tapError((error) => Effect.logWarning(`${stream} stopped for now`, error)),
       Effect.retry(again),
-      Effect.orDie,
+      Effect.catchCause((cause) => (Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.logError(`${stream} has ended, and carries nothing more`, cause))),
       Effect.forkScoped
     )
   })
