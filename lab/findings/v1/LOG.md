@@ -753,3 +753,31 @@ changed test.
 late replay through and still refuses an early one, a killed replay reads the same replay time, and none of 250
 tests changes. The cost is that a replay no longer reads what the first try read.
 [`x/replay-time/`](./x/replay-time/REPORT.md).
+
+## 09:17. The library worker is back, and it corrects my probe. One more check of mine
+
+`answers-lib` pushed at 09:13. I ran its tests: 83 pass and 4 are expected to fail. Its session is archived at 3.07.
+
+**Against my guess.** A library under 40 lines: wrong, 104 for the first form and 137 for the second. No kernel
+line while a plain state holds each answer: right. A resend answered from the state needs a kernel line or a
+wrapper at the door: right, one line in the host, and about 11 kernel lines to keep a declared failure. It matches
+`version` on the shape rows: right, with a migration. The smallest counterexample is a declared failure: half. It
+is a break, and not the smallest.
+
+**What it corrects in my probe.** The form I built, a plain state for each answer, should be dropped. An open
+writes every migration as one entry, and an entry holds about 2 MB: 700 kept answers of 3,000 characters stop every
+later version that migrates them or renames the input. My 10,000 answers were 40 characters each, so my run could
+not see it. The worker's verdict: keep answers beside the kernel's saved reply, never in its place, and only in a
+form that reads an old answer when somebody asks. Where the kernel may change, a version with each reply does most
+of this in 37 lines for less.
+
+**The check.** The worker also measured that sending the newest of 10,000 ids again takes about 0.2 s, since the
+kernel reads its inbox from the start to find the id. A resend is the recovery path that every design of this night
+leans on. **Guess:** the lab's kernel as it is has the same cost, more than 50 ms for the newest of 10,000 and
+under 5 ms for the oldest, growing in a straight line. Wrong if the newest is under 10 ms.
+
+**Found, 09:20.** Wrong, and the wrong guess found something. The lab's kernel as it is sends an old id again in
+about 2 ms with 100 or 10,000 messages on record. The joined kernel takes 143 ms for the newest of 10,000 and 21 ms
+for the newest of 1,000. The cause, by reading: the patch that saves the time with each message makes a resend's
+body differ from the first, and the kernel then reads its inbox from the start.
+[`x/resend/`](./x/resend/REPORT.md).

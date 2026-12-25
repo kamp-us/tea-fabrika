@@ -1,40 +1,40 @@
 {
   "no library": {
-    "a step, 100 kept (ms)": 2.1,
-    "a step, 1000 kept (ms)": 1.69,
-    "a step, 10000 kept (ms)": 1.21,
-    "the newest id again, 10,000 kept (ms)": 186.08,
+    "a step, 100 kept (ms)": 1.75,
+    "a step, 1000 kept (ms)": 1.26,
+    "a step, 10000 kept (ms)": 1.3,
+    "the newest id again, 10,000 kept (ms)": 158.69,
     "the ledger file (MB)": 3.79,
-    "a reopen, median of 5 (ms)": 4.53,
-    "a reopen that migrates every answer": "6.04 ms"
+    "a reopen, median of 5 (ms)": 3.79,
+    "a reopen that migrates every answer": "6.31 ms"
   },
   "the library": {
-    "a step, 100 kept (ms)": 2.1,
-    "a step, 1000 kept (ms)": 1.78,
-    "a step, 10000 kept (ms)": 1.38,
-    "the newest id again, 10,000 kept (ms)": 197.05,
-    "the oldest id again (ms)": 2.8,
+    "a step, 100 kept (ms)": 1.5,
+    "a step, 1000 kept (ms)": 1.32,
+    "a step, 10000 kept (ms)": 0.97,
+    "the newest id again, 10,000 kept (ms)": 162.38,
+    "the oldest id again (ms)": 1.83,
     "the ledger file (MB)": 7.34,
-    "a reopen, median of 5 (ms)": 122.39,
-    "a reopen that migrates every answer": "175.78 ms"
+    "a reopen, median of 5 (ms)": 104.81,
+    "a reopen that migrates every answer": "183.25 ms"
   },
   "the second form": {
-    "a step, 100 kept (ms)": 1.59,
-    "a step, 1000 kept (ms)": 1.55,
-    "a step, 10000 kept (ms)": 1.37,
-    "the newest id again, 10,000 kept (ms)": 185.02,
-    "the oldest id again (ms)": 2.6,
+    "a step, 100 kept (ms)": 1.32,
+    "a step, 1000 kept (ms)": 1.07,
+    "a step, 10000 kept (ms)": 0.85,
+    "the newest id again, 10,000 kept (ms)": 164.66,
+    "the oldest id again (ms)": 1.93,
     "the ledger file (MB)": 7.7,
-    "a reopen, median of 5 (ms)": 139.54,
-    "a reopen that migrates every answer": "121.28 ms"
+    "a reopen, median of 5 (ms)": 117.95,
+    "a reopen that migrates every answer": "117.93 ms"
   },
   "the library, the last 1,000": {
-    "a step, 100 kept (ms)": 1.63,
-    "a step, 1000 kept (ms)": 1.79,
-    "a step, 10000 kept (ms)": 1.91,
-    "the newest id again, 10,000 kept (ms)": 207.72,
+    "a step, 100 kept (ms)": 1.11,
+    "a step, 1000 kept (ms)": 1.11,
+    "a step, 10000 kept (ms)": 0.99,
+    "the newest id again, 10,000 kept (ms)": 142.98,
     "the ledger file (MB)": 11.41,
-    "a reopen, median of 5 (ms)": 32.14,
-    "a reopen that migrates every answer": "38.72 ms"
+    "a reopen, median of 5 (ms)": 21.97,
+    "a reopen that migrates every answer": "26.64 ms"
   }
 }

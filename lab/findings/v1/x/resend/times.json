@@ -1,0 +1,53 @@
+{
+  "the lab's kernel": {
+    "100 on record": {
+      "a new message (ms)": 1.63,
+      "the oldest id again (ms)": 2.95,
+      "the newest id again (ms)": 2.44
+    },
+    "1000 on record": {
+      "a new message (ms)": 1.69,
+      "the oldest id again (ms)": 1.77,
+      "the newest id again (ms)": 1.9
+    },
+    "10000 on record": {
+      "a new message (ms)": 1.07,
+      "the oldest id again (ms)": 2.67,
+      "the newest id again (ms)": 2.1
+    }
+  },
+  "the joined kernel": {
+    "100 on record": {
+      "a new message (ms)": 0.96,
+      "the oldest id again (ms)": 2.12,
+      "the newest id again (ms)": 3.13
+    },
+    "1000 on record": {
+      "a new message (ms)": 1.26,
+      "the oldest id again (ms)": 2.03,
+      "the newest id again (ms)": 20.72
+    },
+    "10000 on record": {
+      "a new message (ms)": 0.78,
+      "the oldest id again (ms)": 1.55,
+      "the newest id again (ms)": 143.16
+    }
+  },
+  "the worker's kernel with the message id": {
+    "100 on record": {
+      "a new message (ms)": 0.89,
+      "the oldest id again (ms)": 1.19,
+      "the newest id again (ms)": 2.4
+    },
+    "1000 on record": {
+      "a new message (ms)": 0.82,
+      "the oldest id again (ms)": 1.38,
+      "the newest id again (ms)": 16.78
+    },
+    "10000 on record": {
+      "a new message (ms)": 0.85,
+      "the oldest id again (ms)": 1.71,
+      "the newest id again (ms)": 167.88
+    }
+  }
+}
