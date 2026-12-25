@@ -70,7 +70,7 @@ const killed = async () => {
 const count = (db: DatabaseSync) => db.prepare("SELECT count(*) AS n FROM t").get()?.["n"];
 
 it("SR1 scenario: after a writer was killed in the middle of a write, `reading` reads every row saved whole and none of the cut write, and refuses a write of its own", async () => {
-  // Plant: open with `readOnly: true` in `reading`, as the laws did before; or drop `query_only`.
+  // Plant: open the bare path with `readOnly: true` in `reading`, as the laws did before; or drop `query_only`.
   const { file, beside } = await killed();
 
   expect(beside(), "the cut write left its journal").toEqual(["x.db-journal"]);
