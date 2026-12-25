@@ -2,7 +2,10 @@
 import { describe, it, vi } from "vitest";
 
 // The reading study's adapter lives in a test file that starts the whole suite when it is loaded. Here it must not.
-vi.mock("../../../conformance/suite.ts", async (load) => ({ ...(await load<object>()), conformance: () => undefined }));
+vi.mock("../../../conformance/suite.ts", async (load) => ({
+  ...(await load<object>()),
+  conformance: () => undefined,
+}));
 
 import { drivers } from "../c7/drivers.ts";
 import { experiment, type Shape, type Verdict } from "./parts.ts";
@@ -16,6 +19,12 @@ export const check = (title: string, name: string, expected: Expected, shape: Sh
   describe.skipIf(drivers[name] === undefined)(title, () => {
     it.concurrent("each part alone", async ({ expect: check }) => {
       const { rows } = await experiment(await drivers[name]!(), shape);
-      check(Object.fromEntries(rows.filter(({ moved }) => moved).map(({ back, gone, part }) => [part, [back!.verdict, gone!.verdict]]))).toEqual(expected);
+      check(
+        Object.fromEntries(
+          rows
+            .filter(({ moved }) => moved)
+            .map(({ back, gone, part }) => [part, [back!.verdict, gone!.verdict]]),
+        ),
+      ).toEqual(expected);
     });
   });

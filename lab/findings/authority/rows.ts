@@ -3,14 +3,19 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+
 import { driver } from "../../contenders/today/test/adapter.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "rows-"));
 const app = await driver().start(dir, { changes: async () => [] });
 const look = () => {
   const db = new DatabaseSync(join(dir, "ledger.db"), { readOnly: true });
-  const tables = db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string; sql: string }>;
-  const rows = Object.fromEntries(tables.map(({ name }) => [name, db.prepare(`SELECT * FROM "${name}"`).all()]));
+  const tables = db
+    .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table'")
+    .all() as Array<{ name: string; sql: string }>;
+  const rows = Object.fromEntries(
+    tables.map(({ name }) => [name, db.prepare(`SELECT * FROM "${name}"`).all()]),
+  );
   db.close();
   return { tables, rows };
 };

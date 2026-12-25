@@ -9,14 +9,19 @@ const program = (name: string, first: Effect.Effect<void> = Effect.void) =>
   Program.make("listener", {
     states: [heard],
     inputs: {
-      [name]: Program.input({ payload: { n: Schema.Int }, says: [] }, function* ({ n }: { n: number }) {
-        yield* first;
-        yield* State.update(heard, (all) => [...all, n]);
-      }),
+      [name]: Program.input(
+        { payload: { n: Schema.Int }, says: [] },
+        function* ({ n }: { n: number }) {
+          yield* first;
+          yield* State.update(heard, (all) => [...all, n]);
+        },
+      ),
     },
   } as any) as Program.Program<any>;
 const open = (code: Program.Program<any>, store: Journal.MemoryStore) =>
-  Process.make(code, { id: "l" }).pipe(Effect.provideService(Journal.Journal, Journal.makeMemory(store))) as Effect.Effect<any, any, any>;
+  Process.make(code, { id: "l" }).pipe(
+    Effect.provideService(Journal.Journal, Journal.makeMemory(store)),
+  ) as Effect.Effect<any, any, any>;
 
 it("an accepted input that the new code does not have waits, also past other messages, and the old code takes it", () =>
   Effect.runPromise(

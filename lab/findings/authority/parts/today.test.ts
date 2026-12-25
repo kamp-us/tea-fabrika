@@ -9,6 +9,10 @@ check("today", "today", {
 check(
   "ledger, notes big enough for a snapshot",
   "ledger",
-  { "ledger_entries[inbox/]": ["parted", "parted"], "ledger_entries[snapshots/]": ["parted", "parted"], "ledger_entries[steps/]": ["same", "same"] },
+  {
+    "ledger_entries[inbox/]": ["parted", "parted"],
+    "ledger_entries[snapshots/]": ["parted", "parted"],
+    "ledger_entries[steps/]": ["same", "same"],
+  },
   { two: 70_000, three: 600_000 },
 );

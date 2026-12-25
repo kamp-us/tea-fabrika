@@ -15,7 +15,8 @@ const links = {
   effect: join(kalfa, "program/node_modules/effect"),
 };
 for (const [name, target] of Object.entries(links)) {
-  if (!existsSync(target)) throw new Error(`${target} is missing: run pnpm install --frozen-lockfile at the root`);
+  if (!existsSync(target))
+    throw new Error(`${target} is missing: run pnpm install --frozen-lockfile at the root`);
   const link = join(here, "node_modules", name);
   mkdirSync(dirname(link), { recursive: true });
   rmSync(link, { force: true, recursive: true });

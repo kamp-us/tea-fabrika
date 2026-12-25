@@ -8,7 +8,7 @@ get() {
   git -C .. archive "$2" "lab/candidates/$1" | tar -x -C ..
   echo "candidates/$1 at $2"
 }
-get record 1d85a16
-get component 3919df3
-get ledger d468f8e
+get record 9a3d949
+get component 04f32e6
+get ledger 76d648b
 node candidates/ledger/setup.mjs

@@ -11,8 +11,8 @@
    late:  shows [2 two, 3 three]; sent again: [2 two, 3 three]; undo: [1 one, 2 two, 3 three]; redo: [2 two, 3 three]; a new save: [2 two, 3 three, 4 new]; on record: one two three archived
    early: shows [1 one, 2 two]; sent again: [2 two, 3 three]; undo: [1 one]; redo: [1 one, 2 two]; a new save: [1 one, 2 two, 3 new]; on record: one two
  - steps
-     put back: PARTED  shows [1 one, 2 two, 3 three]; sent again: [2 two, 3 three, 4 three]; undo: [1 one, 2 two]; redo: [1 one, 2 two, 3 three]; a new save: [1 one, 2 two, 3 three, 4 new]; on record: one two
-     emptied:  PARTED  shows [1 one, 2 two, 3 three]; sent again: [2 two, 3 three, 4 three]; undo: [1 one, 2 two]; redo: [1 one, 2 two, 3 three]; a new save: [1 one, 2 two, 3 three, 4 new]; on record: nothing
+     put back: DECIDES  
+     emptied:  DECIDES  
  - snapshots
      put back: SAME  
      emptied:  SAME  

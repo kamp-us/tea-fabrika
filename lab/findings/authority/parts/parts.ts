@@ -9,7 +9,16 @@
  * - `same`: it looks as if nothing had been put back. The rest can do without that part's news, or makes it again.
  * - `parted`: neither. That part and another one both hold progress, and now they disagree.
  */
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -44,13 +53,18 @@ export interface Part {
   /** Rows of one table, or whole files when there is none. */
   readonly rows?: { readonly table: string; readonly where: string } | undefined;
 }
-const isSqlite = (file: string) => statSync(file).size > 0 && readFileSync(file).subarray(0, 15).toString() === "SQLite format 3";
+const isSqlite = (file: string) =>
+  statSync(file).size > 0 && readFileSync(file).subarray(0, 15).toString() === "SQLite format 3";
 const quiet = /-(wal|shm|journal)$/;
 
 const tablesOf = (file: string): ReadonlyArray<string> => {
   const db = new DatabaseSync(file);
   try {
-    return (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as Array<{ name: string }>).map(({ name }) => name);
+    return (
+      db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+        .all() as Array<{ name: string }>
+    ).map(({ name }) => name);
   } finally {
     db.close();
   }
@@ -79,26 +93,50 @@ export const partsOf = (dir: string): ReadonlyArray<Part> => {
     }
     // One file for each process (sql): the others are not `notes-a`.
     if (/^(notes-b|watch|brief)\./.test(name)) continue;
-    const hashed = distinct(file, "SELECT name AS part FROM pragma_table_info('kalfa_state')").includes("process");
+    const hashed = distinct(
+      file,
+      "SELECT name AS part FROM pragma_table_info('kalfa_state')",
+    ).includes("process");
     for (const table of tablesOf(file)) {
       const columns = distinct(file, `SELECT name AS part FROM pragma_table_info('${table}')`);
       // Only the rows of `notes-a`, where the table says whose a row is. The engine's tables of the workflow model do not.
-      const owner = ["stream", "process", "journal", "entity_id"].find((column) => columns.includes(column));
+      const owner = ["stream", "process", "journal", "entity_id"].find((column) =>
+        columns.includes(column),
+      );
       const own =
-        table === "kalfa_state" && !columns.includes("process") ? "id LIKE '%/notes-a/%'"
-        : table === "cluster_replies" && !hashed ? `request_id IN (SELECT request_id FROM main.cluster_messages WHERE entity_id = 'notes-a')`
-        : owner === undefined || (hashed && table.startsWith("cluster_")) ? "1 = 1"
-        : `${owner} LIKE '%notes-a%'`;
+        table === "kalfa_state" && !columns.includes("process")
+          ? "id LIKE '%/notes-a/%'"
+          : table === "cluster_replies" && !hashed
+            ? `request_id IN (SELECT request_id FROM main.cluster_messages WHERE entity_id = 'notes-a')`
+            : owner === undefined || (hashed && table.startsWith("cluster_"))
+              ? "1 = 1"
+              : `${owner} LIKE '%notes-a%'`;
       const split = (expression: string, label: (part: string) => string) => {
-        for (const part of distinct(file, `SELECT DISTINCT ${expression} AS part FROM "${table}" WHERE ${own}`))
-          parts.push({ name: `${table}[${label(part)}]`, file: name, rows: { table, where: `${expression} = '${part.replaceAll("'", "''")}' AND ${own}` } });
+        for (const part of distinct(
+          file,
+          `SELECT DISTINCT ${expression} AS part FROM "${table}" WHERE ${own}`,
+        ))
+          parts.push({
+            name: `${table}[${label(part)}]`,
+            file: name,
+            rows: { table, where: `${expression} = '${part.replaceAll("'", "''")}' AND ${own}` },
+          });
       };
-      if (table === "ledger_entries") split("substr(stream, 1, instr(stream, '/') - 1)", (part) => `${part}/`);
+      if (table === "ledger_entries")
+        split("substr(stream, 1, instr(stream, '/') - 1)", (part) => `${part}/`);
       else if (table === "kalfa_state") {
         // cluster keys a row by one text, workflow by two columns. Undo's own row is a part of its own.
         const key = columns.includes("process") ? "process || '/' || name" : "id";
-        parts.push({ name: "kalfa_state[undo's row]", file: name, rows: { table, where: `(${key}) LIKE '%undo%' AND ${own}` } });
-        parts.push({ name: "kalfa_state[all other rows]", file: name, rows: { table, where: `(${key}) NOT LIKE '%undo%' AND ${own}` } });
+        parts.push({
+          name: "kalfa_state[undo's row]",
+          file: name,
+          rows: { table, where: `(${key}) LIKE '%undo%' AND ${own}` },
+        });
+        parts.push({
+          name: "kalfa_state[all other rows]",
+          file: name,
+          rows: { table, where: `(${key}) NOT LIKE '%undo%' AND ${own}` },
+        });
       } else parts.push({ name: table, file: name, rows: { table, where: own } });
     }
   }
@@ -106,16 +144,22 @@ export const partsOf = (dir: string): ReadonlyArray<Part> => {
   return parts;
 };
 
-const filesOf = (dir: string, part: Part) => readdirSync(dir).filter((name) => decodeURIComponent(name).startsWith(part.file));
+const filesOf = (dir: string, part: Part) =>
+  readdirSync(dir).filter((name) => decodeURIComponent(name).startsWith(part.file));
 
 /** What a part holds, as one text, to see whether it moved at all. */
 const contents = (dir: string, part: Part): string => {
-  if (part.rows === undefined) return filesOf(dir, part).map((name) => `${name}\n${readFileSync(join(dir, name), "utf8")}`).join("\n");
+  if (part.rows === undefined)
+    return filesOf(dir, part)
+      .map((name) => `${name}\n${readFileSync(join(dir, name), "utf8")}`)
+      .join("\n");
   const db = new DatabaseSync(join(dir, part.file));
   try {
     const rows = db.prepare(`SELECT * FROM "${part.rows.table}" WHERE ${part.rows.where}`);
     rows.setReadBigInts(true);
-    return JSON.stringify(rows.all(), (_, value) => (typeof value === "bigint" ? String(value) : value));
+    return JSON.stringify(rows.all(), (_, value) =>
+      typeof value === "bigint" ? String(value) : value,
+    );
   } finally {
     db.close();
   }
@@ -125,19 +169,24 @@ const contents = (dir: string, part: Part): string => {
 const put = (dir: string, part: Part, early: string | undefined): void => {
   if (part.rows === undefined) {
     for (const name of filesOf(dir, part)) rmSync(join(dir, name));
-    if (early !== undefined) for (const name of filesOf(early, part)) cpSync(join(early, name), join(dir, name));
+    if (early !== undefined)
+      for (const name of filesOf(early, part)) cpSync(join(early, name), join(dir, name));
     return;
   }
   const { table, where } = part.rows;
   const db = new DatabaseSync(join(dir, part.file));
   try {
     // Undo in the sql model listens with triggers. It makes them again at each open, so they are out of the way here.
-    for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'").all() as Array<{ name: string }>) db.exec(`DROP TRIGGER "${name}"`);
+    for (const { name } of db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'")
+      .all() as Array<{ name: string }>)
+      db.exec(`DROP TRIGGER "${name}"`);
     db.exec("PRAGMA foreign_keys = OFF");
     if (early !== undefined) db.prepare("ATTACH ? AS early").run(join(early, part.file));
     db.exec("BEGIN");
     db.exec(`DELETE FROM main."${table}" WHERE ${where}`);
-    if (early !== undefined) db.exec(`INSERT INTO main."${table}" SELECT * FROM early."${table}" WHERE ${where}`);
+    if (early !== undefined)
+      db.exec(`INSERT INTO main."${table}" SELECT * FROM early."${table}" WHERE ${where}`);
     db.exec("COMMIT");
   } finally {
     db.close();
@@ -158,15 +207,23 @@ export interface Seen {
   /** The saves and the archive on the record of events, right after the reopen. */
   readonly said: string;
 }
-export const line = (seen: Seen) => `shows ${seen.shows}; sent again: ${seen.again}; undo: ${seen.undo}; redo: ${seen.redo}; a new save: ${seen.fresh}; on record: ${seen.said}`;
+export const line = (seen: Seen) =>
+  `shows ${seen.shows}; sent again: ${seen.again}; undo: ${seen.undo}; redo: ${seen.redo}; a new save: ${seen.fresh}; on record: ${seen.said}`;
 
 const timed = <A>(work: Promise<A>, limit = LIMIT): Promise<A | "no answer"> => {
   work.catch(() => undefined);
-  return Promise.race([work, new Promise<"no answer">((resolve) => setTimeout(() => resolve("no answer"), limit))]);
+  return Promise.race([
+    work,
+    new Promise<"no answer">((resolve) => setTimeout(() => resolve("no answer"), limit)),
+  ]);
 };
 const why = (error: unknown) => String(error).replace(/\s+/g, " ").slice(0, 160);
 
-const look = async (driver: Driver, from: string, script: (ask: (input?: Input) => Promise<string>, record: () => Promise<string>) => Promise<void>) => {
+const look = async (
+  driver: Driver,
+  from: string,
+  script: (ask: (input?: Input) => Promise<string>, record: () => Promise<string>) => Promise<void>,
+) => {
   const dir = mkdtempSync(join(tmpdir(), "parts-"));
   cpSync(from, dir, { recursive: true });
   let running: Running | "no answer" | undefined;
@@ -176,10 +233,15 @@ const look = async (driver: Driver, from: string, script: (ask: (input?: Input) 
     const ask = async (input?: Input): Promise<string> => {
       if (running === "no answer") return "does not open";
       try {
-        if (input !== undefined && (await timed(running!.send("notes-a", input))) === "no answer") return "no answer";
+        if (input !== undefined && (await timed(running!.send("notes-a", input))) === "no answer")
+          return "no answer";
         const text = `look-${n}`;
         // A search for "" lists every note. Its id is new each time.
-        if ((await timed(running!.send("notes-a", { id: text, tag: "find", data: { text: "" } }))) === "no answer") return "no answer";
+        if (
+          (await timed(running!.send("notes-a", { id: text, tag: "find", data: { text: "" } }))) ===
+          "no answer"
+        )
+          return "no answer";
         n += 1;
         const said = await timed(running!.said("notes-a"));
         if (said === "no answer") return "no answer";
@@ -194,7 +256,12 @@ const look = async (driver: Driver, from: string, script: (ask: (input?: Input) 
       try {
         const said = await timed(running!.said("notes-a"));
         if (said === "no answer") return said;
-        return said.filter(({ tag }) => tag === "saved" || tag === "archived").map(({ data, tag }) => (tag === "saved" ? word((data as any).text) : tag)).join(" ") || "nothing";
+        return (
+          said
+            .filter(({ tag }) => tag === "saved" || tag === "archived")
+            .map(({ data, tag }) => (tag === "saved" ? word((data as any).text) : tag))
+            .join(" ") || "nothing"
+        );
       } catch (error) {
         return `error: ${why(error)}`;
       }
@@ -204,7 +271,8 @@ const look = async (driver: Driver, from: string, script: (ask: (input?: Input) 
     const failed = async () => `does not open: ${why(error)}`;
     await script(failed, failed);
   } finally {
-    if (running !== undefined && running !== "no answer") await timed(running.kill().catch(() => undefined));
+    if (running !== undefined && running !== "no answer")
+      await timed(running.kill().catch(() => undefined));
     rmSync(dir, { recursive: true, force: true });
   }
 };
@@ -246,17 +314,28 @@ export interface Result {
   readonly rows: ReadonlyArray<Row>;
 }
 
-export const experiment = async (driver: Driver, shape: Shape = {}, only?: ReadonlyArray<string>): Promise<Result> => {
+export const experiment = async (
+  driver: Driver,
+  shape: Shape = {},
+  only?: ReadonlyArray<string>,
+): Promise<Result> => {
   const base = mkdtempSync(join(tmpdir(), "parts-base-"));
-  const [work, early, late, empty] = ["work", "early", "late", "empty"].map((name) => join(base, name)) as [string, string, string, string];
+  const [work, early, late, empty] = ["work", "early", "late", "empty"].map((name) =>
+    join(base, name),
+  ) as [string, string, string, string];
   for (const dir of [work, empty]) mkdirSync(dir);
   const sent = inputs(shape).map((input) => ({ ...input }));
   try {
-    for (const [from, to, copy] of [[0, 2, early], [2, 4, late]] as ReadonlyArray<readonly [number, number, string]>) {
+    for (const [from, to, copy] of [
+      [0, 2, early],
+      [2, 4, late],
+    ] as ReadonlyArray<readonly [number, number, string]>) {
       const running = await driver.start(work, host);
       for (let at = from; at < to; at++) {
         if (at === 3) {
-          const first = (await running.said("notes-a")).find(({ tag }) => tag === "saved") as { data: any };
+          const first = (await running.said("notes-a")).find(({ tag }) => tag === "saved") as {
+            data: any;
+          };
           (sent[3] as any).data = { id: first.data.id };
         }
         await running.send("notes-a", sent[at]!);
@@ -266,12 +345,18 @@ export const experiment = async (driver: Driver, shape: Shape = {}, only?: Reado
       await new Promise((resolve) => setTimeout(resolve, 50));
       cpSync(work, copy, { recursive: true });
     }
-    const [lateSeen, earlySeen, emptySeen] = await Promise.all([late, early, empty].map((dir) => seenIn(driver, dir, sent))) as [Seen, Seen, Seen];
-    const judge = (seen: Seen, back: Seen): Verdict => (line(seen) === line(lateSeen) ? "same" : line(seen) === line(back) ? "decides" : "parted");
+    const [lateSeen, earlySeen, emptySeen] = (await Promise.all(
+      [late, early, empty].map((dir) => seenIn(driver, dir, sent)),
+    )) as [Seen, Seen, Seen];
+    const judge = (seen: Seen, back: Seen): Verdict =>
+      line(seen) === line(lateSeen) ? "same" : line(seen) === line(back) ? "decides" : "parted";
     const rows: Array<Row> = [];
     for (const part of partsOf(late)) {
       if (only !== undefined && !only.includes(part.name)) continue;
-      const moved = !existsSync(join(early, part.file)) && part.rows !== undefined ? true : contents(early, part) !== contents(late, part);
+      const moved =
+        !existsSync(join(early, part.file)) && part.rows !== undefined
+          ? true
+          : contents(early, part) !== contents(late, part);
       if (!moved) {
         rows.push({ part: part.name, moved });
         continue;
@@ -283,7 +368,12 @@ export const experiment = async (driver: Driver, shape: Shape = {}, only?: Reado
         return seenIn(driver, dir, sent);
       };
       const [back, gone] = await Promise.all([changed(early), changed(undefined)]);
-      rows.push({ part: part.name, moved, back: { verdict: judge(back, earlySeen), seen: back }, gone: { verdict: judge(gone, emptySeen), seen: gone } });
+      rows.push({
+        part: part.name,
+        moved,
+        back: { verdict: judge(back, earlySeen), seen: back },
+        gone: { verdict: judge(gone, emptySeen), seen: gone },
+      });
     }
     return { late: lateSeen, early: earlySeen, rows };
   } finally {

@@ -6,7 +6,15 @@ import { Program, State } from "@kalfa/program";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { folder, one, program, rows, saved, sleep, until } from "../../../contenders/today/test/support.ts";
+import {
+  folder,
+  one,
+  program,
+  rows,
+  saved,
+  sleep,
+  until,
+} from "../../../contenders/today/test/support.ts";
 
 const { Schema } = Program;
 const Empty = Schema.Struct({});
@@ -19,7 +27,8 @@ const Go = program("p", { go: Empty, other: Empty }, { did: Schema.String }, (d)
     go: () =>
       Effect.gen(function* () {
         world.ran += 1;
-        if (world.dies) return yield* Effect.die(new Error("the new code cannot take this message"));
+        if (world.dies)
+          return yield* Effect.die(new Error("the new code cannot take this message"));
         const word = world.word;
         yield* seen.update((all) => [...all, word]);
         yield* Program.emit(d, "did", word as never);
@@ -33,7 +42,9 @@ const reset = () => Object.assign(world, { word: "first", ran: 0, dies: false })
 const kinds = (dir: string) =>
   rows(dir, "")
     .filter(({ stream }) => stream.startsWith("inbox/p") || stream.startsWith("journal/p#"))
-    .map(({ body, stream, type }) => (stream.startsWith("inbox/") ? "inbox" : type === "message" ? body.record.msg._tag : type))
+    .map(({ body, stream, type }) =>
+      stream.startsWith("inbox/") ? "inbox" : type === "message" ? body.record.msg._tag : type,
+    )
     .filter((kind) => kind !== "opened" && kind !== "birth");
 
 const ALL = ["inbox", "input", "applied", "step_ok", "applied", "confirmed"];
@@ -72,22 +83,31 @@ describe("one message is six commits, and the kill falls just before one of them
     [4, 1, "second"], // the step is owed, and its code ran once already, with nothing to show for it
     [5, 1, "first"], //  the answer is in: the author's code runs again, and what it says is thrown away
     [6, 1, "first"], //  the answer is in and folded, and only the engine's own receipt is missing: the same
-  ])("before commit %i: after a reopen the code runs %i times, and the word saved is the %s one", async (at, again, word) => {
-    const { dir, kept, ranBefore } = await cut(at, {});
-    expect(kept).toEqual(ALL.slice(0, at - 1));
-    expect(ranBefore).toBe(at >= 4 ? 1 : 0);
-    const p = await one(dir, Go);
-    await p.tell("go", {}, "go-1");
-    await until(() => kinds(dir).includes("confirmed"));
-    expect(world.ran - ranBefore).toBe(again);
-    expect(saved(dir)).toEqual({ seen: [word] });
-    expect(await p.said()).toEqual([{ did: word }]);
-  });
+  ])(
+    "before commit %i: after a reopen the code runs %i times, and the word saved is the %s one",
+    async (at, again, word) => {
+      const { dir, kept, ranBefore } = await cut(at, {});
+      expect(kept).toEqual(ALL.slice(0, at - 1));
+      expect(ranBefore).toBe(at >= 4 ? 1 : 0);
+      const p = await one(dir, Go);
+      await p.tell("go", {}, "go-1");
+      await until(() => kinds(dir).includes("confirmed"));
+      expect(world.ran - ranBefore).toBe(again);
+      expect(saved(dir)).toEqual({ seen: [word] });
+      expect(await p.said()).toEqual([{ did: word }]);
+    },
+  );
 });
 
 /** Sends `other` and says how it ended. "no answer" after a second and a half. */
 const takesMore = (p: Awaited<ReturnType<typeof one>>, tag = "other", id?: string) =>
-  Promise.race([p.tell(tag, {}, id).then(() => "taken", (error) => String(error)), sleep(1500).then(() => "no answer")]);
+  Promise.race([
+    p.tell(tag, {}, id).then(
+      () => "taken",
+      (error) => String(error),
+    ),
+    sleep(1500).then(() => "no answer"),
+  ]);
 const life = (dir: string) => rows(dir, "processes/p").map(({ type }) => type);
 
 describe("two marks for `done`: the step's answer, and the engine's receipt", () => {
@@ -103,7 +123,10 @@ describe("two marks for `done`: the step's answer, and the engine's receipt", ()
     await p.kill();
     // The old code does not bring it back.
     world.dies = false;
-    const back = await one(dir, Go).then((again) => takesMore(again), (error) => String(error));
+    const back = await one(dir, Go).then(
+      (again) => takesMore(again),
+      (error) => String(error),
+    );
     expect(back).not.toBe("taken");
     expect(saved(dir)).toEqual({ seen: ["first"] });
   });
@@ -123,7 +146,10 @@ describe("two marks for `done`: the step's answer, and the engine's receipt", ()
 
 describe("two cursors into the inbox: the saved one, and the one in the host's memory", () => {
   const Renamed = program("p", { went: Empty, other: Empty }, { did: Schema.String }, () => ({
-    inputs: { went: () => seen.update((all) => [...all, "went"]), other: () => seen.update((all) => [...all, "other"]) },
+    inputs: {
+      went: () => seen.update((all) => [...all, "went"]),
+      other: () => seen.update((all) => [...all, "other"]),
+    },
   }));
   /** An accepted `go`, opened by code whose input has another name. The life dies on it, and the host starts the next. */
   const misfit = async () => {

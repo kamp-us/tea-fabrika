@@ -1,1 +1,6 @@
-{ "extends": "../../tsconfig.json", "compilerOptions": { "lib": ["ES2024", "ESNext", "DOM"] }, "include": ["**/*.ts"], "exclude": ["node_modules", "**/node_modules"] }
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "lib": ["ES2024", "ESNext", "DOM"] },
+  "include": ["**/*.ts"],
+  "exclude": ["node_modules", "**/node_modules"]
+}

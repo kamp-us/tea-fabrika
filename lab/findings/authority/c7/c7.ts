@@ -6,11 +6,14 @@
 import { describe, expect, it, vi } from "vitest";
 
 // The reading study's adapter lives in a test file that starts the whole suite when it is loaded. Here it must not.
-vi.mock("../../../conformance/suite.ts", async (load) => ({ ...(await load<object>()), conformance: () => undefined }));
+vi.mock("../../../conformance/suite.ts", async (load) => ({
+  ...(await load<object>()),
+  conformance: () => undefined,
+}));
 
+import type { Driver } from "../../../conformance/driver.ts";
 import { type Plan, run } from "../../../conformance/run.ts";
 import { twins } from "../../../conformance/suite.ts";
-import type { Driver } from "../../../conformance/driver.ts";
 import { drivers } from "./drivers.ts";
 
 vi.setConfig({ testTimeout: 600_000 });
@@ -29,7 +32,10 @@ export const c7 = async (driver: Driver) => {
       for (const call of [1, 2, 3, 4, 5, 6, 8, 12, 20])
         plans.push([
           `reopen, then a kill at storage call ${call} of each undo and redo`,
-          { killAfter: new Set([reopen]), killInside: new Map(moves.map((at) => [at, call] as const)) },
+          {
+            killAfter: new Set([reopen]),
+            killInside: new Map(moves.map((at) => [at, call] as const)),
+          },
         ]);
     for (const [plan, drawn] of plans) {
       runs += 1;
@@ -46,7 +52,9 @@ export const suite = (...names: ReadonlyArray<string>) =>
     for (const name of names)
       it.skipIf(drivers[name] === undefined)(name, async () => {
         const { failures, runs } = await c7(await drivers[name]!());
-        console.log(`C7 ${name}: ${runs - failures.length} of ${runs} runs agree with the reference`);
+        console.log(
+          `C7 ${name}: ${runs - failures.length} of ${runs} runs agree with the reference`,
+        );
         expect(failures).toEqual([]);
       });
   });
