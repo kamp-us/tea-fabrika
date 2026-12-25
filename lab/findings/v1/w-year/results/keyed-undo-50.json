@@ -78,5 +78,45 @@
     },
     "bytesEachStep": 1440.84,
     "fileBytesEachStep": 1806.34
+  },
+  "10000": {
+    "seedMsEachStep": 56.41,
+    "openMs": {
+      "median": 4257.2,
+      "min": 4120.44,
+      "max": 4988.78
+    },
+    "retryOldIdMs": {
+      "median": 2.47,
+      "min": 2.29,
+      "max": 3.59
+    },
+    "readOneMs": {
+      "median": 0.06,
+      "min": 0.05,
+      "max": 0.15
+    },
+    "load100": {
+      "lastMs": 9177.8,
+      "readMs": 0.21,
+      "answeredInSendOrder": true
+    },
+    "disk": {
+      "steps": {
+        "rows": 10011,
+        "bytes": 7289521
+      },
+      "inbox": {
+        "rows": 10000,
+        "bytes": 537170
+      },
+      "snapshots": {
+        "rows": 36,
+        "bytes": 8719372
+      },
+      "file": 19988480
+    },
+    "bytesEachStep": 1654.61,
+    "fileBytesEachStep": 1998.85
   }
 }

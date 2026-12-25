@@ -1,0 +1,10 @@
+{
+  "100000": {
+    "openMs": [7.3, 7.8, 8.3, 8.7, 21.6],
+    "stepsBytes": 8276814,
+    "inboxBytes": 3493698,
+    "snapshotBytes": 903294,
+    "snapshots": 126,
+    "file": 34205696
+  }
+}

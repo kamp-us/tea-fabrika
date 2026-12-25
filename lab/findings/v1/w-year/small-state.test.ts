@@ -38,7 +38,7 @@ it("many steps, a small state", async () => {
       file: statSync(join(dir, "ledger.db")).size,
     };
     writeFileSync(
-      new URL("./results/small-state.json", import.meta.url),
+      new URL(`./results/${process.env.OUT ?? "small-state"}.json`, import.meta.url),
       `${JSON.stringify(table, null, 2)}\n`,
     );
   }
