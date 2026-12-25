@@ -4,9 +4,10 @@
  */
 import { inspect } from "node:util";
 
-import { Effect, Exit, Logger } from "effect";
+import { Effect, Logger } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { Process } from "../../../../candidates/joined/kalfa/index.ts";
 import { folder, rows } from "../../test/kit.ts";
 import { MessageId } from "../door-rpc/serve.ts";
 import { start, told } from "./client.ts";
@@ -214,5 +215,36 @@ describe("the door that keeps a bug's text at home", () => {
             : `Failed to encode response for RPC "read:ask": ${refused}`,
       });
     }
+  });
+  it("the storage's own error keeps its text at home too", async () => {
+    const broken = ((group: any, process: any) =>
+      mended(group, {
+        ...process,
+        view: () => Effect.fail(new Process.Unavailable({ cause: new Error("disk HIDDEN") })),
+      })) as typeof mended;
+    const app = await start(folder(), "plain", broken);
+    expect(await count(app)).toMatchObject({ fails: "Unavailable" });
+    expect(last(app)).toContain(Hidden);
+    expect(last(app)).not.toContain("HIDDEN");
+  });
+  it.each(["plain", "failing"] as const)(
+    "%s, counterexample: the refusal of a wrong value names its key, and a key can be data",
+    async (wiring) => {
+      const app = await start(folder(), wiring, mended);
+      await app.call((client) => client["read:byName"]());
+      expect(last(app)).toContain('[\\"HIDDEN\\"]');
+    },
+  );
+  it.fails("wanted: upstream's own refusal of an answer does not tell a key to the caller", async () => {
+    const app = await start(folder(), "failing", mended);
+    await app.call((client) => client["read:byName"]());
+    expect(last(app)).not.toContain("HIDDEN");
+  });
+  it("the checked wiring names the key too on the old door, and tells nothing of it behind this one", async () => {
+    const old = await start(folder(), "checked");
+    await old.call((client) => client["read:byName"]());
+    expect(last(old)).toContain("HIDDEN");
+    const app = await start(folder(), "checked", mended);
+    expect(told(await app.call((client) => client["read:byName"]()))).toEqual({ dies: Hidden });
   });
 });

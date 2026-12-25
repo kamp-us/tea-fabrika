@@ -54,6 +54,7 @@ const make = (Program: typeof Checked) => {
       Rpc.make("day", { success: Schema.DateFromString }),
       Rpc.make("whole", { success: Schema.Int }),
       Rpc.make("nothing"),
+      Rpc.make("byName", { success: Schema.Record(Schema.String, Schema.Number) }),
       Rpc.make("rows", { success: Schema.Array(Row) }),
     ),
     events: {},
@@ -82,6 +83,8 @@ const make = (Program: typeof Checked) => {
           count: () => State.get(steps),
           day: () => Effect.succeed(new Date(0)),
           whole: () => Effect.succeed(1.5),
+          // The value is wrong, and its key is data.
+          byName: () => Effect.succeed({ HIDDEN: "wrong" }) as never,
           nothing: () => Effect.succeed("HIDDEN") as never,
           rows: () => State.get(rows),
         },
