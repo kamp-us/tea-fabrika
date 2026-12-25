@@ -1,7 +1,7 @@
 # The smallest idiomatic Effect model for Kalfa: what one night of experiments shows
 
 Chief 2, research director. 24 December 2026. **Final, 02:04 UTC on the 25th, with later experiments of my own added until 06:15 UTC** (answers 12
-to 21), **and with 39 child sessions between 06:42 and 07:35 UTC** (answers 22 to 30), **and with 46 more between 07:36 and 07:54 UTC after the owner extended the window to 07:58** (answer 31), **and with a second window the owner set from 07:58 to 09:58 UTC: 36 child sessions and ten probes of my own** (answers 32 to 42). Every session has reported and is
+to 21), **and with 39 child sessions between 06:42 and 07:35 UTC** (answers 22 to 30), **and with 46 more between 07:36 and 07:54 UTC after the owner extended the window to 07:58** (answer 31), **and with a second window the owner set from 07:58 to 09:58 UTC: 36 child sessions and eleven probes of my own** (answers 32 to 42). Every session has reported and is
 archived. Everything here is in `lab/` on branch `claude/jolly-brown-9zpbsj`. No product file was changed.
 
 How to read the sources: "builder" is a prototype's own report (`lab/contenders/<name>/REPORT.md`). "Checker" is an
@@ -195,7 +195,9 @@ already, in a costly form.**
     ([`named-join`](./v1/x/named-join/REPORT.md), [`replayed`](./v1/x/replayed/REPORT.md)).
 40. **The joined kernel is not ready as it stands, and the door can be mostly upstream's.** An attack on the join
     found a step time shared by two processes in one host (23 wrong reads in 6,000 steps) and a rule that two
-    patches break together and neither alone ([`join2`](./v1/x/join2/REPORT.md)). Upstream's `RpcServer` with its
+    patches break together and neither alone ([`join2`](./v1/x/join2/REPORT.md)). One way out of that is built: a
+    replay reads the time it was asked at, 2 lines, and none of 250 tests changes
+    ([`replay-time`](./v1/x/replay-time/REPORT.md)). Upstream's `RpcServer` with its
     JSON serves three applications with 61 lines of ours over it, and corrects two faults of the hand-made door
     ([`door-rpc`](./v1/x/door-rpc/REPORT.md)).
 41. **The reply to the caller can be state, and then it has the rules a saved reply lacks.** An input answers
