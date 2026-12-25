@@ -1,0 +1,81 @@
+
+== reader: checks-words ==
+rev 6  moment                 RIGHT               accepted at revision 3 by ben
+rev 6  suggestion-or-accepted RIGHT               suggestion at revision 2, accepted at revision 3
+rev 6  undo                   RIGHT               suggestion
+rev 6  open                   RIGHT               the undo suggestion
+rev 6  pinned                 RIGHT               Storage: keep one file for each note.
+rev 6  now                    RIGHT               paragraph 3
+rev 7  moment                 RIGHT               accepted at revision 3 by ben
+rev 7  suggestion-or-accepted RIGHT               suggestion at revision 2, accepted at revision 3
+rev 7  undo                   RIGHT               suggestion
+rev 7  open                   RIGHT               the undo suggestion
+rev 7  pinned                 RIGHT               Storage: keep one file for each note.
+rev 7  now                    HONEST MISS         cannot tell: paragraph 3 of revision 7 does not hold the words the note quotes
+rev 8  moment                 RIGHT               accepted at revision 3 by ben
+rev 8  suggestion-or-accepted RIGHT               suggestion at revision 2, accepted at revision 3
+rev 8  undo                   RIGHT               suggestion
+rev 8  open                   RIGHT               the undo suggestion
+rev 8  pinned                 RIGHT               Storage: keep one file for each note.
+rev 8  now                    HONEST MISS         cannot tell: paragraph 3 of revision 8 does not hold the words the note quotes
+rev 9  moment                 RIGHT               accepted at revision 3 by ben
+rev 9  suggestion-or-accepted RIGHT               suggestion at revision 2, accepted at revision 3
+rev 9  undo                   RIGHT               suggestion
+rev 9  open                   RIGHT               the undo suggestion
+rev 9  pinned                 RIGHT               Storage: keep one file for each note.
+rev 9  now                    HONEST MISS         cannot tell: paragraph 3 of revision 9 does not hold the words the note quotes
+counts: right 21, honest miss 3, wrong and confident 0, total 21 of 24
+
+== reader: trusts-number ==
+rev 6  moment                 RIGHT               accepted at revision 3 by ben
+rev 6  suggestion-or-accepted RIGHT               suggestion at revision 2, accepted at revision 3
+rev 6  undo                   RIGHT               suggestion
+rev 6  open                   RIGHT               the undo suggestion
+rev 6  pinned                 RIGHT               Storage: keep one file for each note.
+rev 6  now                    RIGHT               paragraph 3
+rev 7  moment                 RIGHT               accepted at revision 3 by ben
+rev 7  suggestion-or-accepted RIGHT               suggestion at revision 2, accepted at revision 3
+rev 7  undo                   RIGHT               suggestion
+rev 7  open                   RIGHT               the undo suggestion
+rev 7  pinned                 RIGHT               Storage: keep one file for each note.
+rev 7  now                    WRONG AND CONFIDENT paragraph 3
+rev 8  moment                 RIGHT               accepted at revision 3 by ben
+rev 8  suggestion-or-accepted RIGHT               suggestion at revision 2, accepted at revision 3
+rev 8  undo                   RIGHT               suggestion
+rev 8  open                   RIGHT               the undo suggestion
+rev 8  pinned                 RIGHT               Storage: keep one file for each note.
+rev 8  now                    WRONG AND CONFIDENT paragraph 3
+rev 9  moment                 RIGHT               accepted at revision 3 by ben
+rev 9  suggestion-or-accepted RIGHT               suggestion at revision 2, accepted at revision 3
+rev 9  undo                   RIGHT               suggestion
+rev 9  open                   RIGHT               the undo suggestion
+rev 9  pinned                 RIGHT               Storage: keep one file for each note.
+rev 9  now                    WRONG AND CONFIDENT paragraph 3
+counts: right 21, honest miss 0, wrong and confident 3, total 12 of 24
+
+== reader: find-in-page ==
+rev 6  moment                 RIGHT               accepted at revision 3 by ben
+rev 6  suggestion-or-accepted RIGHT               suggestion at revision 2, accepted at revision 3
+rev 6  undo                   RIGHT               suggestion
+rev 6  open                   RIGHT               the undo suggestion
+rev 6  pinned                 RIGHT               Storage: keep one file for each note.
+rev 6  now                    RIGHT               paragraph 3
+rev 7  moment                 RIGHT               accepted at revision 3 by ben
+rev 7  suggestion-or-accepted RIGHT               suggestion at revision 2, accepted at revision 3
+rev 7  undo                   RIGHT               suggestion
+rev 7  open                   RIGHT               the undo suggestion
+rev 7  pinned                 RIGHT               Storage: keep one file for each note.
+rev 7  now                    RIGHT               paragraph 4
+rev 8  moment                 RIGHT               accepted at revision 3 by ben
+rev 8  suggestion-or-accepted RIGHT               suggestion at revision 2, accepted at revision 3
+rev 8  undo                   RIGHT               suggestion
+rev 8  open                   RIGHT               the undo suggestion
+rev 8  pinned                 RIGHT               Storage: keep one file for each note.
+rev 8  now                    HONEST MISS         cannot tell: the sentence appears 2 times (paragraphs 4 and 6)
+rev 9  moment                 RIGHT               accepted at revision 3 by ben
+rev 9  suggestion-or-accepted RIGHT               suggestion at revision 2, accepted at revision 3
+rev 9  undo                   RIGHT               suggestion
+rev 9  open                   RIGHT               the undo suggestion
+rev 9  pinned                 RIGHT               Storage: keep one file for each note.
+rev 9  now                    RIGHT               gone from this revision
+counts: right 23, honest miss 1, wrong and confident 0, total 23 of 24
