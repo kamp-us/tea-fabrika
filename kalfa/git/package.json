@@ -1,6 +1,6 @@
 {
   "name": "@kalfa/git",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Read commits and refs from a git repository with no working copy: one service, an in-memory adapter and an adapter that runs the git binary, and the laws both pass.",
   "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/git#readme",
   "license": "MIT",

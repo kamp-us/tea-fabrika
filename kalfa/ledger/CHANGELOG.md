@@ -1,5 +1,24 @@
 # @kalfa/ledger
 
+## 0.3.0
+
+### Minor Changes
+
+- cc70bce: A transaction's step gets a second argument, `prefix`, the one an admission already has. It names each stream's committed revision, so a step can keep what it worked out and read only newer rows next time. Steps that take one argument work as before.
+- 2caf388: Pass a writer rule to Program's view admissions to check writes and require a live name or an owed restart.
+  Ledger admissions can now read the committed stream revision. Program uses it to read only new process facts.
+
+### Patch Changes
+
+- 22bb625: Comments and docs cite decisions by their new numbers: each decision is now named by the pull request that added it. No behavior changes.
+- 60c19de: `@kalfa/ledger/cloudflare` loads in plain Node, so a deploy tool such as Alchemy can load a Worker that uses it. A Ledger
+  object still runs only in a Worker: making one where `cloudflare:workers` does not load throws, with the load's failure as
+  the error's cause.
+- 25b97c9: A far read fails with `BadRow` if the app returns an entry from a different stream. It still gives the matching entries that arrived before the mismatch, and later calls can use the same connection.
+- 59bb556: Comments only: disable comments that named lint rules which no longer run are gone, and the docs no longer say this repo's lint refuses the memory host outside tests. No behavior changes.
+- Updated dependencies [7362cc9]
+  - @kalfa/diagnostics@0.1.2
+
 ## 0.2.0
 
 ### Minor Changes
