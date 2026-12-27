@@ -65,4 +65,4 @@ the git binary and needs a `ChildProcessSpawner`. Only `kalfa records search` as
 
 ## Peers
 
-`effect`, from `^4.2.0`, and `@kalfa/cli`, from `^0.1.0`, which gives the command its host.
+`effect`, from `^4.2.0`, and `@kalfa/cli`, from `^0.2.0`, which gives the command its host.

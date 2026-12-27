@@ -1,5 +1,22 @@
 # @kalfa/config
 
+## 0.2.2
+
+### Patch Changes
+
+- 9f11f59: A package starts again when a person's own file, or the project's, names a table that the package shares with another one and holds nothing of its own. Before, it refused with "there is no setting ..." if all of its settings belong to the other file.
+- 7362cc9: The JSON Schema writer prints for a 100-column formatter, oxfmt's default, where it printed for 120: an array of plain values that fits in 100 columns stays on one line, and a longer one takes a line per item. Its width comment names where the repo's formatter settings live now, `@kalfa/quality`'s oxfmt settings.
+- 22bb625: Comments and docs cite decisions by their new numbers: each decision is now named by the pull request that added it. No behavior changes.
+- 5681e0e: The live client remembers GET answers that carry an ETag and sends the tag back as `If-None-Match`. When GitHub answers
+  `304 Not Modified`, the call reads the remembered answer again, and its span says so. The new setting
+  `github.remembered-answers` (500) bounds how many it keeps, and `Reply.remembered` marks such a reply. `@kalfa/config`'s
+  how-to names the new setting.
+
+  Under `Login.Injected`, a call that brings no token of its own is not remembered.
+
+- Updated dependencies [7362cc9]
+  - @kalfa/diagnostics@0.1.2
+
 ## 0.2.1
 
 ### Patch Changes

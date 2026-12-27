@@ -1,6 +1,6 @@
 {
   "name": "@kalfa/records",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "The repo's records: the Records service lists each record kind and its records with their summaries and finds the records a wording is in, and `kalfa records` prints those lists and searches.",
   "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/records#readme",
   "license": "MIT",

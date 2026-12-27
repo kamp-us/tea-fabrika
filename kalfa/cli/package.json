@@ -1,6 +1,6 @@
 {
   "name": "@kalfa/cli",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "The kalfa command, and the shape a package exports to give it a subcommand.",
   "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/cli#readme",
   "license": "MIT",
