@@ -10,7 +10,7 @@ is in, and the `kalfa records` command that prints those lists and searches. It 
 pnpm add --save-dev @kalfa/cli @kalfa/records effect
 ```
 
-`@kalfa/cli` and `effect` are peers: `@kalfa/cli` from `^0.1.0` and `effect` from `^4.2.0`. `kalfa` finds this package
+`@kalfa/cli` and `effect` are peers: `@kalfa/cli` from `^0.2.0` and `effect` from `^4.2.0`. `kalfa` finds this package
 because the nearest `package.json` lists it, so `pnpm exec kalfa records` works with no more setup.
 
 ## Entry points
